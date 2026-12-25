@@ -594,7 +594,7 @@ internal actual fun casClient(
 
 internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> = sequence {
     yield(casUrl)
-    casHeader(HttpHeaders.Location)?.let(::casUrlOrNull)?.let { yield(it) }
+    casHeader(HttpHeaders.Location)?.let(casUrl::casResolve)?.let { yield(it) }
     yieldAll(casRoute().asReversed().drop(1))
 }
 

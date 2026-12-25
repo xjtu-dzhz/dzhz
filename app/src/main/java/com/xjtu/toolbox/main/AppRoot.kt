@@ -96,6 +96,7 @@ internal fun AppRoot(
     val viewModel = com.xjtu.toolbox.auth.ProcessLoginState.get(context)
     val loginState = viewModel.loginState
     val demo = if (DemoOptions.demo) checkNotNull(DemoOptions.schedule) else null
+    val notices = if (demo == null) rememberLaunchNoticesState(viewModel.credentialStore) else null
     // 留在根上的 MFA 能覆盖账号验证，临时身份期间不组合校园业务页。
     if (demo == null || viewModel.accountManager.identityChanging) MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
     if (demo == null && viewModel.accountManager.identityChanging) {
@@ -105,7 +106,7 @@ internal fun AppRoot(
     val session = demo ?: loginState.accountId
     AccountPageScope(session, demo != null) {
         AppSessionContent(
-            viewModel, demo, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, onInitialRouteConsumed,
+            viewModel, demo, notices, initialRoute, initialLmsRecipient, launchOwner, schoolLinkHold, onInitialRouteConsumed,
             initialTab, onInitialTabConsumed, onReady,
         )
     }
@@ -115,6 +116,7 @@ internal fun AppRoot(
 private fun AppSessionContent(
     viewModel: AppLoginStateViewModel,
     demo: DemoScheduleHost?,
+    notices: LaunchNotices?,
     initialRoute: AppRoute?,
     initialLmsRecipient: String?,
     launchOwner: Any?,
@@ -197,10 +199,15 @@ private fun AppSessionContent(
         return
     }
 
-    if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
-
-    val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
-    if (notices != null) LaunchNoticeDialogs(notices)
+    if (demo == null) {
+        FirstRunLogin(restore.gateReady, loginState, router)
+        LaunchedEffect(viewModel.accountManager.reopenAccountsAfterFailedAdd) {
+            if (viewModel.accountManager.consumeReopenAccountsAfterFailedAdd()) {
+                router.open(AppRoute.Accounts)
+            }
+        }
+    }
+    if (notices != null) LaunchNoticesEffect(notices)
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
@@ -218,8 +225,11 @@ private fun AppSessionContent(
         },
     ) {
     ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING, reducedEffects = reducedEffects) {
-        // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
+        // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。
         if (demo == null) LeaderboardHost()
+        if (notices != null && !(topRoute == AppRoute.Accounts && !loginState.hasCredentials)) {
+            LaunchNoticeDialogs(notices)
+        }
 
         // 子页的依赖只建一次：底栏格按它缓存页面条目
         val currentOpenWithWebVpn by rememberUpdatedState(openWithWebVpn)

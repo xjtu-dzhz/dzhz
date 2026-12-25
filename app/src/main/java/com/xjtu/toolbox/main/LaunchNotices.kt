@@ -72,6 +72,15 @@ class LaunchNotices(
         private set
 
     private var pendingUpdate: AppUpdateInfo? = null
+    private var checkStarted = false
+
+    suspend fun checkOnce() = checkOnce(::check)
+
+    internal suspend fun checkOnce(action: suspend () -> Unit) {
+        if (checkStarted) return
+        checkStarted = true
+        action()
+    }
 
     suspend fun check() {
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
@@ -197,17 +206,24 @@ internal fun shouldAutoCheckUpdate(isPrBuild: Boolean, lastCheckAt: Long, now: L
     isPrBuild || now - lastCheckAt >= AppUpdater.AUTO_CHECK_INTERVAL_MS
 
 @Composable
-fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices {
+fun rememberLaunchNoticesState(credentialStore: CredentialStore): LaunchNotices {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val notices = remember { LaunchNotices(context, credentialStore, scope) }
+    return remember { LaunchNotices(context, credentialStore, scope) }
+}
+
+@Composable
+fun LaunchNoticesEffect(notices: LaunchNotices) {
     LaunchedEffect(notices) {
-        notices.check()
+        notices.checkOnce()
         // 冷启动对完账之后才开始跟：收纳里清除一条公告，首页公告条立刻撤下
         snapshotFlow { InboxStore.version }.collect { notices.bulletins.onInboxChanged() }
     }
-    return notices
 }
+
+@Composable
+fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices =
+    rememberLaunchNoticesState(credentialStore).also { LaunchNoticesEffect(it) }
 
 /** 启动弹框，同一刻只弹优先级最高的一个（WindowBottomSheet 叠两层会互相顶掉）。 */
 @Composable
