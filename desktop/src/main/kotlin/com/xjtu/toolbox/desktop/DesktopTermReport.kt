@@ -44,7 +44,7 @@ import com.xjtu.toolbox.termreport.KnownTerm
 import com.xjtu.toolbox.termreport.MISSING_LABEL_KEYS
 import com.xjtu.toolbox.termreport.TermDataFill
 import com.xjtu.toolbox.termreport.TermMajorRecord
-import com.xjtu.toolbox.termreport.TermReportEnv
+import com.xjtu.toolbox.termreport.SiteTermReportEnv
 import com.xjtu.toolbox.termreport.TermReportMeta
 import com.xjtu.toolbox.termreport.TermReportStore
 import com.xjtu.toolbox.termreport.TermStatus
@@ -66,7 +66,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
 /** 学期总结在桌面上的落点：键值缓存、数据目录与本机登录会话；手机上读 DataCache / Room 的那几处在这里是桌面自己的存储。 */
-internal class DesktopTermReportEnv(private val auth: DesktopAuth) : TermReportEnv {
+internal class DesktopTermReportEnv(private val auth: DesktopAuth) : SiteTermReportEnv() {
 
     override fun cache(account: String?): ScheduleCacheStore = desktopAccountCache(account)
 

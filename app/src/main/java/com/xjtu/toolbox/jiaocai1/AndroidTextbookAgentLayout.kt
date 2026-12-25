@@ -27,7 +27,7 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.attachTextbookPageImage
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.dev.DemoOptions
-import com.xjtu.toolbox.main.AgentRoutePage
+import com.xjtu.toolbox.main.AndroidAgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -100,7 +100,7 @@ internal fun AndroidTextbookAgentLayout(
                 Box(Modifier.width(sidebarWidth).fillMaxHeight()) {
                     savedPane.SaveableStateProvider(epoch) {
                         CompositionLocalProvider(LocalIsWideLayout provides false) {
-                            AgentRoutePage(
+                            AndroidAgentRoutePage(
                                 loginState = loginState,
                                 onNavigate = router::open,
                                 onBack = { sidebarOpen = false },

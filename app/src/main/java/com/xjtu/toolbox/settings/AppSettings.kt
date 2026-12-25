@@ -96,6 +96,7 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportOutcome
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -147,7 +148,10 @@ private class AppSettingsHost(
         )
     }
 
-    override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
+    override val projectStoryPage: @Composable () -> Unit = { 
+        val storyContext = androidx.compose.ui.platform.LocalContext.current
+        com.xjtu.toolbox.termreport.ProjectStoryBody(androidx.compose.runtime.remember(storyContext) { com.xjtu.toolbox.termreport.installDate(storyContext) }, openUri)
+    }
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -476,7 +480,8 @@ private fun DataPrivacySection(
                     val message = if (dir == null) {
                         "导出失败"
                     } else {
-                        "已导出 zip，同时落了一份目录副本（${dir.path}）"
+                        val tooBig = ArchiveIo.tooBigToImport(archive.size, archive.values.sumOf { it.size.toLong() })
+                        "已导出 zip，同时落了一份目录副本（${dir.path}）" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                     }
                     com.xjtu.toolbox.platform.showBriefMessage(message)
                 }
@@ -612,7 +617,7 @@ private fun DataPrivacySection(
                 if (planned != null) {
                     importBusy = true
                     scope.launch {
-                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(context, planned) }.getOrNull() }
                         importBusy = false
                         closeImport()
                         com.xjtu.toolbox.platform.showBriefMessage(

@@ -488,6 +488,7 @@ internal data class NotificationDto(
     val description: String,
     val tags: List<String>,
     val date: String,
+    val dated: Boolean,
 )
 
 private fun Notification.toDto() = NotificationDto(
@@ -497,6 +498,7 @@ private fun Notification.toDto() = NotificationDto(
     description = description,
     tags = tags,
     date = date.toString(),
+    dated = dated,
 )
 
 /** `all=1`：从 [startPage] 起把 `hasMore` 的页全拉完，最多 [MAX_NOTIFICATION_PAGES] 页。 */

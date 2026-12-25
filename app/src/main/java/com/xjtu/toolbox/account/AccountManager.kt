@@ -202,7 +202,9 @@ class AccountManager(
             return Result.failure(IllegalArgumentException("该账号已存在"))
         }
         return changeIdentity {
-            val result = withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            val result = AccountContext.verifying(username.trim()) {
+                withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            }
             // 原发起页已卸载，失败结果由宿主显示。
             result.exceptionOrNull()?.let {
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
@@ -470,6 +472,8 @@ class AccountManager(
         if (cookiesOnly) return
 
         val cleanup = AccountCleanup()
+        // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉
+        cleanup.step { com.xjtu.toolbox.archive.AppArchiveUx.forgetSyncBaseline(app) }
         if ("cache:data_cache" !in keep) {
             cleanup.step { check(com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix"))) { "页面缓存没删干净" } }
         }
