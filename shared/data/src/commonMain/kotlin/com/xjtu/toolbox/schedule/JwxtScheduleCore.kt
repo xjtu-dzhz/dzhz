@@ -11,6 +11,7 @@ import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "JwxtScheduleApi"
@@ -25,6 +26,7 @@ internal fun interface JwxtTransport {
 
 /** 每个教务会话持有自己的学期快照。表单和请求头均交给传输层原样编码一次。 */
 internal class JwxtScheduleCore(
+    private val today: () -> LocalDate = ::todayOnCampus,
     private val transport: JwxtTransport,
 ) : JwxtScheduleSource {
     private val request = transport.courses()
@@ -33,31 +35,37 @@ internal class JwxtScheduleCore(
     private val weeks = mutableMapOf<String, Int>()
     private var cachedTermCode: String? = null
 
+    /** [cachedTermCode] 是哪天问到的：隔天重新问一次，App 一直开着跨了学期也能跟上。 */
+    private var termCheckedOn: LocalDate? = null
+
     override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
     override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
 
     private suspend fun post(endpoint: JwxtEndpoint, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
         val body = request.request(endpoint.url, form, headers)
-        if (body.trimStart().startsWith("<") || XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
+        // 只有登录页才算登录失效；502、维护页也是网页，重新登录没用，下面会说「返回了网页而非数据」
+        if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
         val root = body.safeParseJsonObject()
         if (root["code"].safeString().trim() in setOf("401", "403")) throw AuthExpiredException("教务系统")
         return root
     }
 
     override suspend fun currentTerm(): String {
-        synchronizedBlock(cacheLock) { cachedTermCode }?.let { return it }
+        val day = today()
+        synchronizedBlock(cacheLock) { cachedTermCode.takeIf { termCheckedOn == day } }?.let { return it }
         val root = post(JwxtEndpoint.CURRENT_TERM, emptyMap(),
             mapOf("Accept" to "application/json, text/javascript, */*; q=0.01"))
-        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
+        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(day)
         require(JwxtScheduleParser.isTermCode(term.code))
         synchronizedBlock(cacheLock) {
             ScheduleTermStore.usableName(term.code, term.name)?.let { names[term.code] = it }
             cachedTermCode = term.code
+            termCheckedOn = day
         }
         return term.code
     }
 
-    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term }
+    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term && termCheckedOn == today() }
 
     override suspend fun termList(): List<String> {
         val terms = JwxtScheduleParser.forSchedule(SchoolCourseApiCore(request).scheduleTerms())

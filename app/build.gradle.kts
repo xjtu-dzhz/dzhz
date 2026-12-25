@@ -399,8 +399,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     // 液态玻璃（Kyant0/AndroidLiquidGlass，Apache-2.0）
     implementation(libs.kyant.backdrop)
-    // 形状形变（加载动画）
-    implementation(libs.androidx.graphics.shapes)
     // Ktor 的 OkHttp 引擎预置现有 OkHttpClient：cookie jar、UA 拦截器、超时、TLS、连接池全部沿用。
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

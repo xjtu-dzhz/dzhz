@@ -51,12 +51,17 @@ object CasQrLogin {
         return url == confirmUrl(ticket) || !post && (url == scanUrl(ticket) || url == authorizeUrl(ticket))
     }
 
-    private val link = Regex(
-        """(?i:https://login[.]xjtu[.]edu[.]cn)(?::443)?/cas/qr/scan/([a-zA-Z0-9_~.-]{1,512})/?(?:[?][^#\s]*)?""",
-    )
+    private val link = Regex("""(?i:https?://login[.]xjtu[.]edu[.]cn)(?::\d+)?/([^?#\s\\]*)(?:[?#]\S*)?""")
+    private val ticketShape = Regex("""[a-zA-Z0-9_~.!$&'()*+,;=:@%-]{1,1024}""")
 
-    private fun parseTicket(scanned: String): String? =
-        link.matchEntire(scanned.trim())?.groupValues?.get(1)?.takeUnless { it == "." || it == ".." }
+    /** 认统一认证的域名和路径里的 `qr`，码取 `scan` 后面那段，没有 `scan` 就取最后一段；其余怎么拼由学校定。 */
+    private fun parseTicket(scanned: String): String? {
+        val path = link.matchEntire(scanned.trim())?.groupValues?.get(1)?.split('/')?.filter { it.isNotEmpty() } ?: return null
+        if ("qr" !in path) return null
+        val scan = path.indexOf("scan")
+        val ticket = (if (scan >= 0) path.getOrNull(scan + 1) else path.last()) ?: return null
+        return ticket.takeIf { ticketShape.matches(it) && it !in setOf(".", "..", "qr", "scan", "authorize", "auth") }
+    }
 
     fun isXjtuQrLogin(scanned: String): Boolean = parseTicket(scanned) != null
 
@@ -94,7 +99,9 @@ object CasQrLogin {
         )
         return guarded {
             currentCoroutineContext().ensureActive()
-            failure(transport.execute(Request(scanUrl(ticket), headers, false)))?.let { return@guarded it }
+            val scan = transport.execute(Request(scanUrl(ticket), headers, false))
+            // 码失效、登录失效才拦；其他状态码不耽误去确认，真有问题确认时会报
+            if (scan.code in REFUSED || scan.loginRequired) return@guarded checkNotNull(failure(scan))
             // 这一步只是照官方 App 走一遍确认页，结果不影响第 3 步：不成也继续，真有问题确认时会报
             currentCoroutineContext().ensureActive()
             transport.execute(Request(authorize, headers, false))
@@ -122,6 +129,8 @@ object CasQrLogin {
     } catch (e: Exception) {
         Result.Failed(FriendlyError.of(e, "扫码登录"))
     }
+
+    private val REFUSED = setOf(401, 404, 410)
 
     private fun failure(response: Response): Result? = when {
         response.code == 404 || response.code == 410 ->

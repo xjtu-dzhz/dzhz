@@ -11,10 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountManager
-import com.xjtu.toolbox.agent.AgentInsightEngine
-import com.xjtu.toolbox.agent.AgentInsightHub
-import com.xjtu.toolbox.agent.AgentPendingPrompt
-import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
@@ -79,7 +75,6 @@ internal fun MainScreen(
     val bar = remember(barIds, com.xjtu.toolbox.ui.skin.AppSkins.current) { BarTab.barOf(barIds) }
 
     if (demo == null) {
-        MainAgentInsights(loginState, router)
         MainSessionPrewarm(bar, loginState)
         MainSessionRefresh(loginState)
     }
@@ -194,19 +189,6 @@ private fun rememberStudyTab(demo: Boolean, onLocateDownload: (String) -> Unit):
             )
         },
     )
-}
-
-@Composable
-private fun MainAgentInsights(loginState: AppLoginState, router: AppRouter) {
-    val context = LocalContext.current
-    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
-    androidx.compose.runtime.DisposableEffect(loginState) {
-        AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
-            AgentPendingPrompt.set(prompt, snapshot)
-            router.selectTab(BottomTab.PIDAI)
-        }
-        onDispose { AgentInsightHub.insights = com.xjtu.toolbox.agent.AgentInsights.None }
-    }
 }
 
 @Composable

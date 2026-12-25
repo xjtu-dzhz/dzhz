@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.community
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlin.concurrent.Volatile
@@ -90,8 +91,15 @@ class SecureGithubSession internal constructor(private val store: KeyValueStore)
             // 由 login 键统一提交这一对数据；即使写入中途重启，也不得将新令牌关联到旧用户名。
             store.remove(KEY_LOGIN)
             try {
-                store.putStringDurably(KEY_TOKEN, accessToken.accessToken)
-                store.putStringDurably(KEY_LOGIN, name)
+                try {
+                    store.putStringDurably(KEY_TOKEN, accessToken.accessToken)
+                    store.putStringDurably(KEY_LOGIN, name)
+                } catch (error: Exception) {
+                    // 系统密钥库打不开时存不进磁盘：先登上，这次能用，重启后再登
+                    Log.w("SecureGithubSession", "登录没能存到本机：${error.message}")
+                    store.putString(KEY_TOKEN, accessToken.accessToken)
+                    store.putString(KEY_LOGIN, name)
+                }
                 _viewer.value = GithubViewer(name, ++generation)
                 _login.value = name
             } catch (error: Exception) {
