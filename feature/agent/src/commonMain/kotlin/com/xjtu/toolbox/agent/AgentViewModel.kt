@@ -107,6 +107,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             title = "允许小岱读取这些个人信息？",
         )
     companion object {
+        /** 只发图没打字时，发给模型的那一句。 */
+        private const val IMAGE_ONLY_TEXT = "（见图）"
+
         /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。 */
         private val diskScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1),
@@ -200,14 +203,29 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         addedImages: List<String>,
     ) {
         val text = newText.trim()
-        // 改的是文字，图片跟着这条消息一起重发：用户点"改上一条"是想换个问法，
-        // 不是想把图撤回——丢掉图会让新问题突然没了上下文。
-        val keptImages = messages.lastOrNull { it.role == "user" }?.images.orEmpty()
+        // 改的是文字，图片和附带的页面内容跟着这条消息一起重发：用户点"改上一条"是想换个问法，
+        // 不是想把它们撤回——丢掉会让新问题突然没了上下文。
+        val last = messages.lastOrNull { it.role == "user" }
+        val keptImages = last?.images.orEmpty()
         if (text.isBlank() && keptImages.isEmpty() && addedImages.isEmpty()) return
         currentJob?.cancel()
         applyLoading(false)
+        val annex = last?.contextLabel?.let { AgentAnnex.recover(lastSentText(), last.content.ifBlank { IMAGE_ONLY_TEXT }) }
         dropLastUserTurn()
-        sendMessage(text, config, images = keptImages + addedImages)
+        sendMessage(text, config, annex, keptImages + addedImages, last?.contextLabel.takeIf { annex != null })
+    }
+
+    /** 历史里真正的上一句问话；跳过循环自己插的 user 消息（续写提示、工具读到的图）。没有时为 -1。 */
+    private fun lastUserIndex(): Int = llmHistory.indexOfLast { el ->
+        val message = el.jsonObject
+        message["role"]?.stringValue == "user" && !AgentRunner.isSyntheticUser(message)
+    }
+
+    /** 上一句问话发给模型的原文，时间行和附注都在里面。 */
+    private fun lastSentText(): String = when (val content = llmHistory.getOrNull(lastUserIndex())?.jsonObject?.get("content")) {
+        is JsonPrimitive -> content.content
+        is JsonArray -> content.firstNotNullOfOrNull { (it as? JsonObject)?.get("text")?.stringValue }.orEmpty()
+        else -> ""
     }
 
     private fun dropLastUserTurn() {
@@ -215,12 +233,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         if (uiIdx >= 0) {
             while (messages.size > uiIdx) messages.removeAt(messages.lastIndex)
         }
-        val items = (0 until llmHistory.size).map { llmHistory[it].jsonObject }
-        // 跳过循环自己插的 user 消息（续写提示、工具读到的图）：要删到真正的那句问话
-        val lastUser = items.indexOfLast { it.get("role")?.stringValue == "user" && !AgentRunner.isSyntheticUser(it) }
-        if (lastUser >= 0) {
-            llmHistory = items.take(lastUser).toMutableList<JsonElement>()
-        }
+        val lastUser = lastUserIndex()
+        if (lastUser >= 0) llmHistory = llmHistory.take(lastUser).toMutableList()
         persist()
     }
 
@@ -787,7 +801,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                     append(annex.trim())
                     append("\n\n")
                 }
-                append(userText.ifBlank { "（见图）" })
+                append(userText.ifBlank { IMAGE_ONLY_TEXT })
             }
             val userMsg = buildJsonObject {
                 put("role", "user")
