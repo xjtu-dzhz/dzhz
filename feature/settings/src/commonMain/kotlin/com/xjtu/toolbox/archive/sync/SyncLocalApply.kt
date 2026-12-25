@@ -20,14 +20,14 @@ internal data class TypedEntry(
 /** 将合并结果回写到本地，并在应用前录制可撤销快照。 */
 internal object SyncLocalApply {
 
-    fun applyLocalChanges(
-        rollbackStore: SyncRollbackStore,
-        provider: SyncSnapshotProvider,
-        ok: MergeOutcome.Ok,
-        rev: Long,
-        ts: Long,
-    ): Result<Unit> = runCatching {
-        if (!ok.localChanged) return@runCatching
+    private class ApplyPlan(
+        val target: com.xjtu.toolbox.archive.ArchiveImportTarget,
+        val keyMutations: List<KeyMutation>,
+        val fileMutations: List<FileMutation>,
+    )
+
+    private fun plan(provider: SyncSnapshotProvider, ok: MergeOutcome.Ok): ApplyPlan? {
+        if (!ok.localChanged) return null
         val target = provider.importTarget()
         val accountIdBySuffix = ok.mergedAccounts.associate { it.suffix to it.accountId.takeIf(String::isNotBlank) }
         val keyMutations = ok.localKeyMutations.filterNot { SyncValueCodec.isForbiddenStore(it.rawName, it.rawName) }
@@ -40,16 +40,51 @@ internal object SyncLocalApply {
             FileMutation(m.suffix, localRelPath, localContent)
         }
         if (keyMutations.isEmpty() && fileMutations.isEmpty() && ok.localBinaryMutations.isEmpty() && ok.localRowMutations.isEmpty()) {
-            return@runCatching
+            return null
         }
+        return ApplyPlan(target, keyMutations, fileMutations)
+    }
+
+    private fun record(rollbackStore: SyncRollbackStore, plan: ApplyPlan, ok: MergeOutcome.Ok, rev: Long, ts: Long) {
         rollbackStore.record(
             rollbackStore.captureBeforeApply(
-                id = "sync-$rev-$ts", createdAtMs = ts, rev = rev, target = target,
-                keyMutations = keyMutations, fileMutations = fileMutations,
+                id = "sync-$rev-$ts", createdAtMs = ts, rev = rev, target = plan.target,
+                keyMutations = plan.keyMutations, fileMutations = plan.fileMutations,
                 binaryMutations = ok.localBinaryMutations, rowMutations = ok.localRowMutations,
                 pending = true,
             )
         )
+    }
+
+    /**
+     * 在发布远端 manifest 之前写入持久化的待应用日志（pending），
+     * 这样提交后本地应用失败/进程中断时仍可恢复。无本地变更时返回 false。
+     */
+    fun recordJournal(
+        rollbackStore: SyncRollbackStore,
+        provider: SyncSnapshotProvider,
+        ok: MergeOutcome.Ok,
+        rev: Long,
+        ts: Long,
+    ): Result<Boolean> = runCatching {
+        val p = plan(provider, ok) ?: return@runCatching false
+        record(rollbackStore, p, ok, rev, ts)
+        true
+    }
+
+    fun applyLocalChanges(
+        rollbackStore: SyncRollbackStore,
+        provider: SyncSnapshotProvider,
+        ok: MergeOutcome.Ok,
+        rev: Long,
+        ts: Long,
+        journaled: Boolean = false,
+    ): Result<Unit> = runCatching {
+        val p = plan(provider, ok) ?: return@runCatching
+        val target = p.target
+        val keyMutations = p.keyMutations
+        val fileMutations = p.fileMutations
+        if (!journaled) record(rollbackStore, p, ok, rev, ts)
         keyMutations.forEach { m ->
             if (m.value == null) {
                 if (!ArchiveRedLines.isProtected(m.rawName)) {

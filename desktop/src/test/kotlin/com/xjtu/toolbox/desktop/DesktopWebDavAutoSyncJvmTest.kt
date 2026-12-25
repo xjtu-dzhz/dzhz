@@ -427,7 +427,7 @@ class DesktopWebDavAutoSyncJvmTest {
     }
 
     @Test
-    fun `runPendingArchiveImportForAccount 在无账号时跳过，启动时临时绑定，已登录时不清空`() {
+    fun `runPendingArchiveImportForAccount 在无账号时跳过，并把捕获的账号传给导入而不改全局账号`() {
         val prevAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
         try {
             com.xjtu.toolbox.account.AccountContext.activeAccountId = null
@@ -441,7 +441,6 @@ class DesktopWebDavAutoSyncJvmTest {
             assertFalse(deferred.imported)
             assertNull(deferred.error)
             assertEquals(0, invoked)
-            assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
 
             val blank = runPendingArchiveImportForAccount("  ") {
                 invoked++
@@ -450,9 +449,11 @@ class DesktopWebDavAutoSyncJvmTest {
             assertFalse(blank.attempted)
             assertEquals(0, invoked)
 
-            var seenAtStartup: String? = null
-            val startup = runPendingArchiveImportForAccount("2220001234") {
-                seenAtStartup = com.xjtu.toolbox.account.AccountContext.activeAccountId
+            var seenAccount: String? = null
+            var globalDuringImport: String? = "unset"
+            val startup = runPendingArchiveImportForAccount("2220001234") { account ->
+                seenAccount = account
+                globalDuringImport = com.xjtu.toolbox.account.AccountContext.activeAccountId
                 com.xjtu.toolbox.desktop.archive.PendingArchive(
                     path = java.io.File("archive.zip"),
                     check = com.xjtu.toolbox.desktop.archive.ArchiveCheck.Failed("skip"),
@@ -470,7 +471,8 @@ class DesktopWebDavAutoSyncJvmTest {
             assertTrue(startup.attempted)
             assertTrue(startup.imported)
             assertNull(startup.error)
-            assertEquals("2220001234", seenAtStartup)
+            assertEquals("2220001234", seenAccount)
+            assertNull(globalDuringImport)
             assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
 
             val boom = IllegalStateException("import boom")
@@ -478,19 +480,38 @@ class DesktopWebDavAutoSyncJvmTest {
             assertTrue(startupErr.attempted)
             assertFalse(startupErr.imported)
             assertEquals(boom, startupErr.error)
-            assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
 
             com.xjtu.toolbox.account.AccountContext.activeAccountId = "logged-in-user"
-            var seenLoggedIn: String? = null
-            val afterLogin = runPendingArchiveImportForAccount("logged-in-user") {
-                seenLoggedIn = com.xjtu.toolbox.account.AccountContext.activeAccountId
-                null
-            }
+            val afterLogin = runPendingArchiveImportForAccount("logged-in-user") { null }
             assertTrue(afterLogin.attempted)
             assertFalse(afterLogin.imported)
-            assertNull(afterLogin.error)
-            assertEquals("logged-in-user", seenLoggedIn)
             assertEquals("logged-in-user", com.xjtu.toolbox.account.AccountContext.activeAccountId)
+        } finally {
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = prevAccount
+        }
+    }
+
+    @Test
+    fun `绑定账号的导入目标在全局账号变化后仍读写捕获账号的行族店`() {
+        val prevAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        try {
+            val stores = mutableMapOf<String, KeyValueStore>()
+            val storeOf: (String) -> KeyValueStore = { name -> stores.getOrPut(name) { InMemoryKeyValueStore() } }
+            val target = DesktopArchiveImportTarget(
+                storeOf = storeOf,
+                files = null,
+                dataRoot = null,
+                boundAccountId = "accA",
+            )
+            // 导入进行中登出：全局账号为 null，写入仍应落到 accA 的店
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
+            val family = com.xjtu.toolbox.archive.ArchiveRowFamilies.Family.DOWNLOAD_TASKS
+            assertTrue(target.applyRowFile("", family.relPath, "[]"))
+            val boundName = com.xjtu.toolbox.desktop.archive.DesktopArchiveRows.storeName(family, "accA")
+            val anonName = com.xjtu.toolbox.desktop.archive.DesktopArchiveRows.storeName(family, null)
+            assertEquals("[]", storeOf(boundName).getString(family.key))
+            assertNull(storeOf(anonName).getString(family.key))
+            assertEquals("[]", target.readFile("", family.relPath))
         } finally {
             com.xjtu.toolbox.account.AccountContext.activeAccountId = prevAccount
         }

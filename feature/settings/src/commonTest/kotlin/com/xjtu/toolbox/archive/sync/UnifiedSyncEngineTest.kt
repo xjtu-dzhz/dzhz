@@ -232,13 +232,17 @@ class UnifiedSyncEngineTest {
             "global/stores/app_settings.json" to """{"store":"app_settings","keys":{"k":{"t":"unknown_tag","v":1}}}""".encodeToByteArray(),
         )
         val badPath = SyncPaths.sharedSnapshotPath(2L, "other01")
-        transport.putDirect(badPath, fakeZip.encode(badSnapshot))
+        val badBytes = fakeZip.encode(badSnapshot)
+        transport.putDirect(badPath, badBytes)
         transport.putDirect(
             SyncPaths.STATE_FILE,
-            AppJson.encodeToString(prevState.copy(rev = 2L, sharedPath = badPath, sharedSha256 = "new-sha")).encodeToByteArray(),
+            AppJson.encodeToString(
+                prevState.copy(rev = 2L, sharedPath = badPath, sharedSha256 = com.xjtu.toolbox.util.Sha256.hex(badBytes)),
+            ).encodeToByteArray(),
         )
 
-        assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val failed = assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(failed.message.contains("远端存储解码失败"), failed.message)
         assertEquals(StoreValue.S("light"), host.store("app_settings")?.keys?.get("dark_mode"))
     }
 

@@ -17,6 +17,9 @@ import java.io.File
 
 internal class SyncReadOnlyException(message: String) : IllegalStateException(message)
 
+/** 开启自动同步前置条件（已测试当前目标）未满足。 */
+internal class SyncPrerequisiteException(message: String) : IllegalStateException(message)
+
 /** serve 端 WebDAV 自动同步宿主；密码仅留在实现内，绝不经 DTO 透出。 */
 interface ServeSyncHost {
     fun getConfig(): SyncConfigDto
@@ -35,8 +38,9 @@ interface ServeSyncHost {
 /** 生产默认实现：凭据走 `SecureStore.jvm`，状态走 `webdav_sync`，引擎用 `DESKTOP_WEB` 槽位。 */
 class DefaultServeSyncHost(
     private val dataRoot: File = dataRootDir(),
+    private val configStore: KeyValueStore = keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
     private val syncStore: WebDavSyncStore = WebDavSyncStore(
-        keyValueStore(ArchiveRegistry.WEBDAV_SYNC_STORE),
+        configStore,
         secureKeyValueStore(ArchiveRegistry.WEBDAV_CREDENTIALS_STORE),
     ),
     private val webDavClient: WebDavClient = WebDavClient(),
@@ -49,7 +53,7 @@ class DefaultServeSyncHost(
         deviceId = "serve-${System.getProperty("user.name") ?: "host"}",
         client = webDavClient,
         loadConfig = { syncStore.toWebDavConfig() },
-        loadOptions = { syncStore.loadAutoSyncState().options },
+        loadOptions = { effectiveOptions() },
         provider = ServeSnapshotProvider(dataRoot),
         zipCodec = JvmSyncZipCodec,
         baselineStorage = JvmBaselineStorage(baselineFile),
@@ -59,9 +63,16 @@ class DefaultServeSyncHost(
         onOutcome = { if (StoreWriteGate.allowsWrites) syncStore.recordAutoSyncOutcome(it, nowMs()) },
     )
 
+    /** Serve 的对话正文属服务器自有数据：仅当操作者显式保存过 `syncSessions=true` 才同步，缺省一律不同步。 */
+    private fun effectiveOptions(): SyncOptions {
+        val o = syncStore.loadAutoSyncState().options
+        val optedIn = configStore.getString(KEY_SERVE_SESSIONS_OPT_IN) == "true"
+        return if (o.syncSessions && !optedIn) o.copy(syncSessions = false) else o
+    }
+
     override fun getConfig(): SyncConfigDto {
         val r = syncStore.load()
-        val a = syncStore.loadAutoSyncState()
+        val a = syncStore.loadAutoSyncState().copy(options = effectiveOptions())
         return SyncConfigDto(
             r.serverUrl, r.remoteDir, r.username, r.password.isNotEmpty(),
             r.lastUploadAtMs, r.lastUploadSizeBytes, r.lastDownloadAtMs, r.lastEtag,
@@ -79,18 +90,37 @@ class DefaultServeSyncHost(
         password: String?, keepPassword: Boolean, options: SyncOptions?,
     ): SyncConfigDto {
         if (!StoreWriteGate.allowsWrites) throw readOnlyError()
+        val prev = syncStore.load()
+        val newUrl = serverUrl ?: prev.serverUrl
+        val newDir = remoteDir ?: prev.remoteDir
+        val newUser = username ?: prev.username
+        val destChanged = serverUrl != null &&
+            WebDavSyncStore.destinationKey(newUrl, newDir, newUser) !=
+            WebDavSyncStore.destinationKey(prev.serverUrl, prev.remoteDir, prev.username)
+        // 与设置界面一致：目标地址必须先通过连接测试，才允许开启无人值守同步（在写入任何内容之前校验）。
+        if (options?.enabled == true) {
+            val testedKey = configStore.getString(KEY_TESTED_DEST).orEmpty()
+            val tested = newUrl.isNotBlank() && testedKey == WebDavSyncStore.destinationKey(newUrl, newDir, newUser)
+            if (!tested) throw SyncPrerequisiteException("请先测试连接成功，再开启自动同步")
+        }
         if (serverUrl != null) {
-            val prev = syncStore.load()
             val resolvedPass = password ?: if (keepPassword) prev.password else ""
             syncStore.saveConfig(serverUrl, remoteDir ?: prev.remoteDir, username ?: prev.username, resolvedPass)
         }
-        options?.let(syncStore::saveAutoSyncOptions)
+        if (options != null) {
+            configStore.putString(KEY_SERVE_SESSIONS_OPT_IN, options.syncSessions.toString())
+            syncStore.saveAutoSyncOptions(options)
+        } else if (destChanged && syncStore.loadAutoSyncState().options.enabled) {
+            // 目标已变更而未重新测试：关闭自动同步，避免对未验证目标无人值守交换。
+            syncStore.saveAutoSyncOptions(syncStore.loadAutoSyncState().options.copy(enabled = false))
+        }
         return getConfig()
     }
 
     override fun clearConfig(): SyncConfigDto {
         if (!StoreWriteGate.allowsWrites) throw readOnlyError()
         syncStore.clear()
+        configStore.remove(KEY_SERVE_SESSIONS_OPT_IN)
         runCatching { if (baselineFile.exists()) baselineFile.delete() }
         return getConfig()
     }
@@ -105,6 +135,7 @@ class DefaultServeSyncHost(
 
     override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome =
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped("当前实例为只读模式")
+        else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped("目标尚未通过连接测试，已跳过自动同步")
         else engine.syncNow(trigger, force)
 
     override suspend fun undoLastAutoSync(): Result<String> =
@@ -116,6 +147,11 @@ class DefaultServeSyncHost(
 
     override suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String> =
         if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError()) else engine.copyProfileLayoutFrom(slot)
+
+    private companion object {
+        const val KEY_SERVE_SESSIONS_OPT_IN = "serve_sync_sessions_opt_in"
+        const val KEY_TESTED_DEST = "auto_sync_tested_dest"
+    }
 
     private fun readOnlyError() = SyncReadOnlyException(
         "当前实例为只读模式：${StoreWriteGate.readOnlyReason.orEmpty().ifBlank { "不允许写入" }}",

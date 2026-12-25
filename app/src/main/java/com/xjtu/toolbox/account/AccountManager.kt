@@ -480,16 +480,19 @@ class AccountManager(
             writeSessionIndex(File(app.filesDir, "agent_sessions$suffix/index.json"), null)
         }
         if ("prefs:library_log" !in keep) {
+            // clearAccount 已在 AndroidKeyValueStore.clear 的同一把锁里连时间戳一起清；这里不再补清，免得误删并发新写入的时间戳
             LibraryLog.clearAccount(accountId)
-            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, "library_log$suffix") }
         }
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
         val friends = recordPreferences(app, "friend_timetables").edit()
         val doomedFriends = friendKeys(suffix).filter { "friend:$it" !in keep }
         for (key in doomedFriends) friends.remove(key)
-        check(friends.commit()) { "清理好友课表失败" }
-        runCatching {
-            doomedFriends.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "friend_timetables", it) }
+        // 提交与时间戳清理放进同一把锁，避免并发写入的新值被误删时间戳
+        com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+            check(friends.commit()) { "清理好友课表失败" }
+            runCatching {
+                doomedFriends.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "friend_timetables", it) }
+            }
         }
         // Removing login/cache data does not establish the outcome of a school request.
         for (name in accountFileNames(suffix)) {
@@ -500,9 +503,11 @@ class AccountManager(
                 // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
                 for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
                     val prefs = recordPreferences(app, key)
-                    if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                    else runCatching { prefs.edit().clear().commit() }
-                    runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                    com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                        if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                        else runCatching { prefs.edit().clear().commit() }
+                        runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                    }
                 }
             }
         }
@@ -510,9 +515,11 @@ class AccountManager(
         if (keep.isEmpty()) {
             val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
             val doomed = library.all.keys.filter { it.endsWith(suffix) }
-            if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
-                runCatching {
-                    doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
+            com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
+                    runCatching {
+                        doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
+                    }
                 }
             }
         }

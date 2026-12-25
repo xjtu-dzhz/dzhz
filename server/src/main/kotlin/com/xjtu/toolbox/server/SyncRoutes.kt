@@ -36,8 +36,21 @@ data class SyncConfigDto(
 @Serializable
 internal data class SyncConfigUpdateBody(
     val serverUrl: String? = null, val remoteDir: String? = null, val username: String? = null,
-    val password: String? = null, val keepPassword: Boolean = false, val options: SyncOptions? = null,
+    val password: String? = null, val keepPassword: Boolean = false, val options: ServeSyncOptionsBody? = null,
 )
+
+/** Serve 专用的选项请求体：省略 `syncSessions` 时按「不同步对话」处理（服务器自有对话需操作者显式开启）。 */
+@Serializable
+internal data class ServeSyncOptionsBody(
+    val enabled: Boolean = false,
+    val intervalMinutes: Int = 120,
+    val wifiOnly: Boolean = true,
+    val syncSessions: Boolean = false,
+    val syncMedia: Boolean = true,
+    val syncProfile: Boolean = true,
+) {
+    fun toOptions() = SyncOptions(enabled, intervalMinutes, wifiOnly, syncSessions, syncMedia, syncProfile)
+}
 
 @Serializable
 internal data class SyncMetaDto(
@@ -122,12 +135,13 @@ private suspend fun handleSaveConfig(call: ApplicationCall, host: ServeSyncHost)
         WebDavUrlPolicy.normalizeRemoteDir(raw.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR })
             .getOrElse { return call.respondBadRequestMessage(it.message ?: "远端目录不合法") }
     }
-    call.runWrite { ApiEnvelope.ok(host.saveConfig(cleanUrl, cleanDir, body.username?.trim(), body.password, body.keepPassword, body.options)) }
+    call.runWrite { ApiEnvelope.ok(host.saveConfig(cleanUrl, cleanDir, body.username?.trim(), body.password, body.keepPassword, body.options?.toOptions())) }
 }
 
 private suspend inline fun ApplicationCall.runWrite(block: () -> ApiEnvelope<SyncConfigDto>) {
     try { respond(block()) }
     catch (e: SyncReadOnlyException) { respondActionRejected(e.message ?: "当前实例为只读模式") }
+    catch (e: SyncPrerequisiteException) { respondActionRejected(e.message ?: "请先测试连接") }
     catch (e: IllegalArgumentException) { respondBadRequestMessage(e.message ?: "参数不合法") }
 }
 

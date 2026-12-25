@@ -48,4 +48,7 @@ interface RemoteBackupHost {
     suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult
     fun discardRemotePreview() {}
     fun onAutoSyncConfigChanged(options: SyncOptions) {}
+
+    /** 用户主动撤销上次自动同步 / 复制布局成功后调用：本地可同步数据已变，宿主可据此标脏自动同步。 */
+    fun onUserLocalDataChanged() {}
 }

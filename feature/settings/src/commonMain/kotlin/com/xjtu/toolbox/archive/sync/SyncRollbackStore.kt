@@ -75,6 +75,15 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         storage.saveAll(AppJson.encodeToString(entries.map { if (it.pending) it.copy(pending = false) else it }))
     }
 
+    fun hasPending(): Boolean = loadEntries().any { it.pending }
+
+    /** 丢弃尚未提交的待应用记录（远端发布未发生时回滚日志）。 */
+    fun discardPending() {
+        val entries = loadEntries()
+        if (entries.none { it.pending }) return
+        storage.saveAll(AppJson.encodeToString(entries.filterNot { it.pending }))
+    }
+
     fun canUndo(): Boolean = loadEntries().isNotEmpty()
 
     fun peekLatest(): RollbackEntry? = loadEntries().firstOrNull()

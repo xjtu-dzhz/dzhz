@@ -172,6 +172,7 @@ internal fun WebDavActions(
     canOperate: Boolean,
     canClear: Boolean,
     showDirectTransferActions: Boolean = true,
+    showUpload: Boolean = true,
     onSave: () -> Unit,
     onTest: () -> Unit,
     onUpload: () -> Unit,
@@ -197,13 +198,15 @@ internal fun WebDavActions(
         }
         if (showDirectTransferActions) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = "上传备份",
-                    onClick = onUpload,
-                    modifier = Modifier.weight(1f),
-                    enabled = canOperate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                if (showUpload) {
+                    TextButton(
+                        text = "上传备份",
+                        onClick = onUpload,
+                        modifier = Modifier.weight(1f),
+                        enabled = canOperate,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
                 TextButton(
                     text = "拉取恢复",
                     onClick = onPull,

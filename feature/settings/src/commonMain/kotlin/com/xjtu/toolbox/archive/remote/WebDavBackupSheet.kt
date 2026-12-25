@@ -310,6 +310,9 @@ fun WebDavBackupSheet(
                 canOperate = canOperate,
                 canClear = canClear,
                 showDirectTransferActions = proxy == null,
+                // 统一同步引擎只有双向对账、没有仅上传语义；手动「上传」会静默改本地，故在引擎端隐藏，
+                // 由「立即同步」（明确的对账动作）与「拉取恢复」（带导入预览）取代。
+                showUpload = host.syncEngine == null,
                 onSave = {
                     if (!isBusy) {
                         if (proxy != null) {

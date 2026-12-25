@@ -141,34 +141,60 @@ class KeyValueStoreJvmTest {
         val atKey = "k$WRITTEN_AT_SUFFIX"
         val iterations = 150
         val errors = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val observed = java.util.concurrent.atomic.AtomicInteger(0)
+        val writersDone = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        val t1 = Thread {
+        // 先落一次，保证读线程开跑时文件已存在，不会整轮都跳过检查
+        store.putWithWrittenAt("k", "a-9999", 9_999L)
+        assertTrue(file.exists(), "seed write should create the file")
+
+        val start = java.util.concurrent.CountDownLatch(1)
+        fun worker(body: () -> Unit) = Thread {
+            try {
+                start.await()
+                body()
+            } catch (t: Throwable) {
+                failures += t
+            }
+        }
+
+        val t1 = worker {
             repeat(iterations) { i ->
                 val ts = 10_000L + i
                 store.putWithWrittenAt("k", "a-$ts", ts)
             }
         }
-        val t2 = Thread {
+        val t2 = worker {
             repeat(iterations) { i ->
                 val ts = 20_000L + i
                 store.putWithWrittenAt("k", "b-$ts", ts)
             }
         }
-        val reader = Thread {
-            repeat(iterations * 2) {
-                if (!file.exists()) return@repeat
+        val reader = worker {
+            // 读到写线程全部结束为止，并至少再读一轮
+            do {
+                val finished = writersDone.get()
                 val props = java.util.Properties()
-                runCatching { file.inputStream().use { props.load(it) } }.onFailure { return@repeat }
-                val value = props.getProperty("k") ?: return@repeat
-                val ts = props.getProperty(atKey)
-                val expectedTs = value.substringAfter('-')
-                if (ts != expectedTs) {
-                    errors += "value=$value ts=$ts"
+                val loaded = runCatching { file.inputStream().use { props.load(it) } }.isSuccess
+                val value = if (loaded) props.getProperty("k") else null
+                if (value != null) {
+                    observed.incrementAndGet()
+                    val ts = props.getProperty(atKey)
+                    val expectedTs = value.substringAfter('-')
+                    if (ts != expectedTs) {
+                        errors += "value=$value ts=$ts"
+                    }
                 }
-            }
+            } while (!finished)
         }
         t1.start(); t2.start(); reader.start()
-        t1.join(); t2.join(); reader.join()
+        start.countDown()
+        t1.join(); t2.join()
+        writersDone.set(true)
+        reader.join()
+        assertTrue(failures.isEmpty(), "Worker failures: $failures")
+        assertTrue(observed.get() > 0, "Reader never observed a value/timestamp pair")
         assertTrue(errors.isEmpty(), "Observed mismatched value/timestamp pairs: $errors")
     }
 }

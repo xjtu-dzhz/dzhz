@@ -44,6 +44,7 @@ internal suspend fun performUndoSync(
         ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
     return result.fold(
         onSuccess = { msg ->
+            host.onUserLocalDataChanged()
             onChanged()
             BackupStatus(msg.ifBlank { "已撤销上次自动同步" }, BackupStatusTone.SUCCESS)
         },
@@ -66,6 +67,7 @@ internal suspend fun performCopyProfile(
         ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
     return result.fold(
         onSuccess = { msg ->
+            host.onUserLocalDataChanged()
             onChanged()
             BackupStatus(msg.ifBlank { "已复制${formFactorLabel(slot)}布局" }, BackupStatusTone.SUCCESS)
         },

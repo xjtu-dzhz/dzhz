@@ -275,6 +275,10 @@ object DesktopArchiveHost {
             override fun onAutoSyncConfigChanged(options: SyncOptions) {
                 DesktopAutoSyncService.refreshActive()
             }
+
+            override fun onUserLocalDataChanged() {
+                DesktopAutoSyncService.markDirtyActive()
+            }
         }
     }
 
@@ -463,7 +467,7 @@ object DesktopArchiveHost {
         DesktopArchiveImport.apply(planned)
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
-    fun maybeImportPendingArchive(): PendingArchive? {
+    fun maybeImportPendingArchive(accountId: String? = null): PendingArchive? {
         val path = pendingArchives().firstOrNull() ?: return null
         val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
@@ -476,7 +480,11 @@ object DesktopArchiveHost {
                 Log.w(TAG, "待导入档案 ${path.name} 不可用：${check.reason}（端内零变化）")
                 DesktopImportOutcome.Failed(check.reason)
             }
-            is ArchiveCheck.Ok -> DesktopArchiveImport.run(path, entries)
+            is ArchiveCheck.Ok -> DesktopArchiveImport.run(
+                path,
+                entries,
+                DesktopArchiveImportTarget(boundAccountId = accountId),
+            )
         }
         return PendingArchive(path, check, outcome)
     }

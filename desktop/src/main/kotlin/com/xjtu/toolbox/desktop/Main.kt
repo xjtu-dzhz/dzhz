@@ -269,31 +269,21 @@ internal data class ArchiveImportAttempt(
 )
 
 /**
- * 仅在已知账号非空时执行待导入存档合并；若进入时 `activeAccountId` 为 `null` 则临时绑定并在结束后还原，
- * 若已处于登录态则绝不在 `finally` 中清成 `null`。
+ * 仅在已知账号非空时执行待导入存档合并；导入目标绑定调用时捕获的账号，
+ * 不临时改写进程级 `AccountContext.activeAccountId`。
  */
 internal fun runPendingArchiveImportForAccount(
     accountId: String?,
-    importBlock: () -> com.xjtu.toolbox.desktop.archive.PendingArchive? = {
-        DesktopArchiveHost.maybeImportPendingArchive()
+    importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
+        DesktopArchiveHost.maybeImportPendingArchive(account)
     },
 ): ArchiveImportAttempt {
     if (accountId.isNullOrBlank()) return ArchiveImportAttempt(attempted = false)
-    val previous = com.xjtu.toolbox.account.AccountContext.activeAccountId
-    val temporarilyBound = previous == null
-    if (temporarilyBound) {
-        com.xjtu.toolbox.account.AccountContext.activeAccountId = accountId
-    }
-    return try {
-        val result = runCatching(importBlock)
-        ArchiveImportAttempt(
-            attempted = true,
-            imported = result.getOrNull()?.outcome is com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported,
-            error = result.exceptionOrNull(),
-        )
-    } finally {
-        if (temporarilyBound) {
-            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
-        }
-    }
+    // 导入目标绑定启动时捕获的账号，不去改进程级 AccountContext，期间登出 / 换号也不会串区。
+    val result = runCatching { importBlock(accountId) }
+    return ArchiveImportAttempt(
+        attempted = true,
+        imported = result.getOrNull()?.outcome is com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported,
+        error = result.exceptionOrNull(),
+    )
 }

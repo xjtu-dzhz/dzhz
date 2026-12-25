@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.archive.remote
 
-import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
@@ -70,24 +69,10 @@ internal suspend fun performUpload(
         onProgress("正在通过服务端执行同步…")
         return performSyncNow(host, SyncTrigger.MANUAL_UPLOAD, force = false, onChanged = onConfigChanged)
     }
-    val engine = host.syncEngine
-    if (engine != null) {
-        onProgress("正在同步并上传备份…")
-        val now = Clock.System.now().toEpochMilliseconds()
-        val prevPaused = host.store.loadAutoSyncState().pausedAuth
-        val outcome = engine.syncNow(SyncTrigger.MANUAL_UPLOAD)
-        if (isSameDestination(host.store.load(), configSnapshot)) {
-            host.store.recordAutoSyncOutcome(outcome, now)
-            if (outcome is SyncOutcome.Synced || outcome is SyncOutcome.UpToDate) {
-                host.store.recordUpload(0L, null, now)
-            }
-            val nextState = host.store.loadAutoSyncState()
-            if (prevPaused != nextState.pausedAuth) {
-                host.onAutoSyncConfigChanged(nextState.options)
-            }
-            onConfigChanged()
-        }
-        return statusForSyncOutcome(outcome, upload = true)
+    if (host.syncEngine != null) {
+        // 引擎端的 syncNow 为双向对账，可能直接改写本地且绕过导入预览/自动同步开关；
+        // 因此不再提供仅上传入口，请使用「立即同步」或「拉取恢复」。
+        return BackupStatus("请使用「立即同步」或「拉取恢复」（带预览）", BackupStatusTone.INFO)
     }
     val bytes = host.exportArchiveZip().getOrElse {
         return BackupStatus("导出存档未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)

@@ -135,6 +135,8 @@ class UnifiedSyncEngine(
                 return failWithBackoff(it.message ?: "校验本地同步快照失败", it)
             }
             if (fastUpToDate) {
+                // 基线已与远端/本地一致：若上次在写基线后、标记完成前中断，这里补齐日志完成态。
+                rollbackStore.commitPending()
                 return SyncOutcome.UpToDate(fetched.state!!.rev)
             }
             val localDigest = SyncBundleBuilder.bundleDigest(local)
@@ -188,7 +190,7 @@ class UnifiedSyncEngine(
                     rev = fetched.state!!.rev,
                     etag = fetched.etag,
                     sharedSha256 = fetched.state.sharedSha256,
-                    profileSha256 = fetched.state.profiles[formFactor.slotId]?.sha256.orEmpty(),
+                    profileSha256 = profileShaToPersist(options, baseline, fetched.state.profiles[formFactor.slotId]?.sha256.orEmpty()),
                     ts = ts,
                 )?.let { return it }
                 return buildSynced(nextRev, uploaded = false, ok, blobsUploaded = 0, migrated = false)
@@ -198,6 +200,18 @@ class UnifiedSyncEngine(
                 is DigestCheck.Changed -> return@repeat
                 is DigestCheck.Unchanged -> Unit
             }
+            // 先持久化待应用日志，再发布远端 manifest；发布失败/冲突则撤销本次新建的日志。
+            val hadPendingBefore = rollbackStore.hasPending()
+            var journaled = false
+            SyncLocalApply.recordJournal(rollbackStore, provider, ok, nextRev, ts)
+                .onSuccess { journaled = it }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    return failWithBackoff(err.message ?: "记录同步日志失败", err)
+                }
+            fun discardJournalIfUnpublished() {
+                if (journaled && !hadPendingBefore) rollbackStore.discardPending()
+            }
             when (
                 val pushed = SyncRemoteOps.pushState(
                     transport, config, fetched, ok, options, nextRev,
@@ -205,15 +219,19 @@ class UnifiedSyncEngine(
                 )
             ) {
                 is PushResult.Conflict -> {
+                    discardJournalIfUnpublished()
                     if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff("远端同步冲突重试已用尽")
                     return@repeat
                 }
-                is PushResult.Error -> return pushed.outcome
+                is PushResult.Error -> {
+                    discardJournalIfUnpublished()
+                    return pushed.outcome
+                }
                 is PushResult.Ok -> {
                     when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
                         is DigestCheck.Error -> return check.outcome
                         is DigestCheck.Changed -> {
-                            reconcileBaseline = buildReconcileBaseline(baseline, local, ok, nextRev, pushed)
+                            reconcileBaseline = buildReconcileBaseline(options, baseline, local, ok, nextRev, pushed)
                             return@repeat
                         }
                         is DigestCheck.Unchanged -> Unit
@@ -224,8 +242,9 @@ class UnifiedSyncEngine(
                         rev = nextRev,
                         etag = pushed.etag,
                         sharedSha256 = pushed.sharedSha256,
-                        profileSha256 = pushed.profileSha256,
+                        profileSha256 = profileShaToPersist(options, baseline, pushed.profileSha256),
                         ts = ts,
+                        journaled = journaled,
                     )?.let { return it }
                     SyncRemoteOps.pruneOldSnapshots(transport, config, pushed.toDelete)
                     return buildSynced(nextRev, uploaded = true, ok, pushed.blobsUploaded, fetched.migratedLegacy)
@@ -249,6 +268,10 @@ class UnifiedSyncEngine(
         return DigestCheck.Unchanged
     }
 
+    /** 布局同步关闭时保留上次已同步的 profile 哈希，重新开启后 isFastUpToDate 才会触发一次合并。 */
+    private fun profileShaToPersist(options: SyncOptions, previous: SyncBaseline?, current: String): String =
+        if (options.syncProfile) current else previous?.profileSha256.orEmpty()
+
     private fun applyAndPersist(
         destKey: String,
         ok: MergeOutcome.Ok,
@@ -257,8 +280,9 @@ class UnifiedSyncEngine(
         sharedSha256: String,
         profileSha256: String,
         ts: Long,
+        journaled: Boolean = false,
     ): SyncOutcome.Failed? {
-        SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts).onFailure { err ->
+        SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts, journaled).onFailure { err ->
             if (err is CancellationException) throw err
             return failWithBackoff(err.message ?: "本地应用同步变更失败", err)
         }
@@ -280,6 +304,7 @@ class UnifiedSyncEngine(
      * 避免将上传期间的本地删除误判为远端新增，也不会把未落盘的远端新增误判为本地删除。
      */
     private fun buildReconcileBaseline(
+        options: SyncOptions,
         oldBase: SyncBaseline?,
         preUploadLocal: SyncBundle,
         ok: MergeOutcome.Ok,
@@ -315,7 +340,7 @@ class UnifiedSyncEngine(
             rev = nextRev,
             remoteEtag = pushed.etag,
             sharedSha256 = pushed.sharedSha256,
-            profileSha256 = pushed.profileSha256,
+            profileSha256 = profileShaToPersist(options, oldBase, pushed.profileSha256),
             keys = keys,
             profileKeys = profileKeys,
             files = files,

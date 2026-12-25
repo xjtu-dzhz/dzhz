@@ -51,7 +51,11 @@ class DesktopArchiveImportTarget(
     private val dataRoot: File? = archiveDataRootOrNull(),
     /** 墙上时钟（重建旧档案里裸数组的 `at` 用）。 */
     private val now: () -> Long = { System.currentTimeMillis() },
+    /** 绑定的账号：非空时账号分区的行族读写都用它，不再每次读 [AccountContext.activeAccountId]（延后导入期间登出 / 换号不会串区）。 */
+    private val boundAccountId: String? = null,
 ) : ArchiveImportTarget {
+
+    private fun scopedAccountId(): String? = boundAccountId ?: AccountContext.activeAccountId
 
     override fun readStore(rawName: String): StoreSnapshot? {
         val snapshot = storeBackend.readStore(rawName) ?: return null
@@ -72,7 +76,7 @@ class DesktopArchiveImportTarget(
         // 文件层那条「本端有 ⇒ 保持不变」对 KV 载体一样成立。
         scoreReportValue(suffix, relPath)?.let { return it }
         // 行族：本端现有的行（共享层拿它逐行比对）
-        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath)?.let { return DesktopArchiveRows.rowsOf(it, storeOf) }
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath)?.let { return DesktopArchiveRows.rowsOf(it, storeOf, scopedAccountId()) }
         return files?.read(suffix, relPath)
     }
 
@@ -82,7 +86,7 @@ class DesktopArchiveImportTarget(
      */
     override fun fileRelPath(suffix: String, accountId: String?, relPath: String): String? {
         if (ArchiveScoreReport.isFamily(relPath)) {
-            val studentId = ArchiveScoreReport.studentIdOf(suffix, accountId ?: activeAccountId()) ?: return null
+            val studentId = ArchiveScoreReport.studentIdOf(suffix, accountId ?: boundAccountId?.takeIf { it.isNotBlank() } ?: activeAccountId()) ?: return null
             return ArchiveScoreReport.endRelPath(studentId)
         }
         // 桌面能落地的族只有三类（B-9）：`agent_sessions/`、课表缓存 `schedule/`、三族行数组。
@@ -106,7 +110,7 @@ class DesktopArchiveImportTarget(
     override fun putFile(suffix: String, relPath: String, content: String) {
         // 成绩缓存那一族并回它自己的店（不归键值店 / 也不落成文件）
         if (landScoreReport(suffix, relPath, content)) return
-        if (DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf)) return
+        if (DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf, accountId = scopedAccountId())) return
         // 课表缓存族（B-9）：`files/schedule/<key>.json` → `schedule_cache<suffix>` 店的 `<key>` 键，
         // 侧挂时间戳用导入时刻（这一族是缓存，年龄丢了只是「重拉一次」，不丢用户数据）。
         if (landScheduleCache(suffix, relPath, content)) return
@@ -120,12 +124,12 @@ class DesktopArchiveImportTarget(
     }
 
     override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean =
-        DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf)
+        DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf, accountId = scopedAccountId())
 
     override fun deleteRowFile(suffix: String, relPath: String): Boolean {
         if (suffix.isNotEmpty()) return false
         val family = ArchiveRowFamilies.of(relPath) ?: return false
-        storeOf(DesktopArchiveRows.storeName(family)).remove(family.key)
+        storeOf(DesktopArchiveRows.storeName(family, scopedAccountId())).remove(family.key)
         return true
     }
 

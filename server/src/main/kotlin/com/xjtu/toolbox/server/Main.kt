@@ -108,7 +108,7 @@ private fun startAutoSyncLoop(syncHost: ServeSyncHost): CoroutineScope {
             delay(AUTO_SYNC_TICK_MS)
             if (!StoreWriteGate.allowsWrites) continue
             val auto = runCatching { syncHost.getConfig().autoSync }.getOrNull() ?: continue
-            if (!auto.enabled || auto.pausedAuth || auto.intervalMinutes <= 0) continue
+            if (!auto.enabled || !auto.tested || auto.pausedAuth || auto.intervalMinutes <= 0) continue
             val dueAt = auto.lastAtMs + auto.intervalMinutes * 60_000L
             if (System.currentTimeMillis() >= dueAt) {
                 runCatching { syncHost.runSync(SyncTrigger.AUTO_BACKGROUND, force = false) }

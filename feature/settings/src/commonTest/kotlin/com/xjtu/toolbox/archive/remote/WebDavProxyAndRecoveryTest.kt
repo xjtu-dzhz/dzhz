@@ -86,7 +86,7 @@ class WebDavProxyAndRecoveryTest {
     }
 
     @Test
-    fun `performUpload records SyncOutcome and restarts schedule on auth recovery`() = runTest {
+    fun `performUpload on engine hosts only hints and never reconciles locally`() = runTest {
         val store = WebDavSyncStore(MemoryKvStore(), MemoryKvStore()).apply {
             saveConfig("https://dav.example.com/dav/", "dzhz-backup", "alice", "secret")
             saveAutoSyncOptions(SyncOptions(enabled = true, intervalMinutes = 120, wifiOnly = false))
@@ -111,10 +111,10 @@ class WebDavProxyAndRecoveryTest {
         )
 
         val status = performUpload(host, onConfigChanged = {}, onProgress = {})
-        assertEquals(BackupStatusTone.SUCCESS, status.tone)
-        assertFalse(store.loadAutoSyncState().pausedAuth)
-        assertEquals(1, scheduleCalls)
-        assertTrue(store.load().lastUploadAtMs > 0L)
+        assertEquals(BackupStatusTone.INFO, status.tone)
+        assertTrue(store.loadAutoSyncState().pausedAuth)
+        assertEquals(0, scheduleCalls)
+        assertEquals(0L, store.load().lastUploadAtMs)
     }
 
     @Test

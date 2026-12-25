@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.archive.ArchiveBinaryPaths
+import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
@@ -37,6 +39,10 @@ internal sealed interface PushResult {
 /** 远端读写、Blob 去重上传、乐观锁提交与旧快照裁剪。 */
 internal object SyncRemoteOps {
 
+    /**
+     * 注意（混合版本）：首次提交 manifest 后，旧版 ZIP（[SyncPaths.LEGACY_ARCHIVE_FILE]）仅作为只读迁移源保留，
+     * 只在 manifest 不存在时读取；之后旧客户端对 ZIP 的写入不会被引擎看到。升级后应停用旧版写入端。
+     */
     suspend fun fetchRemoteHead(
         transport: SyncTransport,
         config: WebDavConfig,
@@ -174,10 +180,29 @@ internal object SyncRemoteOps {
                 blobs[sha] = bytes
             }
         }
+        // 旧版迁移时未开启布局同步：状态里没有本槽位的 profile 引用，开启后从保留的旧版归档恢复布局。
+        val legacyProfileKeys = if (options.syncProfile && profile == null && formFactor.slotId !in state.profiles) {
+            val legacyRes = transport.getObject(config, SyncPaths.LEGACY_ARCHIVE_FILE)
+            val legacyErr = legacyRes.exceptionOrNull()
+            if (legacyErr is CancellationException) throw legacyErr
+            if (legacyErr != null && legacyErr !is WebDavNotFoundException) {
+                return SyncStepResult.Err(classifyFailure(legacyErr, onFail))
+            }
+            legacyRes.getOrNull()?.let { obj ->
+                runCatching {
+                    SyncLegacyMigration.bundleFromArchiveEntries(
+                        zipCodec.decode(obj.bytes), null, null, emptyMap(), false, false,
+                    ).profileKeys
+                }.getOrElse {
+                    if (it is CancellationException) throw it
+                    return SyncStepResult.Err(onFail("旧版备份布局恢复失败", it))
+                }
+            }
+        } else null
         return runCatching {
             SyncLegacyMigration.bundleFromArchiveEntries(
                 sharedEntries, profile, state, blobs, options.syncMedia, includeBinaryFiles,
-            )
+            ).let { b -> if (legacyProfileKeys.isNullOrEmpty()) b else b.copy(profileKeys = legacyProfileKeys) }
         }.fold(
             onSuccess = { SyncStepResult.Ok(it) },
             onFailure = {
@@ -217,6 +242,40 @@ internal object SyncRemoteOps {
                 return PushResult.Error(classifyFailure(it, onFail))
             }
             uploadedBlobs++
+        }
+        // 迁移旧版归档时，即便本机不能应用二进制文件，也要把它们转为 Blob 并保留引用，避免首个 state.json 丢失。
+        val mergedBlobs = LinkedHashMap(ok.mergedBlobs)
+        if (head.migratedLegacy && head.legacyBytes != null && options.syncMedia && !provider.supportsBinaryFiles) {
+            val legacyEntries = runCatching { zipCodec.decode(head.legacyBytes) }.getOrElse {
+                if (it is CancellationException) throw it
+                return PushResult.Error(onFail("旧版备份解包失败", it))
+            }
+            for ((entryPath, bytes) in legacyEntries) {
+                val (relPath, suffix) = ArchivePaths.parseFilePath(entryPath) ?: continue
+                if (!ArchiveBinaryPaths.isBinaryRelPath(relPath)) continue
+                val path = ArchivePaths.filePath(suffix, relPath)
+                val refKey = SyncValueCodec.blobRefKey(SyncValueCodec.KIND_BINARY_FILE, path)
+                if (mergedBlobs.containsKey(refKey)) continue
+                val sha = Sha256.hex(bytes)
+                mergedBlobs[refKey] = SyncBlobRef(
+                    kind = SyncValueCodec.KIND_BINARY_FILE,
+                    key = path,
+                    sha256 = sha,
+                    size = bytes.size.toLong(),
+                    mime = SyncValueCodec.mimeForPath(relPath),
+                )
+                if (ok.blobsToUpload.containsKey(sha)) continue
+                val blobPath = SyncPaths.blobPath(sha)
+                val exists = transport.headObject(config, blobPath)
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()?.exists == true
+                if (exists) continue
+                transport.putObject(config, blobPath, bytes, ContentType.Application.OctetStream).onFailure {
+                    if (it is CancellationException) throw it
+                    return PushResult.Error(classifyFailure(it, onFail))
+                }
+                uploadedBlobs++
+            }
         }
         val sharedBytes = zipCodec.encode(
             SyncLegacyMigration.encodeSharedSnapshotEntries(
@@ -271,7 +330,7 @@ internal object SyncRemoteOps {
         val nextState = SyncState(
             schemaVersion = 1, rev = nextRev, updatedAt = ts, updatedBy = deviceId,
             sharedPath = sharedPath, sharedSha256 = sharedSha, profiles = profiles,
-            blobs = ok.mergedBlobs, accountIds = ok.mergedAccountIds, previousSharedPaths = history.take(1),
+            blobs = mergedBlobs, accountIds = ok.mergedAccountIds, previousSharedPaths = history.take(1),
         )
         val putState = transport.putObject(
             config = config,
@@ -289,8 +348,14 @@ internal object SyncRemoteOps {
         return PushResult.Ok(putState.getOrNull()?.etag, sharedSha, profileSha, uploadedBlobs, history.drop(1))
     }
 
+    /** 仅允许删除引擎自己命名空间内的共享快照：`shared/snapshot-<rev>-<dev>[-<sha>].zip`，不含路径穿越。 */
+    internal fun isManagedSnapshotPath(path: String): Boolean =
+        SNAPSHOT_PATH_REGEX.matches(path)
+
+    private val SNAPSHOT_PATH_REGEX = Regex("^${SyncPaths.SHARED_DIR}/snapshot-\\d+-[A-Za-z0-9_]+(-[A-Fa-f0-9]+)?\\.zip$")
+
     suspend fun pruneOldSnapshots(transport: SyncTransport, config: WebDavConfig, paths: List<String>) {
-        paths.forEach { path ->
+        paths.filter(::isManagedSnapshotPath).forEach { path ->
             runCatching { transport.deleteObject(config, path) }
                 .onFailure { if (it is CancellationException) throw it }
         }
