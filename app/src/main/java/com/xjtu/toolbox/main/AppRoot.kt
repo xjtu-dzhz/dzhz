@@ -207,7 +207,7 @@ private fun AppSessionContent(
             }
         }
     }
-    if (notices != null) LaunchNoticesEffect(notices)
+    if (notices != null) LaunchNoticesEffect(notices, loginState.accountId)
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
