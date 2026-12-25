@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.util
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import kotlinx.datetime.LocalDate
 import java.nio.file.Files
@@ -12,7 +14,30 @@ class DailyCountersKeepTest {
     private val previous = keyValueStoreRootOverride
 
     @BeforeTest fun setUp() { keyValueStoreRootOverride = Files.createTempDirectory("daily-counters-").toFile() }
-    @AfterTest fun tearDown() { keyValueStoreRootOverride = previous }
+    @AfterTest fun tearDown() {
+        keyValueStoreRootOverride = previous
+        AccountContext.activeAccountId = null
+    }
+
+    @Test
+    fun `按账号分开记，以前混在一起的归第一个用到的账号，演示账号不领`() {
+        val name = "split_${System.nanoTime()}"
+        val day = LocalDate(2026, 12, 1)
+        fun total(account: String?): Long {
+            AccountContext.activeAccountId = account
+            return DailyCounters(name, perAccount = true).between(day, day).sumOf { it.third }
+        }
+        DailyCounters(name).add("2048", 5, day)
+        assertEquals(5L, total(DEMO_ACCOUNT_ID))
+        AccountContext.activeAccountId = "a"
+        DailyCounters(name, perAccount = true).add("2048", 2, day)
+        assertEquals(7L, total("a"))
+        assertEquals(0L, total("b"))
+        // 冷启动还没认出账号时记的，之后并进来
+        AccountContext.activeAccountId = null
+        DailyCounters(name, perAccount = true).add("2048", 1, day)
+        assertEquals(8L, total("a"))
+    }
 
     @Test
     fun `次年底重算年度手账时，前一年年初的记录还在`() {

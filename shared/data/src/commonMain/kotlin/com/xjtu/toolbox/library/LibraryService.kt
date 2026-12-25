@@ -8,6 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
@@ -180,6 +181,9 @@ class LibraryService private constructor(
     @kotlin.concurrent.Volatile
     private var warmedAreaNames: Set<String> = emptySet()
 
+    /** 每次预热、每次清掉学到的区域都加一：预热途中变了，说明又切了校区，学到的不能再用。 */
+    private val warmTicket = MutableStateFlow(0)
+
     /**
      * 把一个校区所有楼层的区域名一次学完。
      *
@@ -188,6 +192,7 @@ class LibraryService private constructor(
      */
     suspend fun warmCampusAreas(campus: LibraryCampus) {
         if (warmedCampus == campus) return
+        val ticket = warmTicket.updateAndGet { it + 1 }
         // 换校区预热：上一个校区的结论先作废，这次没学全就保持「不知道」
         warmedCampus = null
         warmedAreaNames = emptySet()
@@ -205,7 +210,7 @@ class LibraryService private constructor(
                 Log.w(TAG, "warmCampusAreas(${campus.displayName}): floor $floor failed", e)
             }
         }
-        if (!complete) return
+        if (!complete || warmTicket.value != ticket) return
         warmedAreaNames = names
         warmedCampus = campus
         Log.d(TAG, "warmCampusAreas(${campus.displayName}): ${names.size} areas")
@@ -339,6 +344,7 @@ class LibraryService private constructor(
     }
 
     private fun forgetCampusAreas() {
+        warmTicket.update { it + 1 }
         areaState.value = emptyMap()
         cachedAreaStats = emptyMap()
         warmedCampus = null
