@@ -429,7 +429,7 @@ private class GenericXjtuCrawler(
         } else {
             Log.d(TAG, "GenericCrawler[${source.displayName}] page $page: ${items.size} items from $url")
             items.mapNotNull { parseListItem(it, url) }
-        }.distinctBy { Triple(it.title, it.link, it.source) }
+        }.distinctBy { Triple(it.title, it.link, it.source) }.settleUndated()
 
         lastPage = page
         nextAbsUrl = findNextAbsUrl(doc, url)
@@ -547,7 +547,7 @@ private class GenericXjtuCrawler(
 
         // 完整日期
         FULL_DATE_RE.find(text)?.let {
-            val d = parseDateSafe(it.value); if (d != LocalDate.now(CampusZoneId)) return d
+            parseDateSafe(it.value)?.let { date -> return date }
         }
 
         // YYYY-MM + DD（SOM/MEC/XSC 模式）
@@ -616,17 +616,18 @@ private class GenericXjtuCrawler(
         }.collapseWhitespace()
     }
 
-    private fun extractDateFromLi(el: org.jsoup.nodes.Element): LocalDate {
+    /** 这一条写着的日期；没写、认不出时为 null。 */
+    private fun extractDateFromLi(el: org.jsoup.nodes.Element): LocalDate? {
         // ── 1. 特定 CSS 选择器（含完整日期的元素） ──
         for (sel in listOf("span.time", "span.date", "em")) {
             val t = el.selectFirst(sel)?.text() ?: continue
-            if (FULL_DATE_RE.containsMatchIn(t)) return parseDateSafe(t)
+            if (FULL_DATE_RE.containsMatchIn(t)) parseDateSafe(t)?.let { return it }
         }
 
         // ── 2. 任意 span：先找完整日期，再尝试拆分拼接 ──
         for (span in el.select("span")) {
             val t = textWithSpaces(span)
-            if (FULL_DATE_RE.containsMatchIn(t)) return parseDateSafe(t)
+            if (FULL_DATE_RE.containsMatchIn(t)) parseDateSafe(t)?.let { return it }
             // 仅含 ≥3 个数字片段时尝试拆分（CLET/XSC 模板）
             if (DIGITS_RE.findAll(t).count() >= 3) {
                 parseSplitDate(t)?.let { return it }
@@ -639,8 +640,7 @@ private class GenericXjtuCrawler(
         }
 
         // ── 4. 兜底：li 全文正则 ──
-        FULL_DATE_RE.find(el.text())?.let { return parseDateSafe(it.value) }
-        return LocalDate.now(CampusZoneId)
+        return FULL_DATE_RE.find(el.text())?.let { parseDateSafe(it.value) }
     }
 
     private fun parseListItem(el: org.jsoup.nodes.Element, baseUrl: String): Notification? {
@@ -661,7 +661,7 @@ private class GenericXjtuCrawler(
         val tagText = aTag.selectFirst("i")?.text()?.trim('[', ']', '【', '】') ?: ""
         val tags = if (tagText.isNotEmpty()) listOf(tagText) else emptyList()
 
-        return Notification(title = title, link = link, source = source, date = date.toKx(), tags = tags)
+        return Notification(title = title, link = link, source = source, date = (date ?: LocalDate.now(CampusZoneId)).toKx(), tags = tags, dated = date != null)
     }
 }
 
@@ -688,7 +688,7 @@ private class OaNoticeCrawler(
             Log.w(TAG, "OaCrawler fetch error at $url: ${e.message}")
             return NotificationPage(emptyList(), false, failed = true)
         }
-        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }
+        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }.settleUndated()
         val hasMore = PAGE_META_RE.find(doc.body().text())?.let { match ->
             val current = match.groupValues[1].toIntOrNull() ?: pageNo
             val total = match.groupValues[2].toIntOrNull() ?: current
@@ -720,7 +720,7 @@ private class OaNoticeCrawler(
             resp.body.string()
         }
         val doc = Jsoup.parse(html, INDEX_URL)
-        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }
+        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }.settleUndated()
         val hasMore = PAGE_META_RE.find(doc.body().text())?.let { match ->
             val current = match.groupValues[1].toIntOrNull() ?: pageNo
             val total = match.groupValues[2].toIntOrNull() ?: current
@@ -742,9 +742,9 @@ private class OaNoticeCrawler(
             .trim()
         val match = META_RE.find(meta)
         val dept = match?.groupValues?.get(1)?.trim().orEmpty()
-        val date = match?.groupValues?.get(2)?.let { parseDateSafe(it) } ?: LocalDate.now(CampusZoneId)
+        val date = match?.groupValues?.get(2)?.let { parseDateSafe(it) }
         val tags = if (dept.isNotEmpty()) listOf(dept) else emptyList()
-        return Notification(title = title, link = link, source = source, date = date.toKx(), tags = tags)
+        return Notification(title = title, link = link, source = source, date = (date ?: LocalDate.now(CampusZoneId)).toKx(), tags = tags, dated = date != null)
     }
 
     companion object {
@@ -862,7 +862,7 @@ private fun resolveUrl(baseUrl: String, relative: String): String {
 
 private val DATE_YMD_RE = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
 
-private fun parseDateSafe(dateStr: String): LocalDate {
+private fun parseDateSafe(dateStr: String): LocalDate? {
     return try {
         val cleaned = dateStr.trim().replace('/', '-').replace('.', '-')
         val match = DATE_YMD_RE.find(cleaned)
@@ -870,10 +870,10 @@ private fun parseDateSafe(dateStr: String): LocalDate {
             val (y, m, d) = match.destructured
             LocalDate.of(y.toInt(), m.toInt(), d.toInt())
         } else {
-            LocalDate.now(CampusZoneId)
+            null
         }
     } catch (_: Exception) {
-        LocalDate.now(CampusZoneId)
+        null
     }
 }
 

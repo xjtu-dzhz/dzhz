@@ -35,7 +35,7 @@ data class NoticeCard(
     companion object {
         const val MAX_ROWS = 10
         fun entries(items: List<Notification>, multi: Boolean) = items.take(MAX_ROWS).map {
-            Entry(NoticeWatchRefresh.formatTitle(it, multi), it.date.toEpochDays(),
+            Entry(NoticeWatchRefresh.formatTitle(it, multi), it.date.toEpochDays().takeIf { _ -> it.dated },
                 it.link.takeIf { url -> url.startsWith("https://") || url.startsWith("http://") })
         }
     }
