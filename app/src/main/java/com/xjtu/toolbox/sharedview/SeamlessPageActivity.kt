@@ -42,25 +42,20 @@ import com.xjtu.toolbox.main.MainHandoff
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.RegisterAppWindow
 import com.xjtu.toolbox.main.WindowOverlays
-import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.main.AndroidRouterHost
+import com.xjtu.toolbox.main.androidNavigator
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
 import com.xjtu.toolbox.nav.appPageEntries
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.nav.expandFromOrigin
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
-import top.yukonga.miuix.kmp.nav.transition.NavTransition
-import kotlin.reflect.KClass
 
 /**
  * 「一镜到底」的通用页面宿主：ROM 声明支持金标联盟 SharedViewKit 时，卡片点开后由
@@ -163,13 +158,13 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         ApplySystemWallpaperAfterTransition(window, wallpaper?.system == true)
     }
     val hostView = LocalView.current
-    val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
+    val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
     // 底栏和主界面读同一份设置：router 据此认出「这一页在主界面是底栏格」，交回主界面去切
     val tabs = remember { MainTabState(BottomTab.HOME.name) }
     val barIds by AppearanceSettings.get(context).bottomTabs.collectAsStateWithLifecycle()
     remember(tabs, barIds) { tabs.bar = BarTab.barOf(barIds) }
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, appContext)
+        AppRouter(navigator, tabs, AndroidRouterHost(loginState, credentialStore, appContext))
     }
     SideEffect {
         router.offMain = { request ->
@@ -199,19 +194,12 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
-    val transitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
+    val expand = com.xjtu.toolbox.nav.rememberExpandTransitions(screenCornerPx)
 
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         // 页面注册处和登录门禁读这一层的「返回」：只剩一页时是关掉这个窗口
         com.xjtu.toolbox.nav.LocalAppNavBack provides back,
-        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
-            // 小岱卡未配置提示的跳转（#728）：挂上「进设置页」的请求，再打开小岱（下面就地弹大半屏）
-            if (router.canOpen(AppRoute.Agent)) {
-                com.xjtu.toolbox.nav.AgentSettingsRequest.request()
-                router.open(AppRoute.Agent)
-            }
-        },
         LocalAuthExpiry provides AuthExpiryHandler { route, onBack ->
             when {
                 // 过期的不是眼前这一页（刚退出去的页面在途请求才回来）：只让站点重登，不退别的页、不关窗
@@ -222,16 +210,14 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 else -> loginState.handleAuthExpired(route, onBack, AppWindow.MAIN)
             }
         },
-        LocalIsWideLayout provides calculateIsWideLayout(),
-        LocalGlassStyle provides (navStyle == CredentialStore.NAV_STYLE_FLOATING),
-        com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
+    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING, reducedEffects = reducedEffects) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
         MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
         LeaderboardHost()
 
         val deps = remember(router, loginState, credentialStore) {
-            AppPageDeps(router, loginState, credentialStore, viewModel.accountManager) { openWithWebVpn(it) }
+            AppPageDeps(appContext, router, loginState, credentialStore, viewModel.accountManager) { openWithWebVpn(it) }
         }
         // 子页上的悬浮小岱球和大半屏，与主界面同一套：页面登记的面板（通知盘点、排今天…）在这里也点得开
         val pidaiStage = com.xjtu.toolbox.main.rememberPidaiStage(top = { topRoute }, tabTitle = { null })
@@ -247,9 +233,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
                 Modifier.fillMaxSize().feedPidaiTouch(),
             ) {
                 NavDisplay(backStack = backStack, onBack = back) {
-                    appPageEntries(deps, back) { type ->
-                        transitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) }
-                    }
+                    appPageEntries(deps, back, expand)
                 }
                 ExpandOriginPopOverlay(screenCornerPx)
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
@@ -272,6 +256,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         PasswordInvalidatedHost(window, loginState, router)
         // 网络切换后的重判与重登：每个窗口都挂，只有前台那个动手（进程回收后只恢复了这个窗口时也有人管）
         com.xjtu.toolbox.main.NetworkChangeWatcher(loginState, window.id)
+    }
     }
 }
 
@@ -316,6 +301,6 @@ private fun PasswordInvalidatedHost(window: AppWindow, loginState: com.xjtu.tool
     com.xjtu.toolbox.main.WatchPasswordInvalidated(loginState)
     if (!loginState.passwordInvalidatedDialogVisible || !com.xjtu.toolbox.main.AppWindows.isActive(window.id)) return
     top.yukonga.miuix.kmp.basic.Scaffold(containerColor = Color.Transparent) {
-        com.xjtu.toolbox.main.PasswordInvalidatedDialog(loginState, window.id) { router.open(AppRoute.Settings) }
+        com.xjtu.toolbox.main.WindowPasswordInvalidatedDialog(loginState, window.id) { router.open(AppRoute.Settings) }
     }
 }

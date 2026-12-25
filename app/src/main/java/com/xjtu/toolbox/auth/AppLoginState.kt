@@ -14,11 +14,6 @@ import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
 
-/** 一次站点登录的结果：[error] 为 null 即成功；[retryAfterSeconds] > 0 时这段时间内再登也是立刻失败（网关冷却）。 */
-class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
-    val ok: Boolean get() = error == null
-}
-
 /** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
 private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
@@ -27,7 +22,7 @@ private const val REBIND_RETRY_MS = 500L
 
 // ── 登录状态 ──────────────────────────────
 
-class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
+class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.toolbox.main.SiteLoginHost {
     override var activeUsername by mutableStateOf("")
     // 会话真相唯一来源：sessionManager.getSite(siteKey)；cookie 只存在 SessionManager 的两个 backend 里。
 
@@ -45,6 +40,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     /** 新会话架构入口；由 [AppLoginStateViewModel] 创建时注入。 */
     var sessionManager: com.xjtu.toolbox.auth.SessionManager? = null
 
+    override val sessionKey: Any? get() = sessionManager
+    override val awaitingMfaInput: kotlinx.coroutines.flow.StateFlow<Boolean>? get() = sessionManager?.awaitingMfaInput
+    override fun hasLogin(type: LoginType): Boolean = sessionManager?.getSiteOrNull(type.siteKey())?.hasLogin == true
+
     /** 设置项（连接模式、账号类型旧值）的来源，由 [AppLoginStateViewModel] 注入。 */
     var credentialStoreRef: CredentialStore? = null
 
@@ -55,25 +54,25 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     )
 
     /** 正在跑的站点登录，按「账号 + 站点」一份。切账号可能在后台线程清它，读写都锁住。 */
-    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<LoginOutcome>>()
+    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<SiteLoginGateResult>>()
 
     /**
      * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
      * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
      */
-    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
+    override fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<SiteLoginGateResult> {
         // 账号与切号代数在锁里读：切号清任务表也在这把锁里，登记和清理不会交错
         return synchronized(siteLogins) {
             val account = accountId
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val key = account to type
-            val mfaWaiting = sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+            val mfaWaiting = awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
                 // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
                 withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
                     com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
                 }
-                    ?: LoginOutcome("${type.label}连接超时")
+                    ?: SiteLoginGateResult("${type.label}连接超时")
             }.also { siteLogins[key] = it }
         }
     }
@@ -83,32 +82,32 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
      * 这时按换绑后的那一边再登。登录途中切了账号则整次作废：会话守卫按发起时的切号代数 [epoch]
      * 拦住后续每一步，旧凭据不会落到新账号的后端上。重试与首次共用 [siteLogin] 的一个截止时间。
      */
-    private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): LoginOutcome {
-        val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
+    private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): SiteLoginGateResult {
+        val manager = sessionManager ?: return SiteLoginGateResult("账号信息还没恢复，请稍后重试")
         var expiredRetried = false
         while (true) {
-            if (accountId != account) return LoginOutcome("账号已切换")
+            if (accountId != account) return SiteLoginGateResult("账号已切换")
             try {
                 // 用户点开了这一页，算前台等待：豁免站点失败冷却
                 val site = withSessionGuard({ com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch && accountId == account }) {
                     manager.ensureSite(type, userInitiated = true)
                 }
-                if (accountId != account) return LoginOutcome("账号已切换")
-                if (site.hasLogin) return LoginOutcome(null)
+                if (accountId != account) return SiteLoginGateResult("账号已切换")
+                if (site.hasLogin) return SiteLoginGateResult(null)
                 kotlinx.coroutines.delay(REBIND_RETRY_MS)
             } catch (e: StaleSessionOperation) {
-                return LoginOutcome("账号已切换")
+                return SiteLoginGateResult("账号已切换")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: AuthExpiredException) {
-                if (expiredRetried) return LoginOutcome("${type.label}暂未就绪")
+                if (expiredRetried) return SiteLoginGateResult("${type.label}暂未就绪")
                 expiredRetried = true
                 // 登录态失效：清站点会话再完整登一次
                 android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
                 manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
             } catch (e: Exception) {
                 android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
-                return LoginOutcome(
+                return SiteLoginGateResult(
                     com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
                     (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
                 )
@@ -351,7 +350,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     override var savedPassword: String = ""
     override var accountType by mutableStateOf(com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE)
 
-    val hasCredentials: Boolean get() = savedUsername.isNotEmpty() && savedPassword.isNotEmpty()
+    override val hasCredentials: Boolean get() = savedUsername.isNotEmpty() && savedPassword.isNotEmpty()
     val isLoggedIn: Boolean get() = activeUsername.isNotEmpty()
 
     private fun selectedCasAccountType(): XJTULogin.AccountType {

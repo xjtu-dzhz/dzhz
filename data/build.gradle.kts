@@ -31,6 +31,8 @@ kotlin {
             api(project(":shared:data"))
             // api：`SessionExpiredFailure` 在 :shared:model，消费方要看得见这个父类型。
             api(project(":core"))
+            // 学期手账的统计、网页和页面；联网取数那半（SiteTermReportEnv）留在这里。
+            api(project(":feature:termreport"))
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.coroutines.core)
             // BrotliInterceptor（校园网某些接口只发 br）。

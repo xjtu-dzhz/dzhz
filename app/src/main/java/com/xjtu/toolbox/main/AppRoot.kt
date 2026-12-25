@@ -10,43 +10,25 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import com.xjtu.toolbox.agent.PidaiStage
-import com.xjtu.toolbox.agent.feedPidaiTouch
-import androidx.compose.ui.text.font.FontWeight
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,21 +49,15 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.nav.AppNavHost
 import com.xjtu.toolbox.nav.AppPageDeps
-import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
-import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.ThemedLoader
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import com.xjtu.toolbox.widget.TodoWidgetUpdater
-import com.xjtu.toolbox.nav.AwaitSite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,13 +65,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.showReplacing
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.coroutines.resume
 
 /**
@@ -170,26 +143,23 @@ private fun AppSessionContent(
     val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
     else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
     val hostView = LocalView.current
-    val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
-    val tabs = rememberSessionTabs(credentialStore, demo != null)
+    val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
+    val tabs = rememberMainTabs({ credentialStore.defaultTab }, { credentialStore.bottomTabs }, demo != null)
 
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, demo = demo != null)
+        AppRouter(navigator, tabs, AndroidRouterHost(loginState, credentialStore, context.applicationContext), demo = demo != null)
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
     val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
-    val topRoute by remember(backStack) {
-        androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
-    }
+    val topRoute by rememberTopSubRoute(backStack)
     // 小岱大半屏（半屏面板）画在所有页面之上：默认打开的校园链接要像剪贴板消息条那样先把它收起来（#1141），
     // 所以这里先建好 stage，再交给启动路由的 effect 用。
     val pidaiStage = rememberPidaiStage(
         top = { topRoute },
-        // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
-        tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
+        tabTitle = tabs::pidaiTabTitle,
     )
     SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
     LaunchRouteEffect(
@@ -234,7 +204,6 @@ private fun AppSessionContent(
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
-    // 宽屏判断在根部算一次往下传，保证同一帧各处结论一致
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     // 全应用的「从这一块打开某页」：ROM 支持就走一镜到底，否则照常压路由（见 seamlessOpener）
@@ -244,27 +213,18 @@ private fun AppSessionContent(
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
         com.xjtu.toolbox.nav.LocalSeamlessOpener provides seamlessOpen,
-        com.xjtu.toolbox.nav.LocalOpenAgentSettings provides {
-            // 小岱卡未配置提示的跳转（#728）：先挂上「进设置页」的请求，再走小岱；子页上会弹大半屏
-            if (router.canOpen(AppRoute.Agent)) {
-                com.xjtu.toolbox.nav.AgentSettingsRequest.request()
-                router.open(AppRoute.Agent)
-            }
-        },
         com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
         },
-        LocalIsWideLayout provides calculateIsWideLayout(),
-        LocalGlassStyle provides (navStyle == CredentialStore.NAV_STYLE_FLOATING),
-        com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
+    ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING, reducedEffects = reducedEffects) {
         // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
         if (demo == null) LeaderboardHost()
 
         // 子页的依赖只建一次：底栏格按它缓存页面条目
         val currentOpenWithWebVpn by rememberUpdatedState(openWithWebVpn)
         val pageDeps = remember(router, loginState, credentialStore) {
-            AppPageDeps(router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
+            AppPageDeps(context.applicationContext, router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
         }
         LaunchedEffect(DemoOptions.openDeveloperPage) {
             if (demo != null && DemoOptions.openDeveloperPage) router.open(AppRoute.Settings)
@@ -290,88 +250,47 @@ private fun AppSessionContent(
         }
         val qrLoginOverlay = remember { mutableStateOf(false) }
         MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
-        // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
-        androidx.compose.runtime.SideEffect {
-            router.pidaiOverlay = {
-                val elsewhere = topRoute != null || tabs.selectedId != BottomTab.HOME.name
-                if (elsewhere) pidaiStage.hover = true
-                elsewhere
-            }
-        }
-        ProvidePidaiStage(pidaiStage) {
-        // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
-        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算
-        Box(
-            Modifier.fillMaxSize().feedPidaiTouch(),
-        ) {
-        AppNavHost(backStack = backStack, deps = pageDeps) {
-            MainScreen(
-                router = router,
-                tabs = tabs,
-                onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
-                pageDeps = pageDeps,
-                loginState = loginState,
-                credentialStore = credentialStore,
-                accountManager = viewModel.accountManager,
-                isRestoring = restore.isRestoring,
-                restoreStep = restore.step,
-                onWarmupRequest = { restore.warmup(force = true) },
-                heroBulletins = notices?.heroBulletins.orEmpty(),
-                onHeroBulletinTap = { notices?.onHeroTap(it) },
-                onHeroBulletinDismiss = { notices?.dismissHero(it) },
-            )
-        }
-        // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
-        com.xjtu.toolbox.plugin.PluginPageOverlayHost(AppWindow.MAIN)
-        }
-
-        // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, router::open, demo = demo != null)
-        // 不在主界面（或主界面有半屏抽屉盖着底栏）时，剪贴板校园链接的底部消息条：
-        // 点一下先收起半屏小岱、再用内置浏览器打开（与主界面小岱气泡同一去处）。
-        // 半屏小岱开着时消息条就在它面板上面，不先收掉的话浏览器页会被半屏小岱压在后面。
-        if (demo == null) {
-            ClipboardLinkBarHost(onOpen = { link ->
-                openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
-            })
-        }
-        // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
-        BriefMessageHost(dockVisible = topRoute == null)
-        }
+        MobileWindowLayers(
+            router = router,
+            tabs = tabs,
+            stage = pidaiStage,
+            topRoute = { topRoute },
+            pages = {
+                AppNavHost(backStack = backStack, deps = pageDeps) {
+                    MainScreen(
+                        router = router,
+                        tabs = tabs,
+                        onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
+                        pageDeps = pageDeps,
+                        loginState = loginState,
+                        credentialStore = credentialStore,
+                        accountManager = viewModel.accountManager,
+                        isRestoring = restore.isRestoring,
+                        restoreStep = restore.step,
+                        onWarmupRequest = { restore.warmup(force = true) },
+                        heroBulletins = notices?.bulletins?.hero.orEmpty(),
+                        onHeroBulletinTap = { notices?.bulletins?.onHeroTap(it) },
+                        onHeroBulletinDismiss = { notices?.bulletins?.dismissHero(it) },
+                    )
+                }
+                // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
+                com.xjtu.toolbox.plugin.PluginPageOverlayHost(AppWindow.MAIN)
+            },
+            pidai = { PidaiStageHost(pidaiStage, topRoute, loginState, router::open, demo = demo != null) },
+            // 不在主界面（或主界面有半屏抽屉盖着底栏）时，剪贴板校园链接的底部消息条：
+            // 点一下先收起半屏小岱、再用内置浏览器打开（与主界面小岱气泡同一去处）。
+            // 半屏小岱开着时消息条就在它面板上面，不先收掉的话浏览器页会被半屏小岱压在后面。
+            abovePidai = {
+                if (demo == null) {
+                    ClipboardLinkBarHost(onOpen = { link ->
+                        openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
+                    })
+                }
+            },
+        )
         WindowOverlays(mainWindow, loginState)
     }
-}
-
-/**
- * 一镜到底的独立页要去底栏页 / 切 tab / 回主界面时（[MainHandoff]）：独立页已经关掉，这里接着做。
- * 登录恢复落定前不动，和启动意图（[LaunchRouteEffect]）一个规矩。
- */
-@Composable
-private fun MainHandoffEffect(gateReady: Boolean, router: AppRouter) {
-    LaunchedEffect(MainHandoff.pending, gateReady) {
-        val request = MainHandoff.pending ?: return@LaunchedEffect
-        if (!gateReady) return@LaunchedEffect
-        MainHandoff.pending = null
-        when (request) {
-            is MainHandoff.Request.Route -> router.open(request.route)
-            is MainHandoff.Request.Tab -> router.selectTab(request.tab)
-        }
     }
-}
-
-@Composable
-private fun rememberSessionTabs(credentialStore: CredentialStore, demo: Boolean): MainTabState {
-    val tabs = if (!demo) rememberSaveable(saver = MainTabState.Saver) {
-        MainTabState(credentialStore.defaultTab)
-    } else remember {
-        MainTabState(credentialStore.defaultTab).apply {
-            val tab = BarTab.barOf(credentialStore.bottomTabs).firstOrNull { it.id == selectedId }
-            if (!isDemoTabAvailable(tab)) jumpHome()
-        }
-    }
-    // 启动意图在 MainScreen 收集设置之前就要按底栏分流，这里先填一次
-    remember(tabs) { tabs.bar = BarTab.barOf(credentialStore.bottomTabs) }
-    return tabs
 }
 
 @Composable
@@ -456,30 +375,6 @@ private fun SessionLaunchEffects(
                 .onFailure { Log.w("Campus", "login campus detect failed", it) }
         }
     }
-}
-
-internal fun acceptsLmsReminder(recipient: String, sessionAccount: String?, activeAccount: String?) =
-    recipient.isNotBlank() && recipient == sessionAccount && recipient == activeAccount
-
-/** 旧通知和跨账号点击保留学堂首页入口，绝不沿用原来的公告、活动及已读动作。 */
-internal fun openLaunchRoute(
-    route: AppRoute,
-    recipient: String?,
-    sessionAccount: String?,
-    activeAccount: () -> String?,
-    tryOpen: (AppRoute) -> Boolean,
-    acknowledge: () -> Unit,
-): Boolean {
-    if (route == AppRoute.Main) return false
-    if (recipient == null || route !is AppRoute.Lms) {
-        return tryOpen(route)
-    }
-    if (!acceptsLmsReminder(recipient, sessionAccount, activeAccount())) {
-        return tryOpen(AppRoute.Lms())
-    }
-    val opened = tryOpen(route)
-    if (opened && acceptsLmsReminder(recipient, sessionAccount, activeAccount())) acknowledge()
-    return opened
 }
 
 /**
@@ -866,33 +761,4 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
             .onFailure { Log.w("Network", "registerDefaultNetworkCallback failed: ${it.message}") }
         onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
     }
-}
-
-/** 主界面底栏离屏幕底边的高度：[MainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */
-internal object BriefMessageDock {
-    var clearance by androidx.compose.runtime.mutableStateOf(0.dp)
-}
-
-/**
- * [com.xjtu.toolbox.platform.showBriefMessage] 在安卓上的落点：一颗居中的小胶囊（[com.xjtu.toolbox.ui.components.AppToastHost]）。
- * 主界面和一镜到底的独立页各挂一个，哪个窗口在前台且有焦点就由哪个接；失焦、App 在后台时 sink 撤掉，
- * 这期间新发的提示走系统 Toast。已经在显示的这条不改交系统 Toast：回桌面的手势一开始就失焦、过一会儿才暂停，
- * 分不清是被盖住还是离开了，交过去就会在桌面上再弹一遍；App 里的对话框、底部弹窗都画在同一个窗口里，也盖不住它。
- * [dockVisible]：主界面露着底栏时贴在底栏上方，否则离导航条 96dp。
- */
-@Composable
-internal fun BriefMessageHost(dockVisible: Boolean) {
-    val state = remember { com.xjtu.toolbox.ui.components.AppToastState() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val started by lifecycle.currentStateFlow.collectAsState()
-    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    val live = focused && started.isAtLeast(Lifecycle.State.STARTED)
-    androidx.compose.runtime.DisposableEffect(live, state) {
-        val sink: (String) -> Unit = { message -> scope.launch { state.show(message) } }
-        if (live) com.xjtu.toolbox.platform.BriefMessages.sink = sink
-        onDispose { if (com.xjtu.toolbox.platform.BriefMessages.sink === sink) com.xjtu.toolbox.platform.BriefMessages.sink = null }
-    }
-    val dock = BriefMessageDock.clearance.takeIf { dockVisible && it > 0.dp }
-    com.xjtu.toolbox.ui.components.AppToastHost(state, Modifier.imePadding(), bottomPadding = dock)
 }
