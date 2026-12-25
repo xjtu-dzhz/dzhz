@@ -23,7 +23,7 @@ import java.io.File
 import kotlin.time.Instant
 
 /** 学期总结在 Android 上的落点：DataCache、Room、后台会话与首页那份体测摘要。 */
-class AndroidTermReportEnv(context: Context) : TermReportEnv {
+class AndroidTermReportEnv(context: Context) : SiteTermReportEnv() {
 
     private val context = context.applicationContext
 

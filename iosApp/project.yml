@@ -23,6 +23,10 @@ targets:
       - path: ../shared/model/src/commonMain/resources/content
         type: folder
         buildPhase: resources
+      # 学期手账的样式和脚本，进 .app 的 termreport/
+      - path: ../feature/termreport/src/commonMain/resources/termreport
+        type: folder
+        buildPhase: resources
     settings:
       base:
         # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢

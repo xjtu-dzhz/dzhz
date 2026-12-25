@@ -1107,7 +1107,7 @@ private class PageEnv(
             XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.TermReport> {
-            TermReportScreen(onBack = back, onNavigate = router::openAsPage)
+            TermReportScreen(com.xjtu.toolbox.termreport.rememberAndroidReportHost(), onBack = back, onNavigate = router::openAsPage)
         }
         page<AppRoute.Match> {
             AppMatchScreen(onBack = back)
