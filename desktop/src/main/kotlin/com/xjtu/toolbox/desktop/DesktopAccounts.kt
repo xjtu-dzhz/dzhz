@@ -3,6 +3,8 @@ package com.xjtu.toolbox.desktop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountCleanup
+import com.xjtu.toolbox.account.AccountCleanupIncomplete
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
@@ -158,8 +160,13 @@ internal class DesktopAccounts(
         }
         SessionBackend.wipe(AccountContext.suffixFor(accountId))
         if (deleteCache) {
-            wipeDesktopCaches(accountId)
-            runCatching { KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)).deleteByAccount(accountId) }
+            try {
+                wipeDesktopCaches(accountId)
+            } catch (e: AccountCleanupIncomplete) {
+                // 账号还留着：上面放掉的会话接回来
+                if (AccountContext.activeAccountId == accountId) store.get(accountId)?.let(auth::adoptAccount)
+                throw e
+            }
         }
 
         store.remove(accountId)
@@ -190,8 +197,9 @@ internal class DesktopAccounts(
     }
 
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
-    private fun wipeDesktopCaches(accountId: String) {
-        runCatching {
+    private suspend fun wipeDesktopCaches(accountId: String) {
+        val cleanup = AccountCleanup()
+        cleanup.step {
             // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
             keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear()
             secureKeyValueStore(accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, accountId)).clear()
@@ -201,19 +209,23 @@ internal class DesktopAccounts(
         }
         val suffix = AccountContext.suffixFor(accountId)
         // 校园卡流水、待办、小岱的任务与分享、考勤记录等：各端共用同一份名单
-        runCatching {
+        cleanup.step {
             AccountPreferences.clearSavedData(accountId, savedIds = runCatching { store.list().map { it.accountId } }.getOrNull())
         }
-        runCatching { AccountPreferences.clearSharedKeys(accountId) }
-        LibraryLog.clearAccount(accountId)
+        cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+        cleanup.step { LibraryLog.clearAccount(accountId) }
         // 小岱的设置（含 API Key）、记忆，付款码勾选
         for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {
-            runCatching { secureKeyValueStore(name + suffix).clear() }
+            cleanup.step { secureKeyValueStore(name + suffix).clear() }
         }
         // 对话、附件图、手账
         for (dir in listOf(File(dataRootDir(), "agent_sessions$suffix"), DesktopAgentImages.dir(suffix), File(dataRootDir(), "term_reports$suffix"))) {
-            runCatching { dir.deleteRecursively() }
+            cleanup.step { check(dir.deleteRecursively()) { "${dir.name} 没删干净" } }
         }
+        cleanup.step {
+            KeyValueCustomCourseStore(secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)).deleteByAccount(accountId)
+        }
+        cleanup.finish()
     }
 
     private fun nowMs(): Long = System.currentTimeMillis()
