@@ -123,6 +123,13 @@ class LmsHomeTest {
         assertEquals("物理 实验 · 周日 23:59 截止", dotted.withLmsDue(now).detail)
     }
 
+    @Test fun blankCourseNameSurvivesRewording() {
+        val stat = tile(homework("2026-12-24T15:59:00Z"), course = " ")
+        assertEquals("未命名课程 · 明天 23:59 截止", stat.detail)
+        assertEquals(stat, stat.withLmsDue(now))
+        assertEquals("未命名课程 · 今天 23:59 截止", stat.withLmsDue(Instant.parse("2026-12-24T01:00:00Z")).detail)
+    }
+
     @Test fun incompleteOfflineCacheDoesNotClaimNoHomework() {
         val courses = listOf(course(1) to emptyList<LmsActivity>())
         assertEquals("本学期暂无作业或资料", lmsHomeSummary(courses).detail)

@@ -2201,7 +2201,7 @@ internal fun TileDetail(face: HomeServiceRow, text: String, fontSize: TextUnit, 
                 text.substring(0, cut), fontSize = fontSize, lineHeight = lineHeight, color = color,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
-            Text(text.substring(cut), fontSize = fontSize, lineHeight = lineHeight, color = color, maxLines = 1, softWrap = false)
+            Text(text.substring(cut), fontSize = fontSize, lineHeight = lineHeight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

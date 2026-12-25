@@ -91,7 +91,7 @@ fun HomeStat.withLmsDue(now: Instant = Clock.System.now()): HomeStat {
     val due = Instant.fromEpochMilliseconds(dueAt ?: return this)
     val course = detail.orEmpty().substringBefore(SEPARATOR)
     val text = if (due <= now) "已截止" else "${dueLabel(due, now)} 截止"
-    return copy(detail = if (course.isBlank()) text else course + SEPARATOR + text)
+    return copy(detail = course + SEPARATOR + text)
 }
 
 private const val UNTITLED = "未命名"
@@ -100,8 +100,8 @@ private const val SEPARATOR = " · "
 /** 小字里的课程名最多这么多字，给后面的截止时间留位置；格子更窄时由卡面接着截课程名。 */
 private const val COURSE_MAX_CHARS = 10
 
-/** 课程名里自带的分隔符换掉，免得和后面的截止时间混在一起。 */
+/** 课程名里自带的分隔符换掉、空名补上，[withLmsDue] 才总能把课程名和截止时间分开。 */
 private fun shortCourse(name: String): String {
-    val plain = name.trim().replace(SEPARATOR, " ")
+    val plain = name.trim().replace(SEPARATOR, " ").ifBlank { "未命名课程" }
     return if (plain.length <= COURSE_MAX_CHARS) plain else plain.take(COURSE_MAX_CHARS - 1) + "…"
 }
