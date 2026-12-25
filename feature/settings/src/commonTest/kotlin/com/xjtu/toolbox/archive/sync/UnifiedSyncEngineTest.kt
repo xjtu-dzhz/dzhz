@@ -619,16 +619,16 @@ class UnifiedSyncEngineTest {
         assertEquals(StoreValue.S("dark"), localHost.store("app_settings")?.keys?.get("dark_mode"))
         assertTrue(rollbackStore.peekLatest()!!.pending)
 
-        // Even 3 unrelated committed rollback entries must not evict the pending recovery entry
+        // Pending recovery entry must not evict completed entries, and completed entries must not evict it
         repeat(3) { i ->
             rollbackStore.record(RollbackEntry(id = "other-$i", createdAtMs = i.toLong(), rev = 0L, pending = false))
         }
         val storedEntries = AppJson.decodeFromString<List<RollbackEntry>>(rollbackStorage.loadAll()!!)
-        assertEquals(3, storedEntries.size)
+        assertEquals(4, storedEntries.size)
         assertTrue(storedEntries.any { it.pending && it.keys.any { k -> k.key == "dark_mode" } })
 
-        // Undo the 2 retained unrelated entries, then undo the pending entry -> restores dark_mode = light
-        repeat(2) { rollbackStore.popLatest(localHost.importTarget()).getOrThrow() }
+        // Pending 记录不占已完成历史名额：3 条已完成记录全部保留，先撤销它们，再撤销 pending
+        repeat(3) { rollbackStore.popLatest(localHost.importTarget()).getOrThrow() }
         localEngine.undoLastAutoSync().getOrThrow()
         assertEquals(StoreValue.S("light"), localHost.store("app_settings")?.keys?.get("dark_mode"))
         assertEquals(null, localHost.file("", shelfRel))

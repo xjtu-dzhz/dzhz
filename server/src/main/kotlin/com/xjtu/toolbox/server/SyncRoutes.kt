@@ -155,7 +155,7 @@ private suspend fun ApplicationCall.respondSyncError(err: Throwable, what: Strin
 private fun SyncOutcome.toDto(): SyncRunResultDto = when (this) {
     is SyncOutcome.Synced -> SyncRunResultDto("SYNCED", rev, uploaded, appliedKeys, deletedKeys, appliedFiles, blobsUploaded, migratedLegacy, summary)
     is SyncOutcome.UpToDate -> SyncRunResultDto("UP_TO_DATE", rev, message = "已是最新（rev $rev）")
-    is SyncOutcome.NeedsConfirmation -> SyncRunResultDto("NEEDS_CONFIRMATION", deletedKeys = deletedKeysCount, message = reason, localAccounts = localAccounts, remoteAccounts = remoteAccounts)
+    is SyncOutcome.NeedsConfirmation -> SyncRunResultDto("NEEDS_CONFIRMATION", deletedKeys = deletedKeysCount, message = reason, localAccounts = localAccounts.map(::maskedAccountId), remoteAccounts = remoteAccounts.map(::maskedAccountId))
     is SyncOutcome.PausedAuthError -> SyncRunResultDto("PAUSED_AUTH_ERROR", message = message, statusCode = statusCode)
     is SyncOutcome.Skipped -> SyncRunResultDto("SKIPPED", message = reason)
     is SyncOutcome.Failed -> SyncRunResultDto("FAILED", message = message, retryAfterMs = retryAfterMs)

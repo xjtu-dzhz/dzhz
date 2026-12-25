@@ -47,6 +47,8 @@ data class RollbackEntry(
     val binaries: List<RollbackBinaryEntry> = emptyList(),
     val rows: List<RollbackRowEntry> = emptyList(),
     val pending: Boolean = false,
+    /** 记录行族时目标所在的账号分区；撤销时与目标当前分区不一致就拒绝（null = 旧记录 / 端不分区，不校验）。 */
+    val rowAccountId: String? = null,
 )
 
 /** 保留最近 3 次自动同步写回前的快照，支持一键撤销。 */
@@ -72,7 +74,8 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
     fun commitPending() {
         val entries = loadEntries()
         if (entries.none { it.pending }) return
-        storage.saveAll(AppJson.encodeToString(entries.map { if (it.pending) it.copy(pending = false) else it }))
+        // 提交后才真正落入历史上限，此时再淘汰最旧的已完成记录。
+        storage.saveAll(AppJson.encodeToString(trimPreservingPending(entries.map { if (it.pending) it.copy(pending = false) else it })))
     }
 
     fun hasPending(): Boolean = loadEntries().any { it.pending }
@@ -132,7 +135,10 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         val rows = rowMutations.map { m ->
             RollbackRowEntry(m.relPath, target.readFile("", m.relPath))
         }
-        return RollbackEntry(id, createdAtMs, rev, keys, files, binaries, rows, pending = pending)
+        return RollbackEntry(
+            id, createdAtMs, rev, keys, files, binaries, rows, pending = pending,
+            rowAccountId = if (rows.isEmpty()) null else target.rowAccountPartition(),
+        )
     }
 
     private fun mergePending(original: RollbackEntry, next: RollbackEntry): RollbackEntry = original.copy(
@@ -141,6 +147,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         files = mergeUnique(original.files, next.files) { it.suffix to it.relPath },
         binaries = mergeUnique(original.binaries, next.binaries) { it.suffix to it.relPath },
         rows = mergeUnique(original.rows, next.rows) { it.relPath },
+        rowAccountId = original.rowAccountId ?: next.rowAccountId,
         pending = true,
     )
 
@@ -152,7 +159,8 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
     }
 
     private fun trimPreservingPending(entries: List<RollbackEntry>): List<RollbackEntry> {
-        val completedBudget = (MAX_ENTRIES - entries.count { it.pending }).coerceAtLeast(0)
+        // 待提交记录不占已完成历史的名额：发布失败丢弃它时，已完成的撤销记录不会被提前挤掉。
+        val completedBudget = MAX_ENTRIES
         var completedKept = 0
         return entries.filter { entry ->
             if (entry.pending) true
@@ -164,6 +172,14 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
     }
 
     private fun restore(entry: RollbackEntry, target: ArchiveImportTarget): Result<String> = runCatching {
+        // 先验账号分区再动手：行族不能还原进另一个账号的库（任何写入之前就拒绝，不留半截）
+        val journaledAccount = entry.rowAccountId
+        if (journaledAccount != null && entry.rows.any { ArchiveRowFamilies.of(it.relPath) != null }) {
+            val current = target.rowAccountPartition()
+            if (current != null && current != journaledAccount) {
+                error("撤销已拒绝：这条同步记录属于另一个账号，请切回原账号后再撤销")
+            }
+        }
         entry.keys.forEach { k ->
             if (SyncValueCodec.isForbiddenStore(k.rawName, k.rawName)) return@forEach
             if (!k.existed) {

@@ -53,7 +53,7 @@ class DefaultServeSyncHost(
         deviceId = "serve-${System.getProperty("user.name") ?: "host"}",
         client = webDavClient,
         loadConfig = { syncStore.toWebDavConfig() },
-        loadOptions = { effectiveOptions() },
+        loadOptions = { engineOptions() },
         provider = ServeSnapshotProvider(dataRoot),
         zipCodec = JvmSyncZipCodec,
         baselineStorage = JvmBaselineStorage(baselineFile),
@@ -68,6 +68,12 @@ class DefaultServeSyncHost(
         val o = syncStore.loadAutoSyncState().options
         val optedIn = configStore.getString(KEY_SERVE_SESSIONS_OPT_IN) == "true"
         return if (o.syncSessions && !optedIn) o.copy(syncSessions = false) else o
+    }
+
+    /** 引擎在自己的互斥锁内读取：目标未通过测试时一律按“未开启自动同步”处理，与 runSync 的预检一致。 */
+    private fun engineOptions(): SyncOptions {
+        val o = effectiveOptions()
+        return if (o.enabled && !syncStore.isCurrentDestinationTested()) o.copy(enabled = false) else o
     }
 
     override fun getConfig(): SyncConfigDto {
@@ -102,6 +108,11 @@ class DefaultServeSyncHost(
             val testedKey = configStore.getString(KEY_TESTED_DEST).orEmpty()
             val tested = newUrl.isNotBlank() && testedKey == WebDavSyncStore.destinationKey(newUrl, newDir, newUser)
             if (!tested) throw SyncPrerequisiteException("请先测试连接成功，再开启自动同步")
+        }
+        if (destChanged) {
+            // 先关闭自动同步再写新目标：并发的自动运行不会读到“新地址 + 仍开启”的中间状态。
+            val cur = syncStore.loadAutoSyncState().options
+            if (cur.enabled) syncStore.saveAutoSyncOptions(cur.copy(enabled = false))
         }
         if (serverUrl != null) {
             val resolvedPass = password ?: if (keepPassword) prev.password else ""

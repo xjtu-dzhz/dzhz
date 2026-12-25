@@ -504,9 +504,13 @@ class AccountManager(
                 for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
                     val prefs = recordPreferences(app, key)
                     com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                        if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                        else runCatching { prefs.edit().clear().commit() }
-                        runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                        if (name in RECORD_PREFS) {
+                            check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                        } else if (runCatching { prefs.edit().clear().commit() }.getOrDefault(false)) {
+                            // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
+                            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                        }
                     }
                 }
             }

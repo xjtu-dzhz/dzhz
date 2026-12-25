@@ -39,7 +39,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
@@ -125,8 +124,9 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
     } else {
         ArchiveImportAttempt(attempted = true)
     }
-    // 启动导入完成后再开启自动同步，避免竞态访问存储或 AccountContext.activeAccountId
-    autoSync?.start()
+    // 启动导入完成后再开启自动同步，避免竞态访问存储或 AccountContext.activeAccountId；
+    // 导入被推迟（还没登录）时同样要等延后导入跑完，由导入的所有者在完成时再 start。
+    if (initialArchiveImport.attempted) autoSync?.start()
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
@@ -138,23 +138,22 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
         val coroutineScope = rememberCoroutineScope()
         var archiveImportDone by remember { mutableStateOf(!lock.isOwner || initialArchiveImport.attempted) }
         var archiveError by remember { mutableStateOf(initialArchiveImport.error) }
+        var deferredImportStarted by remember { mutableStateOf(false) }
         LaunchedEffect(auth.loggedIn) {
-            if (lock.isOwner && !archiveImportDone && auth.loggedIn) {
+            if (lock.isOwner && !archiveImportDone && !deferredImportStarted && auth.loggedIn) {
                 val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
                     ?: runCatching { auth.savedAccountId() }
                         .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }
                         .getOrNull()
-                if (!account.isNullOrBlank()) {
-                    archiveImportDone = true
-                    val attempt = withContext(Dispatchers.IO) {
-                        runPendingArchiveImportForAccount(account)
-                    }
-                    if (attempt.attempted) {
-                        archiveError = attempt.error
-                        if (attempt.imported) {
-                            autoSync?.refresh(runStartupPull = false)
-                        }
-                    }
+                // 真正交给导入所有者（应用级作用域）之后才标记已启动；登录作用域在此之前被取消（登出）⇒ 仍是待办，下次登录重试
+                if (launchDeferredArchiveImport(coroutineScope, account) { attempt ->
+                        if (attempt.attempted) archiveError = attempt.error
+                        archiveImportDone = true
+                        // start() 自带启动拉取，此时导入已完成，不会与导入竞态
+                        autoSync?.start()
+                    } != null
+                ) {
+                    deferredImportStarted = true
                 }
             }
         }
@@ -286,4 +285,23 @@ internal fun runPendingArchiveImportForAccount(
         imported = result.getOrNull()?.outcome is com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported,
         error = result.exceptionOrNull(),
     )
+}
+
+/**
+ * 延后导入的所有者：在应用级 [scope]（不随登录态取消）里跑导入，**导入完成后**才回调 [onComplete]
+ * （标记完成 / 开自动同步）。账号为空 ⇒ 不启动、返回 null，调用方保持待办状态下次登录重试。
+ */
+internal fun launchDeferredArchiveImport(
+    scope: kotlinx.coroutines.CoroutineScope,
+    accountId: String?,
+    ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
+        DesktopArchiveHost.maybeImportPendingArchive(account)
+    },
+    onComplete: (ArchiveImportAttempt) -> Unit,
+): kotlinx.coroutines.Job? {
+    if (accountId.isNullOrBlank()) return null
+    return scope.launch(ioDispatcher) {
+        onComplete(runPendingArchiveImportForAccount(accountId, importBlock))
+    }
 }

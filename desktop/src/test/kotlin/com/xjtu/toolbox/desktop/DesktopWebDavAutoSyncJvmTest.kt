@@ -516,6 +516,72 @@ class DesktopWebDavAutoSyncJvmTest {
             com.xjtu.toolbox.account.AccountContext.activeAccountId = prevAccount
         }
     }
+
+    @Test
+    fun `撤销行族时账号分区与日志不一致则拒绝且不写入，同账号可还原`() {
+        val prevAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        try {
+            val stores = mutableMapOf<String, KeyValueStore>()
+            val storeOf: (String) -> KeyValueStore = { name -> stores.getOrPut(name) { InMemoryKeyValueStore() } }
+            fun target(account: String) = DesktopArchiveImportTarget(
+                storeOf = storeOf, files = null, dataRoot = null, boundAccountId = account,
+            )
+            val family = com.xjtu.toolbox.archive.ArchiveRowFamilies.Family.DOWNLOAD_TASKS
+            val key = family.key
+            storeOf(com.xjtu.toolbox.desktop.archive.DesktopArchiveRows.storeName(family, "accA")).putString(key, "[]")
+            val journal = object : SyncRollbackStorage {
+                var raw: String? = null
+                override fun loadAll() = raw
+                override fun saveAll(json: String) { raw = json }
+            }
+            val rollback = com.xjtu.toolbox.archive.sync.SyncRollbackStore(journal)
+            val entry = rollback.captureBeforeApply(
+                id = "e1", createdAtMs = 1L, rev = 1L, target = target("accA"),
+                keyMutations = emptyList(), fileMutations = emptyList(), binaryMutations = emptyList(),
+                rowMutations = listOf(
+                    com.xjtu.toolbox.archive.sync.RowMutation(family.relPath, emptyList(), emptyList(), emptySet()),
+                ),
+            )
+            assertEquals("accA", entry.rowAccountId)
+            rollback.record(entry)
+
+            // 换到 accB 的库：撤销被拒，accB 的行族原样
+            val bName = com.xjtu.toolbox.desktop.archive.DesktopArchiveRows.storeName(family, "accB")
+            storeOf(bName).putString(key, "[{\"x\":1}]")
+            assertTrue(rollback.popLatest(target("accB")).isFailure)
+            assertEquals("[{\"x\":1}]", storeOf(bName).getString(key))
+            assertTrue("拒绝后日志仍保留", rollback.canUndo())
+
+            // 原账号：可以还原
+            assertTrue(rollback.popLatest(target("accA")).isSuccess)
+            assertFalse(rollback.canUndo())
+        } finally {
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = prevAccount
+        }
+    }
+
+    @Test
+    fun `延后导入由应用级作用域持有，完成后才回调，空账号不启动`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            assertNull(launchDeferredArchiveImport(scope, null) { error("不应回调") })
+            assertNull(launchDeferredArchiveImport(scope, " ") { error("不应回调") })
+            val gate = java.util.concurrent.CountDownLatch(1)
+            val done = java.util.concurrent.CountDownLatch(1)
+            var completed: ArchiveImportAttempt? = null
+            val job = launchDeferredArchiveImport(scope, "accA", importBlock = { gate.await(); null }) {
+                completed = it
+                done.countDown()
+            }!!
+            assertNull("导入未结束前不得回调", completed)
+            gate.countDown()
+            assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            job.join()
+            assertTrue(completed!!.attempted)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
 
 private class CountingSyncTransport(

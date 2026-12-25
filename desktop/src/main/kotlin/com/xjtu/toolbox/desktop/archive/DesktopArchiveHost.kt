@@ -318,6 +318,7 @@ object DesktopArchiveHost {
             delegate.fileContent(suffix, accountId, relPath, content)
         override fun listFiles(suffix: String, family: String): List<String> = delegate.listFiles(suffix, family)
         override fun supportsRowFamily(relPath: String): Boolean = delegate.supportsRowFamily(relPath)
+        override fun rowAccountPartition(): String? = delegate.rowAccountPartition()
         override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
             error("当前为只读模式，已禁止写入")
         override fun putFile(suffix: String, relPath: String, content: String) =

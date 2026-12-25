@@ -57,6 +57,8 @@ class DesktopArchiveImportTarget(
 
     private fun scopedAccountId(): String? = boundAccountId ?: AccountContext.activeAccountId
 
+    override fun rowAccountPartition(): String = scopedAccountId().orEmpty()
+
     override fun readStore(rawName: String): StoreSnapshot? {
         val snapshot = storeBackend.readStore(rawName) ?: return null
         if (rawName != AccountStore.FILE_NAME || "accounts" !in snapshot.keys) return snapshot
