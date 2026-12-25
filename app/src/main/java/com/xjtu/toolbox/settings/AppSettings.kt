@@ -93,6 +93,7 @@ import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportOutcome
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -476,7 +477,8 @@ private fun DataPrivacySection(
                     val message = if (dir == null) {
                         "导出失败"
                     } else {
-                        "已导出 zip，同时落了一份目录副本（${dir.path}）"
+                        val tooBig = ArchiveIo.tooBigToImport(archive.size, archive.values.sumOf { it.size.toLong() })
+                        "已导出 zip，同时落了一份目录副本（${dir.path}）" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                     }
                     com.xjtu.toolbox.platform.showBriefMessage(message)
                 }

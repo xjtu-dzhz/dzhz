@@ -357,7 +357,7 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
     val remembered = rememberedTerms()
     val fetched = runCatching { reportCalendar().terms() }.getOrDefault(emptyList()).mapNotNull { t ->
         val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
-        val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
+        val weeksEnd = com.xjtu.toolbox.schedule.TermWeeks.dateOf(t.startDate, t.totalWeeks, 7)
         KnownTerm(code, t.termName, t.startDate.toString(), maxOf(t.endDate, weeksEnd).toString(), t.totalWeeks)
     }
     val all = (remembered.filter { r -> fetched.none { it.code == r.code } } + fetched).sortedBy { it.start }.takeLast(16)
