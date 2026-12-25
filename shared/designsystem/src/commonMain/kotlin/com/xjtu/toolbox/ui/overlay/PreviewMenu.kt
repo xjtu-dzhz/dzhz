@@ -69,6 +69,7 @@ import com.xjtu.toolbox.ui.glass.CouiMenuScope
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiDarkTheme
 import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
+import com.xjtu.toolbox.ui.glass.coui.isSyntheticRelease
 import com.xjtu.toolbox.ui.glass.coui.menu.CouiMenuSlide
 import com.xjtu.toolbox.ui.glass.coui.menu.LocalCouiMenuBackdrop
 import com.xjtu.toolbox.ui.glass.coui.menu.LocalCouiMenuSlide
@@ -114,11 +115,20 @@ class PreviewMenuState internal constructor(private val context: GraphicsContext
     internal val slide = CouiMenuSlide()
     internal var fingerDown = false
 
+    /** 手指此刻在哪、菜单弹出来那一刻在哪（这一条自己的坐标）。 */
+    internal var finger = Offset.Zero
+    internal var openedAt = Offset.Zero
+
     /** 打开时手指还按着：接下来的滑动归菜单。 */
     internal var sliding = false
 
+    /** 手指真的滑开过。没滑开就松手只是把菜单留着：条目靠下时菜单会弹在手指底下，不能一抬手就选中。 */
+    internal var slid = false
+
     fun open() {
         sliding = fingerDown
+        openedAt = finger
+        slid = false
         // 这一刻就开始录，不等组合：下一帧浮层接手时那一层已经是画好的
         record(true)
         isOpen = true
@@ -151,19 +161,23 @@ fun rememberPreviewMenu(): PreviewMenuState {
 fun Modifier.previewMenuAnchor(state: PreviewMenuState): Modifier = this
     .onGloballyPositioned { state.coordinates = it }
     .pointerInput(state) {
+        val slop = maxOf(viewConfiguration.touchSlop, SlideSlop.toPx())
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.pressed || it.previousPressed } ?: continue
                 state.fingerDown = change.pressed
+                state.finger = change.position
                 if (!state.sliding) continue
+                // 被系统打断（来电、截屏）：不是松手，不能把滑到的那一项执行了
+                val interrupted = event.isSyntheticRelease()
                 // 列表和这一条自己都不该再理会这根手指
                 event.changes.forEach { it.consume() }
-                if (change.pressed) state.coordinates?.takeIf { it.isAttached }?.let { state.slide.onMove?.invoke(it.localToWindow(change.position)) }
-                else {
+                if ((change.position - state.openedAt).getDistance() > slop) state.slid = true
+                if (!change.pressed) {
                     state.sliding = false
-                    state.slide.onRelease?.invoke(!state.isOpen)
-                }
+                    state.slide.onRelease?.invoke(interrupted || !state.slid || !state.isOpen)
+                } else if (state.slid) state.coordinates?.takeIf { it.isAttached }?.let { state.slide.onMove?.invoke(it.localToWindow(change.position)) }
             }
         }
     }
@@ -294,6 +308,9 @@ fun PreviewMenu(
 }
 
 private val MenuGap = 10.dp
+
+/** 长按以后手指挪开这么远才算在滑选，按着不动的抖动不算。 */
+private val SlideSlop = 12.dp
 private val AccessoryGap = 8.dp
 private const val LiftScale = 1.02f
 

@@ -31,10 +31,10 @@ class PreviewMenuTest {
     private val events = mutableListOf<String>()
     private val row = Offset(200f, 230f)
 
-    private fun page(profile: InputProfile = InputProfile.Touch, rich: Boolean = false, test: InputScene.() -> Unit) = InputScene.run(profile, {
+    private fun page(profile: InputProfile = InputProfile.Touch, rich: Boolean = false, above: Int = 200, test: InputScene.() -> Unit) = InputScene.run(profile, {
         GlassWindow(glass = false) {
             Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState())) {
-                Box(Modifier.height(200.dp))
+                Box(Modifier.height(above.dp))
                 val menu = rememberPreviewMenu()
                 PreviewMenu(menu, containerColor = Color(0xFFEEEEEE), header = "课程资料", preview = if (rich) ({
                     Column(Modifier.padding(20.dp)) { repeat(8) { Text("第 ${it + 1} 行内容") } }
@@ -67,6 +67,15 @@ class PreviewMenuTest {
         val item = assertNotNull(find("删除"))
         touchMove((row + item) / 2f); touchMove(item); advance(200); shot("preview-slide"); touchUp(item); advance(900)
         assertEquals(listOf("删除"), events); assertNull(find("删除"))
+    }
+
+    /** 条目靠下，菜单弹在手指底下：按着抖一抖再抬手，只是打开菜单，不能选中压着的那一项。 */
+    @Test fun liftingWithoutSlidingPicksNothing() = page(above = 690) {
+        val low = Offset(100f, 720f)
+        touchDown(low); advance(900)
+        for (i in 1..6) touchMove(low + Offset(i % 3f, -(i % 4f)))
+        advance(100); touchUp(low + Offset(2f, -3f)); advance(500)
+        assertEquals(emptyList(), events); assertNotNull(find("删除"))
     }
 
     @Test fun rightClickOpensAndClickingOutsideCloses() = page(InputProfile.Pointer) {
