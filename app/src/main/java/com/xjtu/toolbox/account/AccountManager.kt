@@ -485,18 +485,35 @@ class AccountManager(
         }
         // 好友课表由所有账号共用一个 store，只能移除对应的两个键。
         val friends = recordPreferences(app, "friend_timetables").edit()
-        for (key in friendKeys(suffix)) if ("friend:$key" !in keep) friends.remove(key)
+        val doomedFriends = friendKeys(suffix).filter { "friend:$it" !in keep }
+        for (key in doomedFriends) friends.remove(key)
         check(friends.commit()) { "清理好友课表失败" }
+        runCatching {
+            doomedFriends.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "friend_timetables", it) }
+        }
         // Removing login/cache data does not establish the outcome of a school request.
         for (name in accountFileNames(suffix)) {
             if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
         }
         for (name in ACCOUNT_PREFS) {
             if (name != "library_log" && "prefs:$name" !in keep) {
-                val prefs = recordPreferences(app, name + suffix)
-                if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                else runCatching { prefs.edit().clear().commit() }
-                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, name + suffix) }
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
+                for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
+                    val prefs = recordPreferences(app, key)
+                    if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                    else runCatching { prefs.edit().clear().commit() }
+                    runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
+                }
+            }
+        }
+        // 共用存储里带这个账号后缀的键；加号失败回退（keep 非空）时原来就有数据，不动
+        if (keep.isEmpty()) {
+            val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
+            val doomed = library.all.keys.filter { it.endsWith(suffix) }
+            if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
+                runCatching {
+                    doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
+                }
             }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
@@ -537,11 +554,13 @@ class AccountManager(
             }
             val stored = runCatching { recordPreferenceNames() }.getOrNull()
             for (name in ACCOUNT_PREFS) {
-                if (name in RECORD_PREFS && (stored == null || name + suffix in stored)) {
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都看
+                val keys = (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()
+                if (name in RECORD_PREFS && (stored == null || keys.any { it in stored })) {
                     add("prefs:$name")
                     continue
                 }
-                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                if (runCatching { keys.any { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.isNotEmpty() } }
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
@@ -577,7 +596,7 @@ class AccountManager(
 
         private fun friendKeys(suffix: String) = listOf("list$suffix", "overlay$suffix")
 
-        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
+        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix", "term_reports$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
         private val RECORD_PREFS = setOf(
@@ -585,15 +604,9 @@ class AccountManager(
             "attendance_records_ug", "attendance_records_pg", "inbox", "self_todos",
         )
 
-        /** 按账号后缀存放的 store 名。各 Store 自己拼后缀，改名要同步这里。 */
-        private val ACCOUNT_PREFS = listOf(
-            "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-            "empty_room_cache", "study_seat", "agent_config", "library_seat_fact",
-            "agent_memory", "schedule_source", "schedule_changes", "dorm_power",
-            "payment_code", "schedule_unscheduled",
-            // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
-            "campus_card_data_cache", "agent_shares", "degree",
-        ) + RECORD_PREFS
+        /** 按账号后缀存放的 store 名：各端共用的在 [AccountPreferences.names]，这里只补安卓自己的。各 Store 自己拼后缀，改名要同步。 */
+        private val ACCOUNT_PREFS =
+            (AccountPreferences.names + listOf("library_seat_fact", "library_status", "course_colors_seen") + RECORD_PREFS).distinct()
     }
 }
 
