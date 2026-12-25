@@ -648,11 +648,7 @@ private class GenericXjtuCrawler(
         val href = aTag.attr("href")
         if (href.isBlank() || href == "#" || href.startsWith("javascript")) return null
 
-        val title = aTag.attr("title").ifBlank {
-            aTag.selectFirst("p:nth-child(2)")?.text()
-                ?: aTag.selectFirst("p")?.text()
-                ?: aTag.ownText().ifBlank { aTag.text() }
-        }.trim()
+        val title = noticeTitleOf(aTag)
         if (title.isBlank() || title.length < 4) return null
 
         val link = resolveUrl(baseUrl, href)
@@ -664,6 +660,17 @@ private class GenericXjtuCrawler(
         return Notification(title = title, link = link, source = source, date = date.toKx(), tags = tags)
     }
 }
+
+/**
+ * 列表条目的标题。有的站把日期、标题、正文摘要都放在同一个链接里，标题写在 h3 / h4，
+ * 先认它，否则会取到摘要（航天）或把日期粘进标题（能动、电气、人居、机械）。
+ */
+internal fun noticeTitleOf(aTag: org.jsoup.nodes.Element): String = aTag.attr("title").ifBlank {
+    aTag.select("h3, h4, h5").firstOrNull { it.text().isNotBlank() }?.text()
+        ?: aTag.selectFirst("p:nth-child(2)")?.text()
+        ?: aTag.selectFirst("p")?.text()
+        ?: aTag.ownText().ifBlank { aTag.text() }
+}.trim()
 
 /**
  * 办公自动化公开通知。列表是表格行，正文靠 `gotodetail(id)` 打开，

@@ -136,6 +136,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         private val YEAR_ONLY_RE = Regex("""\b(\d{4})\b""")
         private val SMALL_NUM_RE = Regex("""\b(\d{1,2})\b""")
         private val DIGITS_RE = Regex("""\d+""")
+        private val HEADINGS = setOf("h3", "h4", "h5")
         /** CMS 详情、相对路径 info/栏/文.htm，以及书院站点外链的微信稿。 */
         private val ARTICLE_HREF_RE = Regex(
             """(?:^|/)info/\d+/|content\.jsp|mp\.weixin\.qq\.com/s/""",
@@ -338,8 +339,10 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         val href = aTag.attr("href")
         if (href.isBlank() || href == "#" || href.startsWith("javascript")) return null
 
+        // 标题写在 h3 / h4 的站（航天、能动、电气、人居、机械），同一个链接里还有日期和摘要，先认标题标签。
         val title = aTag.attr("title").ifBlank {
-            aTag.elements().firstOrNull { it.tag == "p" && it.parent?.children()?.getOrNull(1) === it }?.text()
+            aTag.elements().firstOrNull { it.tag in HEADINGS && it.text().isNotBlank() }?.text()
+                ?: aTag.elements().firstOrNull { it.tag == "p" && it.parent?.children()?.getOrNull(1) === it }?.text()
                 ?: aTag.selectFirst("p")?.text()
                 ?: aTag.ownText().ifBlank { aTag.text() }
         }.trim()
