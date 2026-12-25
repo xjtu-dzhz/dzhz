@@ -47,6 +47,7 @@ internal object SyncLocalApply {
                 id = "sync-$rev-$ts", createdAtMs = ts, rev = rev, target = target,
                 keyMutations = keyMutations, fileMutations = fileMutations,
                 binaryMutations = ok.localBinaryMutations, rowMutations = ok.localRowMutations,
+                pending = true,
             )
         )
         keyMutations.forEach { m ->

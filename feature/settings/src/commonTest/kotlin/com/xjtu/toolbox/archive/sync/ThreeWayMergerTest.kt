@@ -425,4 +425,29 @@ class ThreeWayMergerTest {
         assertEquals(StoreValue.S(marker), mergedApp.keys["home_wallpaper_image"])
         assertEquals(SyncValueCodec.hashValue(StoreValue.S(marker)), ok.nextBaseline.keys[wpKey]?.hash)
     }
+
+    @Test
+    fun `远端空 agent_sessions index_json 且本地缺失时仍下发本地写入以满足快速路径`() {
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(ArchiveFile("_2210000001", "agent_sessions/index.json", "[]")),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, SyncBundle(accounts = listOf(accountA)), remote, defaultConfig))
+        val idxKey = SyncValueCodec.fileKey("_2210000001", "agent_sessions/index.json")
+        assertEquals(SyncValueCodec.hashString("[]"), ok.nextBaseline.files[idxKey])
+        assertEquals(
+            FileMutation("_2210000001", "agent_sessions/index.json", "[]"),
+            ok.localFileMutations.single(),
+        )
+        assertTrue(ok.localChanged)
+
+        val state = SyncState(rev = 1L, sharedSha256 = "sha1", accountIds = listOf(accountA.accountId))
+        val base = ok.nextBaseline.copy(rev = 1L, sharedSha256 = "sha1")
+        assertFalse(
+            SyncBundleBuilder.isFastUpToDate(base, state, SyncBundle(accounts = listOf(accountA)), SyncOptions(), DeviceFormFactor.MOBILE_COMPACT),
+        )
+        assertTrue(
+            SyncBundleBuilder.isFastUpToDate(base, state, remote, SyncOptions(), DeviceFormFactor.MOBILE_COMPACT),
+        )
+    }
 }

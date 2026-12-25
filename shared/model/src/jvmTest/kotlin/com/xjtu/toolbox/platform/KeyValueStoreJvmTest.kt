@@ -106,4 +106,69 @@ class KeyValueStoreJvmTest {
         store.putString("k", "fresh")
         assertEquals("fresh", newJvmFileKeyValueStore("broken").getString("k"))
     }
+
+    @Test
+    fun putWithWrittenAtAndRemoveKeepValueAndTimestampConsistent() = withTempRoot { root ->
+        val name = "atomic_written_at"
+        val store = keyValueStore(name) as WrittenAtKeyValueStore
+        val atKey = "theme$WRITTEN_AT_SUFFIX"
+        val file = File(root, "$name.properties")
+
+        store.putWithWrittenAt("theme", "dark", 123_456L)
+        val afterImport = newJvmFileKeyValueStore(name)
+        assertEquals("dark", afterImport.getString("theme"))
+        assertEquals("123456", java.util.Properties().apply {
+            file.inputStream().use { load(it) }
+        }.getProperty(atKey))
+
+        store.putWithWrittenAt("theme", "light", null)
+        val propsNullAt = java.util.Properties().apply { file.inputStream().use { load(it) } }
+        assertEquals("light", propsNullAt.getProperty("theme"))
+        assertEquals(null, propsNullAt.getProperty(atKey))
+
+        store.putWithWrittenAt("theme", "system", 999L)
+        store.removeWithWrittenAt("theme")
+        val propsRemoved = java.util.Properties().apply { file.inputStream().use { load(it) } }
+        assertEquals(null, propsRemoved.getProperty("theme"))
+        assertEquals(null, propsRemoved.getProperty(atKey))
+    }
+
+    @Test
+    fun concurrentPutWithWrittenAtNeverLeavesMismatchedTimestamp() = withTempRoot { root ->
+        val name = "atomic_written_at_race"
+        val store = keyValueStore(name) as WrittenAtKeyValueStore
+        val file = File(root, "$name.properties")
+        val atKey = "k$WRITTEN_AT_SUFFIX"
+        val iterations = 150
+        val errors = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+        val t1 = Thread {
+            repeat(iterations) { i ->
+                val ts = 10_000L + i
+                store.putWithWrittenAt("k", "a-$ts", ts)
+            }
+        }
+        val t2 = Thread {
+            repeat(iterations) { i ->
+                val ts = 20_000L + i
+                store.putWithWrittenAt("k", "b-$ts", ts)
+            }
+        }
+        val reader = Thread {
+            repeat(iterations * 2) {
+                if (!file.exists()) return@repeat
+                val props = java.util.Properties()
+                runCatching { file.inputStream().use { props.load(it) } }.onFailure { return@repeat }
+                val value = props.getProperty("k") ?: return@repeat
+                val ts = props.getProperty(atKey)
+                val expectedTs = value.substringAfter('-')
+                if (ts != expectedTs) {
+                    errors += "value=$value ts=$ts"
+                }
+            }
+        }
+        t1.start(); t2.start(); reader.start()
+        t1.join(); t2.join(); reader.join()
+        assertTrue(errors.isEmpty(), "Observed mismatched value/timestamp pairs: $errors")
+    }
 }

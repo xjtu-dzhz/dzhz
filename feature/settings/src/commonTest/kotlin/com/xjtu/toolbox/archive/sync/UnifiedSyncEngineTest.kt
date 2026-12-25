@@ -454,6 +454,258 @@ class UnifiedSyncEngineTest {
         assertEquals(StoreValue.S("light"), pushHost.store("app_settings")?.keys?.get("dark_mode"))
     }
 
+    @Test
+    fun `会话同步关闭期间远端推进版本后，重新开启必须执行合并而非误判 UpToDate`() = runTest {
+        val transport = FakeSyncTransport()
+        val convoPath = "agent_sessions/convo_s1.json"
+        val indexPath = "agent_sessions/index.json"
+        val idxWithOne = """[{"id":"s1","title":"会话1","createdAt":1,"updatedAt":10,"empty":false}]"""
+        val convoJson = """{"messages":[{"role":"user","content":"hi"}],"llmHistory":"[]"}"""
+        val hostA = FakeHost(listOf(account)).apply {
+            seedFile(account.suffix, indexPath, idxWithOne)
+            seedFile(account.suffix, convoPath, convoJson)
+        }
+        val hostB = FakeHost(listOf(account))
+        var optionsA = options.copy(syncSessions = true)
+        val baseA = MemoryBaselineStorage()
+        val engineA = engineFor(transport, hostA, DeviceFormFactor.MOBILE_COMPACT, "sess-a", baseA, loadOptions = { optionsA })
+        val engineB = engineFor(transport, hostB, DeviceFormFactor.TABLET_WIDE, "sess-b")
+
+        assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(convoJson, hostB.file(account.suffix, convoPath))
+
+        // Disable session sync on A, delete conversation on B and advance rev
+        optionsA = options.copy(syncSessions = false)
+        hostB.seedFile(account.suffix, indexPath, "[]")
+        hostB.removeFileDirect(account.suffix, convoPath)
+        assertIs<SyncOutcome.Synced>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+
+        // A syncs while sessions are disabled: rev advances, baseline records sessionsSkipped and keeps old session hash
+        val whileDisabled = assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(2L, whileDisabled.rev)
+        assertFalse(whileDisabled.uploaded)
+        val destKey = "${config.serverUrl.trimEnd('/')}|${config.remoteDir.trim('/')}|${config.username}"
+        assertTrue(baseA.load(destKey)!!.sessionsSkipped)
+        assertEquals(convoJson, hostA.file(account.suffix, convoPath))
+
+        // Re-enable session sync on A without local edits: must merge and apply remote deletion
+        optionsA = options.copy(syncSessions = true)
+        val afterReenable = assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertFalse(afterReenable.uploaded)
+        assertFalse(baseA.load(destKey)!!.sessionsSkipped)
+        assertEquals(null, hostA.file(account.suffix, convoPath))
+        assertEquals("[]", hostA.file(account.suffix, indexPath))
+
+        assertIs<SyncOutcome.UpToDate>(engineA.syncNow(SyncTrigger.AUTO_APP_START))
+    }
+
+    @Test
+    fun `共享快照路径包含 sharedSha，同 deviceId 不互相覆盖且拒绝替换不同内容`() = runTest {
+        val transport = FakeSyncTransport()
+        val webA = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+        }
+        val webB = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light"))))
+        }
+        val engineA = engineFor(transport, webA, DeviceFormFactor.DESKTOP_WEB, "web-browser")
+        val engineB = engineFor(transport, webB, DeviceFormFactor.DESKTOP_WEB, "web-browser")
+
+        assertIs<SyncOutcome.Synced>(engineA.syncNow(SyncTrigger.MANUAL_SYNC))
+        val stateA = SyncLegacyMigration.decodeState(transport.objects.getValue(SyncPaths.STATE_FILE).bytes)!!
+        val snapABytes = transport.objects.getValue(stateA.sharedPath).bytes.copyOf()
+        assertEquals(SyncPaths.sharedSnapshotPath(1L, "webbrows", stateA.sharedSha256), stateA.sharedPath)
+
+        // Simulate B having read empty head before A committed, then pushing different bytes at the same rev
+        val mergeB = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(
+                base = null,
+                local = SyncBundleBuilder.buildLocalBundle(webB, options),
+                remote = SyncBundle(),
+                config = MergeConfig(DeviceFormFactor.DESKTOP_WEB),
+            ),
+        )
+        val pushedB = SyncRemoteOps.pushState(
+            transport = transport,
+            config = config,
+            head = RemoteHead(state = null, etag = null, legacyBytes = null, migratedLegacy = false),
+            ok = mergeB,
+            options = options,
+            nextRev = 1L,
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = "web-browser",
+            deviceShort = SyncValueCodec.sanitizeDeviceShort("web-browser"),
+            provider = webB,
+            zipCodec = fakeZip,
+            ts = 2_000L,
+            onFail = { msg, err -> SyncOutcome.Failed(msg, cause = err) },
+        )
+        assertIs<PushResult.Conflict>(pushedB)
+        assertTrue(transport.objects.getValue(stateA.sharedPath).bytes.contentEquals(snapABytes))
+        val sharedPaths = transport.objects.keys.filter { it.startsWith("shared/snapshot-1-webbrows-") }
+        assertEquals(2, sharedPaths.size)
+
+        // Reader fails if committed shared snapshot bytes do not match sharedSha256
+        val corrupted = "tampered".encodeToByteArray()
+        transport.putDirect(stateA.sharedPath, corrupted)
+        assertIs<SyncOutcome.Failed>(engineB.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(engineB.downloadForPreview().isFailure)
+
+        // pushState refuses to replace an existing snapshot path with different content
+        transport.objects.remove(SyncPaths.STATE_FILE)
+        val collisionPath = SyncPaths.sharedSnapshotPath(
+            1L,
+            "webbrows",
+            com.xjtu.toolbox.util.Sha256.hex(
+                fakeZip.encode(
+                    SyncLegacyMigration.encodeSharedSnapshotEntries(
+                        mergeB.mergedAccounts, webB.createdBy, webB.appVersion,
+                        mergeB.mergedSharedStores, mergeB.mergedSharedFiles, 3_000L,
+                    ),
+                ),
+            ),
+        )
+        transport.putDirect(collisionPath, corrupted)
+        val collidePush = SyncRemoteOps.pushState(
+            transport = transport,
+            config = config,
+            head = RemoteHead(state = null, etag = null, legacyBytes = null, migratedLegacy = false),
+            ok = mergeB,
+            options = options,
+            nextRev = 1L,
+            formFactor = DeviceFormFactor.DESKTOP_WEB,
+            deviceId = "web-browser",
+            deviceShort = SyncValueCodec.sanitizeDeviceShort("web-browser"),
+            provider = webB,
+            zipCodec = fakeZip,
+            ts = 3_000L,
+            onFail = { msg, err -> SyncOutcome.Failed(msg, cause = err) },
+        )
+        assertIs<PushResult.Error>(collidePush)
+        assertTrue(transport.objects.getValue(collisionPath).bytes.contentEquals(corrupted))
+    }
+
+    @Test
+    fun `失败重试保留原始 pending 回滚记录且不被 MAX_ENTRIES 挤出`() = runTest {
+        val transport = FakeSyncTransport()
+        val shelfRel = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val shelfJson = """[{"ssno":"1001","title":"高数"}]"""
+        val remoteHost = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+            seedFile("", shelfRel, shelfJson)
+        }
+        assertIs<SyncOutcome.Synced>(engineFor(transport, remoteHost, DeviceFormFactor.MOBILE_COMPACT, "rem-rb").syncNow(SyncTrigger.MANUAL_SYNC))
+
+        var failRowWrite = true
+        val localHost = FakeHost(
+            accountList = listOf(account),
+            failRowApply = { failRowWrite },
+        ).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light"))))
+        }
+        val rollbackStorage = MemoryRollbackStorage()
+        val rollbackStore = SyncRollbackStore(rollbackStorage)
+        val localEngine = engineFor(transport, localHost, DeviceFormFactor.MOBILE_COMPACT, "loc-rb", rollbackStorage = rollbackStorage)
+
+        // 4 consecutive failed retries: attempt 1 updates dark_mode then fails on row; retries 2..4 only see row mutation
+        repeat(4) {
+            assertIs<SyncOutcome.Failed>(localEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        }
+        assertEquals(StoreValue.S("dark"), localHost.store("app_settings")?.keys?.get("dark_mode"))
+        assertTrue(rollbackStore.peekLatest()!!.pending)
+
+        // Even 3 unrelated committed rollback entries must not evict the pending recovery entry
+        repeat(3) { i ->
+            rollbackStore.record(RollbackEntry(id = "other-$i", createdAtMs = i.toLong(), rev = 0L, pending = false))
+        }
+        val storedEntries = AppJson.decodeFromString<List<RollbackEntry>>(rollbackStorage.loadAll()!!)
+        assertEquals(3, storedEntries.size)
+        assertTrue(storedEntries.any { it.pending && it.keys.any { k -> k.key == "dark_mode" } })
+
+        // Undo the 2 retained unrelated entries, then undo the pending entry -> restores dark_mode = light
+        repeat(2) { rollbackStore.popLatest(localHost.importTarget()).getOrThrow() }
+        localEngine.undoLastAutoSync().getOrThrow()
+        assertEquals(StoreValue.S("light"), localHost.store("app_settings")?.keys?.get("dark_mode"))
+        assertEquals(null, localHost.file("", shelfRel))
+
+        // Retry once more failing, then succeed -> pending cleared to false
+        assertIs<SyncOutcome.Failed>(localEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(rollbackStore.peekLatest()!!.pending)
+        failRowWrite = false
+        assertIs<SyncOutcome.Synced>(localEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertFalse(rollbackStore.peekLatest()!!.pending)
+        localEngine.undoLastAutoSync().getOrThrow()
+        assertEquals(StoreValue.S("light"), localHost.store("app_settings")?.keys?.get("dark_mode"))
+        assertEquals(null, localHost.file("", shelfRel))
+    }
+
+    @Test
+    fun `上传提交后本地删除不会在重试中被误判为远端新增复活，未落盘远端键仍会写入本地`() = runTest {
+        val transport = FakeSyncTransport()
+        val other = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"))))
+        }
+        val local = FakeHost(listOf(account))
+        val otherEngine = engineFor(transport, other, DeviceFormFactor.TABLET_WIDE, "oth-rc")
+        val baselineLocal = MemoryBaselineStorage()
+        val localEngine = engineFor(transport, local, DeviceFormFactor.MOBILE_COMPACT, "loc-rc", baselineLocal)
+
+        assertIs<SyncOutcome.Synced>(otherEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(localEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val destKey = "${config.serverUrl.trimEnd('/')}|${config.remoteDir.trim('/')}|${config.username}"
+        assertEquals(1L, baselineLocal.load(destKey)!!.rev)
+
+        // Remote adds unrelated key remote_only; local adds skin_id = mint
+        other.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"), "hero_motion" to StoreValue.S("off"))))
+        assertIs<SyncOutcome.Synced>(otherEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        local.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"), "skin_id" to StoreValue.S("mint"))))
+
+        // Right after state.json commits on upload, user deletes skin_id locally
+        var deletedDuringUpload = false
+        transport.onAfterStatePut = {
+            if (!deletedDuringUpload) {
+                deletedDuringUpload = true
+                local.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"))))
+            }
+        }
+        val synced = assertIs<SyncOutcome.Synced>(localEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(deletedDuringUpload)
+        assertEquals(4L, synced.rev)
+        // skin_id must remain deleted both locally and on remote
+        assertEquals(null, local.store("app_settings")?.keys?.get("skin_id"))
+        // unapplied remote key hero_motion must still be applied locally
+        assertEquals(StoreValue.S("off"), local.store("app_settings")?.keys?.get("hero_motion"))
+        assertEquals(4L, baselineLocal.load(destKey)!!.rev)
+
+        // Verify remote agrees
+        assertIs<SyncOutcome.Synced>(otherEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(null, other.store("app_settings")?.keys?.get("skin_id"))
+        assertEquals(StoreValue.S("off"), other.store("app_settings")?.keys?.get("hero_motion"))
+    }
+
+    @Test
+    fun `上传提交后重试失败时不推进持久化基线`() = runTest {
+        val transport = FakeSyncTransport()
+        val host = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"))))
+        }
+        val baseline = MemoryBaselineStorage()
+        val engine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "loc-nf", baseline)
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val destKey = "${config.serverUrl.trimEnd('/')}|${config.remoteDir.trim('/')}|${config.username}"
+        assertEquals(1L, baseline.load(destKey)!!.rev)
+
+        host.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"), "skin_id" to StoreValue.S("mint"))))
+        transport.onAfterStatePut = {
+            transport.onAfterStatePut = null
+            host.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("system"))))
+            transport.failNextWith = IllegalStateException("network dropped on retry")
+        }
+        assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(1L, baseline.load(destKey)!!.rev)
+    }
+
     private fun engineFor(
         transport: SyncTransport,
         host: FakeHost,
@@ -461,6 +713,7 @@ class UnifiedSyncEngineTest {
         deviceId: String,
         baselineStorage: SyncBaselineStorage = MemoryBaselineStorage(),
         rollbackStorage: SyncRollbackStorage = MemoryRollbackStorage(),
+        loadOptions: () -> SyncOptions = { options },
     ): UnifiedSyncEngine {
         var now = 1_760_000_000_000L
         return UnifiedSyncEngine(
@@ -468,7 +721,7 @@ class UnifiedSyncEngineTest {
             deviceId = deviceId,
             transport = transport,
             loadConfig = { config },
-            loadOptions = { options },
+            loadOptions = loadOptions,
             provider = host,
             zipCodec = fakeZip,
             baselineStorage = baselineStorage,
@@ -511,6 +764,7 @@ class UnifiedSyncEngineTest {
         var omitEtagOnGet = false
         var onGetShared: (() -> Unit)? = null
         var onBeforeStatePut: (() -> Unit)? = null
+        var onAfterStatePut: (() -> Unit)? = null
 
         fun putDirect(path: String, bytes: ByteArray) {
             objects[path] = Obj(bytes.copyOf(), "\"e${etagCounter++}\"")
@@ -547,6 +801,7 @@ class UnifiedSyncEngineTest {
             val etag = "\"e${etagCounter++}\""
             objects[relativePath] = Obj(bytes.copyOf(), etag)
             putPaths += relativePath
+            if (relativePath == SyncPaths.STATE_FILE) onAfterStatePut?.invoke()
             return Result.success(RemoteBackupMeta(exists = true, fileName = relativePath, sizeBytes = bytes.size.toLong(), etag = etag))
         }
 
@@ -578,6 +833,7 @@ class UnifiedSyncEngineTest {
 
         fun seed(snapshot: StoreSnapshot) { stores[snapshot.rawName] = snapshot }
         fun seedFile(suffix: String, relPath: String, content: String) { files[suffix to relPath] = content }
+        fun removeFileDirect(suffix: String, relPath: String) { files.remove(suffix to relPath) }
         fun seedBinary(suffix: String, relPath: String, bytes: ByteArray) { binaries[suffix to relPath] = bytes.copyOf() }
         fun store(rawName: String): StoreSnapshot? = stores[rawName]
         fun file(suffix: String, relPath: String): String? = files[suffix to relPath]

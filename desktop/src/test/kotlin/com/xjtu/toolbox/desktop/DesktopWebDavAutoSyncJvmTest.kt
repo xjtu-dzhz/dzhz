@@ -238,14 +238,204 @@ class DesktopWebDavAutoSyncJvmTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun `DesktopArchiveImportTarget 经由 JvmFileKeyValueStore 原子写入和删除值与 written_at`() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("xjtu-atomic-import").toFile()
+        val prevRoot = com.xjtu.toolbox.platform.keyValueStoreRootOverride
+        try {
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = tempRoot
+            val storeName = "app_settings_atomic_import"
+            val store = com.xjtu.toolbox.platform.keyValueStore(storeName)
+            val file = java.io.File(tempRoot, "$storeName.properties")
+            val target = DesktopArchiveImportTarget(
+                storeOf = { store },
+                storeBackend = object : com.xjtu.toolbox.archive.ArchiveStoreBackend {
+                    override fun storeNames(): List<String> = listOf(storeName)
+                    override fun readStore(rawName: String): StoreSnapshot? = null
+                },
+                files = null,
+                dataRoot = null,
+            )
+            val atKey = "theme" + ArchiveCodec.WRITTEN_AT_SUFFIX
+            target.putKey(storeName, "theme", StoreValue.S("dark"), 555_000L)
+            val props1 = java.util.Properties().apply { file.inputStream().use { load(it) } }
+            assertEquals("dark", props1.getProperty("theme"))
+            assertEquals("555000", props1.getProperty(atKey))
+
+            target.putKey(storeName, "theme", StoreValue.S("light"), null)
+            val props2 = java.util.Properties().apply { file.inputStream().use { load(it) } }
+            assertEquals("light", props2.getProperty("theme"))
+            assertNull(props2.getProperty(atKey))
+
+            target.putKey(storeName, "theme", StoreValue.S("sepia"), 777_000L)
+            assertTrue(target.removeKey(storeName, "theme"))
+            val props3 = java.util.Properties().apply { file.inputStream().use { load(it) } }
+            assertNull(props3.getProperty("theme"))
+            assertNull(props3.getProperty(atKey))
+        } finally {
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = prevRoot
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `SyncSuppressedArchiveImportTarget 仅抑制同步写线程，并发用户编辑触发后续同步且不取消在途同步`() = runBlocking {
+        val tempRoot = java.nio.file.Files.createTempDirectory("xjtu-sync-suppress").toFile()
+        val prevRoot = com.xjtu.toolbox.platform.keyValueStoreRootOverride
+        val prevObserver = com.xjtu.toolbox.platform.keyValueStoreWriteObserver
+        val config = InMemoryKeyValueStore()
+        val creds = InMemoryKeyValueStore()
+        val syncStore = WebDavSyncStore(config, creds).apply {
+            saveConfig("https://dav.example.invalid", "dzhz-backup", "user", "pass")
+            saveAutoSyncOptions(SyncOptions(enabled = true, intervalMinutes = 120, wifiOnly = false))
+        }
+        val firstSyncEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseFirstSync = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstSyncCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val transport = CountingSyncTransport(
+            onGet = { callIndex ->
+                if (callIndex == 1) {
+                    firstSyncEntered.complete(Unit)
+                    try {
+                        releaseFirstSync.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        firstSyncCancelled.set(true)
+                        throw e
+                    }
+                }
+            },
+        )
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = tempRoot
+            val targetStore = com.xjtu.toolbox.platform.keyValueStore("app_settings_suppress_test")
+            val rawTarget = DesktopArchiveImportTarget(
+                storeOf = { targetStore },
+                storeBackend = object : com.xjtu.toolbox.archive.ArchiveStoreBackend {
+                    override fun storeNames(): List<String> = listOf("app_settings_suppress_test")
+                    override fun readStore(rawName: String): StoreSnapshot? = null
+                },
+                files = null,
+                dataRoot = null,
+            )
+            val suppressedTarget = com.xjtu.toolbox.desktop.archive.SyncSuppressedArchiveImportTarget(rawTarget)
+            val service = DesktopAutoSyncService(
+                scope = scope,
+                syncStore = syncStore,
+                engine = fakeEngine(syncStore, transport),
+                allowsWrites = { true },
+                debounceMs = 60L,
+                shutdownTimeoutMs = 1_000L,
+            )
+            service.start()
+            firstSyncEntered.await()
+
+            // 同步写侧在当前线程执行时应被抑制，且抛异常后也会清理 ThreadLocal 标记。
+            suppressedTarget.putKey("app_settings_suppress_test", "from_sync", StoreValue.S("1"), 100L)
+            runCatching {
+                com.xjtu.toolbox.desktop.archive.SyncWriteSuppression.withSuppressed { error("boom") }
+            }
+            assertFalse(com.xjtu.toolbox.desktop.archive.SyncWriteSuppression.isSuppressed())
+            releaseFirstSync.complete(Unit)
+            delay(150L)
+            assertFalse("首次同步不应被取消", firstSyncCancelled.get())
+            assertEquals("仅同步写入不应触发补同步", 1, transport.getCount)
+
+            // 同步在途时用户线程写入不应被抑制，也不能取消在途同步。
+            val secondSyncEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val releaseSecondSync = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val secondSyncCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+            val followUpTransport = CountingSyncTransport(
+                onGet = { callIndex ->
+                    if (callIndex == 1) {
+                        secondSyncEntered.complete(Unit)
+                        try {
+                            releaseSecondSync.await()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            secondSyncCancelled.set(true)
+                            throw e
+                        }
+                    }
+                },
+            )
+            val followUpService = DesktopAutoSyncService(
+                scope = scope,
+                syncStore = syncStore,
+                engine = fakeEngine(syncStore, followUpTransport),
+                allowsWrites = { true },
+                debounceMs = 60L,
+                shutdownTimeoutMs = 1_000L,
+            )
+            service.stop()
+            followUpService.start()
+            secondSyncEntered.await()
+            targetStore.putString("from_user", "2")
+            assertFalse("并发用户写入不应取消在途同步", secondSyncCancelled.get())
+
+            releaseSecondSync.complete(Unit)
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (followUpTransport.getCount < 2 && System.currentTimeMillis() < deadline) {
+                delay(20L)
+            }
+            assertFalse(secondSyncCancelled.get())
+            assertTrue("并发用户写入应在首次同步后触发补同步，实际 getCount=${followUpTransport.getCount}", followUpTransport.getCount >= 2)
+            followUpService.stop()
+        } finally {
+            com.xjtu.toolbox.platform.keyValueStoreWriteObserver = prevObserver
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = prevRoot
+            scope.cancel()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `flushOnShutdown 在防抖同步已进入远端请求但未完成时仍执行有界补刷`() = runBlocking {
+        val config = InMemoryKeyValueStore()
+        val creds = InMemoryKeyValueStore()
+        val syncStore = WebDavSyncStore(config, creds).apply {
+            saveConfig("https://dav.example.invalid", "dzhz-backup", "user", "pass")
+            saveAutoSyncOptions(SyncOptions(enabled = true, intervalMinutes = 120, wifiOnly = false))
+        }
+        val debouncedEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val transport = CountingSyncTransport(
+            onGet = { callIndex ->
+                if (callIndex == 1) {
+                    debouncedEntered.complete(Unit)
+                    delay(10_000L)
+                }
+            },
+        )
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val service = DesktopAutoSyncService(
+                scope = scope,
+                syncStore = syncStore,
+                engine = fakeEngine(syncStore, transport),
+                allowsWrites = { true },
+                debounceMs = 20L,
+                shutdownTimeoutMs = 1_000L,
+            )
+            service.markDirty()
+            debouncedEntered.await()
+            service.flushOnShutdown()
+            assertTrue("防抖同步未完成时 flushOnShutdown 必须发起补刷，实际 getCount=${transport.getCount}", transport.getCount >= 2)
+            service.stop()
+        } finally {
+            scope.cancel()
+        }
+    }
 }
 
-private class CountingSyncTransport : SyncTransport {
-    @Volatile
-    var getCount: Int = 0
+private class CountingSyncTransport(
+    private val onGet: suspend (callIndex: Int) -> Unit = {},
+) : SyncTransport {
+    private val counter = java.util.concurrent.atomic.AtomicInteger(0)
+    val getCount: Int get() = counter.get()
 
     override suspend fun getObject(config: WebDavConfig, relativePath: String, maxBytes: Long): Result<WebDavObjectResult> {
-        getCount++
+        val callIndex = counter.incrementAndGet()
+        onGet(callIndex)
         return Result.failure(WebDavNotFoundException("404 $relativePath"))
     }
 

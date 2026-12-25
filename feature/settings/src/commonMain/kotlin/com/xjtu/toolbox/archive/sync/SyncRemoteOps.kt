@@ -128,6 +128,9 @@ internal object SyncRemoteOps {
                 if (it is CancellationException) throw it
                 return SyncStepResult.Err(classifyFailure(it, onFail))
             }.bytes
+            if (state.sharedSha256.isNotBlank() && Sha256.hex(bytes) != state.sharedSha256) {
+                return SyncStepResult.Err(onFail("远端快照校验失败", null))
+            }
             runCatching { zipCodec.decode(bytes) }
                 .getOrElse {
                     if (it is CancellationException) throw it
@@ -221,10 +224,25 @@ internal object SyncRemoteOps {
             )
         )
         val sharedSha = Sha256.hex(sharedBytes)
-        val sharedPath = SyncPaths.sharedSnapshotPath(nextRev, deviceShort)
-        transport.putObject(config, sharedPath, sharedBytes, ContentType.Application.Zip).onFailure {
-            if (it is CancellationException) throw it
-            return PushResult.Error(classifyFailure(it, onFail))
+        val sharedPath = SyncPaths.sharedSnapshotPath(nextRev, deviceShort, sharedSha)
+        transport.putObject(
+            config = config,
+            relativePath = sharedPath,
+            bytes = sharedBytes,
+            contentType = ContentType.Application.Zip,
+            ifNoneMatch = "*",
+        ).onFailure { err ->
+            if (err is CancellationException) throw err
+            if (err !is WebDavPreconditionFailedException) {
+                return PushResult.Error(classifyFailure(err, onFail))
+            }
+            val existingBytes = transport.getObject(config, sharedPath).getOrElse { getErr ->
+                if (getErr is CancellationException) throw getErr
+                return PushResult.Error(classifyFailure(getErr, onFail))
+            }.bytes
+            if (Sha256.hex(existingBytes) != sharedSha) {
+                return PushResult.Error(onFail("远端快照路径内容冲突", null))
+            }
         }
         val profiles = linkedMapOf<String, SyncProfileRef>().apply { head.state?.profiles?.let(::putAll) }
         var profileSha = profiles[formFactor.slotId]?.sha256.orEmpty()

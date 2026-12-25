@@ -253,8 +253,16 @@ fun WebDavBackupSheet(
                         }
                     },
                     onSyncNow = { force ->
-                        runAction(if (force) "正在确认并继续同步…" else "正在同步…") { _, _ ->
-                            performSyncNow(host, force = force) {
+                        val effectiveForce = shouldForceSyncForDraft(
+                            requestedForce = force,
+                            confirmedRecord = host.store.load(),
+                            hasPendingConfirm = host.store.loadAutoSyncState().pendingConfirmReason.isNotBlank(),
+                            draftServerUrl = serverUrl,
+                            draftRemoteDir = remoteDir,
+                            draftUsername = username,
+                        )
+                        runAction(if (effectiveForce) "正在确认并继续同步…" else "正在同步…") { _, _ ->
+                            performSyncNow(host, force = effectiveForce) {
                                 autoSyncTick++
                                 onConfigChanged()
                             }

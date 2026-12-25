@@ -29,7 +29,11 @@ internal object SyncPreviewOps {
         }
         val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error("远端 state.json 格式无效")
         val sharedEntries = if (state.sharedPath.isNotBlank()) {
-            zipCodec.decode(transport.getObject(config, state.sharedPath).getOrThrow().bytes)
+            val bytes = transport.getObject(config, state.sharedPath).getOrThrow().bytes
+            if (state.sharedSha256.isNotBlank() && Sha256.hex(bytes) != state.sharedSha256) {
+                error("远端快照校验失败")
+            }
+            zipCodec.decode(bytes)
         } else emptyMap()
         val profile = state.profiles[formFactor.slotId]?.let { ref ->
             SyncRemoteOps.fetchProfile(transport, config, formFactor.slotId, ref).getOrThrow()

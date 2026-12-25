@@ -76,6 +76,9 @@ internal class WebArchiveImportTarget(
         WebArchiveRows.write(suffix, relPath, content, storeOf = storeOf)
     }
 
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean =
+        WebArchiveRows.delete(suffix, relPath, storeOf = storeOf)
+
     /**
      * 形状归一：web 端内是 `{"at","grades"}`，旧档案里的裸数组用导入时刻重建 `at`。
      * 转不动 ⇒ null（跳过并计数）。

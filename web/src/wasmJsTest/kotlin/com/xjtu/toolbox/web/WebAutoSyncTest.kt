@@ -3,6 +3,7 @@ package com.xjtu.toolbox.web
 import com.xjtu.toolbox.archive.ArchiveCodec
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncOutcome
@@ -23,6 +24,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 class WebAutoSyncTest {
@@ -280,5 +285,129 @@ class WebAutoSyncTest {
         assertFalse(target.supportsRowFamily("jiaocai/jiaocai1_shelf.json"))
         assertFalse(target.supportsRowFamily("downloads/tasks.json"))
         assertFalse(target.supportsRowFamily("agent_sessions/convo_1.json"))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `ServeRemoteBackupHost ignores refreshConfig superseded by saveConfig or clearConfig`() = runTest {
+        fun configJson(serverUrl: String, username: String, hasPassword: Boolean): String = """
+            {
+              "code": 0,
+              "data": {
+                "serverUrl": "$serverUrl",
+                "remoteDir": "dzhz-backup",
+                "username": "$username",
+                "hasPassword": $hasPassword,
+                "lastUploadAtMs": 0,
+                "lastUploadSizeBytes": 0,
+                "lastDownloadAtMs": 0,
+                "lastEtag": "",
+                "autoSync": {
+                  "enabled": false,
+                  "intervalMinutes": 120,
+                  "syncSessions": true,
+                  "syncMedia": true,
+                  "syncProfile": true,
+                  "pausedAuth": false,
+                  "lastAtMs": 0,
+                  "lastRev": 0,
+                  "lastStatus": "",
+                  "pendingConfirmReason": "",
+                  "tested": false,
+                  "canUndo": false
+                }
+              },
+              "message": null
+            }
+        """.trimIndent()
+
+        val oldJson = configJson("https://old.example.com/dav", "alice", hasPassword = true)
+        val savedJson = configJson("https://new.example.com/dav", "bob", hasPassword = false)
+        val clearedJson = configJson("", "", hasPassword = false)
+
+        var getStarted: CompletableDeferred<Unit>? = null
+        var getRelease: CompletableDeferred<Unit>? = null
+        var getResponse = oldJson
+        val engine = MockEngine.create {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { req ->
+                val path = req.url.encodedPath
+                val response = when {
+                    req.method == HttpMethod.Get && path == "/api/sync/config" -> {
+                        getStarted?.complete(Unit)
+                        getRelease?.await()
+                        getResponse
+                    }
+                    req.method == HttpMethod.Post && path == "/api/sync/config" -> savedJson
+                    req.method == HttpMethod.Delete && path == "/api/sync/config" -> clearedJson
+                    else -> error("unexpected request: ${req.method} $path")
+                }
+                respond(
+                    content = response,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val host = createServeRemoteBackupHost(HttpClient(engine), baseUrl = "")
+
+        val saveReadStarted = CompletableDeferred<Unit>()
+        val saveReadRelease = CompletableDeferred<Unit>()
+        getStarted = saveReadStarted
+        getRelease = saveReadRelease
+        getResponse = oldJson
+        val staleAfterSave = async { host.refreshConfig() }
+        saveReadStarted.await()
+
+        host.saveConfig(serverUrl = "https://new.example.com/dav", remoteDir = "dzhz-backup", username = "bob").getOrThrow()
+        assertEquals(1, host.configRevision)
+        assertEquals("https://new.example.com/dav", host.store.load().serverUrl)
+        assertFalse(host.hasSavedPassword)
+
+        saveReadRelease.complete(Unit)
+        assertEquals("https://new.example.com/dav", staleAfterSave.await().getOrThrow().serverUrl)
+        assertEquals("https://new.example.com/dav", host.store.load().serverUrl)
+        assertFalse(host.hasSavedPassword)
+        assertEquals(1, host.configRevision, "被 saveConfig 覆盖的旧刷新不应推进 configRevision")
+
+        val clearReadStarted = CompletableDeferred<Unit>()
+        val clearReadRelease = CompletableDeferred<Unit>()
+        getStarted = clearReadStarted
+        getRelease = clearReadRelease
+        getResponse = savedJson
+        val staleAfterClear = async { host.refreshConfig() }
+        clearReadStarted.await()
+
+        host.clearConfig().getOrThrow()
+        assertEquals(2, host.configRevision)
+        assertFalse(host.store.isConfigured())
+
+        clearReadRelease.complete(Unit)
+        assertEquals("", staleAfterClear.await().getOrThrow().serverUrl)
+        assertFalse(host.store.isConfigured())
+        assertFalse(host.hasSavedPassword)
+        assertEquals(2, host.configRevision, "被 clearConfig 覆盖的旧刷新不应推进 configRevision")
+    }
+
+    @Test
+    fun `WebArchiveImportTarget deleteRowFile clears custom courses and rejects unsupported paths or suffixes`() {
+        val stores = mutableMapOf<String, InMemoryKeyValueStore>()
+        val target = WebArchiveImportTarget(storeOf = { name -> stores.getOrPut(name) { InMemoryKeyValueStore() } })
+        val courseStore = stores.getOrPut(WebScheduleHost.CUSTOM_COURSE_STORE) { InMemoryKeyValueStore() }
+        val rows = """[{"id":1,"courseName":"测试"}]"""
+        target.putFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL, rows)
+        assertEquals(rows, target.readFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+
+        assertFalse(target.deleteRowFile("_2253415556", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+        assertFalse(target.deleteRowFile("", ArchiveRowFamilies.JIAOCAI_SHELF_REL))
+        assertFalse(target.deleteRowFile("", ArchiveRowFamilies.DOWNLOAD_TASKS_REL))
+        assertFalse(target.deleteRowFile("", "agent_sessions/index.json"))
+        assertEquals(rows, target.readFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+        assertEquals(setOf(WebScheduleHost.CUSTOM_COURSE_STORE), stores.keys)
+
+        assertTrue(target.deleteRowFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+        assertNull(courseStore.getString(ArchiveRowFamilies.Family.CUSTOM_COURSES.key))
+        assertNull(target.readFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL))
+        assertTrue(target.deleteRowFile("", ArchiveRowFamilies.CUSTOM_COURSES_REL), "表已空时幂等返回 true")
     }
 }

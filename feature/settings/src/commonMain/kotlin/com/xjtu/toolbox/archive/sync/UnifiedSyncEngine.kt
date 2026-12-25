@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.archive.sync
 
+import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
@@ -102,6 +105,7 @@ class UnifiedSyncEngine(
     }
 
     private suspend fun runSyncLoop(config: WebDavConfig, options: SyncOptions, destKey: String, force: Boolean): SyncOutcome {
+        var reconcileBaseline: SyncBaseline? = null
         repeat(MAX_LOCK_RETRIES + 1) { attempt ->
             val fetched = when (val res = SyncRemoteOps.fetchRemoteHead(transport, config, ::failWithBackoff)) {
                 is SyncStepResult.Err -> return res.outcome
@@ -109,13 +113,13 @@ class UnifiedSyncEngine(
             }
             val target = provider.importTarget()
             val supportsRowFamily = target::supportsRowFamily
-            val baseline = baselineStorage.load(destKey)
+            val baseline = reconcileBaseline ?: baselineStorage.load(destKey)
             val local = runCatching { SyncBundleBuilder.buildLocalBundle(provider, options) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     return failWithBackoff(it.message ?: "读取本地同步快照失败", it)
                 }
-            val fastUpToDate = runCatching {
+            val fastUpToDate = reconcileBaseline == null && runCatching {
                 fetched.state != null && SyncBundleBuilder.isFastUpToDate(
                     baseline,
                     fetched.state,
@@ -173,37 +177,26 @@ class UnifiedSyncEngine(
             val nextRev = if (shouldPush) (fetched.state?.rev ?: 0L) + 1L else fetched.state!!.rev
             val ts = nowMs()
             if (!shouldPush) {
-                val currentDigest = runCatching {
-                    SyncBundleBuilder.bundleDigest(SyncBundleBuilder.buildLocalBundle(provider, options))
-                }.getOrElse {
-                    if (it is CancellationException) throw it
-                    return failWithBackoff(it.message ?: "重新校验本地数据失败", it)
+                when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+                    is DigestCheck.Error -> return check.outcome
+                    is DigestCheck.Changed -> return@repeat
+                    is DigestCheck.Unchanged -> Unit
                 }
-                if (currentDigest != localDigest) {
-                    if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff("同步期间本地数据发生变化，请重试")
-                    return@repeat
-                }
-                SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, nextRev, ts).onFailure { err ->
-                    if (err is CancellationException) throw err
-                    return failWithBackoff(err.message ?: "本地应用同步变更失败", err)
-                }
-                baselineStorage.save(destKey, ok.nextBaseline.copy(
+                applyAndPersist(
+                    destKey = destKey,
+                    ok = ok,
                     rev = fetched.state!!.rev,
-                    remoteEtag = fetched.etag,
+                    etag = fetched.etag,
                     sharedSha256 = fetched.state.sharedSha256,
                     profileSha256 = fetched.state.profiles[formFactor.slotId]?.sha256.orEmpty(),
-                ))
+                    ts = ts,
+                )?.let { return it }
                 return buildSynced(nextRev, uploaded = false, ok, blobsUploaded = 0, migrated = false)
             }
-            val prePushDigest = runCatching {
-                SyncBundleBuilder.bundleDigest(SyncBundleBuilder.buildLocalBundle(provider, options))
-            }.getOrElse {
-                if (it is CancellationException) throw it
-                return failWithBackoff(it.message ?: "重新校验本地数据失败", it)
-            }
-            if (prePushDigest != localDigest) {
-                if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff("同步期间本地数据发生变化，请重试")
-                return@repeat
+            when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+                is DigestCheck.Error -> return check.outcome
+                is DigestCheck.Changed -> return@repeat
+                is DigestCheck.Unchanged -> Unit
             }
             when (
                 val pushed = SyncRemoteOps.pushState(
@@ -217,32 +210,148 @@ class UnifiedSyncEngine(
                 }
                 is PushResult.Error -> return pushed.outcome
                 is PushResult.Ok -> {
-                    val postPushDigest = runCatching {
-                        SyncBundleBuilder.bundleDigest(SyncBundleBuilder.buildLocalBundle(provider, options))
-                    }.getOrElse {
-                        if (it is CancellationException) throw it
-                        return failWithBackoff(it.message ?: "重新校验本地数据失败", it)
+                    when (val check = checkDigestUnchanged(options, localDigest, attempt)) {
+                        is DigestCheck.Error -> return check.outcome
+                        is DigestCheck.Changed -> {
+                            reconcileBaseline = buildReconcileBaseline(baseline, local, ok, nextRev, pushed)
+                            return@repeat
+                        }
+                        is DigestCheck.Unchanged -> Unit
                     }
-                    if (postPushDigest != localDigest) {
-                        if (attempt >= MAX_LOCK_RETRIES) return failWithBackoff("同步期间本地数据发生变化，请重试")
-                        return@repeat
-                    }
-                    SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, nextRev, ts).onFailure { err ->
-                        if (err is CancellationException) throw err
-                        return failWithBackoff(err.message ?: "本地应用同步变更失败", err)
-                    }
-                    baselineStorage.save(destKey, ok.nextBaseline.copy(
+                    applyAndPersist(
+                        destKey = destKey,
+                        ok = ok,
                         rev = nextRev,
-                        remoteEtag = pushed.etag,
+                        etag = pushed.etag,
                         sharedSha256 = pushed.sharedSha256,
                         profileSha256 = pushed.profileSha256,
-                    ))
+                        ts = ts,
+                    )?.let { return it }
                     SyncRemoteOps.pruneOldSnapshots(transport, config, pushed.toDelete)
                     return buildSynced(nextRev, uploaded = true, ok, pushed.blobsUploaded, fetched.migratedLegacy)
                 }
             }
         }
         return failWithBackoff("远端同步冲突重试已用尽")
+    }
+
+    private fun checkDigestUnchanged(options: SyncOptions, localDigest: String, attempt: Int): DigestCheck {
+        val currentDigest = runCatching {
+            SyncBundleBuilder.bundleDigest(SyncBundleBuilder.buildLocalBundle(provider, options))
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            return DigestCheck.Error(failWithBackoff(it.message ?: "重新校验本地数据失败", it))
+        }
+        if (currentDigest != localDigest) {
+            return if (attempt >= MAX_LOCK_RETRIES) DigestCheck.Error(failWithBackoff("同步期间本地数据发生变化，请重试"))
+            else DigestCheck.Changed
+        }
+        return DigestCheck.Unchanged
+    }
+
+    private fun applyAndPersist(
+        destKey: String,
+        ok: MergeOutcome.Ok,
+        rev: Long,
+        etag: String?,
+        sharedSha256: String,
+        profileSha256: String,
+        ts: Long,
+    ): SyncOutcome.Failed? {
+        SyncLocalApply.applyLocalChanges(rollbackStore, provider, ok, rev, ts).onFailure { err ->
+            if (err is CancellationException) throw err
+            return failWithBackoff(err.message ?: "本地应用同步变更失败", err)
+        }
+        baselineStorage.save(
+            destKey,
+            ok.nextBaseline.copy(
+                rev = rev,
+                remoteEtag = etag,
+                sharedSha256 = sharedSha256,
+                profileSha256 = profileSha256,
+            ),
+        )
+        rollbackStore.commitPending()
+        return null
+    }
+
+    /**
+     * 以已提交的远端结果作为重试对账基线，同时把尚未落盘的远端变更回退到 [oldBase]，
+     * 避免将上传期间的本地删除误判为远端新增，也不会把未落盘的远端新增误判为本地删除。
+     */
+    private fun buildReconcileBaseline(
+        oldBase: SyncBaseline?,
+        preUploadLocal: SyncBundle,
+        ok: MergeOutcome.Ok,
+        nextRev: Long,
+        pushed: PushResult.Ok,
+    ): SyncBaseline {
+        val nextBase = ok.nextBaseline
+        val keys = LinkedHashMap(nextBase.keys)
+        val profileKeys = LinkedHashMap(nextBase.profileKeys)
+        val sharedMutated = mutableListOf<String>()
+        val profileMutated = mutableListOf<String>()
+        ok.localKeyMutations.forEach { m ->
+            if (m.rawName == "app_settings" && ArchiveRegistry.syncClassForKey("app_settings", m.key) == SyncClass.PROFILE_SLOT) {
+                profileMutated += m.key
+            } else {
+                sharedMutated += SyncValueCodec.entryKey(m.rawName, m.key)
+            }
+        }
+        revertKeys(keys, oldBase?.keys, sharedMutated)
+        revertKeys(profileKeys, oldBase?.profileKeys, profileMutated)
+
+        val files = LinkedHashMap(nextBase.files)
+        revertKeys(files, oldBase?.files, ok.localFileMutations.map { SyncValueCodec.fileKey(it.suffix, it.relPath) })
+
+        val binaryHashes = LinkedHashMap(nextBase.binaryHashes)
+        revertKeys(binaryHashes, oldBase?.binaryHashes, ok.localBinaryMutations.map { SyncValueCodec.fileKey(it.suffix, it.relPath) })
+
+        val rowHashes = LinkedHashMap(nextBase.rowHashes)
+        revertMutatedRows(rowHashes, oldBase?.rowHashes.orEmpty(), ok.localRowMutations)
+
+        val accountIds = if (preUploadLocal.accountIds != nextBase.accountIds) oldBase?.accountIds.orEmpty() else nextBase.accountIds
+        return nextBase.copy(
+            rev = nextRev,
+            remoteEtag = pushed.etag,
+            sharedSha256 = pushed.sharedSha256,
+            profileSha256 = pushed.profileSha256,
+            keys = keys,
+            profileKeys = profileKeys,
+            files = files,
+            binaryHashes = binaryHashes,
+            rowHashes = rowHashes,
+            accountIds = accountIds,
+        )
+    }
+
+    private fun <V> revertKeys(target: MutableMap<String, V>, previous: Map<String, V>?, keys: Iterable<String>) {
+        for (k in keys) {
+            val prev = previous?.get(k)
+            if (prev != null) target[k] = prev else target.remove(k)
+        }
+    }
+
+    private fun revertMutatedRows(
+        rowHashes: MutableMap<String, String>,
+        oldRowHashes: Map<String, String>,
+        rowMutations: List<RowMutation>,
+    ) {
+        for (m in rowMutations) {
+            val family = ArchiveRowFamilies.of(m.relPath) ?: continue
+            val businessKeys = buildSet {
+                addAll(m.removeBusinessKeys)
+                m.add.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
+                m.replace.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
+            }
+            revertKeys(rowHashes, oldRowHashes, businessKeys.map { SyncValueCodec.entryKey(m.relPath, it) })
+        }
+    }
+
+    private sealed interface DigestCheck {
+        data object Unchanged : DigestCheck
+        data object Changed : DigestCheck
+        data class Error(val outcome: SyncOutcome.Failed) : DigestCheck
     }
 
     private fun checkAutoGate(trigger: SyncTrigger, options: SyncOptions): SyncOutcome? {

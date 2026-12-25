@@ -46,14 +46,33 @@ data class RollbackEntry(
     val files: List<RollbackFileEntry> = emptyList(),
     val binaries: List<RollbackBinaryEntry> = emptyList(),
     val rows: List<RollbackRowEntry> = emptyList(),
+    val pending: Boolean = false,
 )
 
 /** 保留最近 3 次自动同步写回前的快照，支持一键撤销。 */
 class SyncRollbackStore(private val storage: SyncRollbackStorage) {
 
     fun record(entry: RollbackEntry) {
-        val updated = (listOf(entry) + loadEntries()).take(MAX_ENTRIES)
-        storage.saveAll(AppJson.encodeToString(updated))
+        val existing = loadEntries()
+        val updated = if (entry.pending) {
+            val pendingIdx = existing.indexOfFirst { it.pending }
+            if (pendingIdx >= 0) {
+                val merged = mergePending(existing[pendingIdx], entry)
+                existing.mapIndexed { i, item -> if (i == pendingIdx) merged else item }
+            } else {
+                listOf(entry) + existing
+            }
+        } else {
+            listOf(entry) + existing
+        }
+        storage.saveAll(AppJson.encodeToString(trimPreservingPending(updated)))
+    }
+
+    /** 标记待恢复记录已完成（本地应用及基线保存成功后调用）。 */
+    fun commitPending() {
+        val entries = loadEntries()
+        if (entries.none { it.pending }) return
+        storage.saveAll(AppJson.encodeToString(entries.map { if (it.pending) it.copy(pending = false) else it }))
     }
 
     fun canUndo(): Boolean = loadEntries().isNotEmpty()
@@ -80,6 +99,7 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         fileMutations: List<FileMutation>,
         binaryMutations: List<BinaryMutation>,
         rowMutations: List<RowMutation>,
+        pending: Boolean = false,
     ): RollbackEntry {
         val keys = keyMutations.map { m ->
             val snap = target.readStore(m.rawName)
@@ -103,7 +123,35 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         val rows = rowMutations.map { m ->
             RollbackRowEntry(m.relPath, target.readFile("", m.relPath))
         }
-        return RollbackEntry(id, createdAtMs, rev, keys, files, binaries, rows)
+        return RollbackEntry(id, createdAtMs, rev, keys, files, binaries, rows, pending = pending)
+    }
+
+    private fun mergePending(original: RollbackEntry, next: RollbackEntry): RollbackEntry = original.copy(
+        rev = next.rev,
+        keys = mergeUnique(original.keys, next.keys) { it.rawName to it.key },
+        files = mergeUnique(original.files, next.files) { it.suffix to it.relPath },
+        binaries = mergeUnique(original.binaries, next.binaries) { it.suffix to it.relPath },
+        rows = mergeUnique(original.rows, next.rows) { it.relPath },
+        pending = true,
+    )
+
+    private fun <T, K> mergeUnique(first: List<T>, second: List<T>, keyOf: (T) -> K): List<T> {
+        val out = linkedMapOf<K, T>()
+        first.forEach { item -> val k = keyOf(item); if (!out.containsKey(k)) out[k] = item }
+        second.forEach { item -> val k = keyOf(item); if (!out.containsKey(k)) out[k] = item }
+        return out.values.toList()
+    }
+
+    private fun trimPreservingPending(entries: List<RollbackEntry>): List<RollbackEntry> {
+        val completedBudget = (MAX_ENTRIES - entries.count { it.pending }).coerceAtLeast(0)
+        var completedKept = 0
+        return entries.filter { entry ->
+            if (entry.pending) true
+            else if (completedKept < completedBudget) {
+                completedKept++
+                true
+            } else false
+        }
     }
 
     private fun restore(entry: RollbackEntry, target: ArchiveImportTarget): Result<String> = runCatching {

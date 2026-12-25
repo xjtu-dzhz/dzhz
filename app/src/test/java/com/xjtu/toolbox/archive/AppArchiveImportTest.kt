@@ -311,6 +311,107 @@ class AppArchiveImportTest {
         assertFalse(noRoomTarget.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
     }
 
+    @Test
+    fun `putKey 与 removeKey 在 AndroidWrittenAtStore 锁内提交并更新时间戳，提交失败不动时间戳`() {
+        val backing = InMemorySharedPreferences()
+        val writtenAt = mutableMapOf<String, Long>()
+        var failCommit = false
+        val wrapped = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor {
+                val inner = backing.edit()
+                return object : SharedPreferences.Editor by inner {
+                    override fun putString(key: String, value: String?): SharedPreferences.Editor {
+                        inner.putString(key, value)
+                        return this
+                    }
+                    override fun remove(key: String): SharedPreferences.Editor {
+                        inner.remove(key)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        assertTrue(
+                            "commit 必须在 AndroidWrittenAtStore.withLock 内执行",
+                            otherThreadBlockedOnWrittenAtLock(),
+                        )
+                        return if (failCommit) false else inner.commit()
+                    }
+                }
+            }
+        }
+        val lockHeldDuringRecord = mutableListOf<Boolean>()
+        val target = AppArchiveImportTarget(
+            prefsOf = { wrapped },
+            storeBackend = Prefs().backend,
+            files = null,
+            recordWrittenAt = { _, k, at ->
+                // 若锁已被 putKey 持有，另一线程在此时无法进入 withLock。
+                lockHeldDuringRecord += otherThreadBlockedOnWrittenAtLock()
+                writtenAt[k] = at
+            },
+            removeWrittenAt = { _, k ->
+                lockHeldDuringRecord += otherThreadBlockedOnWrittenAtLock()
+                writtenAt.remove(k)
+            },
+        )
+        target.putKey("app_settings", "theme", StoreValue.S("dark"), 100L)
+        assertEquals(100L, writtenAt["theme"])
+        target.putKey("app_settings", "theme", StoreValue.S("light"), null)
+        assertNull(writtenAt["theme"])
+        target.putKey("app_settings", "theme", StoreValue.S("dark"), 200L)
+        assertTrue(target.removeKey("app_settings", "theme"))
+        assertNull(writtenAt["theme"])
+        assertTrue("record/remove 期间应持续持有 AndroidWrittenAtStore.withLock", lockHeldDuringRecord.all { it })
+
+        // commit 失败时不更新也不清除时间戳
+        backing.edit().putString("theme", "dark").commit()
+        writtenAt["theme"] = 300L
+        failCommit = true
+        val failed = runCatching { target.putKey("app_settings", "theme", StoreValue.S("broken"), 400L) }.exceptionOrNull()
+        assertTrue(failed is IllegalStateException)
+        assertEquals(300L, writtenAt["theme"])
+        assertFalse(target.removeKey("app_settings", "theme"))
+        assertEquals(300L, writtenAt["theme"])
+    }
+
+    @Test
+    fun `AppArchiveImportTarget 将 readFile 读到的行族快照透传为 expectedBefore 且消费一次即清空`() {
+        val prefs = Prefs()
+        val room = RecordingRoomRows(
+            local = mutableMapOf(RoomArchiveFamilies.JIAOCAI_SHELF_REL to """[{"ssno":"S-1"}]"""),
+        )
+        val files = AndroidArchiveFileWriter(newTempDir("xjtu-snap"), null, room)
+        val target = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = files,
+            rows = room,
+        )
+        assertEquals("""[{"ssno":"S-1"}]""", target.readFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-1"},{"ssno":"S-2"}]"""))
+        assertEquals(listOf(true to """[{"ssno":"S-1"}]"""), room.applyExpected)
+
+        // 未先 readFile 时不再复用旧快照
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-3"}]"""))
+        assertEquals(listOf(true to """[{"ssno":"S-1"}]""", false to null), room.applyExpected)
+
+        // 空表（readFile 返回 null）也应显式传递 hasExpected=true, expectedBefore=null
+        room.local.remove(RoomArchiveFamilies.JIAOCAI_SHELF_REL)
+        assertNull(target.readFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertEquals(listOf(true to null), room.deleteExpected)
+    }
+
+    private fun otherThreadBlockedOnWrittenAtLock(): Boolean {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val t = Thread {
+            com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
+                entered.countDown()
+            }
+        }.apply { isDaemon = true }
+        t.start()
+        return !entered.await(40, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     // ── files 层：两族真文件 ────────────────────────────────────────────────
 
     @Test
@@ -471,11 +572,13 @@ private class Prefs {
 }
 
 /** Room 三表那一半的记账实现（真 DAO 要真 SQLite，`:app:testDebugUnitTest` 里没有） */
-private class RecordingRoomRows(private val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
+private class RecordingRoomRows(val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
 
     val added = mutableMapOf<String, List<kotlinx.serialization.json.JsonObject>>()
     val applied = mutableMapOf<String, String>()
     val deleted = mutableListOf<String>()
+    val applyExpected = mutableListOf<Pair<Boolean, String?>>()
+    val deleteExpected = mutableListOf<Pair<Boolean, String?>>()
 
     override fun read(relPath: String): String? = local[relPath]
 
@@ -491,12 +594,28 @@ private class RecordingRoomRows(private val local: MutableMap<String, String> = 
     override fun undoRows(relPath: String, undo: RowsUndo): Boolean = true
 
     override fun applyRowFile(relPath: String, content: String): Boolean {
+        applyExpected += false to null
+        applied[relPath] = content
+        local[relPath] = content
+        return true
+    }
+
+    override fun applyRowFile(relPath: String, content: String, expectedBefore: String?): Boolean {
+        applyExpected += true to expectedBefore
         applied[relPath] = content
         local[relPath] = content
         return true
     }
 
     override fun deleteRowFile(relPath: String): Boolean {
+        deleteExpected += false to null
+        deleted += relPath
+        local.remove(relPath)
+        return true
+    }
+
+    override fun deleteRowFile(relPath: String, expectedBefore: String?): Boolean {
+        deleteExpected += true to expectedBefore
         deleted += relPath
         local.remove(relPath)
         return true

@@ -52,11 +52,20 @@ fun wipeJvmFileKeyValueStore(file: File) {
     }
 }
 
+/** JVM 端支持在单次锁与原子落盘中同步更新键值及侧挂 `#written_at` 时间戳的存储接口。 */
+interface WrittenAtKeyValueStore : KeyValueStore {
+    /** 原子写入或删除键值及其侧挂 `#written_at`；[writtenAtMs] 为 null 或删除键时一并移除旧戳。 */
+    fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?)
+
+    /** 原子删除键及其侧挂 `#written_at`。 */
+    fun removeWithWrittenAt(key: String) = putWithWrittenAt(key, null, null)
+}
+
 /** Properties 文件格式不变。凭据保护由上层包装器负责。 */
 internal class JvmFileKeyValueStore(
     private val file: File,
     private val retainCorruptCopy: Boolean = true,
-) : KeyValueStore {
+) : WrittenAtKeyValueStore {
     private val lock = Any()
     private val storeName = file.name.removeSuffix(".properties")
     /** 原件读不出来又没能留底时为 false：宁可不写，也不拿空表盖掉原件。 */
@@ -169,6 +178,22 @@ internal class JvmFileKeyValueStore(
             mutateLocked { applyPutString(it, key, value) }
         }
         if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
+    }
+
+    override fun putWithWrittenAt(key: String, value: String?, writtenAtMs: Long?) = mutate { target ->
+        val stampable = !key.endsWith(WRITTEN_AT_SUFFIX)
+        val atKey = key + WRITTEN_AT_SUFFIX
+        if (value == null) {
+            target.remove(key)
+            if (stampable) target.remove(atKey)
+        } else {
+            target.setProperty(key, value)
+            if (writtenAtMs != null && shouldStamp(key)) {
+                target.setProperty(atKey, writtenAtMs.toString())
+            } else if (stampable) {
+                target.remove(atKey)
+            }
+        }
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean =

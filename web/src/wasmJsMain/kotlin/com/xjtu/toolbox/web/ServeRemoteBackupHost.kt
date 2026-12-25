@@ -118,27 +118,39 @@ internal class ServeRemoteBackupHost(
     override suspend fun applyRemotePlan(plan: ArchiveImportPlan) = WebArchiveHost.applyPlan(plan)
     override fun onAutoSyncConfigChanged(options: SyncOptions) { scope?.launch { saveConfig(options = options) } }
 
+    private var configGeneration: Long = 0L
+    private var lastAppliedConfig: ServeSyncConfig? = null
+
     suspend fun refreshConfig() = runGuard {
-        applyRemoteConfig(parseServeSyncConfig(client.serveData("读取同步配置", baseUrl, "/api/sync/config")))
+        val generation = configGeneration
+        val cfg = parseServeSyncConfig(client.serveData("读取同步配置", baseUrl, "/api/sync/config"))
+        if (generation == configGeneration) applyRemoteConfig(cfg) else (lastAppliedConfig ?: cfg)
     }
 
     suspend fun saveConfig(
         serverUrl: String? = null, remoteDir: String? = null, username: String? = null,
         password: String? = null, keepPassword: Boolean = password == null, options: SyncOptions? = null,
     ) = runGuard {
+        val generation = ++configGeneration
         val body = buildJsonObject {
             serverUrl?.let { put("serverUrl", it) }; remoteDir?.let { put("remoteDir", it) }
             username?.let { put("username", it) }; password?.let { put("password", it) }
             put("keepPassword", keepPassword)
             options?.let { put("options", AppJson.encodeToJsonElement(SyncOptions.serializer(), it)) }
         }
-        applyRemoteConfig(parseServeSyncConfig(writeSync("/api/sync/config", HttpMethod.Post, body.toString())))
+        val cfg = parseServeSyncConfig(writeSync("/api/sync/config", HttpMethod.Post, body.toString()))
+        if (generation == configGeneration) applyRemoteConfig(cfg) else (lastAppliedConfig ?: cfg)
     }
 
     suspend fun clearConfig() = runGuard {
+        val generation = ++configGeneration
         val parsed = parseServeSyncConfig(writeSync("/api/sync/config", HttpMethod.Delete))
-        store.clear(); hasSavedPassword = false
-        applyRemoteConfig(parsed)
+        if (generation == configGeneration) {
+            store.clear(); hasSavedPassword = false
+            applyRemoteConfig(parsed)
+        } else {
+            lastAppliedConfig ?: parsed
+        }
     }
 
     suspend fun proxyTestConnection() = withDraftPushed {
@@ -186,6 +198,7 @@ internal class ServeRemoteBackupHost(
     }
 
     private fun applyRemoteConfig(cfg: ServeSyncConfig): ServeSyncConfig {
+        lastAppliedConfig = cfg
         hasSavedPassword = cfg.hasPassword
         store.saveConfig(cfg.serverUrl, cfg.remoteDir, cfg.username, "")
         if (cfg.lastUploadAtMs > 0L) store.recordUpload(cfg.lastUploadSizeBytes, cfg.lastEtag, cfg.lastUploadAtMs)

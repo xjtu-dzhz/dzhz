@@ -132,6 +132,7 @@ internal object SyncBundleBuilder {
         val fileHashes = local.files.filterNot { SyncRowMerger.isAnyRowFamily(it.relPath) }
             .associate { SyncValueCodec.fileKey(it.suffix, it.relPath) to SyncValueCodec.hashString(it.content) }
         val effectiveSessions = options.syncSessions && supportsSessions
+        if (effectiveSessions && base.sessionsSkipped) return false
         val baseFiles = if (effectiveSessions) base.files else base.files.filterKeys { !isSessionKey(it) }
         if (fileHashes != baseFiles) return false
         if (options.syncMedia && supportsBinaryFiles) {

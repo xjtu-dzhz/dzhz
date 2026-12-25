@@ -205,4 +205,84 @@ class WebDavAutoSyncStoreTest {
         assertEquals(AutoSyncState(), store.loadAutoSyncState())
         assertFalse(store.isCurrentDestinationTested())
     }
+
+    @Test
+    fun `shouldForceSyncForDraft invalidates force when draft destination differs`() {
+        val confirmed = WebDavSyncRecord(
+            serverUrl = "https://a.example.com/dav/",
+            remoteDir = "",
+            username = "alice",
+            password = "secret",
+        )
+        assertTrue(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "https://a.example.com/dav",
+                draftRemoteDir = "/",
+                draftUsername = " alice ",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "https://b.example.com/dav",
+                draftRemoteDir = "/",
+                draftUsername = "alice",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "https://a.example.com/dav",
+                draftRemoteDir = "",
+                draftUsername = "alice",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "https://a.example.com/dav",
+                draftRemoteDir = "/",
+                draftUsername = "bob",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = false,
+                draftServerUrl = "https://a.example.com/dav",
+                draftRemoteDir = "/",
+                draftUsername = "alice",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = false,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "https://a.example.com/dav",
+                draftRemoteDir = "/",
+                draftUsername = "alice",
+            ),
+        )
+        assertFalse(
+            shouldForceSyncForDraft(
+                requestedForce = true,
+                confirmedRecord = confirmed,
+                hasPendingConfirm = true,
+                draftServerUrl = "not-a-url",
+                draftRemoteDir = "/",
+                draftUsername = "alice",
+            ),
+        )
+    }
 }

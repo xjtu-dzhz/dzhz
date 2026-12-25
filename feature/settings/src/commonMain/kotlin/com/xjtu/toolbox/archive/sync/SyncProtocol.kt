@@ -24,8 +24,11 @@ object SyncPaths {
     const val PROFILES_DIR = "profiles"
     const val BLOBS_DIR = "blobs"
 
-    fun sharedSnapshotPath(rev: Long, deviceShort: String): String =
-        "$SHARED_DIR/snapshot-$rev-$deviceShort.zip"
+    fun sharedSnapshotPath(rev: Long, deviceShort: String, sharedSha: String = ""): String {
+        val cleanSha = sharedSha.trim()
+        return if (cleanSha.isEmpty()) "$SHARED_DIR/snapshot-$rev-$deviceShort.zip"
+        else "$SHARED_DIR/snapshot-$rev-$deviceShort-$cleanSha.zip"
+    }
 
     fun profilePath(slotId: String): String = "$PROFILES_DIR/$slotId.json"
 
@@ -94,6 +97,7 @@ data class SyncBaseline(
     val binaryHashes: Map<String, String> = emptyMap(),
     val rowHashes: Map<String, String> = emptyMap(),
     val accountIds: List<String> = emptyList(),
+    val sessionsSkipped: Boolean = false,
 )
 
 @Serializable

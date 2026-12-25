@@ -27,6 +27,7 @@ import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.WrittenAtKeyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
 
@@ -63,18 +64,7 @@ class DesktopArchiveImportTarget(
     }
 
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
-        val store = storeOf(rawName)
-        when (value) {
-            is StoreValue.S -> store.putString(key, value.v)
-            is StoreValue.B -> store.putBoolean(key, value.v)
-            is StoreValue.I -> store.putInt(key, value.v)
-            is StoreValue.L -> store.putString(key, value.v.toString())
-            is StoreValue.F -> store.putString(key, value.v.toString())
-            is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
-        }
-        // `at` 落在旁挂键上（档案里那份时间戳就是从这里来的）；缺省时移除旧旁挂键避免回滚残留。
-        val atKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
-        if (at != null) store.putString(atKey, at.toString()) else store.remove(atKey)
+        putValueAndTimestamp(storeOf(rawName), key, value, at)
     }
 
     override fun readFile(suffix: String, relPath: String): String? {
@@ -147,8 +137,14 @@ class DesktopArchiveImportTarget(
      */
     override fun removeKey(rawName: String, key: String): Boolean = runCatching {
         val store = storeOf(rawName)
-        store.remove(key)
-        store.remove(key + ArchiveCodec.WRITTEN_AT_SUFFIX)
+        if (store is WrittenAtKeyValueStore) {
+            store.removeWithWrittenAt(key)
+        } else {
+            synchronized(store) {
+                store.remove(key)
+                store.remove(key + ArchiveCodec.WRITTEN_AT_SUFFIX)
+            }
+        }
         true
     }.getOrDefault(false)
 
@@ -233,9 +229,37 @@ class DesktopArchiveImportTarget(
     private fun landScheduleCache(suffix: String, relPath: String, content: String): Boolean {
         val key = scheduleCacheKey(relPath) ?: return false
         val store = storeOf(scheduleCacheStoreName(suffix))
-        store.putString(key, content)
-        store.putString(key + ArchiveCodec.WRITTEN_AT_SUFFIX, now().toString())
+        putValueAndTimestamp(store, key, StoreValue.S(content), now())
         return true
+    }
+
+    private fun putValueAndTimestamp(store: KeyValueStore, key: String, value: StoreValue, at: Long?) {
+        if (store is WrittenAtKeyValueStore) {
+            store.putWithWrittenAt(key, value.encodeForJvm(), at)
+            return
+        }
+        // 非 JvmFileKeyValueStore 的包装或测试替身（排除时间戳的 ProtectedKeyValueStore 等）保留按类型写入语义。
+        synchronized(store) {
+            when (value) {
+                is StoreValue.S -> store.putString(key, value.v)
+                is StoreValue.B -> store.putBoolean(key, value.v)
+                is StoreValue.I -> store.putInt(key, value.v)
+                is StoreValue.L -> store.putString(key, value.v.toString())
+                is StoreValue.F -> store.putString(key, value.v.toString())
+                is StoreValue.SetValue -> store.putStringSet(key, value.v.toSet())
+            }
+            val atKey = key + ArchiveCodec.WRITTEN_AT_SUFFIX
+            if (at != null) store.putString(atKey, at.toString()) else store.remove(atKey)
+        }
+    }
+
+    private fun StoreValue.encodeForJvm(): String = when (this) {
+        is StoreValue.S -> v
+        is StoreValue.B -> v.toString()
+        is StoreValue.I -> v.toString()
+        is StoreValue.L -> v.toString()
+        is StoreValue.F -> v.toString()
+        is StoreValue.SetValue -> v.joinToString("\u0000")
     }
 
     /** `schedule/<key>.json` → `<key>`；成绩那一族 / 不是这一族 / 名字 unsafe ⇒ null。 */

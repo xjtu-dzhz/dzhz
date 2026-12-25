@@ -202,6 +202,23 @@ internal fun isSameDestination(record: WebDavSyncRecord, target: WebDavConfig): 
         record.remoteDir == target.remoteDir &&
         record.username == target.username
 
+internal fun shouldForceSyncForDraft(
+    requestedForce: Boolean,
+    confirmedRecord: WebDavSyncRecord,
+    hasPendingConfirm: Boolean,
+    draftServerUrl: String,
+    draftRemoteDir: String,
+    draftUsername: String,
+): Boolean {
+    if (!requestedForce || !hasPendingConfirm) return false
+    val (draftUrl, draftDir) = validateDraftConfig(draftServerUrl, draftRemoteDir).getOrNull() ?: return false
+    val savedUrl = WebDavUrlPolicy.validateServerUrl(confirmedRecord.serverUrl).getOrNull()?.baseUrl
+        ?: confirmedRecord.serverUrl.trim()
+    val savedDir = WebDavUrlPolicy.normalizeRemoteDir(confirmedRecord.remoteDir).getOrNull()
+        ?: confirmedRecord.remoteDir.trim()
+    return savedUrl == draftUrl && savedDir == draftDir && confirmedRecord.username.trim() == draftUsername.trim()
+}
+
 internal fun formatRemoteDirForInput(remoteDir: String): String =
     remoteDir.ifEmpty { "/" }
 

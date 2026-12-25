@@ -44,11 +44,12 @@ object ThreeWayMerger {
                 remoteAccounts = remote.accountIds,
             )
         }
+        val effectiveSessions = config.syncSessions && config.supportsSessions
         val sessions = SyncSessionMerger.mergeSessions(
             base?.files.orEmpty(),
             local.files,
             remote.files,
-            config.syncSessions && config.supportsSessions,
+            effectiveSessions,
         )
         val rows = SyncRowMerger.merge(base?.rowHashes.orEmpty(), local.files, remote.files, config.supportsRowFamily)
         val plains = SyncFileAndBlobMerger.mergePlainFiles(base?.files.orEmpty(), local.files, remote.files)
@@ -108,6 +109,7 @@ object ThreeWayMerger {
                 binaryHashes = bins.hashes,
                 rowHashes = rows.rowHashes,
                 accountIds = mergedAccountIds,
+                sessionsSkipped = !effectiveSessions,
             ),
             deletedKeysCount = deletedKeys,
         )

@@ -299,7 +299,7 @@ object DesktopArchiveHost {
 
         override fun importTarget(): ArchiveImportTarget {
             val delegate = DesktopArchiveImportTarget()
-            return if (StoreWriteGate.allowsWrites) delegate else ReadOnlyArchiveImportTarget(delegate)
+            return if (StoreWriteGate.allowsWrites) SyncSuppressedArchiveImportTarget(delegate) else ReadOnlyArchiveImportTarget(delegate)
         }
     }
 

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop.archive
 
+import com.xjtu.toolbox.archive.ArchiveImportTarget
+import com.xjtu.toolbox.archive.RowsUndo
+import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.archive.remote.AutoSyncState
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
 import com.xjtu.toolbox.archive.sync.SyncOutcome
@@ -8,7 +11,6 @@ import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStoreWriteObserver
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,56 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+
+/** 仅在当前线程执行同步本地落盘写操作时抑制写观察者，避免屏蔽并发的用户编辑。 */
+internal object SyncWriteSuppression {
+    private val depth = ThreadLocal.withInitial { 0 }
+
+    fun isSuppressed(): Boolean = depth.get() > 0
+
+    inline fun <T> withSuppressed(block: () -> T): T {
+        depth.set(depth.get() + 1)
+        try {
+            return block()
+        } finally {
+            val next = depth.get() - 1
+            if (next <= 0) depth.remove() else depth.set(next)
+        }
+    }
+}
+
+/** 仅包裹同步写侧的同步方法，不跨越挂起点或远端 I/O。 */
+internal class SyncSuppressedArchiveImportTarget(
+    private val delegate: ArchiveImportTarget,
+) : ArchiveImportTarget by delegate {
+    override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
+        SyncWriteSuppression.withSuppressed { delegate.putKey(rawName, key, value, at) }
+
+    override fun putFile(suffix: String, relPath: String, content: String) =
+        SyncWriteSuppression.withSuppressed { delegate.putFile(suffix, relPath, content) }
+
+    override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) =
+        SyncWriteSuppression.withSuppressed { delegate.putBinaryFile(suffix, relPath, bytes) }
+
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean =
+        SyncWriteSuppression.withSuppressed { delegate.applyRowFile(suffix, relPath, content) }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean =
+        SyncWriteSuppression.withSuppressed { delegate.deleteRowFile(suffix, relPath) }
+
+    override fun removeKey(rawName: String, key: String): Boolean =
+        SyncWriteSuppression.withSuppressed { delegate.removeKey(rawName, key) }
+
+    override fun removeFile(suffix: String, relPath: String): Boolean =
+        SyncWriteSuppression.withSuppressed { delegate.removeFile(suffix, relPath) }
+
+    override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
+        SyncWriteSuppression.withSuppressed { delegate.writeRows(relPath, add, replace) }
+
+    override fun undoRows(relPath: String, undo: RowsUndo): Boolean =
+        SyncWriteSuppression.withSuppressed { delegate.undoRows(relPath, undo) }
+}
 
 /**
  * 桌面端进程内 WebDAV 自动同步服务：
@@ -36,22 +88,26 @@ internal class DesktopAutoSyncService(
     private val lock = Any()
     private var loopJob: Job? = null
     private var debounceJob: Job? = null
-    private val syncing = AtomicBoolean(false)
+    private var pendingGeneration: Long = 0L
+    private var syncedGeneration: Long = 0L
+    private var inFlightSyncs: Int = 0
+    private var stopped: Boolean = false
     private val writeObserver: (String) -> Unit = { _ ->
-        if (!syncing.get()) markDirtyActive()
+        if (!SyncWriteSuppression.isSuppressed()) markDirty()
     }
 
-    @Volatile
-    private var dirty: Boolean = false
-
     fun start() {
-        active = this
-        keyValueStoreWriteObserver = writeObserver
+        synchronized(lock) {
+            stopped = false
+            active = this
+            keyValueStoreWriteObserver = writeObserver
+        }
         refresh(runStartupPull = true)
     }
 
     fun refresh(runStartupPull: Boolean = false) {
         synchronized(lock) {
+            if (stopped) return
             loopJob?.cancel()
             loopJob = null
             val state = syncStore.loadAutoSyncState()
@@ -78,24 +134,21 @@ internal class DesktopAutoSyncService(
 
     fun markDirty() {
         synchronized(lock) {
-            if (!canRun()) {
-                dirty = false
+            if (stopped || !canRun()) {
+                syncedGeneration = pendingGeneration
                 return
             }
-            dirty = true
-            debounceJob?.cancel()
-            debounceJob = scope.launch(Dispatchers.IO) {
-                delay(debounceMs)
-                dirty = false
-                runSync(SyncTrigger.AUTO_CHANGE_DEBOUNCE)
+            pendingGeneration++
+            // 同步已在途时不取消当前任务；保留更高代数，待其在 finally 中补排防抖同步。
+            if (inFlightSyncs == 0) {
+                scheduleDebounceLocked()
             }
         }
     }
 
     suspend fun flushOnShutdown() {
         val shouldFlush = synchronized(lock) {
-            val need = dirty && canRun()
-            dirty = false
+            val need = pendingGeneration > syncedGeneration && canRun()
             debounceJob?.cancel()
             debounceJob = null
             loopJob?.cancel()
@@ -112,13 +165,14 @@ internal class DesktopAutoSyncService(
 
     fun stop() {
         synchronized(lock) {
+            stopped = true
             if (active === this) {
                 active = null
                 if (keyValueStoreWriteObserver === writeObserver) {
                     keyValueStoreWriteObserver = null
                 }
             }
-            dirty = false
+            syncedGeneration = pendingGeneration
             debounceJob?.cancel()
             debounceJob = null
             loopJob?.cancel()
@@ -129,25 +183,66 @@ internal class DesktopAutoSyncService(
     internal fun canRun(state: AutoSyncState = syncStore.loadAutoSyncState()): Boolean =
         allowsWrites() && syncStore.isConfigured() && state.options.enabled && !state.pausedAuth
 
-    private suspend fun runSync(trigger: SyncTrigger): SyncOutcome? {
-        if (!canRun()) return null
-        syncing.set(true)
+    private fun scheduleDebounceLocked() {
+        debounceJob?.cancel()
+        debounceJob = scope.launch(Dispatchers.IO) {
+            delay(debounceMs)
+            runSync(SyncTrigger.AUTO_CHANGE_DEBOUNCE, owningDebounceJob = coroutineContext[Job])
+        }
+    }
+
+    private suspend fun runSync(trigger: SyncTrigger, owningDebounceJob: Job? = null): SyncOutcome? {
+        val targetGeneration = synchronized(lock) {
+            if (!canRun()) {
+                if (owningDebounceJob != null && debounceJob === owningDebounceJob) {
+                    debounceJob = null
+                }
+                return null
+            }
+            inFlightSyncs++
+            pendingGeneration
+        }
+        var succeeded = false
+        var pausedAuth = false
+        var cancelled = false
         return try {
             val outcome = engine.syncNow(trigger)
             if (allowsWrites()) {
                 syncStore.recordAutoSyncOutcome(outcome, nowMs())
             }
-            if (outcome is SyncOutcome.PausedAuthError) {
+            succeeded = outcome is SyncOutcome.Synced || outcome is SyncOutcome.UpToDate
+            pausedAuth = outcome is SyncOutcome.PausedAuthError
+            if (pausedAuth) {
                 cancelJobs()
             }
             outcome
         } catch (e: CancellationException) {
+            cancelled = true
             throw e
         } catch (e: Throwable) {
             Log.w(TAG, "桌面自动同步失败：${e.message}")
             null
         } finally {
-            syncing.set(false)
+            synchronized(lock) {
+                if (owningDebounceJob != null && debounceJob === owningDebounceJob) {
+                    debounceJob = null
+                }
+                inFlightSyncs = (inFlightSyncs - 1).coerceAtLeast(0)
+                if (succeeded && targetGeneration > syncedGeneration) {
+                    syncedGeneration = targetGeneration
+                }
+                if (!stopped &&
+                    !cancelled &&
+                    !pausedAuth &&
+                    succeeded &&
+                    inFlightSyncs == 0 &&
+                    pendingGeneration > syncedGeneration &&
+                    debounceJob == null &&
+                    canRun()
+                ) {
+                    scheduleDebounceLocked()
+                }
+            }
         }
     }
 

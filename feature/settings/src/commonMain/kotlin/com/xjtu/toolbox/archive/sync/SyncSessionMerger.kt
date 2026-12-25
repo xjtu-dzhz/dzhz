@@ -91,7 +91,7 @@ internal object SyncSessionMerger {
                 val rebuilt = rebuildIndexJson(surviving, lIdx, rIdx, winningConvos)
                 merged += ArchiveFile(suffix, INDEX_REL, rebuilt)
                 hashes[idxKey] = SyncValueCodec.hashString(rebuilt)
-                if (lIdxRaw != rebuilt && (surviving.isNotEmpty() || lIdxRaw != null)) {
+                if (lIdxRaw != rebuilt) {
                     mutations += FileMutation(suffix, INDEX_REL, rebuilt)
                 }
                 if (rIdxRaw != rebuilt) remoteChanged = true
