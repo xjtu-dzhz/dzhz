@@ -15,6 +15,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.platform.showBriefMessage
 
 /** The school WebView owns positioning. This service never requests, reads or stores fixes. */
 class RunKeepAliveService : Service() {
@@ -56,8 +57,8 @@ class RunKeepAliveService : Service() {
                     ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:$CHANNEL")
                     ?.also { lock ->
                         lock.setReferenceCounted(false)
-                        // 拿不到也照样跑，只是锁屏后可能断
-                        runCatching { lock.acquire(LIMIT_MS) }
+                        // 拿不到也照样跑，只是锁屏后可能断，得说一声
+                        runCatching { lock.acquire(LIMIT_MS) }.onFailure { showBriefMessage("锁屏后可能停止记录，跑步时请保持亮屏") }
                     }
                 main.post(checkLease)
                 true

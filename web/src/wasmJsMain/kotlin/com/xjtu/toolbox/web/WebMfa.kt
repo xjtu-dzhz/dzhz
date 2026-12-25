@@ -65,8 +65,8 @@ internal fun serveActivityPlugin(activity: ServeActivity, origin: () -> String) 
 internal class WebMfaSource(
     private val scope: CoroutineScope,
     private val poll: suspend () -> Result<MfaState>,
-    private val submit: suspend (String) -> Result<MfaState>,
-    private val cancel: suspend () -> Result<MfaState>,
+    private val submit: suspend (id: String?, code: String) -> Result<MfaState>,
+    private val cancel: suspend (id: String?) -> Result<MfaState>,
 ) : MfaDialogSource {
     private val active = MutableStateFlow<Request?>(null)
     override val activeMfaRequest: StateFlow<MfaDialogRequest?> = active
@@ -92,21 +92,15 @@ internal class WebMfaSource(
 
     private fun show(state: MfaState) {
         val current = active.value
-        val rejected = state.rejections ?: 0
-        val site = state.siteName ?: "校园站点"
         when {
-            !state.pending -> {
-                active.value = null
-                dismissed = null
-            }
-            dismissed?.siteName == site -> Unit
-            // 换了站点，或者被拒次数变少了：是另一条询问
-            current == null || current.siteName != site || rejected < current.rejections.value -> active.value = Request(site, rejected)
-            else -> current.rejections.value = rejected
+            !state.pending -> active.value = null
+            state.id == dismissed?.id && dismissed != null -> Unit
+            current != null && current.id == state.id -> current.rejections.value = state.rejections ?: 0
+            else -> active.value = Request(state.id, state.siteName ?: "校园站点", state.rejections ?: 0)
         }
     }
 
-    private inner class Request(override val siteName: String, rejected: Int) : MfaDialogRequest {
+    private inner class Request(val id: String?, override val siteName: String, rejected: Int) : MfaDialogRequest {
         override val rejections = MutableStateFlow(rejected)
 
         /** serve 不把手机号发到浏览器；它在第一次被问到时已经让学校发了短信。 */
@@ -114,10 +108,10 @@ internal class WebMfaSource(
 
         override fun submit(code: String): Boolean {
             scope.launch {
-                this@WebMfaSource.submit(code).onFailure {
+                this@WebMfaSource.submit(id, code).onFailure {
                     showBriefMessage("验证码没有提交成功，请重试")
                     // 换一条一样的：弹窗从「验证中」回到能重新输入
-                    if (active.value === this@Request) active.value = Request(siteName, rejections.value)
+                    if (active.value === this@Request) active.value = Request(id, siteName, rejections.value)
                 }
             }
             return true
@@ -127,7 +121,7 @@ internal class WebMfaSource(
             dismissed = this
             active.value = null
             scope.launch {
-                this@WebMfaSource.cancel().onSuccess(::show).onFailure {
+                this@WebMfaSource.cancel(id).onSuccess(::show).onFailure {
                     dismissed = null
                     showBriefMessage("取消没有成功，请重试")
                 }

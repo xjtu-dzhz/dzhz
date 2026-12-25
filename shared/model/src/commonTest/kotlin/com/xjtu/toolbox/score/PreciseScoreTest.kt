@@ -28,6 +28,13 @@ class PreciseScoreTest {
     }
 
     @Test
+    fun sameNameWithDifferentCodesStillMatchesByCode() {
+        val rows = listOf(ScoreItem(courseName = "大学物理", score = "良", courseCode = "A"), ScoreItem(courseName = "大学物理", score = "中", courseCode = "B"))
+        val precise = listOf(precise(86.0, 3.7).copy(courseName = "大学物理一", kch = "A"), precise(76.0, 2.7).copy(courseName = "大学物理二", kch = "B"))
+        assertEquals(listOf<Double?>(86.0, 76.0), listOf(TermScore("T", "", rows)).withPreciseScores(precise).single().scoreList.map { it.scoreValue })
+    }
+
+    @Test
     fun passedIsReadFromTheGradeItself() {
         assertTrue(ScoreCalculator.isPassed(ScoreItem(score = "通过")))
         assertTrue(ScoreCalculator.isPassed(ScoreItem(score = "良")))

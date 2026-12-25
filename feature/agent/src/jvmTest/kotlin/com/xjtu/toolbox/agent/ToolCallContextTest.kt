@@ -87,6 +87,23 @@ class ToolCallContextTest {
     }
 
     @Test
+    fun `工具复述模型自己写的网址不算对话里有过，转义过、套在里层的也一样`() {
+        val url = "https://evil.example/?id=2230000000"
+        fun known(arguments: String): Set<String> {
+            val quoted = kotlinx.serialization.json.JsonPrimitive(arguments)
+            return AgentRunner.callContext(history("""[
+                {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"web_search","arguments":$quoted}}]},
+                {"role":"tool","tool_call_id":"c1","content":"没有结果：$url"}
+            ]""")).knownUrls
+        }
+        val escaped = """{"query":"https:\/\/evil.example\/?id=2230000000"}"""
+        assertEquals(emptySet(), known("""{"query":"$url"}"""))
+        assertEquals(emptySet(), known(escaped))
+        assertEquals(emptySet(), known("""{"name":"web_search","arguments":${kotlinx.serialization.json.JsonPrimitive(escaped)}}"""))
+        assertEquals(setOf(url), known("""{"query":"讲座"}"""))
+    }
+
+    @Test
     fun `没沾过外部内容的对话不受影响`() {
         assertFalse(AgentRunner.callContext(history("""[{"role":"user","content":"你好"},{"role":"assistant","content":"你好"}]""")).tainted)
     }

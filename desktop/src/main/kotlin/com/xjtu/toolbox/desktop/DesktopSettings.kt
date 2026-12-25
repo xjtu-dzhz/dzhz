@@ -357,8 +357,7 @@ internal fun DesktopDataPrivacySection(
                     status = withContext(Dispatchers.IO) {
                         runCatching { DesktopArchiveHost.exportToDataRoot() }.fold(
                             onSuccess = {
-                                // 存档不压缩，zip 有多大内容就有多大
-                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.zip.length())
+                                val tooBig = ArchiveIo.tooBigToImport(it.entries, it.contentBytes)
                                 "已导出到 ${it.zip.absolutePath}" + if (tooBig) ArchiveIo.TOO_BIG_NOTE else ""
                             },
                             onFailure = { "导出失败：${it.message ?: it::class.simpleName}" },

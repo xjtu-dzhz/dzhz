@@ -491,7 +491,9 @@ object CalendarSyncIds {
         val courseKeys = mutableSetOf<String>()
         var sessionCount = 0
         for (week in 1..upperWeek) {
-            val weekCourses = teaching.filter { it.isInWeek(week) }.distinct()
+            // 同一门课同一时段的几行，日历里是一条（见 mergeSlot），这里也只数一次
+            val weekCourses = teaching.filter { it.isInWeek(week) }
+                .distinctBy { Triple(it.dayOfWeek, it.startSection, it.courseCode.trim().ifBlank { it.courseName.trim() }) }
             if (weekCourses.isEmpty()) continue
             if (week < minWeek) minWeek = week
             if (week > maxWeek) maxWeek = week

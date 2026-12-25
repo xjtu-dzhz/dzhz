@@ -157,6 +157,25 @@ class AgentRunner(
         fun wrapExternal(toolName: String, body: String): String =
             "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
 
+        /** 模型写在调用参数里的网址。参数是 JSON，`/` 可能写成 `\/`，要看解码以后的字符串；转调别的工具时里面还会再套一层。 */
+        private fun urlsWrittenIn(arguments: String): Set<String> {
+            val urls = ToolCallContext.urlsIn(arguments).toHashSet()
+            fun collect(element: JsonElement) {
+                when (element) {
+                    is JsonObject -> element.values.forEach(::collect)
+                    is JsonArray -> element.forEach(::collect)
+                    is JsonPrimitive -> if (element.isString) {
+                        urls += ToolCallContext.urlsIn(element.content)
+                        if (element.content.trimStart().startsWith('{')) parsed(element.content)?.let(::collect)
+                    }
+                }
+            }
+            parsed(arguments)?.let(::collect)
+            return urls
+        }
+
+        private fun parsed(json: String): JsonElement? = runCatching { AppJson.parseToJsonElement(json) }.getOrNull()
+
         /**
          * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
          * 对话里原样出现过的地址单独收起来，打开它们不用再问。
@@ -191,7 +210,7 @@ class AgentRunner(
                         }
                         (m["tool_calls"] as? JsonArray)?.forEach { call ->
                             val arguments = ((call as? JsonObject)?.get("function") as? JsonObject)?.get("arguments")?.stringValue.orEmpty()
-                            composed += ToolCallContext.urlsIn(arguments) - known
+                            composed += urlsWrittenIn(arguments) - known
                         }
                     }
                 }

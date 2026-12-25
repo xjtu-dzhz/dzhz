@@ -70,7 +70,7 @@ class AgentNoticeQueries(
                 if (hits.isEmpty()) return if (found.skipped.isNotEmpty()) {
                     ToolReply.failed("get_notifications", "部分来源暂时搜索失败：${found.skipped.joinToString("、") { it.displayName }}；已完成的来源未找到匹配，不能认定全站没有结果。")
                 } else ToolReply.empty("notifications: $keyword（已查：$scope）")
-                present(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.dateText, it.link, excerpt = it.description) }, query = keyword))
+                present(NoticeWidget(hits.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }, query = keyword))
                 return buildString {
                     append("「$keyword」站内搜索结果（${hits.size}条，按日期从新到旧")
                     if (found.skipped.isNotEmpty()) append("；${found.skipped.joinToString("、") { it.displayName }}这次没搜成")
@@ -98,7 +98,7 @@ class AgentNoticeQueries(
                 dataCache.saveAgentReply("agent_notifications", key, reply)
                 return reply
             }
-            present(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.dateText, it.link, excerpt = it.description) }))
+            present(NoticeWidget(list.map { NoticeWidgetItem(it.title, it.source.displayName, it.date.toString(), it.link, excerpt = it.description, dated = it.dated) }))
             val text = buildString {
                 append("校内最新通知（${list.size}条）\n已查：$scope\n")
                 missed?.let { append("这次没取到：$it\n") }

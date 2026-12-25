@@ -2,6 +2,7 @@ package com.xjtu.toolbox.util
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import kotlinx.datetime.LocalDate
 import java.nio.file.Files
@@ -37,6 +38,22 @@ class DailyCountersKeepTest {
         AccountContext.activeAccountId = null
         DailyCounters(name, perAccount = true).add("2048", 1, day)
         assertEquals(8L, total("a"))
+    }
+
+    @Test
+    fun `并到一半被杀掉，下次接着做，不加两遍也不给错人`() {
+        val name = "crash_${System.nanoTime()}"
+        val day = LocalDate(2026, 12, 1)
+        // 已经写进 a 那份、原来的还没清
+        keyValueStore(name).putString("counts", """{"$day|2048":5}""")
+        keyValueStore(name).putString("claim", "_a|n1")
+        keyValueStore(name + "_a").putString("counts", """{"$day|2048":5,"@n1":0}""")
+        fun total(account: String): Long {
+            AccountContext.activeAccountId = account
+            return DailyCounters(name, perAccount = true).between(day, day).sumOf { it.third }
+        }
+        assertEquals(0L, total("b"))
+        assertEquals(5L, total("a"))
     }
 
     @Test

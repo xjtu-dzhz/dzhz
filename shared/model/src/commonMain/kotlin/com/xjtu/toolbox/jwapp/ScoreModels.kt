@@ -129,13 +129,15 @@ fun List<TermScore>.withPreciseScores(precise: List<CjcxScore>?): List<TermScore
     // 课程号兜底也要带学期：重修过的课两个学期同一个课程号，不带学期会把重修的分数写到初修那行上
     val byCode = precise.orEmpty().unambiguousBy { "${it.termCode}|${it.kch}" }
     return map { ts ->
-        // 粗分这边同名两行、分数还不一样，也没法说精确分是哪一行的
-        val unclear = ts.scoreList.groupBy { normalizeCjcxCourseName(it.courseName) }
+        // 粗分这边同名（或同课程号）几行、分数还不一样，也没法说精确分是哪一行的
+        fun unclear(key: (ScoreItem) -> String?) = ts.scoreList.groupBy(key)
             .filterValues { rows -> rows.distinctBy { it.score }.size > 1 }.keys
+        val unclearNames = unclear { normalizeCjcxCourseName(it.courseName) }
+        val unclearCodes = unclear { it.courseCode }
         ts.copy(scoreList = ts.scoreList.map { score ->
             val name = normalizeCjcxCourseName(score.courseName)
-            val p = if (name in unclear) null else lookup["${ts.termCode}|$name"]
-                ?: score.courseCode?.let { byCode["${ts.termCode}|$it"] }
+            val p = lookup["${ts.termCode}|$name"]?.takeIf { name !in unclearNames }
+                ?: score.courseCode?.takeIf { it !in unclearCodes }?.let { byCode["${ts.termCode}|$it"] }
             val merged = if (p == null) score else score.copy(
                 scoreValue = p.zcj,
                 gpa = p.xfjd,

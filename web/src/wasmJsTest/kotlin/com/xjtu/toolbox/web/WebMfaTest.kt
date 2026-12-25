@@ -23,7 +23,7 @@ class WebMfaTest {
     private fun TestScope.source() = WebMfaSource(
         backgroundScope,
         poll = { polls++; Result.success(state) },
-        submit = { if (submitFails) Result.failure(IllegalStateException("断网")) else Result.success(state) },
+        submit = { _, _ -> if (submitFails) Result.failure(IllegalStateException("断网")) else Result.success(state) },
         cancel = { Result.success(state) },
     ).also { source -> backgroundScope.launch { source.watch(activity.waiting) } }
 
@@ -49,7 +49,7 @@ class WebMfaTest {
     fun anyWaitingRequestBringsTheDialogUpAndClosesWithIt() = runTest {
         val source = source()
         activity.begin()
-        state = MfaState(pending = true, siteName = "教务系统", rejections = 0)
+        state = MfaState(pending = true, id = "1", siteName = "教务系统", rejections = 0)
         tick()
         val request = assertNotNull(source.activeMfaRequest.value)
         assertEquals("教务系统", request.siteName)
@@ -65,18 +65,20 @@ class WebMfaTest {
     }
 
     @Test
-    fun cancelledPromptStaysAwayUntilServeDropsIt() = runTest {
+    fun cancelledPromptStaysAwayButTheNextOneShows() = runTest {
         val source = source()
         activity.begin()
-        state = MfaState(pending = true, siteName = "教务系统")
+        state = MfaState(pending = true, id = "1", siteName = "教务系统")
         tick()
         source.activeMfaRequest.value!!.cancel()
         tick()
         assertNull(source.activeMfaRequest.value)
 
-        state = MfaState(pending = false)
-        tick()
-        state = MfaState(pending = true, siteName = "教务系统")
+        // 登录随即结束，没机会问到「已经收掉」；接着同一个站点又要验证码
+        activity.end()
+        runCurrent()
+        activity.begin()
+        state = MfaState(pending = true, id = "2", siteName = "教务系统")
         tick()
         assertNotNull(source.activeMfaRequest.value, "下一次登录再要验证码，照样弹")
     }
@@ -85,7 +87,7 @@ class WebMfaTest {
     fun failedSubmitGivesAFreshPrompt() = runTest {
         val source = source()
         activity.begin()
-        state = MfaState(pending = true, siteName = "教务系统")
+        state = MfaState(pending = true, id = "1", siteName = "教务系统")
         tick()
         val first = source.activeMfaRequest.value!!
         submitFails = true
