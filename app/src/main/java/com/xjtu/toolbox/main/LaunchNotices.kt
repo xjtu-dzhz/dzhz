@@ -29,6 +29,7 @@ import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.prwatch.PrState
 import com.xjtu.toolbox.prwatch.PrWatchStore
 import com.xjtu.toolbox.update.PrBuild
+import com.xjtu.toolbox.update.UpdateDownloads
 import com.xjtu.toolbox.update.UpdateNoticeDialog
 import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
@@ -95,7 +96,10 @@ class LaunchNotices(
                 Log.w("AppUpdater", "startup update check failed", e)
             }
         }
-        if (update != null) pendingUpdate = update
+        if (update != null) {
+            pendingUpdate = update
+            if (credentialStore.prefetchUpdateOnWifi) UpdateDownloads.prefetch(context, update)
+        }
         if (bulletins.present(items)) {
             // 公告弹框优先，更新等下次
         } else if (update != null && (update.prNumber > 0 || !credentialStore.isUpdateNoticeSeen(autoSeenKey(update)))) {
