@@ -145,7 +145,10 @@ private class AppSettingsHost(
         )
     }
 
-    override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
+    override val projectStoryPage: @Composable () -> Unit = { 
+        val storyContext = androidx.compose.ui.platform.LocalContext.current
+        com.xjtu.toolbox.termreport.ProjectStoryBody(androidx.compose.runtime.remember(storyContext) { com.xjtu.toolbox.termreport.installDate(storyContext) }, openUri)
+    }
 
     override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
 
@@ -611,7 +614,7 @@ private fun DataPrivacySection(
                 if (planned != null) {
                     importBusy = true
                     scope.launch {
-                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(context, planned) }.getOrNull() }
                         importBusy = false
                         closeImport()
                         com.xjtu.toolbox.platform.showBriefMessage(

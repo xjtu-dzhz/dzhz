@@ -38,6 +38,10 @@ targets:
         includes:
           - "hop_landmark_*.webp"
         buildPhase: resources
+      # 学期手账的样式和脚本，进 .app 的 termreport/
+      - path: ../feature/termreport/src/commonMain/resources/termreport
+        type: folder
+        buildPhase: resources
     dependencies:
       # 自动嵌进 .app 的 PlugIns/
       - target: ToolboxWidgets

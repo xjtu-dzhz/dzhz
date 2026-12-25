@@ -36,7 +36,7 @@ class TermReportPageJvmTest {
     fun `总结按账号存成 HTML，往期按新到旧列出`() {
         val dir = Files.createTempDirectory("term-reports").toFile()
         val env = object : com.xjtu.toolbox.termreport.TermReportEnv by unsupportedEnv() {
-            override fun reportsDir(account: String?) = dir
+            override fun reports(account: String?) = com.xjtu.toolbox.termreport.DirReportFiles(dir)
         }
         TermReportStore.save(env, "2025-2026-1", "<html>1</html>")
         TermReportStore.save(env, "2025-2026-2", "<html>2</html>")

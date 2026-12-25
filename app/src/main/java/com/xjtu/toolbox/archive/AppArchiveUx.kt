@@ -145,6 +145,15 @@ object AppArchiveUx {
         }
     }
 
+    /**
+     * 删账号、用备份替换本机之后调用：忘掉上次同步时的样子，下次按两边都保留来合并。
+     * 不清的话，本机少掉的内容会被当成用户删除，从云端和其他设备上一起删掉。
+     */
+    internal fun forgetSyncBaseline(context: Context) {
+        val file = File((context.applicationContext ?: context).filesDir, BASELINE_FILE)
+        check(!file.exists() || file.delete()) { "同步记录没删干净" }
+    }
+
     /** 构建 Android 端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
     fun createAndroidSyncEngine(context: Context, syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val appContext = context.applicationContext ?: context
@@ -213,6 +222,7 @@ object AppArchiveUx {
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
                 withContext(Dispatchers.IO) {
+                    if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline(appContext)
                     AppArchiveImport.applyPlan(appContext, plan, lastAccountIds)
                 }
 
@@ -374,8 +384,10 @@ object AppArchiveUx {
     }
 
     /** 第二步：用户确认之后才落地。 */
-    fun finishImport(planned: AppArchivePlanOutcome.Planned): ArchiveImportOutcome =
-        log(AppArchiveImport.apply(planned))
+    fun finishImport(context: Context, planned: AppArchivePlanOutcome.Planned): ArchiveImportOutcome {
+        if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline(context)
+        return log(AppArchiveImport.apply(planned))
+    }
 
     private fun log(outcome: ArchiveImportOutcome): ArchiveImportOutcome {
         when (outcome) {

@@ -142,6 +142,7 @@ object SmartWidgetUpdater {
             zoneOffsetMinutes = now.atZone(CampusZoneId).offset.totalSeconds / 60,
             courses = courses,
             attendance = runCatching { todayAttendance(context) }.getOrNull(),
+            exempt = runCatching { AttendanceWidgetSync.todayExempt(context, today) }.getOrNull(),
             date = today,
             swipe = swipe,
             todos = runCatching { InboxRules.todos(InboxStore.load(), nowMs) }.getOrDefault(emptyList()),
@@ -425,7 +426,7 @@ object SmartWidgetUpdater {
      * 跨天零点。只本地重画，零联网。
      *
      * 「打卡窗口关」（[SmartArbiter.attendanceEndMinute]）这条不能少：系统只在边界时刻重画，
-     * 而准时上课的人根本收不到那条迟到提醒——偏偏那是这张卡片最有用的信息。
+     * 而「没刷上卡」恰恰在这一刻才成立——偏偏那是这张卡片最有用的信息。
      */
     private fun scheduleNext(context: Context, facts: SmartFacts, now: LocalDateTime) {
         val nowMinute = facts.nowMinute

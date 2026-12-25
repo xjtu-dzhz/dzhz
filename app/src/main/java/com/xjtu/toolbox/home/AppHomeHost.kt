@@ -7,10 +7,6 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.auth.AccountType
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -25,8 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AppLoginState
-import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.card.CampusCardCache
@@ -243,32 +237,14 @@ internal fun rememberAppHome(
         emptyList()
     }
 
-    // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
-    val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
-        // 写「怎么连」而不只是「在哪」：手动指定了连接模式的直接写模式；自动检测在校外又开着「全部经 WebVPN」的，
-        // 写成全经网关（这时 App 里所有站点都走网关，和只有部分站点走网关的普通校外不一样）
-        val (netLabel, netTone) = when {
-            !loginState.hasNetwork -> "无网络连接" to HomeTone.ALERT
-            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
-            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
-            loginState.isOnCampus == true -> "校园网" to HomeTone.NORMAL
-            loginState.isOnCampus == false && loginState.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
-            loginState.isOnCampus == false -> "非校园网" to HomeTone.ACCENT
-            else -> "检测中" to HomeTone.MUTED
-        }
-        val types = LoginType.entries
-        val ok = types.count { loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true }
-        HomeStatusLine(
-            subsystems = types.map { HomeSubsystem(it.label, loginState.sessionManager?.getSiteOrNull(it.siteKey())?.hasLogin == true) },
-            label = netLabel,
-            detail = when {
-                isRestoring -> "连接中…"
-                ok > 0 -> "$ok/${types.size} 就绪"
-                else -> "未连接"
-            },
-            tone = netTone,
-        )
-    } else null
+    val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) homeConnectionStatus(
+        hasNetwork = loginState.hasNetwork,
+        networkMode = loginState.networkModeSetting,
+        onCampus = loginState.isOnCampus,
+        allSitesViaWebVpn = loginState.allSitesViaWebVpn,
+        restoring = isRestoring,
+        login = loginState,
+    ) else null
 
     val today = campusNow.date.toJavaTime()
     val weekDay = today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.CHINESE)
@@ -381,42 +357,7 @@ internal fun rememberAppHome(
         override val exam: HomeExam? get() = if (loggedInNow.value) super.exam else null
 
         override val glances: List<HomeGlanceItem>
-            get() {
-                if (!loggedInNow.value) return emptyList()
-                val runway = com.xjtu.toolbox.card.runwayDays(
-                    cachedBalance.toDouble(),
-                    cachedDailyRate.takeIf { it > 0f }?.toDouble(),
-                )
-                // 有日均时按「还够几天」判断，没有才退回按金额
-                val lowBalance = if (runway != null) runway <= 3 else cachedBalance in 0f..30f
-                val exam = statsNow.value[EXAM_KEY]
-                return buildList {
-                    add(
-                        HomeGlanceItem(
-                            icon = Icons.Default.CreditCard,
-                            label = if (lowBalance) "余额不多了" else "校园卡余额",
-                            value = if (cachedBalance >= 0f) "¥${"%.2f".format(cachedBalance)}" else "—",
-                            caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
-                            number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
-                            tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
-                            route = AppRoute.CampusCard,
-                        )
-                    )
-                    if (exam != null) {
-                        add(
-                            HomeGlanceItem(
-                                icon = Icons.AutoMirrored.Filled.EventNote,
-                                label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
-                                value = exam.value,
-                                // 考试速览格多一行：时间、考场、座号
-                                caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
-                                tone = HomeTone.ACCENT,
-                                route = AppRoute.Schedule,
-                            )
-                        )
-                    }
-                }
-            }
+            get() = if (loggedInNow.value) homeGlances(cachedBalance, cachedDailyRate, statsNow.value[EXAM_KEY]) else emptyList()
 
         /** 「常用功能」按这个次数排，见 ServiceUsageTracker。 */
         private fun recordUse(route: AppRoute) {

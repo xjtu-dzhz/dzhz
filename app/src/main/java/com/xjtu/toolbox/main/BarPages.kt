@@ -1,140 +1,39 @@
 package com.xjtu.toolbox.main
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
-import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.auth.siteKey
-import com.xjtu.toolbox.sharedview.isOnline
-import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.home.BottomBarTabs
-import com.xjtu.toolbox.ui.components.MorphingLoader
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.shell.ShellPageInsets
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarDefaults
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
+import com.xjtu.toolbox.schedule.ScheduleScreen
+import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
-import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
 /*
- * 底栏那几格的页，在两种宿主里画：挂在底栏上（MainScreen，顶栏由主界面画），
- * 或被用户移出底栏后作为普通页压栈（下面的 *RoutePage，自带顶栏和返回键）。
+ * 底栏那几格的页在安卓上的内容。外面的骨架（顶栏、返回键、留白）在公共层：
+ * 挂在底栏上见 MobileMainScreen，被用户移出底栏后压栈见 StandalonePages。
  */
 
-/**
- * 子页挂到底栏上。子页原本是全屏页：顶栏自带状态栏留白、底部自己让导航条。
- * 底栏占位交给页面的滚动内容，页面继续铺到玻璃底栏下；已由壳处理的 inset 标成已消费。
- * 顶部：壳不画主顶栏、
- * 也不给这一格做跟随位移（`ShellTab.drawsOwnTopBar`），两种风格下页面都从屏幕顶边画起、自己让状态栏。
- *
- * 要登录站点的页先过 [LoginGate]（和压栈的页面同一份门禁）。
- */
-@Composable
-internal fun RouteTabPage(
-    route: AppRoute,
-    insets: ShellPageInsets,
-    loginState: AppLoginState,
-    demo: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    // 壳的内容区垫了横向 inset；顶部不垫（页面铺到状态栏下，由自己的顶栏让开）；
-    // 底部由底栏或 bottomBarReserve 盖住
-    val handled = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-        .only(WindowInsetsSides.Horizontal)
-        .union(WindowInsets.navigationBars)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .consumeWindowInsets(handled),
-    ) {
-        CompositionLocalProvider(
-            LocalTabRoot provides true,
-            LocalTabBottomPadding provides if (insets.bottomBarReserve > 0.dp) insets.bottomBarReserve + 12.dp else 0.dp,
-        ) {
-            val type = route.loginType
-            val context = androidx.compose.ui.platform.LocalContext.current
-            if (demo || type == null) content() else LoginGate(type, BottomBarTabs.label(route),
-                cached = route.showsBeforeLogin(loginState.hasCredentials, context.isOnline()),
-                loginState = loginState, content = content)
-        }
-    }
-}
-
-
-/** 小岱页（两种宿主共用）：Android 这一端的端装配与形象那几块。 */
+/** 小岱页（底栏上、压栈、小岱卡片里共用）：Android 这一端的端装配与形象那几块。 */
 @Composable
 internal fun AndroidAgentScreen(
     loginState: AppLoginState,
     onNavigate: (AppRoute) -> Unit,
-    extraBottomPadding: Dp,
-    contentTopPadding: Dp,
-    /** 宿主 COUI 大标题顶栏的折叠行为，挂到对话列表上。 */
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
-    onTitleChange: (String) -> Unit,
-    onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit,
-    onNavIconChange: ((@Composable () -> Unit)?) -> Unit,
-    overlays: AgentOverlays,
+    frame: PageFrame,
+    header: AgentPageHeader,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
@@ -156,184 +55,90 @@ internal fun AndroidAgentScreen(
         pokeWhisper = { if (!inPanel) com.xjtu.toolbox.agent.PokeWhisper(it) },
         appearanceSection = if (demo == null) ({ PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
-        extraBottomPadding = extraBottomPadding,
-        scrollBehavior = scrollBehavior,
-        onTitleChange = onTitleChange,
-        onActionsChange = onActionsChange,
-        onNavIconChange = onNavIconChange,
-        overlays = overlays,
+        extraBottomPadding = frame.bottomPadding,
+        scrollBehavior = frame.scrollBehavior,
+        onTitleChange = { header.title = it },
+        onActionsChange = { header.actions = it },
+        onNavIconChange = { header.navIcon = it },
+        overlays = header.overlays,
         onNavigate = onNavigate,
-        contentTopPadding = contentTopPadding,
+        contentTopPadding = frame.topPadding,
         localPromptInbox = localPromptInbox,
     )
 }
 
-/** 移出底栏的小岱：自带小标题顶栏，屏送上来的导航钮排在返回键后面；半屏面板模式省略重复返回箭头。 */
+/** 移出底栏的小岱。 */
 @Composable
-internal fun AgentRoutePage(
+internal fun AndroidAgentRoutePage(
     loginState: AppLoginState,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
-    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    demo: DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
+) = AgentRoutePage(onBack, inHoverPanel) { frame, header ->
+    AndroidAgentScreen(loginState, onNavigate, frame, header, demo, localPromptInbox)
+}
+
+/** 日程页：按钮、标签行由日程页送上来，挂到宿主的顶栏（主顶栏或压栈页自己的）。 */
+@Composable
+internal fun CoursesTab(
+    loginState: AppLoginState,
+    demo: DemoScheduleHost? = null,
+    onNavigate: (AppRoute) -> Unit,
+    frame: PageFrame,
+    header: SchedulePageHeader,
 ) {
-    val tabBottomPadding = LocalTabBottomPadding.current
-    var title by remember { mutableStateOf("") }
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-    var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    val overlays = remember { AgentOverlays() }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val panel = com.xjtu.toolbox.agent.LocalAgentPanel.current
-    Box(Modifier.fillMaxSize()) {
-    StandalonePage(
-        // 小岱卡片自己让开了系统栏；只剩输入栏时不要顶栏
-        insets = if (panel != null) WindowInsets(0) else null,
-        topBar = { glass ->
-            if (panel?.collapsed != true) CouiPageTopAppBar(
-                title = title,
-                pinned = title.isBlank(),
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = {
-                    val customNav = navIcon
-                    if (!inHoverPanel || customNav != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!inHoverPanel) BackButton(onBack)
-                            customNav?.invoke()
-                        }
-                    }
-                },
-                actions = { actions?.invoke(this) },
-            )
-        },
-    ) { topPadding, _ ->
-        AndroidAgentScreen(
-            loginState = loginState,
-            onNavigate = onNavigate,
-            extraBottomPadding = tabBottomPadding,
-            contentTopPadding = topPadding,
-            scrollBehavior = scrollBehavior,
-            onTitleChange = { title = it },
-            onActionsChange = { actions = it },
-            onNavIconChange = { navIcon = it },
-            overlays = overlays,
-            demo = demo,
-            localPromptInbox = localPromptInbox,
-        )
+    // 日程页的宿主面（本地落盘 / 教务会话 / 分享面板 / 考勤与思源那几档）—— 屏在 `:core`，
+    // 这一端只把它认得的那些能力接上去。见 `AppScheduleHost` 那张表。
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val calendarWriter = com.xjtu.toolbox.calendar.rememberAndroidCalendarWriter()
+    val scheduleHost = demo ?: remember(loginState, context, calendarWriter) {
+        com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState, calendarWriter)
     }
-    overlays.Content()
+    Box(Modifier.fillMaxSize().nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
+        ScheduleScreen(
+            host = scheduleHost,
+            onBack = {},
+            onActionsChange = { header.actions = it },
+            onBottomContentChange = { header.bottomContent = it },
+            contentBottomPadding = frame.bottomPadding,
+            contentTopPadding = frame.topPadding,
+            topAppBarScrollBehavior = frame.scrollBehavior,
+            onNavigate = onNavigate,
+            wallpaperEditor = if (demo == null) { courses, week, onDismiss ->
+                com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
+            } else null,
+            systemCalendarPanel = if (demo == null) { onIcs, onExport, onDismiss ->
+                com.xjtu.toolbox.settings.SystemCalendarAndroidExtras(onIcs, onExport, onDismiss)
+            } else null,
+        )
     }
 }
 
-/** 移出底栏的日程：按钮、标签行照样由日程页送上来，挂到自己的顶栏上。 */
+/** 移出底栏的日程。 */
 @Composable
-internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute) -> Unit, onBack: () -> Unit,
-    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
-) {
-    val tabBottomPadding = LocalTabBottomPadding.current
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-    var bottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    StandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = "日程",
-                largeTitle = "日程",
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = { BackButton(onBack) },
-                actions = { actions?.invoke(this) },
-                bottomContent = {
-                    // 分段条和顶栏是一整块玻璃
-                    CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (glass != null)) {
-                        bottomContent?.invoke()
-                    }
-                },
-            )
-        },
-    ) { topPadding, _ ->
-        CoursesTab(
-            loginState = loginState,
-            demo = demo,
-            onNavigate = onNavigate,
-            scrollBehavior = scrollBehavior,
-            extraBottomPadding = tabBottomPadding,
-            contentTopPadding = topPadding,
-            onActionsChange = { actions = it },
-            onBottomContentChange = { bottomContent = it },
-        )
-    }
-}
+internal fun AndroidScheduleRoutePage(
+    loginState: AppLoginState,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+    demo: DemoScheduleHost? = null,
+) = ScheduleRoutePage(onBack) { frame, header -> CoursesTab(loginState, demo, onNavigate, frame, header) }
 
 /** 移出底栏的学辅资料站。 */
 @Composable
-internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit, demo: Boolean = false) {
-    val tabBottomPadding = LocalTabBottomPadding.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+internal fun AndroidZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit, demo: Boolean = false) {
     val context = LocalContext.current
-    // 搜索框画在页面顶部的列表里（压栈页没有学辅 tab 那条带搜索的顶栏），
-    // ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
+    // 搜索框画在页面顶部的列表里，ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
     val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context, demo)) }
-    StandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = ZYXF_TITLE,
-                largeTitle = ZYXF_TITLE,
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = { BackButton(onBack) },
-            )
-        },
-    ) { topPadding, _ ->
+    ZyxfRoutePage(onBack) { frame ->
         ZyxfBrowseScreen(
             vm = vm,
             searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
-            contentPadding = PaddingValues(bottom = tabBottomPadding),
-            scrollBehavior = scrollBehavior,
-            contentTopPadding = topPadding,
+            contentPadding = PaddingValues(bottom = frame.bottomPadding),
+            scrollBehavior = frame.scrollBehavior,
+            contentTopPadding = frame.topPadding,
             onLocateDownload = onLocateDownload,
         )
-    }
-}
-
-internal const val ZYXF_TITLE = "仲英学辅资料站"
-
-/**
- * 压栈页的骨架：玻璃顶栏 + 内容区（玻璃风格铺到顶栏下，顶部留白交给页面自己放进列表）。
- * 内容区已垫过的 inset 标成已消费，页面里再按导航条留白不会重复。
- */
-@Composable
-private fun StandalonePage(
-    topBar: @Composable (glass: LayerBackdrop?) -> Unit,
-    /** 非空 = 画在别的容器里：系统栏按它让，底色也由容器给。 */
-    insets: WindowInsets? = null,
-    content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
-) {
-    val glass = rememberPageGlass()
-    AppPageScaffold(
-        topBar = { topBar(glass) },
-        containerColor = if (insets != null) androidx.compose.ui.graphics.Color.Transparent else com.xjtu.toolbox.ui.components.pageBackgroundColor,
-        contentWindowInsets = insets ?: WindowInsets.systemBars.union(WindowInsets.displayCutout),
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .consumeWindowInsets(padding)
-                // 小岱卡片只剩输入栏时没有顶栏要采它，也不能铺页面的底色
-                .then(if (com.xjtu.toolbox.agent.LocalAgentPanel.current?.collapsed == true) Modifier else Modifier.glassSource(glass)),
-        ) {
-            CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
-                content(glassTop, padding.calculateBottomPadding())
-            }
-        }
     }
 }

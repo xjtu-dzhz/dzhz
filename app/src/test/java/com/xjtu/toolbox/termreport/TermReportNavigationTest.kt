@@ -69,7 +69,7 @@ class TermReportNavigationTest {
             MiuixTheme {
                 NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
                     entry<AppRoute.TermReport> {
-                        TermReportScreen(onBack = {}, onNavigate = { stack.add(it) })
+                        TermReportScreen(rememberAndroidReportHost(), onBack = {}, onNavigate = { stack.add(it) })
                     }
                     entry<AppRoute.JwappScore> {
                         BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
