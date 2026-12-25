@@ -166,7 +166,7 @@ fun OfficialServicesDirectoryScreen(
     }
     val results = remember(everything, query) { everything.searchRanked(query, OfficialServiceEntry::searchFields) }
     // 收藏（#959）：只存本机，按收藏先后排；清单里已经没有的服务不显示
-    val favorites = remember(vm, session) { ServiceFavorites(vm.offlineIndex) }
+    val favorites = remember(vm, session) { DirectoryFavorites(vm.offlineIndex) }
     val hasFavorites = favorites.keys.isNotEmpty()
     val byFavoriteKey = if (vm.offlineIndex == null) {
         remember(everything) { everything.associateBy { it.originalFavoriteKey() } }
@@ -548,7 +548,8 @@ private fun ServiceIcon(s: OfficialServiceEntry, size: Dp) {
 }
 
 /** Keep the original order when upgrading older on-device favorites. */
-private class ServiceFavorites(private val index: OfficialServiceIndex?) {
+/** 安卓那边同一个包里已有 `ServiceFavorites`，重名会打不出正式包。 */
+private class DirectoryFavorites(private val index: OfficialServiceIndex?) {
     private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites", retainCorruptCopy = index == null)
     var keys by mutableStateOf(emptyList<String>())
         private set

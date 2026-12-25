@@ -57,7 +57,7 @@ class DegreeAgentTools(
         } catch (e: Exception) {
             if (e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
             checkOwner()
-            ToolReply.failed(TOOL, null)
+            ToolReply.failed(TOOL, e.message)
         }
     }
 
