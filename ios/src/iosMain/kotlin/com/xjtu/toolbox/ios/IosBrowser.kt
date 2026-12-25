@@ -28,8 +28,8 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.ui.components.TextLink
 
 /** 触摸直接交给网页，不等 Compose 先判断是不是自己的手势，否则滚动、点击都会慢一拍。 */
 internal val iosWebInterop = UIKitInteropProperties(
@@ -111,8 +111,8 @@ private fun IosBrowserProblem(page: IosBrowserModel, failure: IosBrowserFailure)
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (webVpn != null) TextButton(text = "通过 WebVPN 打开", onClick = { page.openInWebVpn(webVpn) })
-                    if (safari != null) TextButton(text = "在 Safari 打开", onClick = { openInSafari(safari) })
+                    if (webVpn != null) TextLink(text = "通过 WebVPN 打开", onClick = { page.openInWebVpn(webVpn) })
+                    if (safari != null) TextLink(text = "在 Safari 打开", onClick = { openInSafari(safari) })
                 }
             }
         },
