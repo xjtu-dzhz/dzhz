@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -240,8 +241,9 @@ internal class LibraryViewModel(
     }
     var isLoadingBooking by mutableStateOf(false); private set
 
-    /** 收藏。 */
-    var favorites by mutableStateOf(LibraryFavorites.all(demo)); private set
+    private var savedFavorites by mutableStateOf(LibraryFavorites.all(demo))
+    /** 当前区域里收藏的座位号。 */
+    val favorites: Set<String> by derivedStateOf { LibraryFavorites.inArea(savedFavorites, selectedAreaCode) }
 
     /** 首屏先按上次用的校区画，进页面后以账号实际的 rplace 为准。 */
     var campus by mutableStateOf(LibraryCampus.byId(prefs.getString(KEY_CAMPUS + account)) ?: LibraryCampus.DEFAULT); private set
@@ -468,7 +470,7 @@ internal class LibraryViewModel(
 
     fun toggleFavorite(seatId: String) {
         // 以落盘那份为准。
-        favorites = LibraryFavorites.toggle(seatId, demo)
+        savedFavorites = LibraryFavorites.toggle(selectedAreaCode, seatId, demo)
     }
 
     /**
