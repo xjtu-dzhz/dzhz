@@ -370,19 +370,8 @@ object HomeStats {
         runCatching {
             val agenda = agenda ?: return@runCatching
             agenda.start ?: return@runCatching
-            val nowMin = com.xjtu.toolbox.util.nowOnCampus().let { it.hour * 60 + it.minute }
-            val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthNumber)
-            val left = agenda.coursesOn(today)
-                .mapNotNull { c ->
-                    val (start, end) = c.clockMinutes(summer)
-                    if (end <= nowMin) null
-                    else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
-                }
-                .sorted()
             val key = AppRoute.Schedule.id
-            out[key] = (out[key] ?: HomeStat("今天", null)).copy(
-                lines = left.ifEmpty { listOf("今天的课都上完了") }.map { HomeLine(it) },
-            )
+            HomeScheduleStats.withToday(out[key], agenda, com.xjtu.toolbox.util.nowOnCampus())?.let { out[key] = it }
         }
     }
 }
