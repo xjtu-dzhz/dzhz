@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.util.withXianAreaCode
@@ -47,12 +48,14 @@ object HomeStats {
         lines: List<HomeLine> = emptyList(),
         /** 待处理件数（入口按钮的数字气泡），见 [HomeStat.count]。 */
         count: Int? = null,
+        /** 作业截止时刻，见 [HomeStat.dueAt]。 */
+        dueAt: Long? = null,
     ) {
         runCatching {
             val cache = DataCache(context, accountId)
             val k = PUSHED_PREFIX + route.id
             if (value.isNullOrBlank()) cache.invalidate(k)
-            else cache.write(k, HomeStat(value, detail, lines, count))
+            else cache.write(k, HomeStat(value, detail, lines, count, dueAt = dueAt))
         }
     }
 
@@ -152,6 +155,7 @@ object HomeStats {
 
     private fun readPushed(cache: DataCache, routeKey: String): HomeStat? =
         cache.read<HomeStat>(PUSHED_PREFIX + routeKey, if (routeKey == AppRoute.EmptyRoom.id) 10 * 60 * 1000L else PUSHED_TTL_MS)
+            ?.withLmsDue()
 
     /**
      * 各功能页推送过摘要的路由。加新功能时只要在这里登记，首页即可显示。
