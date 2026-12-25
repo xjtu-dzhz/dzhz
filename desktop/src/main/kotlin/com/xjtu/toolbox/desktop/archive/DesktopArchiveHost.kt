@@ -222,6 +222,15 @@ object DesktopArchiveHost {
         }
     }
 
+    /**
+     * 删账号、用备份替换本机之后调用：忘掉上次同步时的样子，下次按两边都保留来合并。
+     * 不清的话，本机少掉的内容会被当成用户删除，从云端和其他设备上一起删掉。
+     */
+    internal fun forgetSyncBaseline() {
+        val file = File(dataRoot(), BASELINE_FILE)
+        check(!file.exists() || file.delete()) { "同步记录没删干净" }
+    }
+
     /** 构建桌面端 [UnifiedSyncEngine]；默认 `onOutcome` 留空，避免与 `performSyncNow` 重复记账。 */
     fun createDesktopSyncEngine(syncStore: WebDavSyncStore): UnifiedSyncEngine {
         val root = dataRoot()
@@ -270,6 +279,7 @@ object DesktopArchiveHost {
 
             override suspend fun applyRemotePlan(plan: ArchiveImportPlan): ImportResult =
                 withContext(Dispatchers.IO) {
+                    if (plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
                     DesktopArchiveImport.applyPlan(plan)
                 }
 
@@ -503,8 +513,10 @@ object DesktopArchiveHost {
     }
 
     /** 第二步：用户确认后才落地（镜像档中途失败已在共享层整体回滚）。 */
-    fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome =
-        DesktopArchiveImport.apply(planned)
+    fun confirmImport(planned: DesktopArchivePlanOutcome.Planned): DesktopImportOutcome {
+        if (planned.plan.mode == ArchiveImportMode.MIRROR) forgetSyncBaseline()
+        return DesktopArchiveImport.apply(planned)
+    }
 
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
     fun maybeImportPendingArchive(accountId: String? = null): PendingArchive? {

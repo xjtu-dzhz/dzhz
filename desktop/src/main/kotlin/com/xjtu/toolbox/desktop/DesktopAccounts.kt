@@ -198,6 +198,8 @@ internal class DesktopAccounts(
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
     private suspend fun wipeDesktopCaches(accountId: String) {
         val cleanup = AccountCleanup()
+        // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉
+        cleanup.step { com.xjtu.toolbox.desktop.archive.DesktopArchiveHost.forgetSyncBaseline() }
         // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
         cleanup.step { keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear() }
         // 下载队列、教材书架、课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）
