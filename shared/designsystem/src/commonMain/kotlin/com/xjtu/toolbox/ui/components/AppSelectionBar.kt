@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -58,7 +59,11 @@ fun <T : Any> AppSelectionBarHost(
     var visible by remember { mutableStateOf(selecting) }
     LaunchedEffect(selecting) {
         // 先组合出来再显示，才有弹出来的过程
-        if (selecting) composed = true
+        if (selecting && !composed) {
+            composed = true
+            // 第一帧才组合出来，第二帧开始弹；同一帧里两样一起变就没有过程了
+            repeat(2) { withFrameNanos { } }
+        }
         visible = selecting
         if (!selecting && composed) {
             delay(ExitMillis)

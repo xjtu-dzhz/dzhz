@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.input.InputProfile
 import com.xjtu.toolbox.ui.input.InputScene
+import com.xjtu.toolbox.ui.input.appCombinedClickable
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -55,6 +56,23 @@ class PrivacyVeilTest {
         val at = find("校园卡余额，已隐藏")!!
         touchDown(at); touchUp(at); advance(1000)
         assertTrue(draws > 0); assertNotNull(find("12.34")); assertNull(find("校园卡余额，已隐藏"))
+    }
+
+    /** 成绩行：按在遮住的分数上，长按归那一行（多选），轻点只揭开、不打开那一行。 */
+    @Test fun longPressStillReachesTheRow() {
+        val events = mutableListOf<String>()
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.size(300.dp, 60.dp).appCombinedClickable(onLongClick = { events += "长按" }) { events += "点" }) {
+                PrivateContent(PrivacyKind.AMOUNTS, "成绩") { Text("91") }
+            }
+        }) {
+            // 语义并进了整行，读到的中心不在分数上
+            val at = Offset(8f, 10f)
+            touchDown(at); advance(700); touchUp(at); advance(100)
+            assertEquals(listOf("长按"), events); assertNotNull(find("成绩，已隐藏"))
+            touchDown(at); touchUp(at); advance(600)
+            assertEquals(listOf("长按"), events); assertNotNull(find("91"))
+        }
     }
 
     @Test fun aGroupOpensTogether() = InputScene.run(InputProfile.Touch, {

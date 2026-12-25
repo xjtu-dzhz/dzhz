@@ -27,6 +27,9 @@ internal class CouiSeekMotion(private val scope: CoroutineScope, private val onP
     private var catchingUp = false
     private var fling: Job? = null
 
+    /** 点了一下、或者甩出去还在滑：停稳后要做的事。 */
+    private var settle: (() -> Unit)? = null
+
     val isDragging: Boolean get() = phase == Phase.Drag
     val expansion: Float get() = press.value.coerceIn(0f, 1f)
 
@@ -73,6 +76,7 @@ internal class CouiSeekMotion(private val scope: CoroutineScope, private val onP
         }
         seek.snapTo(target)
         phase = Phase.Fling
+        settle = { finish(quantizeSeek(seek.value), onEnd) }
         fling = scope.launch {
             var x = target * width
             var velocity = speed
@@ -101,6 +105,7 @@ internal class CouiSeekMotion(private val scope: CoroutineScope, private val onP
         }
         seek.snapTo(from)
         phase = Phase.Tap
+        settle = { finish(target, onEnd) }
         onPreview(target)
         seek.animateTo(target, response = .3f, minimumChange = 1f / width, onEnd = { finish(target, onEnd) })
     }
@@ -112,8 +117,9 @@ internal class CouiSeekMotion(private val scope: CoroutineScope, private val onP
         onPreview(null)
     }
 
+    /** 进度条被收起：已经松手的照样跳过去，还拖着的不跳；宿主都要知道结束了，不然时间一直停着不走。 */
     fun dispose() {
-        cancelMotion()
+        settle?.invoke() ?: cancel()
         press.cancel()
     }
 
@@ -127,6 +133,7 @@ internal class CouiSeekMotion(private val scope: CoroutineScope, private val onP
     private fun cancelMotion() {
         fling?.cancel()
         fling = null
+        settle = null
         seek.cancelComplete()
         catchingUp = false
         phase = Phase.Idle

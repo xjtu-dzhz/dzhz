@@ -9,8 +9,10 @@ package com.xjtu.toolbox.ui.effect
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
@@ -44,6 +46,11 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -167,7 +174,22 @@ fun PrivateContent(
                             }
                         }
                     }
-                    .clickable(remember { MutableInteractionSource() }, indication = null) { reveal.shown = true },
+                    // 只认轻点，不吃掉按下：外层那一行的长按（成绩多选）照样收得到
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }?.let {
+                                it.consume()
+                                reveal.shown = true
+                            }
+                        }
+                    }
+                    .onKeyEvent {
+                        val open = it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.Spacebar)
+                        if (open) reveal.shown = true
+                        open
+                    }
+                    .focusable(),
             )
             .drawWithContent {
                 val shown = fraction.value
