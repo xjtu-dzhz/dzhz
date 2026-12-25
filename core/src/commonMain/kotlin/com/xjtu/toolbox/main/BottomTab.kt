@@ -95,8 +95,11 @@ data class BarTab(
     }
 }
 
-/** Android 那一份 tab 集合（顺序 = 底栏从左到右）。 */
-fun androidShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shellTab() })
+/** 手机端的 tab 集合（顺序 = 底栏从左到右）。 */
+fun mobileShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shellTab() })
 
-/** 小岱那一格（共享壳只按 id 认；自绘由 `AndroidShellTabArt` 接）。 */
+/** 小岱那一格（共享壳只按 id 认；自绘由 [PidaiShellTabArt] 接）。 */
 val PIDAI_TAB: ShellTab = BarTab.of(BottomTab.PIDAI).shellTab()
+
+/** 选中的 id 已不在底栏上时按第一格算。 */
+fun List<BarTab>.selectedOf(id: String): BarTab = firstOrNull { it.id == id } ?: first()

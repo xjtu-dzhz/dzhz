@@ -41,10 +41,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
-/*
- * Android 这一端**只剩下来**的那几件：屁岱那一格（会动的机器人 + 它认的那几样宿主面）、
- * 宽屏侧栏里它那一格、以及旁边那只气泡。
- */
+/* 小岱在底栏和宽屏侧栏里的那一格：画成会动的机器人。 */
 
 /**
  * 导航栏里的屁岱：同样是一个 tab，只是画成会动的机器人。
@@ -74,7 +71,7 @@ private fun PidaiTabButton(
     var lastSelected by remember { mutableStateOf(current) }
     LaunchedEffect(current) {
         // current = null（当前页不属于任何一格）时没有「切到哪一格」可言 ⇒ 机器人不看那一边。
-        // Android 这一端每一页都落在某一格上，走不到这一支（桌面才有那 37 条非 tab 路由）。
+        // 手机端每一页都落在某一格上，走不到这一支。
         val now = current
         if (now != null && now.id != lastSelected?.id && now.id != tab.id) {
             val side = if (tabs.indexOf(now.id) < tabs.indexOf(tab.id)) -1f else 1f
@@ -168,8 +165,8 @@ private fun RailPidaiItem(
     }
 }
 
-/** Android 那一份 [ShellTabArt]：屁岱那一格自己画（`PidaiNavButton`），其余格交给共享壳。 */
-internal class AndroidShellTabArt(
+/** 手机端的 [ShellTabArt]：屁岱那一格自己画（`PidaiNavButton`），其余格交给共享壳。 */
+class PidaiShellTabArt(
     private val tabs: ShellTabs,
     private val pidai: ShellTab,
     private val onPidaiBoundsChange: (Rect) -> Unit,
