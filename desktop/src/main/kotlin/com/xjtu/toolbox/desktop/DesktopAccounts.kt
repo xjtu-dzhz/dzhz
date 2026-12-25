@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountCleanup
-import com.xjtu.toolbox.account.AccountCleanupIncomplete
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.account.AccountStore
@@ -162,8 +161,8 @@ internal class DesktopAccounts(
         if (deleteCache) {
             try {
                 wipeDesktopCaches(accountId)
-            } catch (e: AccountCleanupIncomplete) {
-                // 账号还留着：上面放掉的会话接回来
+            } catch (e: Throwable) {
+                // 没删成（没清干净或中途取消），账号还留着：上面放掉的会话接回来
                 if (AccountContext.activeAccountId == accountId) store.get(accountId)?.let(auth::adoptAccount)
                 throw e
             }
@@ -199,13 +198,11 @@ internal class DesktopAccounts(
     /** 删掉这个账号在本端的本地缓存（`deleteCache = true` 那一档）。 */
     private suspend fun wipeDesktopCaches(accountId: String) {
         val cleanup = AccountCleanup()
-        cleanup.step {
-            // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
-            keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear()
-            secureKeyValueStore(accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, accountId)).clear()
-            secureKeyValueStore(accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, accountId)).clear()
-            // 课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）：之前漏了，删号后还留着（#1014）
-            secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)).clear()
+        // 旧版成绩报表页留下的缓存（页面已并入成绩查询），删账号时一并清掉
+        cleanup.step { keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear() }
+        // 下载队列、教材书架、课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）
+        for (name in listOf(DesktopDownloadTaskStore.STORE_NAME, DesktopJiaocai1ShelfStore.STORE_NAME, DesktopScheduleHost.SCHEDULE_CACHE_STORE)) {
+            cleanup.step { secureKeyValueStore(accountScopedStoreName(name, accountId)).clear() }
         }
         val suffix = AccountContext.suffixFor(accountId)
         // 校园卡流水、待办、小岱的任务与分享、考勤记录等：各端共用同一份名单

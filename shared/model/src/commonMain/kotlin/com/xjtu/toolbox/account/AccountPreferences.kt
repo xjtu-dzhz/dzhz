@@ -47,26 +47,31 @@ object AccountPreferences {
      */
     fun clearSharedKeys(accountId: String) {
         val suffix = AccountContext.suffixFor(accountId)
+        val cleanup = AccountCleanup()
         for (name in listOf("library_favorites", "friend_timetables", "agent_page_sessions")) {
-            removeKeys(name) { it.endsWith(suffix) }
+            cleanup.step { removeKeys(name) { it.endsWith(suffix) } }
         }
-        removeKeys("term_report_unavailable") { it.startsWith("$accountId|") }
+        cleanup.step { removeKeys("term_report_unavailable") { it.startsWith("$accountId|") } }
+        cleanup.finish()
     }
 
+    /** 写到盘上才算删掉，写不进去会抛。 */
     private fun removeKeys(name: String, mine: (String) -> Boolean) {
         val store = keyValueStore(name)
-        store.keys().filter(mine).forEach(store::remove)
+        store.keys().filter(mine).forEach { store.putStringDurably(it, null) }
     }
 
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
+        val cleanup = AccountCleanup()
         for (name in names) {
             if ("prefs:$name" in keep) continue
-            for (key in cleanupStores(name, accountId, savedIds)) {
+            for (key in cleanupStores(name, accountId, savedIds)) cleanup.step {
                 val retainCorruptCopy = name != "agent_shares"
                 val store = keyValueStore(key, retainCorruptCopy)
                 if (!retainCorruptCopy) store.erasePartition()
                 else if (store.keys().isNotEmpty()) store.clear()
             }
         }
+        cleanup.finish()
     }
 }
