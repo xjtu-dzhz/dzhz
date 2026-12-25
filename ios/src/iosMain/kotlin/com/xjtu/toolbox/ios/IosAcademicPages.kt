@@ -1,15 +1,10 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -54,54 +49,32 @@ import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
 import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.xjtu.toolbox.main.PageFrame
+import com.xjtu.toolbox.main.SchedulePageHeader
 
-/**
- * 日程。不等登录：先画本机缓存，教务由宿主自己静默登。
- *
- * 公共的日程屏不带顶栏，「添加」「更多」和「今日 / 周 / 学期」交给外面画，所以在这里配一个；
- * 状态栏由这个顶栏让开，正文只需让出顶栏的高度。
- */
+/** 日程。不等登录：先画本机缓存，教务由宿主自己静默登。按钮和分段条送给外壳的顶栏画。 */
 @Composable
-internal fun IosSchedulePage(context: IosPageContext) {
+internal fun IosScheduleContent(context: IosPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val demo = context.demo
-    val scroll = rememberCouiTopAppBarScrollBehavior()
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-    var tabs by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    // 在底栏上时它就是那一格的首页，没有上一页可回
-    val onBar = remember(context) {
-        iosTabs(iosSettings.bottomBar, context.workspace.accountType).has(IosTarget.App(AppRoute.Schedule))
-    }
     // 会话过期时留在这一页：下次刷新会重新登录教务，退回首页反而看不到已有的课表
     val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage("教务登录已失效，请刷新重试") } }
 
-    PageScaffold(
-        title = "日程",
-        onBack = if (onBar) null else context.back,
-        scrollBehavior = scroll,
-        actions = { actions?.invoke(this) },
-        bottomContent = {
-            // 分段条和顶栏是一整块玻璃
-            CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) { tabs?.invoke() }
-        },
-        // 左右由外壳让开，底部按 contentBottomPadding 让
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { page ->
-        CompositionLocalProvider(LocalAuthExpiry provides expiry) {
+    CompositionLocalProvider(LocalAuthExpiry provides expiry) {
+        Box(Modifier.fillMaxSize().nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
             ScheduleScreen(
                 host = context.workspace.schedule,
-                onBack = context.back,
-                onActionsChange = { actions = it },
-                onBottomContentChange = { tabs = it },
-                contentBottomPadding = context.bottomPadding,
-                contentTopPadding = page.top,
-                topAppBarScrollBehavior = scroll,
+                onBack = {},
+                onActionsChange = { header.actions = it },
+                onBottomContentChange = { header.bottomContent = it },
+                contentBottomPadding = frame.bottomPadding,
+                contentTopPadding = frame.topPadding,
+                topAppBarScrollBehavior = frame.scrollBehavior,
                 onNavigate = context.open,
                 wallpaperEditor = if (demo != null) null else { courses, week, dismiss ->
                     ScheduleWallpaperEditor(

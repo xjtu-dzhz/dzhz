@@ -25,6 +25,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.StateFlow
 
 /** 网址与 WebVPN 网址互转。 */
 val iosWebVpn: WebVpnCodec = CampusWebVpnCodec(::webVpnAesCfb128)
@@ -74,6 +76,9 @@ class IosAccounts(
     }
 
     val mfa: MfaDialogSource get() = ktor.mfa
+
+    /** 验证码弹窗开着、正在等用户输。 */
+    val awaitingMfaInput: StateFlow<Boolean> get() = ktor.mfa.awaitingMfaInput
 
     val changes: Flow<IosAccountState> =
         combine(ktor.state, ktor.committedEpoch) { _, _ -> current() }.distinctUntilChanged()
@@ -154,7 +159,13 @@ class IosCampusSession internal constructor(
     fun recentlyValidated(type: LoginType): Boolean = accounts.recentlyValidated(epoch, type)
 
     /** 登一次站点，可能弹短信验证码。只在用户打开页面或点「重试」时调用。 */
-    suspend fun login(type: LoginType): SiteLoginGateResult = accounts.siteLogin(epoch, accountId, type).await()
+    suspend fun login(type: LoginType): SiteLoginGateResult = siteLogin(type).await()
+
+    /** 同 [login]，交出正在跑的那一份：已经在登这个站点时接上它，不另发一次。页面走了也会跑完。 */
+    fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> = accounts.siteLogin(epoch, accountId, type)
+
+    /** 静默登一次，要短信验证就抛错，不弹窗。 */
+    suspend fun loginSilently(type: LoginType) = call { it.loginSite(type, interactive = false) }
 
     /** 后台静默取数之前先问它：密码被拒过或在冷却期就不碰学校。 */
     fun canRefreshSilently(): Boolean = accounts.canRefreshSilently(epoch, accountId)

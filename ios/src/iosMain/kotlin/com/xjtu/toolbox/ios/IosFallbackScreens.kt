@@ -23,7 +23,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 没接入的功能一律落到这里：说清楚是「iOS 暂不支持」，而不是出错。 */
 @Composable
-internal fun IosUnsupportedScreen(route: AppRoute, onBackHome: () -> Unit) {
+internal fun IosUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Box(
         modifier = Modifier.fillMaxSize().background(colors.surface).padding(24.dp),
@@ -46,8 +46,8 @@ internal fun IosUnsupportedScreen(route: AppRoute, onBackHome: () -> Unit) {
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onBackHome, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("回到首页", color = colors.onPrimary)
+            Button(onClick = onBack, colors = ButtonDefaults.buttonColorsPrimary()) {
+                Text("返回", color = colors.onPrimary)
             }
         }
     }

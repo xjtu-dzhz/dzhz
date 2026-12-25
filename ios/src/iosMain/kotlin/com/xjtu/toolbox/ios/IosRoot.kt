@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,22 +16,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.auth.MfaDialogHost
-import com.xjtu.toolbox.bulletin.BulletinLaunchDialog
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.LocalDemoAccountSettings
 import com.xjtu.toolbox.game.board.LeaderboardHost
 import com.xjtu.toolbox.legal.EulaScreen
-import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.AppToastHost
-import com.xjtu.toolbox.ui.components.AppToastState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.ThemedLoader
 import com.xjtu.toolbox.ui.glass.GlassWindow
@@ -42,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.UIKit.UIUserInterfaceStyle
+import com.xjtu.toolbox.main.BriefMessageHost
 
 /** iOS 的设置偏好存储（进程一份）。 */
 internal val iosSettings: SettingsStore by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
@@ -87,21 +82,13 @@ internal class IosLook {
     val darkMode = iosSettings.darkMode
     val dynamicColor = iosSettings.dynamicColor
     val navBarStyle = iosSettings.navBarStyle
+    val reducedEffects = iosSettings.reducedEffects
     val colorHex = iosSettings.themeSeedHex(dark = false)
     val darkColorHex = iosSettings.themeSeedHex(dark = true)
 }
 
 @Composable
 private fun IosWindow(appearanceTick: Int, look: IosLook, refreshAppearance: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val toast = remember { AppToastState() }
-    // 短提示要让开底栏；没有底栏的页（协议、登录）是 0
-    var messageClearance by remember { mutableStateOf(0.dp) }
-    DisposableEffect(toast) {
-        // 取数在后台线程上也会发提示，这里统一回到主线程
-        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
-        onDispose { BriefMessages.sink = null }
-    }
     var eulaAccepted by remember { mutableStateOf(iosSettings.eulaAccepted) }
     Box(Modifier.fillMaxSize()) {
         if (!eulaAccepted) {
@@ -110,9 +97,8 @@ private fun IosWindow(appearanceTick: Int, look: IosLook, refreshAppearance: () 
                 eulaAccepted = true
             })
         } else {
-            IosAccountRoot(appearanceTick, look, refreshAppearance) { messageClearance = it }
+            IosAccountRoot(appearanceTick, look, refreshAppearance)
         }
-        AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
     }
 }
 
@@ -121,7 +107,6 @@ private fun IosAccountRoot(
     appearanceTick: Int,
     look: IosLook,
     refreshAppearance: () -> Unit,
-    onMessageClearance: (androidx.compose.ui.unit.Dp) -> Unit,
 ) {
     val accounts = iosAccounts
     val options = remember { LocalDemoAccountSettings() }
@@ -141,7 +126,7 @@ private fun IosAccountRoot(
             val workspace = remember {
                 IosWorkspace(accounts, options, session, demo, accountScope, refreshAppearance)
             }
-            IosMainShell(workspace, bulletins, appearanceTick, look, onMessageClearance)
+            IosMainShell(workspace, bulletins, appearanceTick, look)
         }
         !state.ready -> IosPageBox {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
@@ -161,6 +146,8 @@ private fun IosAccountRoot(
         else -> IosGuest(accounts, options, refreshAppearance)
     }
 
+    // 主界面自己带着短提示，别的画面在这里补一个
+    if (demo == null && session == null) BriefMessageHost(dockVisible = false)
     if (demo == null) IosDialogs(bulletins)
 }
 
@@ -169,13 +156,5 @@ private fun IosAccountRoot(
 private fun IosDialogs(bulletins: IosBulletins) {
     MfaDialogHost(iosAccounts.mfa)
     LeaderboardHost()
-    bulletins.launchBulletin?.let { bulletin ->
-        BulletinLaunchDialog(
-            bulletin = bulletin,
-            show = bulletins.showLaunchDialog,
-            onDismiss = { bulletins.dismissDialog(bulletin) },
-            onPrimary = { bulletins.confirmDialog(bulletin) },
-            onSubmitPoll = { bulletins.submitPoll(bulletin, it) },
-        )
-    }
+    bulletins.launch.Dialog()
 }

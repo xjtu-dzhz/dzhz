@@ -65,6 +65,7 @@ kotlin {
             // :core 用 api 转发全部 :shared:{model,navigation,designsystem,network} 与 :feature:*（Compose、miuix、Ktor 也在里面）
             implementation(project(":core"))
             implementation(project(":shared:data"))
+            implementation(project(":feature:termreport"))
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.coroutines.core)

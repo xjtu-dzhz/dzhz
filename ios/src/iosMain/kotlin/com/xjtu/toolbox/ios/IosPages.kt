@@ -1,22 +1,118 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
+import com.xjtu.toolbox.main.AgentRoutePage
+import com.xjtu.toolbox.main.ScheduleRoutePage
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.mobilePage
+import kotlin.reflect.KClass
+import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
+import top.yukonga.miuix.kmp.nav.transition.NavTransition
 
 /**
- * 路由表。接进来的页要同时登记到 [IOS_OPENABLE_ROUTE_IDS]，其余一律落到「iOS 暂不支持」。
- * 每一页自己分演示与真实数据：先看 `context.demo`，再过 [IosSiteGate] 拿会话。
+ * 登记能进返回栈的页，每种路由都要有：没登记的一打开就会出错。
+ * 画什么见 [IosPage]；这一端没有的落到「iOS 暂不支持」，不先登录。
+ */
+internal fun NavEntryBuilder.iosPageEntries(
+    host: IosPageHost,
+    context: IosPageContext,
+    expand: (KClass<out AppRoute>) -> NavTransition,
+) = with(IosEntries(host, context, expand)) {
+    page<AppRoute.Schedule>()
+    page<AppRoute.Agent>()
+    page<AppRoute.Zyxf>()
+
+    page<AppRoute.JwappScore>()
+    page<AppRoute.Transcript>()
+    page<AppRoute.DegreeProgress>()
+    page<AppRoute.SchoolCourse>()
+    page<AppRoute.Judge>()
+    page<AppRoute.Attendance>()
+    page<AppRoute.Iclassface>()
+    page<AppRoute.SchoolCalendar>()
+    page<AppRoute.Fitness>()
+    page<AppRoute.Certificates>()
+
+    page<AppRoute.CampusCard>()
+    page<AppRoute.Coupon>()
+    page<AppRoute.Library>()
+    page<AppRoute.Venue>()
+    page<AppRoute.EmptyRoom>()
+    page<AppRoute.CampusBus>()
+    page<AppRoute.YellowPage>()
+    page<AppRoute.Faculty>()
+    page<AppRoute.Notification>()
+    page<AppRoute.NoticeDetail>()
+    page<AppRoute.Inbox>()
+    page<AppRoute.SsActivity>()
+
+    page<AppRoute.Lms>()
+    page<AppRoute.Jiaocai>()
+    page<AppRoute.Jiaocai1>()
+    page<AppRoute.Jiaocai1Reader>()
+    page<AppRoute.DownloadManager>()
+
+    page<AppRoute.Browser>()
+    page<AppRoute.OfficialServices>()
+    page<AppRoute.WebVpnConverter>()
+
+    page<AppRoute.Community>()
+    page<AppRoute.CommunityPost>()
+    page<AppRoute.Feedback>()
+    page<AppRoute.Match>()
+    page<AppRoute.QrScan>()
+    page<AppRoute.Tips>()
+    unsupported<AppRoute.TermReport>()
+    page<AppRoute.Settings>()
+    page<AppRoute.Accounts>()
+
+    page<AppRoute.Games>()
+    page<AppRoute.Game2048>()
+    page<AppRoute.GameMerge>()
+    page<AppRoute.GameBlocks>()
+    page<AppRoute.GameHop>()
+    page<AppRoute.GameGomoku>()
+    page<AppRoute.GameGo>()
+    page<AppRoute.GameXiangqi>()
+
+    unsupported<AppRoute.StudentInfo>()
+    unsupported<AppRoute.SchoolLinks>()
+    unsupported<AppRoute.Plugins>()
+    unsupported<AppRoute.Plugin>()
+    unsupported<AppRoute.PluginWeb>()
+    unsupported<AppRoute.PluginTools>()
+    unsupported<AppRoute.PluginDetail>()
+}
+
+private class IosEntries(
+    val host: IosPageHost,
+    val context: IosPageContext,
+    val expand: (KClass<out AppRoute>) -> NavTransition,
+) {
+    inline fun <reified T : AppRoute> NavEntryBuilder.page() =
+        mobilePage<T>(host, expand(T::class)) { route -> IosPage(context, route) }
+
+    inline fun <reified T : AppRoute> NavEntryBuilder.unsupported() =
+        entry<T>(transition = expand(T::class)) { route -> IosUnsupportedScreen(route, context.back) }
+}
+
+/**
+ * 每种路由画什么。接进来的页要同时登记到 [IOS_OPENABLE_ROUTE_IDS] 和 [iosPageEntries]。
+ * 每一页自己分演示与真实数据：先看 `context.demo`，再过 [IosSiteGate] 拿会话。付款码是盖在页面上的一层，见 [IosPaymentCodeOverlay]。
  */
 @Composable
 internal fun IosPage(context: IosPageContext, route: AppRoute) {
     when (route) {
-        AppRoute.Main -> IosHomeScreen(context)
         AppRoute.Settings -> IosSettingsPage(context)
         AppRoute.Accounts -> IosAccountsPage(context)
-        AppRoute.Agent -> IosAgentPage(context)
+        // 底栏那几格被用户移出底栏后，作为普通页压栈
+        AppRoute.Schedule -> ScheduleRoutePage(context.back) { frame, header -> IosScheduleContent(context, frame, header) }
+        AppRoute.Agent -> AgentRoutePage(context.back) { frame, header ->
+            IosAgentContent(context.workspace, context.open, frame, header)
+        }
+        AppRoute.Zyxf -> IosZyxfPage(context)
 
         // 教务
-        AppRoute.Schedule -> IosSchedulePage(context)
         AppRoute.JwappScore -> IosScorePage(context)
         AppRoute.Transcript -> IosTranscriptPage(context)
         AppRoute.DegreeProgress -> IosDegreePage(context)
@@ -30,7 +126,6 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
 
         // 校园生活
         AppRoute.CampusCard -> IosCampusCardPage(context)
-        AppRoute.PaymentCode -> IosPaymentCodePage(context)
         AppRoute.Coupon -> IosCouponPage(context)
         AppRoute.Library -> IosLibraryPage(context)
         AppRoute.Venue -> IosVenuePage(context)
@@ -46,7 +141,6 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
         is AppRoute.Lms -> IosLmsPage(context, route)
         AppRoute.Jiaocai, AppRoute.Jiaocai1 -> IosTextbookPage(context, route)
         is AppRoute.Jiaocai1Reader -> IosTextbookReaderPage(context, route)
-        AppRoute.Zyxf -> IosZyxfPage(context)
         is AppRoute.DownloadManager -> IosDownloadsPage(context, route)
 
         // 网页
@@ -65,6 +159,6 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
         AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
         AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi -> IosGamePage(context, route)
 
-        else -> IosUnsupportedScreen(route) { context.open(AppRoute.Main) }
+        else -> IosUnsupportedScreen(route, context.back)
     }
 }

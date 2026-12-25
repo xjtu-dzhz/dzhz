@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.campus.IosCampusSession
@@ -27,14 +26,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal class IosPageContext(
     val workspace: IosWorkspace,
     val bulletins: IosBulletins,
-    /** 浮着的底栏占掉多少。只有首页、课表、小岱、学辅当参数收，其余的页由外壳让开。 */
-    val bottomPadding: Dp,
-    /** 状态栏 / 灵动岛的高度。自带顶栏的页会自己让开，只有首页、课表、小岱、学辅、「我的」这类没有顶栏的要用它。 */
-    val topPadding: Dp,
     val back: () -> Unit,
     /** 打开一页。网页也走它（[AppRoute.Browser] 用内置浏览器），要交给 Safari 时才用 [openInSafari]。 */
     val open: (AppRoute) -> Unit,
-    val openProfile: () -> Unit,
 ) {
     val session: IosCampusSession? get() = workspace.session
     val demo: DemoScheduleHost? get() = workspace.demo

@@ -2,14 +2,8 @@ package com.xjtu.toolbox.ios
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -48,7 +42,6 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.zyxf.ZyxfApi
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
@@ -63,6 +56,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.xjtu.toolbox.main.PageFrame
+import com.xjtu.toolbox.main.StudyTab
+import com.xjtu.toolbox.main.ZyxfRoutePage
+import com.xjtu.toolbox.ui.glass.coui.SearchBar
+import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
 
 /** 演示账号没有数据的页，给一句说明和返回。 */
 @Composable
@@ -203,40 +206,80 @@ internal fun IosTextbookReaderPage(context: IosPageContext, route: AppRoute.Jiao
 
 // ── 学辅 ──────────────────────────────────────────────────
 
-private const val ZYXF_TITLE = "仲英学辅资料站"
-
+/** 第一次上屏才发请求。底栏那格和压栈的页各有一份，[key] 不能重。 */
 @Composable
-internal fun IosZyxfPage(context: IosPageContext) {
-    val workspace = context.workspace
-    // 放在底栏上时是一格，没有上一页可回
-    val onTab = remember(workspace) {
-        iosTabs(iosSettings.bottomBar, workspace.accountType).has(IosTarget.App(AppRoute.Zyxf))
-    }
-    val onBack = context.back.takeUnless { onTab }
-    if (context.demo != null) {
-        IosStudyUnavailable(ZYXF_TITLE, onBack)
-        return
-    }
+private fun rememberZyxfModel(workspace: IosWorkspace, key: String): ZyxfBrowseViewModel {
     val study = remember(workspace) { workspace.study }
-    val model: ZyxfBrowseViewModel = viewModel(key = "zyxf") {
+    return viewModel(key = key) {
         if (zyxfTransfer == null) zyxfTransfer = ZyxfTransfer(IosPublicHttp.client)
         ZyxfBrowseViewModel(IosZyxfHost(study.files))
     }
-    PageScaffold(
-        title = ZYXF_TITLE,
-        onBack = onBack,
-        // 折叠行为只在这里接一次：骨架已经接了滚动，列表再接一遍顶栏会收两倍
-        scrollBehavior = rememberCouiTopAppBarScrollBehavior(),
-        // 底部和两侧由外壳让开，列表从浮着的底栏下面滚过去
-        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
-    ) { page ->
-        ZyxfBrowseScreen(
-            vm = model,
-            contentPadding = PaddingValues(bottom = context.bottomPadding),
-            contentTopPadding = page.top,
-            onLocateDownload = { ref -> context.open(AppRoute.DownloadManager(focusFileUri = ref)) },
-        )
+}
+
+/** 学辅在底栏上：搜索框和排序在外壳的顶栏里。演示账号没有这份数据。 */
+@Composable
+internal fun rememberIosStudyTab(context: IosPageContext): StudyTab {
+    if (context.demo != null) return StudyTab(
+        searchBar = {},
+        canScroll = { false },
+        page = { frame -> Box(Modifier.fillMaxSize().padding(top = frame.topPadding)) { EmptyState(DEMO_UNAVAILABLE) } },
+    )
+    val vm = rememberZyxfModel(context.workspace, "zyxf-tab")
+    val searchState = rememberCouiSearchBarState(expanded = true)
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    // 在这一层读：顶栏是子组合，这样排序不会拿到旧的选中态
+    val searching = vm.searching
+    return StudyTab(
+        searchBar = { collapsed ->
+            Column {
+                SearchBar(
+                    state = searchState,
+                    query = vm.query,
+                    onQueryChange = vm::updateQuery,
+                    onExpandedChange = {},
+                    showCancel = false,
+                    requestFocusOnExpand = false,
+                    placeholder = "搜课件、历年卷、笔记…",
+                    cancelText = "取消",
+                    clearDescription = "清空搜索",
+                    dark = LocalIsDarkTheme.current,
+                    onSearch = {
+                        vm.runSearch()
+                        focus.clearFocus(force = true)
+                        keyboard?.hide()
+                    },
+                    shadowProgress = collapsed,
+                )
+                // 检索中排序让位给结果
+                if (!searching) ZyxfTopBarSortChips(sort = vm.sort, desc = vm.desc, onPick = vm::pickSort)
+            }
+        },
+        canScroll = { vm.entries.isNotEmpty() },
+        page = { frame -> IosZyxfContent(context, vm, frame, searchInTopBar = true) },
+    )
+}
+
+/** 移出底栏的学辅。 */
+@Composable
+internal fun IosZyxfPage(context: IosPageContext) = ZyxfRoutePage(context.back) { frame ->
+    if (context.demo != null) {
+        Box(Modifier.fillMaxSize().padding(top = frame.topPadding)) { EmptyState(DEMO_UNAVAILABLE) }
+    } else {
+        IosZyxfContent(context, rememberZyxfModel(context.workspace, "zyxf"), frame, searchInTopBar = false)
     }
+}
+
+@Composable
+private fun IosZyxfContent(context: IosPageContext, vm: ZyxfBrowseViewModel, frame: PageFrame, searchInTopBar: Boolean) {
+    ZyxfBrowseScreen(
+        vm = vm,
+        contentPadding = PaddingValues(bottom = frame.bottomPadding),
+        scrollBehavior = frame.scrollBehavior,
+        contentTopPadding = frame.topPadding,
+        searchInTopBar = searchInTopBar,
+        onLocateDownload = { ref -> context.open(AppRoute.DownloadManager(focusFileUri = ref)) },
+    )
 }
 
 private class IosZyxfHost(private val files: IosFiles) : ZyxfBrowseHost {

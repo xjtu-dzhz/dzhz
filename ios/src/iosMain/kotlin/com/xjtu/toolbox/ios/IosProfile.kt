@@ -41,26 +41,28 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.main.PageFrame
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 /** 退出、切换会把当前页面整个拆掉，作业不能挂在页面的作用域上，不然做到一半就被取消。 */
 private val accountScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
 /** iOS 的「我的」：组件与桌面、手机上的是同一份。 */
 @Composable
-internal fun IosProfileScreen(context: IosPageContext) {
+internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     val workspace = context.workspace
     val demo = workspace.demo?.student
     val state by workspace.accounts.changes.collectAsState(workspace.accounts.current())
     var confirming by remember { mutableStateOf(false) }
     val accountId = demo?.studentId ?: workspace.accountId
 
-    AccountProfileContent(
+    Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) { AccountProfileContent(
         name = demo?.name ?: workspace.nickname ?: accountId,
         accountId = accountId,
         subtitle = demo?.department ?: workspace.accountType.displayName,
         accountCount = state.accounts.size + if (demo != null) 1 else 0,
-        bottomPadding = context.bottomPadding,
-        topPadding = context.topPadding,
+        bottomPadding = frame.bottomPadding,
+        topPadding = frame.topPadding,
         onNavigate = context.open,
     ) {
         // 单独一张，不和日常入口挤在一组里
@@ -85,7 +87,7 @@ internal fun IosProfileScreen(context: IosPageContext) {
                 }
             }
         }
-    }
+    } }
 
     if (confirming) {
         OverlayDialog(

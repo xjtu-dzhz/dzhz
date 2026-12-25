@@ -1,10 +1,5 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -15,32 +10,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.HomeCard
-import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeIcons
-import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.home.HomeScheduleStats
-import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.homeDateLabel
-import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.settings.HomeSettingsSheet
 import com.xjtu.toolbox.ui.rememberCampusNow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,13 +36,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import kotlin.time.Clock
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.home.MobileHomeTab
+import com.xjtu.toolbox.main.HomeTabFrame
+import com.xjtu.toolbox.ui.components.LocalPageVisible
+import kotlinx.coroutines.flow.filter
 
-/** iOS 的首页：与其他端同一份屏。先画本机缓存里的，再静默刷新余额、预约这几格。 */
+/** iOS 的首页：界面在公共层。先画本机缓存里的，露出来时再静默刷新余额、预约这几格。 */
 @Composable
-internal fun IosHomeScreen(context: IosPageContext) {
+internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openProfile: () -> Unit) {
     val workspace = context.workspace
     val scope = rememberCoroutineScope()
     val now = rememberCampusNow()
@@ -66,31 +59,23 @@ internal fun IosHomeScreen(context: IosPageContext) {
     LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now) {
         state.show(withContext(Dispatchers.Default) { readIosHome(workspace, now) })
     }
-    LaunchedEffect(workspace) {
-        if (workspace.demo == null) state.showSaved(iosSavedCampusStats(workspace))
-        state.refresh(workspace)
+    // 从别的格、别的页回来，切回前台，都算露出来一次；该不该查由各自的间隔定
+    val visible = LocalPageVisible.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(workspace, visible, lifecycle) {
+        if (demo != null) return@LaunchedEffect
+        state.showSaved(iosSavedCampusStats(workspace))
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { visible.value }.filter { it }.collect { state.refresh(workspace) }
+        }
     }
 
-    var settingsOpen by remember { mutableStateOf(false) }
-    val inboxVersion = InboxStore.version
-    val inbox = if (demo != null) null else remember(inboxVersion, workspace) {
-        HomeCards.inboxSummary(InboxStore.load(workspace.accountId), Clock.System.now().toEpochMilliseconds())
-            .takeUnless { it.isEmpty }
-    }
-    HomeScreen(
-        host = IosHomeHost(context, state, inbox, scope, now.date) { settingsOpen = true },
-        extraBottomPadding = context.bottomPadding,
-        contentTopPadding = context.topPadding,
-        topActions = if (demo != null) null else ({
-            Row {
-                IconButton(onClick = { context.open(AppRoute.QrScan) }) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = "扫一扫")
-                }
-                Spacer(Modifier.width(4.dp))
-            }
-        }),
+    val settingsOpen = remember { mutableStateOf(false) }
+    MobileHomeTab(
+        host = IosHomeHost(context, state, scope, now.date, openProfile) { settingsOpen.value = true },
+        showSettingsSheet = settingsOpen,
+        frame = frame,
     )
-    HomeSettingsSheet(show = settingsOpen, onDismiss = { settingsOpen = false }, showTips = true)
 }
 
 internal class IosHomeData(
@@ -175,9 +160,9 @@ internal class IosHomeState(pinned: List<String>?) {
 internal class IosHomeHost(
     private val context: IosPageContext,
     private val state: IosHomeState,
-    override val inbox: HomeInboxSummary?,
     private val scope: CoroutineScope,
     today: LocalDate,
+    private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
 ) : HomeHost {
     private val workspace get() = context.workspace
@@ -210,7 +195,7 @@ internal class IosHomeHost(
     override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber
     override val studySeatAccount: String get() = workspace.accountId
-    override val bulletins: List<Bulletin> get() = if (demo == null) context.bulletins.heroBulletins else emptyList()
+    override val bulletins: List<Bulletin> get() = if (demo == null) context.bulletins.launch.hero else emptyList()
 
     override val nextUp: HomeNextUp?
         get() = state.nextUp ?: HomeHero.placeholder(loaded = state.loaded, scheduleMissing = state.scheduleMissing)
@@ -245,12 +230,12 @@ internal class IosHomeHost(
 
     override fun onRoute(route: AppRoute) = context.open(route)
 
-    override fun onProfile() = context.openProfile()
+    override fun onProfile() = openProfile()
     override fun onOpenLink(link: String) = if (link.startsWith("tel:")) openInSafari(link) else context.openWeb(link)
-    override fun onBulletinTap(bulletin: Bulletin) = context.bulletins.onTap(bulletin)
+    override fun onBulletinTap(bulletin: Bulletin) = context.bulletins.launch.onHeroTap(bulletin)
     override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
         context.open(AppRoute.NoticeDetail.of(bulletin))
-    override fun onBulletinDismiss(bulletin: Bulletin) = context.bulletins.dismissHero(bulletin)
+    override fun onBulletinDismiss(bulletin: Bulletin) = context.bulletins.launch.dismissHero(bulletin)
     override val hasHomeSettings: Boolean get() = true
     override fun onOpenHomeSettings() = openHomeSettings()
 }

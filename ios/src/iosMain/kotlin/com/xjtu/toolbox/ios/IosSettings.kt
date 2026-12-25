@@ -38,7 +38,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
+internal const val IOS_RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
 /** 设置页。界面是公共的，这里只说清这一端有什么。 */
 @Composable
@@ -94,7 +94,7 @@ private class IosSettingsHost(
                 title = "前往发布页",
                 summary = "当前 v$IOS_VERSION",
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, SettingsColors.Blue) },
-                onClick = { openInSafari(RELEASES_URL) },
+                onClick = { openInSafari(IOS_RELEASES_URL) },
             )
         }
     }

@@ -134,8 +134,8 @@ fun MobileMainScreen(
     screenCornerPx: Float,
     isRestoring: Boolean,
     restoreStep: String,
-    /** 首页上按第二次返回。 */
-    onExit: () -> Unit,
+    /** 首页上按第二次返回；null = 这一端的应用不能自己退出，在首页按返回不做事。 */
+    onExit: (() -> Unit)?,
     /** 壳级弹层（反馈邀请、密码失效提示）。 */
     sheets: @Composable () -> Unit,
 ) {
@@ -492,7 +492,7 @@ private fun onMainBack(
     bar: List<BarTab>,
     selectedTab: () -> BottomTab?,
     lastBackPressTime: MutableLongState,
-    onExit: () -> Unit,
+    onExit: (() -> Unit)?,
 ) {
     when {
         qr.show -> qr.show = false
@@ -500,6 +500,7 @@ private fun onMainBack(
         // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
         tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
         selectedTab() != BottomTab.HOME -> tabs.jumpHome()
+        onExit == null -> Unit
         else -> {
             val now = Clock.System.now().toEpochMilliseconds()
             if (now - lastBackPressTime.longValue < 2000) {

@@ -48,7 +48,6 @@ import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.ui.components.DrawCheckmark
-import com.xjtu.toolbox.ui.components.FullScreenOverlay
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
@@ -76,28 +75,30 @@ private sealed interface ScanState {
     class Failed(val message: String, val canRescan: Boolean = true, val title: String = "无法登录") : ScanState
 }
 
+/** 从首页等处打开的扫一扫。从「我的」右上角进来的是外壳里长出来的一层，内容同一份。 */
+@Composable
+internal fun IosQrScanPage(context: IosPageContext) = IosScanScreen(context, context.back) { seat ->
+    LibraryFocus.request(seat.focusTarget())
+    // 先把扫一扫退掉，从图书馆返回时不会又回到相机
+    context.back()
+    context.open(AppRoute.Library)
+}
+
 /**
  * 扫一扫：电脑端的统一身份认证登录码，或图书馆桌面上的座位码。
  * 座位码只认出来，交给图书馆页定位，预约仍要在那边手动确认。
  */
 @Composable
-internal fun IosQrScanPage(context: IosPageContext) {
+internal fun IosScanScreen(context: IosPageContext, onBack: () -> Unit, onSeat: (LibrarySeatQr) -> Unit) {
     val session = context.session
     // 换了账号就从头来，旧账号扫到一半的授权不能接着用
     key(session) {
-        FullScreenOverlay {
-            ScanContent(
-                session = session,
-                accountLabel = remember { accountLabel(context) },
-                onBack = context.back,
-                onSeat = { seat ->
-                    LibraryFocus.request(seat.focusTarget())
-                    // 先把扫一扫退掉，从图书馆返回时不会又回到相机
-                    context.back()
-                    context.open(AppRoute.Library)
-                },
-            )
-        }
+        ScanContent(
+            session = session,
+            accountLabel = remember { accountLabel(context) },
+            onBack = onBack,
+            onSeat = onSeat,
+        )
     }
 }
 

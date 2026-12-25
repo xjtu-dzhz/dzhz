@@ -83,6 +83,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import platform.UIKit.UIScreen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.xjtu.toolbox.main.AppRouter
+import com.xjtu.toolbox.main.LoginGate
+import com.xjtu.toolbox.main.SiteLoginHost
 
 /** 没有演示数据的功能。首页不会给入口，从深链进来才会看到。 */
 @Composable
@@ -126,19 +131,28 @@ private val mealReportExport = MealReportExport("保存或分享") { image ->
     if (png == null || !shareIosBytes("干饭人账单.png", png)) showBriefMessage("图片导出失败")
 }
 
+/** 付款码：盖在当前页上的一张卡，不进返回栈。演示账号由跳转那一步拦下。 */
 @Composable
-internal fun IosPaymentCodePage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("付款码", context)
-    IosSiteGate(context, LoginType.CAMPUS_CARD) { session ->
-        FullBrightness()
-        // 公共层这张卡片自带「付款码」标题，顶栏只写归属
-        PageScaffold(title = "校园卡", onBack = context.back) { page ->
-            Box(Modifier.fillMaxSize().padding(top = page.top).sensitive(), contentAlignment = Alignment.Center) {
+internal fun IosPaymentCodeOverlay(router: AppRouter, context: IosPageContext, login: SiteLoginHost) {
+    val session = context.session
+    if (!router.showPaymentCode || session == null) return
+    val close = { router.showPaymentCode = false }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LoginGate(
+            type = LoginType.CAMPUS_CARD,
+            title = "付款码",
+            cached = false,
+            loginState = login,
+            onBack = close,
+            asCard = true,
+        ) {
+            FullBrightness()
+            Box(Modifier.sensitive()) {
                 PaymentCodeScreen(
                     source = remember(session) { session.paymentCode() },
                     // 券是各人自己的，按账号分开存
                     selections = remember(session) { PaymentSelectionStore(secureKeyValueStore(iosPaymentStore(session.accountId))) },
-                    onDismiss = context.back,
+                    onDismiss = close,
                 )
             }
         }

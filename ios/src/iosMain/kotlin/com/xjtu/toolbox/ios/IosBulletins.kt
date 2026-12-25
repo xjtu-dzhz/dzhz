@@ -1,122 +1,41 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinApi
-import com.xjtu.toolbox.bulletin.BulletinFeed
-import com.xjtu.toolbox.bulletin.BulletinLevel
-import com.xjtu.toolbox.bulletin.BulletinRules
-import com.xjtu.toolbox.bulletin.BulletinStore
+import com.xjtu.toolbox.bulletin.BulletinHistorySource
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.main.LaunchBulletins
+import com.xjtu.toolbox.main.LaunchUpdateHost
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
-/** iOS 的公告：首页顶部那条堆叠条，加冷启动弹的那一条。逻辑与桌面端一致。 */
-@Stable
-internal class IosBulletins(
-    private val scope: CoroutineScope,
-    private val versionName: String = IOS_VERSION,
-    private val fetch: suspend (String) -> BulletinApi.FetchResult? = { BulletinApi.fetch(it) },
-) {
+/** iOS 的公告：首页公告条、启动弹框、投票，做法在公共层。应用不能自己更新，更新类的公告打开发布页。 */
+internal class IosBulletins(scope: CoroutineScope) {
+    val launch = LaunchBulletins(
+        versionName = IOS_VERSION,
+        // 打包时和安卓取同一个数（见 .github/workflows/ios.yml）
+        versionCode = IOS_BUILD,
+        scope = scope,
+        updates = object : LaunchUpdateHost {
+            override fun heroNotice(): Bulletin? = null
+            override fun dismissHeroNotice(id: String) = Unit
+            override fun openUpdate(fallbackUrl: String?) =
+                openInSafari(fallbackUrl?.takeIf { it.isNotBlank() } ?: IOS_RELEASES_URL)
+        },
+        fetch = ::fetchFeed,
+        vote = { pollId, selected -> FeedbackApi.vote(pollId = pollId, selected = selected, anonId = FeedbackStore.anonId()) },
+        openUrl = ::openInSafari,
+    )
+    val history = BulletinHistorySource(IOS_VERSION, IOS_BUILD, ::fetchFeed)
 
-    private val store = BulletinStore()
-    val history = com.xjtu.toolbox.bulletin.BulletinHistorySource(versionName) { fetch(versionName)?.rawJson }
-
-    /** 首页顶部那条堆叠条的内容（空 = 不画那条）。 */
-    var heroBulletins by mutableStateOf<List<Bulletin>>(emptyList())
-        private set
-
-    /** 冷启动要弹框的那一条公告；null = 不弹。 */
-    var launchBulletin by mutableStateOf<Bulletin?>(null)
-        private set
-
-    /** 弹框的开关（`BulletinLaunchDialog` 收 `MutableState<Boolean>`）。 */
-    val showLaunchDialog = mutableStateOf(false)
-
-    /** 冷启动那一枪：先拿本地缓存铺一遍（没网也得显示上一条真看过的），再去拉一次； 拉到了就把新 JSON 落盘并换成它，拉不到就用缓存。 */
+    /** 冷启动查一次，先用上次存下来的铺着；之后跟着收纳，那边清掉一条，首页跟着撤下。 */
     suspend fun check() {
-        applyHero(store.peekCached())
-        val fetched = runCatching {
-            store.refreshFeed(versionName) { fetch(versionName)?.rawJson }
-        }.getOrNull()
-        applyHero(fetched?.items ?: store.peekCached())
-        BulletinRules.pickLaunchDialog(heroBulletins)?.let { picked ->
-            launchBulletin = picked
-            showLaunchDialog.value = true
-        }
+        launch.showCached()
+        launch.present(launch.refresh())
+        snapshotFlow { InboxStore.version }.collect { launch.onInboxChanged() }
     }
 
-    /** 点公告条上的某一条。 */
-    fun onTap(bulletin: Bulletin) {
-        // 投票：点开就是那张问卷（`:app` 同一条），关掉它等于「已答」由 submitPoll 记账。
-        if (bulletin.isPoll) {
-            launchBulletin = bulletin
-            showLaunchDialog.value = true
-            return
-        }
-        bulletin.url?.takeIf { it.isNotBlank() }?.let { openInSafari(it) }
-    }
-
-    /** 关掉公告条上的一条（✕）—— 分档记账的判据在 `:feature:home` 的 [BulletinFeed.dismiss]。 */
-    fun dismissHero(bulletin: Bulletin) {
-        BulletinFeed.dismiss(store, bulletin)
-        refreshHero()
-    }
-
-    /** 关掉冷启动那个弹框（点「稍后」/点外面）。 */
-    fun dismissDialog(bulletin: Bulletin) {
-        BulletinFeed.dismissDialog(store, bulletin)
-        // 只有「必须升级」那一条会因此换掉公告条的账（与 `:app` 的 `dismissBulletinDialog` 同形）
-        if (bulletin.level == BulletinLevel.FORCE_UPDATE) refreshHero()
-        closeDialog()
-    }
-
-    /** 弹框里点了「确认」（不是投票的那些）。 */
-    fun confirmDialog(bulletin: Bulletin) {
-        closeDialog()
-        if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
-            bulletin.url?.takeIf { it.isNotBlank() }?.let { openInSafari(it) }
-        } else {
-            BulletinFeed.confirmDialog(store, bulletin)
-            refreshHero()
-        }
-    }
-
-    /**
-     * 投票答完：本地记下选项并标为已答（免得反复重弹），票交反馈后端的投票接口
-     * （与 `:app` 的 `LaunchNotices.submitPoll` 同一个接口、同一个匿名标识，结果才算进同一份票数）。
-     */
-    fun submitPoll(bulletin: Bulletin, selected: List<String>) {
-        scope.launch {
-            val ok = runCatching {
-                FeedbackApi.vote(pollId = bulletin.id, selected = selected, anonId = FeedbackStore.anonId())
-            }.isSuccess
-            showBriefMessage(if (ok) "已投票，感谢参与" else "投票没发出去，可到反馈页改投")
-        }
-        store.recordVote(bulletin.id, selected)
-        refreshHero()
-        closeDialog()
-    }
-
-    private fun closeDialog() {
-        showLaunchDialog.value = false
-        launchBulletin = null
-    }
-
-    private fun refreshHero() = applyHero(store.peekCached())
-
-    private fun applyHero(items: List<Bulletin>) {
-        heroBulletins = BulletinFeed.visible(
-            store = store,
-            cached = items,
-            currentVersion = versionName,
-            // iOS 的构建号与安卓的内部版本号不是一套，不拿来比
-            currentVersionCode = null,
-        )
-    }
+    private suspend fun fetchFeed(): String? = BulletinApi.fetch(IOS_VERSION)?.rawJson
 }

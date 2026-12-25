@@ -40,7 +40,7 @@ internal fun IosGamePage(context: IosPageContext, route: AppRoute) {
         AppRoute.GameGo -> GoScreen(onBack = back, onlineLobby = rememberIosOnlineLobby())
         AppRoute.GameXiangqi -> XiangqiScreen(onBack = back, onlineLobby = rememberIosOnlineLobby())
         AppRoute.GameMerge -> IosMergeGame(context)
-        else -> IosUnsupportedScreen(route) { context.open(AppRoute.Main) }
+        else -> IosUnsupportedScreen(route, back)
     }
 }
 

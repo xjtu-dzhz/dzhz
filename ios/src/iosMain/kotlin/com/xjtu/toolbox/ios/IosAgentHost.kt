@@ -24,7 +24,6 @@ import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosAgentModel
 import com.xjtu.toolbox.campus.IosAgentVault
 import com.xjtu.toolbox.campus.IosAgentWebTools
-import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosCommunity
 import com.xjtu.toolbox.campus.degreeProgress
 import com.xjtu.toolbox.campus.iosAgentTitle
