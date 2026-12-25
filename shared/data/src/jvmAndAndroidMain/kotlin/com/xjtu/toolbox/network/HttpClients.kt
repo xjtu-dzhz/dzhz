@@ -11,6 +11,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -19,20 +23,43 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 共用连接池和调度线程；cookie 由各自的 CookieJar 管，不会串。
  */
 object HttpClients {
-    /** 没自带 UA 的请求补上 [APP_UA]。OkHttp 跟随跳转时沿用原请求头，进统一认证的每一跳也是这一串。 */
-    val base: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                // 同步请求的应用拦截器跑在发起线程上，[cancellingCalls] 靠它认领请求
-                scopedCalls.get()?.register(chain.call())
-                val request = chain.request()
-                chain.proceed(
-                    if (request.header("User-Agent") != null) request
-                    else request.newBuilder().header("User-Agent", APP_UA).build(),
-                )
-            }
-            .build()
+    /** 每次选路时动态读取 [ProxySelector.getDefault]，避免测试或启动早期建客户端时抄走旧 selector。 */
+    private val defaultProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            if (uri == null) return listOf(Proxy.NO_PROXY)
+            return getDefault()?.takeIf { it !== this }?.select(uri) ?: listOf(Proxy.NO_PROXY)
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+            getDefault()?.takeIf { it !== this }?.connectFailed(uri, sa, ioe)
+        }
     }
+
+    @Volatile
+    private var cached: Pair<String?, OkHttpClient>? = null
+
+    /** 没自带 UA 的请求补上 [APP_UA]。OkHttp 跟随跳转时沿用原请求头，进统一认证的每一跳也是这一串。 */
+    val base: OkHttpClient
+        get() {
+            val trustStore = System.getProperty("javax.net.ssl.trustStore")
+            cached?.let { (ts, client) -> if (ts == trustStore) return client }
+            return synchronized(this) {
+                cached?.let { (ts, client) -> if (ts == trustStore) return@synchronized client }
+                OkHttpClient.Builder()
+                    .proxySelector(defaultProxySelector)
+                    .addInterceptor { chain ->
+                        // 同步请求的应用拦截器跑在发起线程上，[cancellingCalls] 靠它认领请求
+                        scopedCalls.get()?.register(chain.call())
+                        val request = chain.request()
+                        chain.proceed(
+                            if (request.header("User-Agent") != null) request
+                            else request.newBuilder().header("User-Agent", APP_UA).build(),
+                        )
+                    }
+                    .build()
+                    .also { cached = trustStore to it }
+            }
+        }
 }
 
 /** 一个 [cancellingCalls] 作用域里登记的请求。 */
