@@ -5,6 +5,8 @@ import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.JwxtSite
 import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.casPlainUrl
+import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.html.dom.HtmlElement
 import kotlin.time.Clock
@@ -21,17 +23,12 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
         val fields = listOf("reportlets" to "[$spec]", "__cumulatepagenumber__" to "false")
         var html = transport.send(report, fields, headers)
         if ("submitForm" in html && ".submit()" in html) {
-            val form = HtmlDom.parseDocument(html).tags("form").singleOrNull { it.attr("name") == "submitForm" }
+            val form = HtmlDom.parseDocument(html).tags("form").firstOrNull { it.attr("name") == "submitForm" }
                 ?: error("教材报表表单异常")
-            val action = form.attr("action").trim()
-            val url = if (action.startsWith("/")) JwxtSite.ORIGIN + action else action
-            require(url.substringBefore('?') == report && url.none { it.isISOControl() || it == '\\' || it == '#' }) {
-                "教材报表回交地址异常"
-            }
+            val url = submitUrl(form.attr("action").trim()) ?: error("教材报表回交地址异常")
             val hidden = form.tags("input").filter {
                 it.attr("type").equals("hidden", true) && it.attr("name").isNotEmpty()
             }.map { it.attr("name") to it.attr("value") }
-            check(hidden.isNotEmpty()) { "教材报表表单缺少参数" }
             html = transport.send(url, hidden, headers)
         }
         checkInitPage(html)
@@ -43,6 +40,19 @@ internal class JwxtTextbookReport(private val transport: JwxtTransport) {
         val result = parseTextbookTable(first).toMutableList()
         for (number in 2..total) result.addAll(parseTextbookTable(page(id, number)))
         return result
+    }
+
+    /** 页面让交到哪就交到哪，只要还是教务系统；经网关改写过的先还原，明文的升到 https。 */
+    internal fun submitUrl(action: String): String? {
+        val full = when {
+            action.startsWith("http://", true) || action.startsWith("https://", true) -> action
+            action.startsWith("/") -> JwxtSite.ORIGIN + action
+            action.isEmpty() || action.startsWith("?") -> report + action
+            else -> report.substringBeforeLast('/') + "/" + action
+        }
+        val plain = casUrlOrNull(full)?.let(::casPlainUrl) ?: return null
+        if (plain.host != casUrlOrNull(JwxtSite.ORIGIN)?.host) return null
+        return plain.toString().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://").substringBefore('#')
     }
 
     private suspend fun page(id: String, number: Int): String {

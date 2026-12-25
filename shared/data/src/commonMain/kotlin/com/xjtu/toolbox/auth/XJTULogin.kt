@@ -286,7 +286,7 @@ open class XJTULogin(
 
     /**
      * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
-     * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
+     * 移动教务的落地页会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
      * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
      */
     protected open fun isLanding(url: CasUrl): Boolean = false
@@ -418,6 +418,8 @@ open class XJTULogin(
             } catch (e: Exception) {
                 hasLogin = false
                 ssoFailure = e
+                // 停在哪一页要记下来：多半是学校换了跳转的写法，只看报错猜不出来
+                Log.w(TAG, "免密走完了但没拿到凭证，停在 ${landingTrail(response)}")
                 Log.e(TAG, "init: SSO postLogin failed", e)
             }
         } else if (executionInput.isEmpty() && existingClient != null && response.code >= 400) {
@@ -514,6 +516,7 @@ open class XJTULogin(
         // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
         val postTarget = casUrlOrNull(postUrl)?.takeIf { !requireHttpsCredentials || it.isHttps }
         if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "没有打开登录页，停在 ${casUrlOrNull(postUrl)?.let(::landingShape) ?: "空"}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
@@ -641,6 +644,9 @@ open class XJTULogin(
             // 解析失败兜底（不应该发生）：退化为 FAIL，避免误报 SUCCESS
             hasLogin = false
             return LoginResult(LoginState.FAIL, "二次认证页面解析失败")
+        } catch (e: Exception) {
+            Log.w("XJTULogin", "密码通过了但没进到业务系统，停在 ${landingTrail(loginResponse)}")
+            throw e
         }
         return LoginResult(LoginState.SUCCESS, session = client)
     }

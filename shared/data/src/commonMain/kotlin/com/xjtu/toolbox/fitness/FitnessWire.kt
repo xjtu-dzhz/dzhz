@@ -173,15 +173,11 @@ internal object FitnessWire {
     private val entryPath = Url(LOGIN_URL).encodedPath
     private val home = Url(H5_HOME_URL)
 
-    /** 重定向链只允许携带 CAS 票据或 H5 启动入口，绝不跳转任意 H5 模块。 */
+    /** 重定向链只允许携带 CAS 票据或 H5 启动入口。带着完整登录参数的，不管落在哪一页都算启动入口。 */
     fun isLoginPage(url: Url): Boolean {
         if (url.host != TARGET_HOST || url.protocol != URLProtocol.HTTPS || url.port != 443 ||
             url.user != null || url.password != null) return false
-        return when (url.encodedPath) {
-            entryPath -> url.fragment.isEmpty()
-            home.encodedPath -> url.fragment.isEmpty() || url.fragment.substringBefore('?') == home.fragment
-            else -> false
-        }
+        return url.encodedPath == entryPath || url.encodedPath == home.encodedPath || launchOrNull(url.toString()) != null
     }
 
     fun extractLaunch(url: String): FitnessLaunch {
