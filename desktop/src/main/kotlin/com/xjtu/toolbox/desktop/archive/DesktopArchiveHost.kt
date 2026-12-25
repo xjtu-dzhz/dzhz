@@ -32,12 +32,11 @@ import com.xjtu.toolbox.archive.remote.RemoteBackupChannel
 import com.xjtu.toolbox.archive.remote.RemoteBackupHost
 import com.xjtu.toolbox.archive.remote.WebDavBackupChannel
 import com.xjtu.toolbox.archive.remote.WebDavSyncStore
-import com.xjtu.toolbox.archive.sync.SyncBaseline
-import com.xjtu.toolbox.archive.sync.SyncBaselineStorage
+import com.xjtu.toolbox.archive.ArchiveSyncZipCodec
+import com.xjtu.toolbox.archive.FileSyncBaselineStorage
+import com.xjtu.toolbox.archive.FileSyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncOptions
-import com.xjtu.toolbox.archive.sync.SyncRollbackStorage
 import com.xjtu.toolbox.archive.sync.SyncSnapshotProvider
-import com.xjtu.toolbox.archive.sync.SyncZipCodec
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.archive.sync.WebDavSyncTransport
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
@@ -53,14 +52,11 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRoot
 import com.xjtu.toolbox.platform.secureKeyValueStore
-import com.xjtu.toolbox.util.AppJson
 import java.io.File
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 
 /** 桌面端的档案宿主装配：数据根扫描 + 一次性导入的闸门 + 导出到目录/zip。 */
@@ -236,8 +232,8 @@ object DesktopArchiveHost {
             loadOptions = { syncStore.loadAutoSyncState().options },
             provider = desktopSnapshotProvider(),
             zipCodec = ArchiveSyncZipCodec,
-            baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)),
-            rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)),
+            baselineStorage = FileSyncBaselineStorage(File(root, BASELINE_FILE)) { StoreWriteGate.allowsWrites },
+            rollbackStorage = FileSyncRollbackStorage(File(root, ROLLBACK_PATH)) { StoreWriteGate.allowsWrites },
         )
     }
 
@@ -331,44 +327,6 @@ object DesktopArchiveHost {
         override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
             error("当前为只读模式，已禁止写入")
         override fun undoRows(relPath: String, undo: RowsUndo): Boolean = false
-    }
-
-    private object ArchiveSyncZipCodec : SyncZipCodec {
-        override fun encode(entries: Map<String, ByteArray>): ByteArray = ArchiveIo.zipBytes(entries)
-        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = ArchiveIo.unzipBytes(bytes)
-    }
-
-    private class FileSyncBaselineStorage(private val file: File) : SyncBaselineStorage {
-        private val lock = Any()
-
-        override fun load(destinationKey: String): SyncBaseline? = synchronized(lock) { readAll()[destinationKey] }
-
-        override fun save(destinationKey: String, baseline: SyncBaseline) = synchronized(lock) {
-            if (!StoreWriteGate.allowsWrites) return@synchronized
-            val next = readAll().toMutableMap().apply { put(destinationKey, baseline) }
-            ArchiveIo.writeFile(file, AppJson.encodeToString(next).toByteArray(Charsets.UTF_8))
-        }
-
-        override fun clear(destinationKey: String) = synchronized(lock) {
-            if (!StoreWriteGate.allowsWrites) return@synchronized
-            val current = readAll()
-            if (destinationKey !in current) return@synchronized
-            ArchiveIo.writeFile(file, AppJson.encodeToString(current - destinationKey).toByteArray(Charsets.UTF_8))
-        }
-
-        private fun readAll(): Map<String, SyncBaseline> = runCatching {
-            if (!file.isFile) return emptyMap()
-            AppJson.decodeFromString<Map<String, SyncBaseline>>(file.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyMap())
-    }
-
-    private class FileSyncRollbackStorage(private val file: File) : SyncRollbackStorage {
-        override fun loadAll(): String? = runCatching { file.takeIf { it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
-
-        override fun saveAll(json: String) {
-            if (!StoreWriteGate.allowsWrites) return
-            ArchiveIo.writeFile(file, json.toByteArray(Charsets.UTF_8))
-        }
     }
 
     private data class ExportSnapshot(

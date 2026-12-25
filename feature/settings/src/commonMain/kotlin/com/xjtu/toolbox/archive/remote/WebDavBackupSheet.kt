@@ -342,26 +342,7 @@ fun WebDavBackupSheet(
                 },
                 onClear = {
                     if (!isBusy) {
-                        if (proxy != null) {
-                            launchTask("正在清除配置…") {
-                                proxy.clearConfig().fold(
-                                    onSuccess = {
-                                        host.store.clear()
-                                        serverUrl = ""
-                                        remoteDir = WebDavSyncRecord.DEFAULT_REMOTE_DIR
-                                        username = ""
-                                        password = ""
-                                        formDirty = false
-                                        remoteProfiles = emptyMap()
-                                        autoSyncTick++
-                                        onConfigChanged()
-                                        BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
-                                    },
-                                    onFailure = { BackupStatus("清除未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
-                                )
-                            }
-                        } else {
-                            val prevAutoState = host.store.loadAutoSyncState()
+                        val clearLocalDraft = {
                             host.store.clear()
                             serverUrl = ""
                             remoteDir = WebDavSyncRecord.DEFAULT_REMOTE_DIR
@@ -370,6 +351,21 @@ fun WebDavBackupSheet(
                             formDirty = false
                             remoteProfiles = emptyMap()
                             autoSyncTick++
+                        }
+                        if (proxy != null) {
+                            launchTask("正在清除配置…") {
+                                proxy.clearConfig().fold(
+                                    onSuccess = {
+                                        clearLocalDraft()
+                                        onConfigChanged()
+                                        BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
+                                    },
+                                    onFailure = { BackupStatus("清除未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+                                )
+                            }
+                        } else {
+                            val prevAutoState = host.store.loadAutoSyncState()
+                            clearLocalDraft()
                             notifyScheduleIfChanged(prevAutoState)
                             onConfigChanged()
                             status = BackupStatus("已清除 WebDAV 配置", BackupStatusTone.INFO)
