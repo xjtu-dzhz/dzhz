@@ -408,8 +408,11 @@ class ReminderChecks(
     }
 
     private fun remindUpcomingExam(exams: List<ExamItem>) {
-        val due = ReminderRules.dueExams(exams, clock().toLocalDateTime(CampusTimeZone)) { state.hasSeen(ReminderKind.SCHEDULE, it) }
-        val message = ReminderRules.examMessage(due) ?: return
+        val now = clock().toLocalDateTime(CampusTimeZone)
+        val due = ReminderRules.dueExams(exams, now) { state.hasSeen(ReminderKind.SCHEDULE, it) }
+        if (due.isEmpty()) return
+        // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
+        val message = ReminderRules.examMessage(ReminderRules.dueExams(exams, now) { false }) ?: return
         if (host.deliver(message)) state.markSeen(ReminderKind.SCHEDULE, due.map { ReminderRules.examId(it.exam) }.distinct())
     }
 

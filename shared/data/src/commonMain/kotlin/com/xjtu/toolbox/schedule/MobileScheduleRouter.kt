@@ -42,7 +42,7 @@ internal object MobileScheduleRouter {
             // 这学期调过课、这次却没取到调停课记录：手上是没调过课的原样，报错让调用方留着上次的课表
             val ownerSuffix = readOnlyOwner?.let(AccountContext::scheduleSuffix) ?: suffix
             if (result.changesMissing && readChanges(termCode, ownerSuffix).isNotEmpty()) {
-                throw kotlinx.io.IOException("调停课记录暂时取不到")
+                throw ScheduleChangesMissing(result.courses)
             }
             if (readOnlyOwner == null && isCurrent()) {
                 keyValueStore(PREFS_SERVED + suffix).putString(KEY_SERVED, actual.key)

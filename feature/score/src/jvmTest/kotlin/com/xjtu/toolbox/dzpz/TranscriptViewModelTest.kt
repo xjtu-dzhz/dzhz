@@ -85,20 +85,17 @@ class TranscriptViewModelTest {
         assertTrue(source.calls.single().startsWith("downloadPdf"))
     }
 
-    /** 网页端认不出断网，下载失败都是普通异常：先拿同一个地址再下一次，还不行才重新申请。 */
+    /** 网页端认不出断网，下载地址又只能用一次：先拿同一个地址试，不行当场重新申请。 */
     @Test
-    fun `下载失败认不出原因：先重下一次，又失败才重新申请`() {
+    fun `下载失败认不出原因：再点先重下，地址不认了当场重新申请`() {
         val source = FakeTranscriptSource().apply { failDownloadWith = IllegalStateException("HTTP 502") }
         val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
         vm.start()
         source.calls.clear()
-        vm.start()
-        assertEquals(1, source.calls.size, source.calls.toString())
-
-        source.failDownloadWith = null
-        source.calls.clear()
+        source.failDownloadTimes = 1
         vm.start()
         assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertTrue(source.calls.first().startsWith("downloadPdf"), source.calls.toString())
         assertTrue("submitCreate(0)" in source.calls)
     }
 
@@ -194,6 +191,8 @@ private class FakeTranscriptSource : TranscriptSource {
     var failSubmitWith: Throwable? = null
     var failReloadWith: Throwable? = null
     var failDownloadWith: Throwable? = null
+    /** 只失败这么多次；默认一直失败。 */
+    var failDownloadTimes = Int.MAX_VALUE
     var options = listOf(TranscriptTypeOption("本科生中文成绩单（假）", 0))
 
     private val empty = JsonObject(emptyMap())
@@ -252,7 +251,7 @@ private class FakeTranscriptSource : TranscriptSource {
 
     override suspend fun downloadPdf(url: String): ByteArray {
         calls += "downloadPdf($url)"
-        failDownloadWith?.let { throw it }
+        failDownloadWith?.let { if (failDownloadTimes-- > 0) throw it }
         return "PDF-假".toByteArray()
     }
 }

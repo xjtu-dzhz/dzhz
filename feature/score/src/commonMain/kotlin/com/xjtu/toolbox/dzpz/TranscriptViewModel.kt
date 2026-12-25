@@ -82,10 +82,17 @@ internal class TranscriptViewModel(
                 }
                 // 申请和签章都办完了，只差下载：接着下，不再提交一张新申请
                 resuming?.let { info ->
-                    pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
-                    workflowState = WorkflowState.SUCCESS
-                    workflowProgress = "成绩单已生成"
-                    return@launch
+                    try {
+                        pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
+                        workflowState = WorkflowState.SUCCESS
+                        workflowProgress = "成绩单已生成"
+                        return@launch
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 断网、要重登的照常报；其余多半是地址用过或过期了，直接重新申请，不用再点一次
+                        if (e is SessionExpiredFailure || com.xjtu.toolbox.platform.classifyNetworkFailure(e) != null) throw e
+                    }
                 }
                 downloadInfo = null
                 pdfBytes = null
@@ -106,8 +113,7 @@ internal class TranscriptViewModel(
                     workflowState = WorkflowState.IDLE
                     authExpiredChannel.send(Unit)
                 } else {
-                    // 地址先留着再下一次；拿着同一个地址又没下成、也不是断网，才当它失效，重新申请
-                    if (resuming != null && com.xjtu.toolbox.platform.classifyNetworkFailure(e) == null) downloadInfo = null
+                    // 已经拿到的下载地址留着，下次点先拿它再下
                     workflowState = WorkflowState.ERROR
                     workflowProgress = FriendlyError.of(e, "提交申请")
                 }

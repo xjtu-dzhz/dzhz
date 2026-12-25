@@ -98,7 +98,9 @@ object SmartArbiter {
      */
     fun candidates(facts: SmartFacts): List<SmartBlock> {
         val now = facts.nowMinute
-        val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
+        // 自建日程和真课重叠时先显示真课：要刷卡的是它
+        val current = facts.courses.filter { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
+            .let { live -> live.firstOrNull { it.startSection > 0 } ?: live.firstOrNull() }
         val next = facts.courses.firstOrNull { it.startMinute > now }
         val todo = earliestTodo(facts)
         val todoLeft = todo?.let { minutesLeft(facts, it) } ?: Int.MAX_VALUE

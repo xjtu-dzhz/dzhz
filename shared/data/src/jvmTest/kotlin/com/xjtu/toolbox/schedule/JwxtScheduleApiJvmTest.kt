@@ -215,9 +215,10 @@ class JwxtScheduleApiJvmTest {
             assertEquals(1, ScheduleSourceRouter.changeEvents(term).size)
 
             fake.jwxt.failChanges = true
-            assertFailsWith<java.io.IOException> {
+            val missing = assertFailsWith<ScheduleChangesMissing> {
                 runBlocking { ScheduleSourceRouter.getSchedule(apiUnder(site), term, manager = null) }
             }
+            assertEquals(3, missing.courses.size, "原样课表带着走，一份缓存都没有的地方要用")
             assertEquals(1, ScheduleSourceRouter.changeEvents(term).size)
         }
     }

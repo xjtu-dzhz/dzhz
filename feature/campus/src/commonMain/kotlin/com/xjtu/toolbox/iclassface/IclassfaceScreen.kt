@@ -171,7 +171,6 @@ fun IclassfaceScreen(
             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
         }
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
             else -> LazyColumn(
                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
                 modifier = Modifier
@@ -187,7 +186,11 @@ fun IclassfaceScreen(
                         onPickDate = { showDatePicker = true }
                     )
                 }
-                // 这一天没查到：日期还能换
+                // 还在查、没查到，日期都能换
+                if (loading) {
+                    item(key = "checkin_loading") { SkeletonList(Modifier.fillMaxWidth()) }
+                    return@LazyColumn
+                }
                 val failure = error
                 if (failure != null && shownRecords.isEmpty()) {
                     item(key = "checkin_error") {

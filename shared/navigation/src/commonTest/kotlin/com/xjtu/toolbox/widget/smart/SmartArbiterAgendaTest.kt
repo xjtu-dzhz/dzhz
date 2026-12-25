@@ -32,7 +32,9 @@ class SmartArbiterAgendaTest {
     @Test
     fun `自建日程和真课重叠时，真课的考勤照样查`() {
         val course = WidgetCourse("高等数学", "主楼A-202", startMinute = 610, endMinute = 720, color = 0, startSection = 3, endSection = 4)
-        assertEquals(SmartArbiter.CheckKind.DUE, SmartArbiter.checkNeeded(facts(courses = listOf(meeting, course))))
+        val overlapping = facts(courses = listOf(meeting, course))
+        assertEquals(SmartArbiter.CheckKind.DUE, SmartArbiter.checkNeeded(overlapping))
+        assertTrue(SmartArbiter.candidates(overlapping).any { it.title == "高等数学" }, "卡片上也要看得到这节课")
     }
 
     @Test
