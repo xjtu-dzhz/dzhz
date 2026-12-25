@@ -29,6 +29,8 @@ object NoticeWidgetUpdater {
     internal fun publish(context: Context, entries: List<NoticeWidgetStore.Entry>) {
         NoticeWidgetStore.write(context, entries)
         requestUpdate(context)
+        // 智能卡片底部也报「新通知」
+        SmartWidgetUpdater.requestUpdate(context, redrawOnly = true)
     }
 
     private fun dayLabel(day: Long?, today: LocalDate): String {

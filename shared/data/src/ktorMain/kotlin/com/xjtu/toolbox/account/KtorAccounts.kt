@@ -391,7 +391,7 @@ internal class KtorAccounts(
         AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive).courses()))
 
     fun timetable(epoch: Long, interactive: Boolean) =
-        JwxtScheduleCore(teachingTransport(epoch, interactive))
+        JwxtScheduleCore(transport = teachingTransport(epoch, interactive))
 
     fun schoolInbox(
         epoch: Long, accountId: String?, silent: Boolean,

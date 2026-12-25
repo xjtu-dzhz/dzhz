@@ -508,13 +508,9 @@ class AccountManager(
                     cleanup.step {
                         val prefs = recordPreferences(app, key)
                         com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                            if (name in RECORD_PREFS) {
-                                check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
-                            } else if (runCatching { prefs.edit().clear().commit() }.getOrDefault(false)) {
-                                // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
-                                runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
-                            }
+                            // 提交失败或抛异常时保留时间戳，避免重启后数据丢失对应的写入时间
+                            check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                            runCatching { com.xjtu.toolbox.platform.AndroidWrittenAtStore.clearStore(app, key) }
                         }
                     }
                 }
@@ -526,10 +522,9 @@ class AccountManager(
                 val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
                 val doomed = library.all.keys.filter { it.endsWith(suffix) }
                 com.xjtu.toolbox.platform.AndroidWrittenAtStore.withLock {
-                    if (library.edit().apply { doomed.forEach(::remove) }.commit()) {
-                        runCatching {
-                            doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
-                        }
+                    check(library.edit().apply { doomed.forEach(::remove) }.commit()) { "清理座位收藏失败" }
+                    runCatching {
+                        doomed.forEach { com.xjtu.toolbox.platform.AndroidWrittenAtStore.remove(app, "library_favorites", it) }
                     }
                 }
             }

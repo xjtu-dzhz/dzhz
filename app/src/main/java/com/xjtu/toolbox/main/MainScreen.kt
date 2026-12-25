@@ -85,10 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.agent.AgentOverlays
-import com.xjtu.toolbox.agent.AgentInsightEngine
-import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentPendingPrompt
-import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
@@ -200,8 +197,6 @@ internal fun MainScreen(
     val shellTabs = remember(bar) { androidShellTabs(bar) }
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
     LaunchedEffect(bar) { tabs.bar = bar }
-
-    if (demo == null) MainAgentInsights(loginState, router)
 
     // 选中格一律在用到它的地方现读（导航状态、回调、气泡与浮层插槽），不在这一层读：
     // 这一层一重组，这里定义的每个插槽都会失效，常驻的几页连同顶栏全部重跑一遍。
@@ -770,19 +765,6 @@ private fun onMainBack(
                 com.xjtu.toolbox.platform.showBriefMessage("再按一次返回退出")
             }
         }
-    }
-}
-
-@Composable
-private fun MainAgentInsights(loginState: AppLoginState, router: AppRouter) {
-    val context = LocalContext.current
-    // 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab
-    androidx.compose.runtime.DisposableEffect(loginState) {
-        AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
-            AgentPendingPrompt.set(prompt, snapshot)
-            router.selectTab(BottomTab.PIDAI)
-        }
-        onDispose { AgentInsightHub.insights = com.xjtu.toolbox.agent.AgentInsights.None }
     }
 }
 
