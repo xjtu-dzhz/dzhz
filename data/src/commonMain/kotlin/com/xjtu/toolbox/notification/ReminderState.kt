@@ -124,16 +124,13 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         "seen_exam_" + com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
 
     internal fun seenExams(account: String?): Set<String> = access {
-        store.getStringSet(examKey(account)).orEmpty() + readSeen(ReminderKind.SCHEDULE)
+        store.getStringSet(examKey(account)).orEmpty()
     }
 
-    /**
-     * 新回执随身携带原分区，不读当前账号。老版的 seen_schedule 分不清账号，也算已提醒：
-     * 不算的话，升级后近几天提醒过的考试会再弹一次。
-     */
+    /** 老版 seen_schedule 只有课名和日期，无法判定所属账号。新回执随身携带原分区，不读当前账号。 */
     internal fun pendingExamKey(account: String?, ids: Collection<String>): String? = access {
         val key = examKey(account)
-        val seen = store.getStringSet(key).orEmpty() + readSeen(ReminderKind.SCHEDULE)
+        val seen = store.getStringSet(key).orEmpty()
         val fresh = ids.distinct().filterNot { it in seen }
         if (fresh.isEmpty()) null else "$key:${fresh.joinToString("\n")}"
     }
