@@ -272,7 +272,7 @@ Review 与合并：
 - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `:shared:network` 的 serve 客户端，iOS 目前只有演示数据）；
 - 大段文字和静态数据放成单独的文件，不写成 Kotlin 字符串，见 [`docs/bundled-content.md`](docs/bundled-content.md)；
 - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
-- `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
+- `:core` 只放各端共用的应用壳（`shell/`；手机端再往上一层是 `main/`、`nav/`，见 [`docs/mobile-shell.md`](docs/mobile-shell.md)）与演示模式（`demo/`），不放功能代码；
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
 - `:ios` 是 iOS 壳，只依赖 `:core`；`:shared:data` 与 `:data` 没有 iOS 目标。iOS 不连 `:server`，要在手机上直连学校，登录与取数复用鸿蒙端抽出来的公共代码（Ktor），没合进来之前只有演示账号；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
@@ -304,6 +304,7 @@ Review 与合并：
 | [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
 | [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
+| [`docs/mobile-shell.md`](docs/mobile-shell.md) | 手机外壳：安卓、iOS、鸿蒙共用哪些，各端要接什么 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
 | [`docs/themes.md`](docs/themes.md) | 主题包：格式、能换什么、怎么出图看效果 |
 | [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |
