@@ -452,7 +452,7 @@ object DesktopArchiveHost {
         ArchiveIo.writeDirectory(archive, directory)
         val zip = archiveZip()
         ArchiveIo.writeFile(zip, ArchiveIo.zip(archive))
-        return ExportOutcome(directory, zip, archive.size)
+        return ExportOutcome(directory, zip, archive.size, archive.values.sumOf { it.encodeToByteArray().size.toLong() })
     }
 
     // ── 数据根扫描 + 一次性导入的闸门 ───────────────────────────────
@@ -555,8 +555,8 @@ object DesktopArchiveHost {
     }
 }
 
-/** 导出动作的结果（目录形态 + zip 形态 + 条目数）。 */
-data class ExportOutcome(val directory: File, val zip: File, val entries: Int)
+/** 导出动作的结果（目录形态 + zip 形态 + 条目数 + 内容总字节数）。 */
+data class ExportOutcome(val directory: File, val zip: File, val entries: Int, val contentBytes: Long)
 
 /** 数据根里发现的一份待导入档案 + 它的自校验结果 + 这一次合并的结论。 */
 data class PendingArchive(
