@@ -87,6 +87,14 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
         private fun hostMatches(host: String, allowed: Set<String>, allowSubdomains: Boolean): Boolean =
             host in allowed || (allowSubdomains && allowed.any { host.endsWith(".$it") })
 
+        private class CookieAttrState(
+            var hasDomain: Boolean = false,
+            var domainAttr: String? = null,
+            var hasPath: Boolean = false,
+            var secure: Boolean = false,
+            var sameSiteNone: Boolean = false,
+        )
+
         private fun validatedCookieInstall(
             url: String,
             line: String,
@@ -95,73 +103,82 @@ internal class BrowserCookieInstall private constructor(val url: String, val lin
             validateHostAndCookie: (name: String, domainAttr: String?, secure: Boolean) -> Boolean,
         ): BrowserCookieInstall? {
             if (line.isEmpty() || line.any { it == '\r' || it == '\n' || it.isISOControl() }) return null
-
             val parts = line.split(';')
-            val nameValue = parts.first().trim()
-            val eq = nameValue.indexOf('=')
-            if (eq <= 0) return null
-            val name = nameValue.substring(0, eq)
-            val value = nameValue.substring(eq + 1)
-            if (name.length !in 1..256 || !name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }) return null
-            if (value.length !in 1..4096 || !value.all { it in '!'..'~' && it !in ";,\\\"" }) return null
-
-            var hasDomain = false
-            var domainAttr: String? = null
-            var hasPath = false
-            var secure = false
-            var sameSiteNone = false
+            val nameValue = parseNameValue(parts.first().trim()) ?: return null
+            val state = CookieAttrState()
             for (rawPart in parts.drop(1)) {
-                val part = rawPart.trim()
-                if (part.isEmpty()) continue
-                val attrEq = part.indexOf('=')
-                val attrName = (if (attrEq >= 0) part.substring(0, attrEq) else part).trim().lowercase()
-                val attrVal = if (attrEq >= 0) part.substring(attrEq + 1).trim() else ""
-                when (attrName) {
-                    "domain" -> {
-                        if (hasDomain) return null
-                        hasDomain = true
-                        val cleaned = attrVal.removePrefix(".").lowercase()
-                        if (!isAllowedDomain(cleaned) || (host != cleaned && !host.endsWith(".$cleaned"))) {
-                            return null
-                        }
-                        domainAttr = cleaned
-                    }
-                    "path" -> {
-                        if (hasPath) return null
-                        hasPath = true
-                        if (!attrVal.startsWith('/') || attrVal.length > 1024 ||
-                            !attrVal.all { it in '!'..'~' && it !in ";,\\\"" }
-                        ) return null
-                    }
-                    "secure" -> {
-                        if (attrEq >= 0) return null
-                        secure = true
-                    }
-                    "httponly" -> {
-                        if (attrEq >= 0) return null
-                    }
-                    "samesite" -> {
-                        when (attrVal.lowercase()) {
-                            "strict", "lax" -> Unit
-                            "none" -> sameSiteNone = true
-                            else -> return null
-                        }
-                    }
-                    "max-age" -> {
-                        val age = attrVal.toLongOrNull() ?: return null
-                        if (age <= 0) return null
-                    }
-                    "expires" -> {
-                        if (attrVal.isEmpty()) return null
-                    }
-                    "partitioned" -> return null
-                    else -> return null
-                }
+                if (!applyCookieAttribute(rawPart, host, state, isAllowedDomain)) return null
             }
-            if (sameSiteNone && !secure) return null
-            if (!validateHostAndCookie(name, domainAttr, secure)) return null
+            if (state.sameSiteNone && !state.secure) return null
+            if (!validateHostAndCookie(nameValue.first, state.domainAttr, state.secure)) return null
             return BrowserCookieInstall(url, line)
         }
+
+        private fun parseNameValue(part: String): Pair<String, String>? {
+            val eq = part.indexOf('=')
+            if (eq <= 0) return null
+            val name = part.substring(0, eq)
+            val value = part.substring(eq + 1)
+            val validName = name.length in 1..256 && name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }
+            val validValue = value.length in 1..4096 && value.all { it in '!'..'~' && it !in ";,\\\"" }
+            return if (validName && validValue) name to value else null
+        }
+
+        private fun applyCookieAttribute(
+            rawPart: String,
+            host: String,
+            state: CookieAttrState,
+            isAllowedDomain: (String) -> Boolean,
+        ): Boolean {
+            val part = rawPart.trim()
+            if (part.isEmpty()) return true
+            val attrEq = part.indexOf('=')
+            val attrName = (if (attrEq >= 0) part.substring(0, attrEq) else part).trim().lowercase()
+            val attrVal = if (attrEq >= 0) part.substring(attrEq + 1).trim() else ""
+            return when (attrName) {
+                "domain" -> applyDomainAttr(attrVal, host, state, isAllowedDomain)
+                "path" -> applyPathAttr(attrVal, state)
+                "secure" -> if (attrEq >= 0) false else { state.secure = true; true }
+                "httponly" -> attrEq < 0
+                "samesite" -> applySameSiteAttr(attrVal, state)
+                "max-age", "expires" -> isValidExpiryOrAgeAttr(attrName, attrVal)
+                else -> false
+            }
+        }
+
+        private fun applyDomainAttr(
+            attrVal: String,
+            host: String,
+            state: CookieAttrState,
+            isAllowedDomain: (String) -> Boolean,
+        ): Boolean {
+            if (state.hasDomain) return false
+            state.hasDomain = true
+            val cleaned = attrVal.removePrefix(".").lowercase()
+            if (!isAllowedDomain(cleaned) || host != cleaned && !host.endsWith(".$cleaned")) return false
+            state.domainAttr = cleaned
+            return true
+        }
+
+        private fun applyPathAttr(attrVal: String, state: CookieAttrState): Boolean {
+            if (state.hasPath) return false
+            state.hasPath = true
+            return attrVal.startsWith('/') &&
+                attrVal.length <= 1024 &&
+                attrVal.all { it in '!'..'~' && it !in ";,\\\"" }
+        }
+
+        private fun applySameSiteAttr(attrVal: String, state: CookieAttrState): Boolean = when (attrVal.lowercase()) {
+            "strict", "lax" -> true
+            "none" -> {
+                state.sameSiteNone = true
+                true
+            }
+            else -> false
+        }
+
+        private fun isValidExpiryOrAgeAttr(attrName: String, attrVal: String): Boolean =
+            if (attrName == "max-age") (attrVal.toLongOrNull() ?: 0L) > 0L else attrVal.isNotEmpty()
     }
 }
 

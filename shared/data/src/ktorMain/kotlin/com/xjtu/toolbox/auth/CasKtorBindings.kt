@@ -202,38 +202,66 @@ private class CasCookies(
         allowSubdomains: Boolean,
         nowMs: Long = Clock.System.now().toEpochMilliseconds(),
     ): List<Pair<String, Cookie>> {
-        val snapshot = byKey.value ?: return emptyList()
         val local = LinkedHashMap<CookieKey, Pair<String, Cookie>>()
+        if (!collectIndexedCookies(allowed, allowSubdomains, nowMs, local)) return emptyList()
+        mergeStorageCookies(allowed, allowSubdomains, nowMs, local)
+        return local.values.toList()
+    }
+
+    private fun collectIndexedCookies(
+        allowed: Set<String>,
+        allowSubdomains: Boolean,
+        nowMs: Long,
+        local: MutableMap<CookieKey, Pair<String, Cookie>>,
+    ): Boolean {
+        val snapshot = byKey.value ?: return false
         val expiredKeys = ArrayList<CookieKey>()
         for ((key, cookie) in snapshot) {
             if (cookie.isExpiredAt(nowMs)) {
                 expiredKeys += key
-                continue
+            } else if (!isCasAuthHost(key.domain) && hostMatchesAllowed(key.domain, allowed, allowSubdomains)) {
+                local[key] = key.domain to cookie
             }
-            if (key.domain == XJTULogin.CAS_HOST || key.domain == "cas.xjtu.edu.cn") continue
-            if (!hostMatchesAllowed(key.domain, allowed, allowSubdomains)) continue
-            local[key] = key.domain to cookie
         }
         if (expiredKeys.isNotEmpty()) {
             byKey.update { current -> current?.minus(expiredKeys.toSet()) }
         }
+        return true
+    }
+
+    private suspend fun mergeStorageCookies(
+        allowed: Set<String>,
+        allowSubdomains: Boolean,
+        nowMs: Long,
+        local: MutableMap<CookieKey, Pair<String, Cookie>>,
+    ) {
         for (domain in allowed) {
-            val shared = storage.get(Url("https://$domain/"))
-            for (cookie in shared) {
-                if (cookie.isExpiredAt(nowMs)) continue
-                val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
-                val effectiveDomain = if (hostOnly) cookie.extensions[HOST_ONLY]?.lowercase() ?: domain
-                else cookie.domain!!.trim().removePrefix(".").lowercase()
-                if (effectiveDomain == XJTULogin.CAS_HOST || effectiveDomain == "cas.xjtu.edu.cn") continue
-                if (!hostMatchesAllowed(effectiveDomain, allowed, allowSubdomains)) continue
-                val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
-                val key = CookieKey(cookie.name, effectiveDomain, hostOnly, path)
-                if (key !in local) {
-                    local[key] = effectiveDomain to (if (cookie.path.isNullOrEmpty()) cookie.copy(path = path) else cookie)
-                }
+            for (cookie in storage.get(Url("https://$domain/"))) {
+                val resolved = resolveStorageCookie(domain, cookie, allowed, allowSubdomains, nowMs) ?: continue
+                if (resolved.first !in local) local[resolved.first] = resolved.second
             }
         }
-        return local.values.toList()
+    }
+
+    private fun resolveStorageCookie(
+        domain: String,
+        cookie: Cookie,
+        allowed: Set<String>,
+        allowSubdomains: Boolean,
+        nowMs: Long,
+    ): Pair<CookieKey, Pair<String, Cookie>>? {
+        if (cookie.isExpiredAt(nowMs)) return null
+        val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
+        val effectiveDomain = if (hostOnly) cookie.extensions[HOST_ONLY]?.lowercase() ?: domain
+        else cookie.domain!!.trim().removePrefix(".").lowercase()
+        if (isCasAuthHost(effectiveDomain) || !hostMatchesAllowed(effectiveDomain, allowed, allowSubdomains)) {
+            return null
+        }
+        val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
+        val key = CookieKey(cookie.name, effectiveDomain, hostOnly, path)
+        val normalized = if (cookie.path.isNullOrEmpty()) cookie.copy(path = path) else cookie
+        val entry = effectiveDomain to normalized
+        return key to entry
     }
 
     override fun close() {
@@ -242,8 +270,10 @@ private class CasCookies(
     }
 }
 
+private fun isCasAuthHost(host: String): Boolean = host == XJTULogin.CAS_HOST || host == "cas.xjtu.edu.cn"
+
 private fun hostMatchesAllowed(host: String, allowed: Set<String>, allowSubdomains: Boolean): Boolean =
-    host in allowed || (allowSubdomains && allowed.any { host.endsWith(".$it") })
+    host in allowed || allowSubdomains && allowed.any { host.endsWith(".$it") }
 
 internal fun isSchoolCookieHost(raw: String): Boolean {
     val host = raw.trim().lowercase().removeSuffix(".")
@@ -438,15 +468,7 @@ actual class CasClient internal constructor(
         allowSubdomains: Boolean = true,
         nowMs: Long = Clock.System.now().toEpochMilliseconds(),
     ): List<Pair<String, String>> {
-        val allowed = allowedHosts
-            .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
-            .filter {
-                it.isNotEmpty() &&
-                    it != XJTULogin.CAS_HOST &&
-                    it != "cas.xjtu.edu.cn" &&
-                    isSchoolCookieHost(it)
-            }
-            .toSet()
+        val allowed = normalizedAllowedPluginHosts(allowedHosts)
         if (allowed.isEmpty()) return emptyList()
         val entries = (cookies as? CasCookies)?.allForAllowedHosts(allowed, allowSubdomains, nowMs)
             ?: allowed.flatMap { domain ->
@@ -455,68 +477,103 @@ actual class CasClient internal constructor(
         val seen = HashSet<Triple<String, String, String>>()
         val installs = mutableListOf<Pair<String, String>>()
         for ((host, cookie) in entries) {
-            if (host == XJTULogin.CAS_HOST || host == "cas.xjtu.edu.cn") continue
-            val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
-            val rawDomain = if (hostOnly) null else cookie.domain!!.trim().removePrefix(".").lowercase()
-            if (rawDomain == XJTULogin.CAS_HOST || rawDomain == "cas.xjtu.edu.cn") continue
-            if (cookie.name == "TGC") continue
-            if (!hostMatchesAllowed(host, allowed, allowSubdomains)) continue
-            if (rawDomain != null && !hostMatchesAllowed(rawDomain, allowed, allowSubdomains)) continue
-            if (keepOutOfWebView(cookie.name, rawDomain, host)) continue
-            val effectiveDomain = rawDomain ?: host
-            val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
-            if (!seen.add(Triple(cookie.name, effectiveDomain, path))) continue
-            val line = serializeSchoolCookie(cookie, host, nowMs) ?: continue
-            installs += "https://$host/" to line
+            exportPluginCookie(host, cookie, allowed, allowSubdomains, nowMs, seen)?.let(installs::add)
         }
         lifetime.ensureActive()
         return installs
     }
 
+    private fun normalizedAllowedPluginHosts(allowedHosts: Set<String>): Set<String> = allowedHosts
+        .map { it.trim().lowercase().removePrefix(".").removeSuffix(".") }
+        .filter { it.isNotEmpty() && !isCasAuthHost(it) && isSchoolCookieHost(it) }
+        .toSet()
+
+    private fun exportPluginCookie(
+        host: String,
+        cookie: Cookie,
+        allowed: Set<String>,
+        allowSubdomains: Boolean,
+        nowMs: Long,
+        seen: MutableSet<Triple<String, String, String>>,
+    ): Pair<String, String>? {
+        if (isCasAuthHost(host) || cookie.name == "TGC") return null
+        val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
+        val rawDomain = if (hostOnly) null else cookie.domain!!.trim().removePrefix(".").lowercase()
+        if (rawDomain != null && (isCasAuthHost(rawDomain) || !hostMatchesAllowed(rawDomain, allowed, allowSubdomains))) {
+            return null
+        }
+        if (!hostMatchesAllowed(host, allowed, allowSubdomains) || keepOutOfWebView(cookie.name, rawDomain, host)) {
+            return null
+        }
+        val effectiveDomain = rawDomain ?: host
+        val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
+        if (!seen.add(Triple(cookie.name, effectiveDomain, path))) return null
+        val line = serializeSchoolCookie(cookie, host, nowMs) ?: return null
+        return "https://$host/" to line
+    }
+
     private fun serializeSchoolCookie(cookie: Cookie, host: String, nowMs: Long): String? {
         if (cookie.extensions.keys.any { it.equals("partitioned", ignoreCase = true) }) return null
-        val name = cookie.name
-        if (name.length !in 1..256 || !name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }) return null
-        val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
-        val cleanDomain = if (hostOnly) null else cookie.domain!!.trim().removePrefix(".").lowercase()
-        if (cleanDomain != null) {
-            if (!isSchoolCookieHost(cleanDomain)) return null
-            if (host != cleanDomain && !host.endsWith(".$cleanDomain")) return null
-        } else {
-            val recordedHost = cookie.extensions[HOST_ONLY]?.lowercase()
-            if (recordedHost != null && recordedHost != host) return null
-        }
-        if (keepOutOfWebView(name, cleanDomain, host)) return null
+        if (!isValidCookieName(cookie.name)) return null
+        val cleanDomain = cleanCookieDomain(cookie)
+        if (!isValidCookieScope(cookie, host, cleanDomain)) return null
+        if (keepOutOfWebView(cookie.name, cleanDomain, host)) return null
         val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
-        if (!path.isBrowserCookiePath()) return null
-        if (cookie.isExpiredAt(nowMs)) return null
+        if (!path.isBrowserCookiePath() || cookie.isExpiredAt(nowMs)) return null
         val wireValue = encodeCookieValue(cookie.value, cookie.encoding)
-        if (wireValue.length !in 1..4096 ||
-            !wireValue.all { it in '!'..'~' && it !in ";,\\\"" } ||
-            escapedCookieControl.containsMatchIn(wireValue)
-        ) return null
-        val rawSameSite = cookie.extensions.entries
+        if (!isValidCookieWireValue(wireValue)) return null
+        return formatSchoolCookieHeader(cookie, cleanDomain, path, wireValue)
+    }
+
+    private fun cleanCookieDomain(cookie: Cookie): String? {
+        val hostOnly = cookie.extensions[HOST_ONLY] != null || cookie.domain.isNullOrBlank()
+        return if (hostOnly) null else cookie.domain!!.trim().removePrefix(".").lowercase()
+    }
+
+    private fun isValidCookieName(name: String): Boolean =
+        name.length in 1..256 && name.all { it in '!'..'~' && it !in "()<>@,;:\\\"/[]?={}" }
+
+    private fun isValidCookieWireValue(wireValue: String): Boolean =
+        wireValue.length in 1..4096 &&
+            wireValue.all { it in '!'..'~' && it !in ";,\\\"" } &&
+            !escapedCookieControl.containsMatchIn(wireValue)
+
+    private fun isValidCookieScope(cookie: Cookie, host: String, cleanDomain: String?): Boolean {
+        if (cleanDomain != null) {
+            return isSchoolCookieHost(cleanDomain) && (host == cleanDomain || host.endsWith(".$cleanDomain"))
+        }
+        val recordedHost = cookie.extensions[HOST_ONLY]?.lowercase()
+        return recordedHost == null || recordedHost == host
+    }
+
+    private fun normalizedSameSite(cookie: Cookie): String {
+        val raw = cookie.extensions.entries
             .firstOrNull { it.key.equals("SameSite", ignoreCase = true) }
             ?.value?.trim()?.lowercase()
-        val sameSite = when (rawSameSite) {
+        return when (raw) {
             "strict" -> "Strict"
-            "lax" -> "Lax"
             "none" -> if (cookie.secure) "None" else "Lax"
             else -> "Lax"
         }
-        return buildString {
-            append(name).append('=').append(wireValue)
-            if (cleanDomain != null) append("; Domain=").append(cleanDomain)
-            append("; Path=").append(path)
-            if (cookie.maxAge != null) {
-                append("; Max-Age=").append(cookie.maxAge)
-            } else if (cookie.expires != null) {
-                append("; Expires=").append(cookie.expires!!.toHttpDateString())
-            }
-            if (cookie.secure) append("; Secure")
-            if (cookie.httpOnly) append("; HttpOnly")
-            append("; SameSite=").append(sameSite)
+    }
+
+    private fun formatSchoolCookieHeader(
+        cookie: Cookie,
+        cleanDomain: String?,
+        path: String,
+        wireValue: String,
+    ): String = buildString {
+        append(cookie.name).append('=').append(wireValue)
+        if (cleanDomain != null) append("; Domain=").append(cleanDomain)
+        append("; Path=").append(path)
+        if (cookie.maxAge != null) {
+            append("; Max-Age=").append(cookie.maxAge)
+        } else if (cookie.expires != null) {
+            append("; Expires=").append(cookie.expires!!.toHttpDateString())
         }
+        if (cookie.secure) append("; Secure")
+        if (cookie.httpOnly) append("; HttpOnly")
+        append("; SameSite=").append(normalizedSameSite(cookie))
     }
 
     private suspend fun verifiedTickets(raw: String): Map<String, String> {

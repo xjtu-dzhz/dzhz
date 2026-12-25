@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -35,15 +36,18 @@ class PluginRuntimeSeamTest {
     fun pluginToolCallTargetUsesLengthPrefixedSanitizedName() {
         val target = PluginToolCallTarget(
             record = record("top.dzhz.demo"),
-            tool = PluginToolManifest(name = "echo"),
+            tool = PluginToolManifest(name = "echo", definition = JsonObject(emptyMap())),
         )
         assertEquals("plugin_13_topDdzhzDdemo_echo", target.name)
     }
 
     @Test
     fun resolveReaderExtensionsFiltersByEnabledBrokenTypeApiAndHostVersion() {
-        val assistant = PluginReaderAssistant(page = "page", label = "伴读")
-        val annotations = PluginReaderAnnotations(colors = listOf("#ff0000"), widths = listOf(2f))
+        val assistant = PluginReaderAssistant(actionLabel = "伴读")
+        val annotations = PluginReaderAnnotations(
+            ink = listOf(PluginReaderColor(label = "红", rgb = "#ff0000")),
+            highlighter = emptyList(),
+        )
         val records = listOf(
             record("disabled.plugin", enabled = false, assistant = assistant, annotations = annotations),
             record("broken.plugin", assistant = assistant, annotations = annotations),
