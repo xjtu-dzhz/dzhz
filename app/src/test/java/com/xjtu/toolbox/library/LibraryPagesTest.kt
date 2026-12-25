@@ -108,6 +108,7 @@ class LibraryPagesTest {
         assertEquals(MyPage.NoBooking, LibraryPages.parseMyPage("$blank</div></body></html>", myUrl))
         val cancellable = "$blank<a href=\"/my/?cancel=1&ri=1\">取消预约</a></div></body></html>"
         assertEquals(MyPage.Unrecognized, LibraryPages.parseMyPage(cancellable, myUrl))
+        assertEquals(MyPage.Unrecognized, LibraryPages.parseMyPage("$blank<h3>无法读取当前预约，请稍后重试</h3></div></body></html>", myUrl))
     }
 
     @Test
