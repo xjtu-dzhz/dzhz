@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.attendance.AttendanceApi
+import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.account.KtorScores
 import com.xjtu.toolbox.account.degree
 import com.xjtu.toolbox.attendance.AttendanceSource
@@ -175,6 +177,9 @@ fun IosCampusSession.attendanceRecords(onChanged: () -> Unit): AttendanceSource 
     onChanged = onChanged,
     publishIfCurrent = this::publishIfCurrent,
 )
+
+/** 考勤的原始接口，静默：学期手账按学期取整段流水用。 */
+fun IosCampusSession.attendanceApi(): AttendanceApi = AttendanceApi(attendanceSite(campus, interactive = false))
 
 /** 快速考勤的刷脸流水。 */
 fun IosCampusSession.faceCheckins(interactive: Boolean = true): IclassfaceSource = accounts.checkins(epoch, interactive)

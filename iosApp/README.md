@@ -4,10 +4,11 @@
 
 ## 现状
 
-**功能代码已写，但没有编译过，也没有在 iPhone、模拟器或 iDroid 上运行过。** 先按下面「首次试用」走一遍再说能不能用。
+**功能代码已写，没有在 iPhone、模拟器或 iDroid 上运行过。** 先按下面「首次试用」走一遍再说能不能用。
 
-- **已写**：手机直连学校登录（短信验证、多账号、重开保持登录、校外走 WebVPN）；课表、成绩、学业进度、全校课程、考勤、评教、成绩单、体测、校历；校园卡、付款码、加餐券、图书馆、场馆、空闲教室、校车、黄页、教师主页、通知、收纳、活动报名；思源学堂、教材、学辅、下载、视频；内置浏览器、官方服务、WebVPN 转换；社区、反馈、匹配、小游戏、蓝牙联机、扫一扫；小岱；提醒、后台检查、系统日历、小组件；存档、WebDAV 同步。
-- **没有**：插件（iOS 不允许加载安卓代码）、应用内更新、上课自动勿扰、研究生评教、校园体育的课程与阳光跑；学期总结、学籍信息、校园链接要等安卓手机外壳搬进公共层（#1186）。
+- **已写**：手机直连学校登录（短信验证、多账号、重开保持登录、校外走 WebVPN）；课表、成绩、学业进度、全校课程、考勤、评教、成绩单、体测、校历；校园卡、付款码、加餐券、图书馆、场馆、空闲教室、校车、黄页、教师主页、通知、收纳、活动报名；思源学堂、教材、学辅、下载、视频；内置浏览器、官方服务、WebVPN 转换；社区、反馈、匹配、小游戏、蓝牙联机、扫一扫；小岱；学期手账与年度手账；提醒、后台检查、系统日历、小组件；存档、WebDAV 同步。
+- **没有**：插件（iOS 不允许加载安卓代码）、应用内更新、上课自动勿扰、研究生评教、校园体育的课程与阳光跑、学籍信息、校园链接；「我的」只有基本的几行，等公共版。
+- 主界面用公共手机外壳，见 [`docs/mobile-shell.md`](../docs/mobile-shell.md)。
 - 演示账号不联网，用来看界面。
 
 ## 首次试用
@@ -28,7 +29,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、主界面 `IosMainShell`、路由表 `IosPages`、登录页 `IosGuest` |
+| `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/` | iOS 壳：入口 `MainViewController`、最外层 `IosRoot`、接公共外壳的 `IosMainShell` 与 `IosShell`、路由表 `IosPages`、登录页 `IosGuest` |
 | `shared/data/src/iosMain/…/campus/` | 学校数据源的公开入口。取数本身在 `ktorMain`，是内部实现，`:ios` 从这里拿 |
 | `shared/*/src/iosMain`、`feature/*/src/iosMain` | 共享层里平台相关的 iOS 实现（`expect` 的 `actual`），以 `.ios.kt` 结尾 |
 | `iosApp/` | XcodeGen 配置 `project.yml`、SwiftUI 入口 `iOSApp.swift`、`Info.plist` |

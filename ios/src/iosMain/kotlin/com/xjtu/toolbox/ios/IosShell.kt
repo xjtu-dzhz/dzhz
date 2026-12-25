@@ -37,7 +37,7 @@ internal val IOS_OPENABLE_ROUTE_IDS: Set<String> = listOf(
     AppRoute.YellowPage, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
     AppRoute.Lms(), AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.DownloadManager(),
     AppRoute.OfficialServices, AppRoute.WebVpnConverter, AppServices.XJTU_LINKS,
-    AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips,
+    AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
     AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Settings, AppRoute.Accounts,

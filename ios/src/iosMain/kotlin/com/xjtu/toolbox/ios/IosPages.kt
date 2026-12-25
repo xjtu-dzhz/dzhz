@@ -62,7 +62,7 @@ internal fun NavEntryBuilder.iosPageEntries(
     page<AppRoute.Match>()
     page<AppRoute.QrScan>()
     page<AppRoute.Tips>()
-    unsupported<AppRoute.TermReport>()
+    page<AppRoute.TermReport>()
     page<AppRoute.Settings>()
     page<AppRoute.Accounts>()
 
@@ -155,6 +155,7 @@ internal fun IosPage(context: IosPageContext, route: AppRoute) {
         AppRoute.Match -> IosMatchPage(context)
         AppRoute.QrScan -> IosQrScanPage(context)
         AppRoute.Tips -> IosTipsPage(context)
+        AppRoute.TermReport -> IosTermReportPage(context)
         is AppRoute.NoticeDetail -> IosNoticeDetailPage(context, route)
         AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
         AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi -> IosGamePage(context, route)

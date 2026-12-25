@@ -8,6 +8,8 @@ import com.xjtu.toolbox.network.APP_UA
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.UserAgent
+import io.ktor.client.request.prepareGet
+import io.ktor.http.HttpHeaders
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -36,6 +38,12 @@ object IosPublicHttp {
 
     /** 只收 HTTPS；[form] 不为 null 时发 POST。 */
     suspend fun text(url: String, form: String? = null): String = client.publicText(url, form)
+
+    /** [url] 跳去哪里；没有跳转返回 null。 */
+    suspend fun redirectOf(url: String): String? =
+        client.prepareGet(url).execute { reply ->
+            if (reply.status.value in 300..399) reply.headers[HttpHeaders.Location] else null
+        }
 }
 
 /** 学校老系统的页面有的是 UTF-8、有的是 GBK：先按 UTF-8 解，出现乱码再按 GB18030 解。 */

@@ -22,6 +22,7 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     cleanup.step { clearIosStudyData(accountId) }
     cleanup.step { clearIosServiceIcons(accountId) }
     cleanup.step { wipeSecureStore(iosPaymentStore(accountId)) }
+    cleanup.step { deleteIosReports(accountId) }
     for (name in listOf(IOS_SCHEDULE_CACHE_STORE, IOS_LIBRARY_STORE, IOS_OFFICIAL_SERVICES_STORE, "score_report")) {
         cleanup.step { iosAccountStore(name, accountId).clear() }
     }

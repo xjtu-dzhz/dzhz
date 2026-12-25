@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSTemporaryDirectory
@@ -88,16 +89,19 @@ internal suspend fun saveWallpaperToPhotos(image: ImageBitmap, name: String): Bo
     val data = withContext(Dispatchers.Default) {
         Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes?.toNSData()
     }
-    val saved = data != null && suspendCancellableCoroutine { waiting ->
-        PHPhotoLibrary.sharedPhotoLibrary().performChanges(
-            { PHAssetCreationRequest.creationRequestForAsset().addResourceWithType(PHAssetResourceTypePhoto, data, null) },
-        ) { done, _ -> if (waiting.isActive) waiting.resume(done) }
-    }
+    val saved = data != null && addToPhotos(data)
     if (!saved) showBriefMessage("保存失败")
     return saved
 }
 
-private suspend fun canAddPhotos(): Boolean = suspendCancellableCoroutine { waiting ->
+/** 存一张图进相册。先用 [canAddPhotos] 问过权限。 */
+internal suspend fun addToPhotos(data: NSData): Boolean = suspendCancellableCoroutine { waiting ->
+    PHPhotoLibrary.sharedPhotoLibrary().performChanges(
+        { PHAssetCreationRequest.creationRequestForAsset().addResourceWithType(PHAssetResourceTypePhoto, data, null) },
+    ) { done, _ -> if (waiting.isActive) waiting.resume(done) }
+}
+
+internal suspend fun canAddPhotos(): Boolean = suspendCancellableCoroutine { waiting ->
     PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelAddOnly) { status ->
         val allowed = status == PHAuthorizationStatusAuthorized || status == PHAuthorizationStatusLimited
         if (waiting.isActive) waiting.resume(allowed)

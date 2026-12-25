@@ -274,7 +274,7 @@ Review 与合并：
 - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
 - `:core` 只放各端共用的应用壳（`shell/`；手机端再往上一层是 `main/`、`nav/`，见 [`docs/mobile-shell.md`](docs/mobile-shell.md)）与演示模式（`demo/`），不放功能代码；
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账的联网取数、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
-- `:ios` 是 iOS 壳，依赖 `:core` 与 `:shared:data`，在手机上直连学校，不连 `:server`；取数用 `ktorMain` 的公共代码，经 `shared/data/src/iosMain` 的 `campus` 包给 `:ios` 用。`:data` 没有 iOS 目标，其中不碰 Java 的少数文件由 `ios/build.gradle.kts` 直接编进来；
+- `:ios` 是 iOS 壳，依赖 `:core`、`:shared:data` 与 `:feature:termreport`，在手机上直连学校，不连 `:server`；取数用 `ktorMain` 的公共代码，经 `shared/data/src/iosMain` 的 `campus` 包给 `:ios` 用。`:data` 没有 iOS 目标，其中不碰 Java 的少数文件由 `ios/build.gradle.kts` 直接编进来；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
 - 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。唯一的例外是 `app/pr-test.keystore`：它是故意公开的测试签名，只签 PR 测试包。
 

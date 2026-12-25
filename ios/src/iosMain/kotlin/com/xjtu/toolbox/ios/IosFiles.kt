@@ -44,14 +44,14 @@ import platform.UIKit.UIBackgroundTaskInvalid
 import platform.darwin.NSObject
 
 /** App 的 Documents。开了文件共享后，就是「文件」App 里「岱宗盒子」那个文件夹。 */
-private val documentsPath: String by lazy {
+internal val iosDocumentsPath: String by lazy {
     checkNotNull(NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).firstOrNull() as? String) {
         "无法访问文档目录"
     }
 }
 
 /** 某个账号的下载目录。用户看得到目录名，所以用散列，不写学号。 */
-internal fun iosDownloadsRoot(accountId: String): String = "$documentsPath/${iosAccountHash(accountId)}"
+internal fun iosDownloadsRoot(accountId: String): String = "$iosDocumentsPath/${iosAccountHash(accountId)}"
 
 private const val DOCUMENTS_MARK = "{documents}"
 
@@ -60,10 +60,10 @@ private const val DOCUMENTS_MARK = "{documents}"
  * 落盘时把 Documents 换成记号，读出来再换回当前的，更新后旧记录照样打得开。
  */
 internal class IosPathStore(private val delegate: KeyValueStore) : KeyValueStore by delegate {
-    override fun getString(key: String): String? = delegate.getString(key)?.replace(DOCUMENTS_MARK, documentsPath)
-    override fun putString(key: String, value: String?) = delegate.putString(key, value?.replace(documentsPath, DOCUMENTS_MARK))
+    override fun getString(key: String): String? = delegate.getString(key)?.replace(DOCUMENTS_MARK, iosDocumentsPath)
+    override fun putString(key: String, value: String?) = delegate.putString(key, value?.replace(iosDocumentsPath, DOCUMENTS_MARK))
     override fun putStringDurably(key: String, value: String?) =
-        delegate.putStringDurably(key, value?.replace(documentsPath, DOCUMENTS_MARK))
+        delegate.putStringDurably(key, value?.replace(iosDocumentsPath, DOCUMENTS_MARK))
 }
 
 private const val FILE_SCHEME = "file://"
