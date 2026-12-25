@@ -23,6 +23,9 @@ interface DemoData
 /** 各端启动时填上按账号分开的本地缓存；没填的端每次都从头取。 */
 object SavedPagesHost {
     var open: ((accountId: String?) -> ScheduleCacheStore)? = null
+
+    /** 等页面进场的动画走完。本机的数据几十毫秒就读好了，整页内容赶在动画那半秒里排版会卡。没有这种动画的端不填。 */
+    var awaitSettled: suspend () -> Unit = {}
 }
 
 /**
@@ -36,11 +39,13 @@ object SavedPagesHost {
 class SavedPages(
     @PublishedApi internal val store: ScheduleCacheStore,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    @PublishedApi internal val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     suspend inline fun <reified T> read(key: String): Saved<T>? = raw(key)?.let { (json, at) ->
         // 数据格式改过、读不回来的当没有
-        runCatching { Saved(AppJson.decodeFromString<T>(json), at) }.getOrNull()
+        val saved = withContext(dispatcher) { runCatching { Saved(AppJson.decodeFromString<T>(json), at) }.getOrNull() }
+        if (saved != null) SavedPagesHost.awaitSettled()
+        saved
     }
 
     suspend inline fun <reified T> write(key: String, value: T) = put(key, runCatching { AppJson.encodeToString(value) }.getOrNull())

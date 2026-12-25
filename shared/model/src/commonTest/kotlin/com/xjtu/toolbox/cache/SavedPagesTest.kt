@@ -2,6 +2,7 @@ package com.xjtu.toolbox.cache
 
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.campusDateTimeOf
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,22 @@ class SavedPagesTest {
         SavedPagesHost.open = { Memory() }
         try { assertNull(savedPages(object : DemoData {})) } finally { SavedPagesHost.open = null }
         assertNull(savedPages("没接缓存的端"))
+    }
+
+    /** 进场动画没走完先不给内容；没有存过的不用等。 */
+    @Test fun waitsForThePageToSettle() = runTest {
+        val settled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        SavedPagesHost.awaitSettled = { settled.await() }
+        try {
+            val pages = SavedPages(Memory())
+            assertNull(pages.read<List<String>>("a"))
+            pages.write("a", listOf("x"))
+            val reading = async { pages.read<List<String>>("a") }
+            kotlinx.coroutines.delay(500)
+            assertEquals(false, reading.isCompleted)
+            settled.complete(Unit)
+            assertEquals(listOf("x"), reading.await()?.value)
+        } finally { SavedPagesHost.awaitSettled = {} }
     }
 
     @Test fun subtitleSaysHowOldItIs() {
