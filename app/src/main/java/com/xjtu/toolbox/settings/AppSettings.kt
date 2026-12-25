@@ -611,7 +611,7 @@ private fun DataPrivacySection(
                 if (planned != null) {
                     importBusy = true
                     scope.launch {
-                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(context, planned) }.getOrNull() }
                         importBusy = false
                         closeImport()
                         com.xjtu.toolbox.platform.showBriefMessage(
