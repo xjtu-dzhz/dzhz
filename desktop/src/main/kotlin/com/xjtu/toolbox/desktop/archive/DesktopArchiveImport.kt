@@ -318,6 +318,7 @@ object DesktopArchiveImport {
         source: ArchiveSource,
         target: ArchiveImportTarget,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
+        allowCredentials: Boolean = true,
     ): DesktopArchivePlanOutcome {
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return DesktopArchivePlanOutcome.Failed(validated.reason)
@@ -328,7 +329,7 @@ object DesktopArchiveImport {
             return DesktopArchivePlanOutcome.AlreadyImported(archive, identity)
         }
 
-        return when (val planned = StoreArchive.plan(source, target, mode)) {
+        return when (val planned = StoreArchive.plan(source, target, mode, allowCredentials)) {
             is ArchivePlanOutcome.Failed -> DesktopArchivePlanOutcome.Failed(planned.reason)
             is ArchivePlanOutcome.Ok -> DesktopArchivePlanOutcome.Planned(archive, identity, planned.plan, target)
         }
@@ -339,6 +340,7 @@ object DesktopArchiveImport {
         zipBytes: ByteArray,
         mode: ArchiveImportMode = ArchiveImportMode.MERGE,
         target: ArchiveImportTarget = DesktopArchiveImportTarget(),
+        allowCredentials: Boolean = true,
     ): ArchivePlanOutcome {
         if (zipBytes.isEmpty()) return ArchivePlanOutcome.Failed("压缩包是空的")
         val entries = runCatching { ArchiveIo.unzipBytes(zipBytes) }.getOrElse {
@@ -347,7 +349,7 @@ object DesktopArchiveImport {
         val source = archiveSourceOfBytes(entries)
         val validated = StoreArchive.inspect(source)
         if (validated is ArchiveInspection.Failed) return ArchivePlanOutcome.Failed(validated.reason)
-        return StoreArchive.plan(source, target, mode)
+        return StoreArchive.plan(source, target, mode, allowCredentials)
     }
 
     /** 远端计划落地：复用 [StoreArchive.apply]。 */

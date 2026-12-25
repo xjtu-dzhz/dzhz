@@ -39,8 +39,11 @@ internal data class ServeSyncConfig(
 
 /** serve 模式下代理 `/api/sync/` 接口的远端备份宿主，密码绝不写入 `localStorage`。 */
 internal fun createServeRemoteBackupHost(
-    client: HttpClient, baseUrl: String = API_BASE, scope: CoroutineScope? = null,
-): ServeRemoteBackupHost = ServeRemoteBackupHost(client, baseUrl, scope)
+    client: HttpClient,
+    baseUrl: String = API_BASE,
+    scope: CoroutineScope? = null,
+    allowCredentials: Boolean = true,
+): ServeRemoteBackupHost = ServeRemoteBackupHost(client, baseUrl, scope, allowCredentials = allowCredentials)
 
 internal class ServeRemoteBackupHost(
     private val client: HttpClient,
@@ -48,6 +51,7 @@ internal class ServeRemoteBackupHost(
     private val scope: CoroutineScope? = null,
     private val configMem: InMemoryKeyValueStore = InMemoryKeyValueStore(),
     credentialMem: InMemoryKeyValueStore = InMemoryKeyValueStore(),
+    private val allowCredentials: Boolean = true,
 ) : RemoteBackupHost {
     override val store = WebDavSyncStore(configMem, credentialMem)
     override val platformNotice = SERVE_SYNC_NOTICE
@@ -109,7 +113,8 @@ internal class ServeRemoteBackupHost(
     }
 
     override suspend fun exportArchiveZip() = runGuard { WebArchiveHost.exportArchiveZipBytes() }
-    override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode) = WebArchiveHost.planZipBytes(zipBytes, mode)
+    override suspend fun planRemoteZip(zipBytes: ByteArray, mode: ArchiveImportMode) =
+        WebArchiveHost.planZipBytes(zipBytes, mode, allowCredentials = allowCredentials)
     override suspend fun applyRemotePlan(plan: ArchiveImportPlan) = WebArchiveHost.applyPlan(plan)
     override fun onAutoSyncConfigChanged(options: SyncOptions) { scope?.launch { saveConfig(options = options) } }
 

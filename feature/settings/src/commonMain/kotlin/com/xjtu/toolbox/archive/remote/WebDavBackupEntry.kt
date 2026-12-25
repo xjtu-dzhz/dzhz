@@ -33,6 +33,7 @@ import kotlin.time.Clock
 fun WebDavBackupPreference(
     host: RemoteBackupHost,
     scope: CoroutineScope,
+    onRestored: () -> Unit = {},
 ) {
     var localTick by remember(host) { mutableIntStateOf(0) }
     val proxyRevision = host.proxySyncActions?.configRevision ?: 0
@@ -131,7 +132,10 @@ fun WebDavBackupPreference(
                 importBusy = true
                 scope.launch {
                     try {
-                        applyPlanAndNotify(host, plan) { localTick++ }
+                        applyPlanAndNotify(host, plan) {
+                            localTick++
+                            onRestored()
+                        }
                     } finally {
                         importBusy = false
                         clearPreview()

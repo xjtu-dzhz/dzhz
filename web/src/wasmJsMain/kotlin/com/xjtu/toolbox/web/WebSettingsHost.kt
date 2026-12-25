@@ -74,7 +74,14 @@ internal class WebSettingsHost(
     override val noticeSection: (@Composable () -> Unit)? = null
 
     /** 「数据与隐私」整组：两行归档动作（导出 / 导入数据存档）与 WebDAV 云端备份。 */
-    override val dataPrivacySection: (@Composable () -> Unit)? = { WebDataPrivacySection(archive, serveMode, apiClient) }
+    override val dataPrivacySection: (@Composable () -> Unit)? = {
+        WebDataPrivacySection(
+            archive = archive,
+            serveMode = serveMode,
+            apiClient = apiClient,
+            allowCredentials = true,
+        )
+    }
 
     /** 「更新」整组：本端的更新就是服务端换一份 dist（刷新一次页面） ⇒ 整组不画。 */
     override val updateSection: (@Composable () -> Unit)? = null
@@ -90,17 +97,21 @@ internal class WebSettingsHost(
     override val onOpenUrl: (String) -> Unit = { openInNewTab(it) }
 }
 
-/** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本。 */
+/** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本；未登录态默认禁止写入凭据族 store。 */
 @Composable
-private fun WebDataPrivacySection(
+internal fun WebDataPrivacySection(
     archive: WebArchiveActions,
-    serveMode: Boolean,
-    apiClient: HttpClient?,
+    serveMode: Boolean = false,
+    apiClient: HttpClient? = null,
+    allowCredentials: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val remoteHost = remember(serveMode, apiClient, scope) {
-        if (serveMode && apiClient != null) createServeRemoteBackupHost(apiClient, scope = scope)
-        else WebArchiveHost.createWebRemoteBackupHost()
+    val remoteHost = remember(serveMode, apiClient, scope, allowCredentials) {
+        if (serveMode && apiClient != null) {
+            createServeRemoteBackupHost(apiClient, scope = scope, allowCredentials = allowCredentials)
+        } else {
+            WebArchiveHost.createWebRemoteBackupHost(allowCredentials = allowCredentials)
+        }
     }
     var refreshError by remember(remoteHost) { mutableStateOf<String?>(null) }
     var failedRevision by remember(remoteHost) { mutableStateOf<Int?>(null) }
@@ -133,7 +144,7 @@ private fun WebDataPrivacySection(
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
             onClick = {
                 archive.mode = ArchiveImportMode.MERGE
-                archive.choose()
+                archive.choose(allowCredentials = allowCredentials)
             },
         )
         WebDavBackupPreference(remoteHost, scope)
