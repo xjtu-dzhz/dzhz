@@ -122,7 +122,10 @@ compose.desktop {
             // 开启混淆阶段仅用于触发 AttributeShrinker 清理 LocalVariableTable / SourceDebugExtension；
             // proguard-rules.pro 里用 -keepnames / -keepclassmembernames 保留全部存活类与成员原名。
             obfuscate.set(true)
-            configurationFiles.from(project.file("proguard-rules.pro"))
+            configurationFiles.from(
+                rootProject.file("gradle/proguard-common.pro"),
+                project.file("proguard-rules.pro"),
+            )
         }
         // Windows 只让 jpackage 出免安装目录，安装程序由 `packageInstaller` 打（见 desktop/installer/）。
         nativeDistributions {

@@ -1,9 +1,10 @@
+# 桌面端 (:desktop ProGuard) 专有规则；与 Android 共用的规则在 gradle/proguard-common.pro。
+
 # ── 仅裁剪未用代码并剥离冗余调试属性，保留全部存活类与成员原名 ────────────────
 # 启用 obfuscate=true 是为了触发 ProGuard 的 AttributeShrinker 清理 LocalVariableTable /
 # SourceDebugExtension 等调试属性；同时用 -keepnames / -keepclassmembernames（均允许裁剪）
 # 保持存活的类名、接口名与方法/字段名不变，避免跨平台反射、ServiceLoader、JNA/JNI、
 # kotlinx.serialization 与可读崩溃堆栈因重命名出错。
--keepattributes SourceFile,LineNumberTable
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
 -keepnames class **
 -keepclassmembernames class ** { *; }
@@ -13,23 +14,13 @@
     public static void main(java.lang.String[]);
 }
 
-# ── Kotlin / Compose / MIUIX / androidx.annotation ──────────────────────────
--dontwarn kotlin.**
--keepclassmembers class **$WhenMappings { <fields>; }
--dontwarn androidx.compose.**
--dontwarn top.yukonga.miuix.**
+# ── androidx.annotation.Keep ────────────────────────────────────────────────
 -keep @androidx.annotation.Keep class * { *; }
 -keepclasseswithmembers class * {
     @androidx.annotation.Keep <methods>;
     @androidx.annotation.Keep <fields>;
     @androidx.annotation.Keep <init>(...);
 }
-
-# ── kotlinx.serialization 多态密封类型 ──────────────────────────────────────
--keep class com.xjtu.toolbox.nav.AppRoute { *; }
--keep class com.xjtu.toolbox.nav.AppRoute$* { *; }
--keep class com.xjtu.toolbox.agent.AgentWidget { *; }
--keep class * implements com.xjtu.toolbox.agent.AgentWidget { *; }
 
 # ── Ktor（ServiceLoader + AtomicFU）────────────────────────────────────────
 -keepclassmembers class io.ktor.** {
@@ -41,13 +32,6 @@
 -keep class * implements io.ktor.serialization.kotlinx.KotlinxSerializationExtensionProvider { *; }
 -dontwarn io.ktor.**
 
-# ── OkHttp & Brotli ─────────────────────────────────────────────────────────
--dontwarn okhttp3.**
--dontwarn okio.**
--keep class okhttp3.brotli.** { *; }
--keep class org.brotli.** { *; }
--dontwarn org.brotli.**
-
 # ── Coil 3（ServiceLoader）──────────────────────────────────────────────────
 -keep class coil3.util.DecoderServiceLoaderTarget { *; }
 -keep class coil3.util.FetcherServiceLoaderTarget { *; }
@@ -56,11 +40,9 @@
 -keep class * implements coil3.util.FetcherServiceLoaderTarget { *; }
 -dontwarn coil3.**
 
-# ── Jsoup & LaTeX & 可选运行期类 ────────────────────────────────────────────
--dontwarn org.jsoup.**
+# ── 桌面端可选运行期类 ──────────────────────────────────────────────────────
 -dontwarn com.google.re2j.**
 -dontwarn com.hrm.latex.**
--dontwarn com.vladsch.flexmark.**
 -dontwarn org.slf4j.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
