@@ -84,6 +84,7 @@ class JwxtReviewRegressionTest {
         assertEquals("2025-2026-2", core.currentTerm())
         assertEquals(1, asked, "同一天只问一次")
         day = LocalDate(2026, 8, 31)
+        assertFalse(core.isConfirmedTerm("2025-2026-2"), "隔天没重新问到之前不算确认过")
         assertEquals("2026-2027-1", core.currentTerm())
     }
 

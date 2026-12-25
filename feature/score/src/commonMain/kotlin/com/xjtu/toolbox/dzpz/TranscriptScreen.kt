@@ -35,7 +35,9 @@ import com.xjtu.toolbox.ui.components.breath
 import com.xjtu.toolbox.ui.components.rememberLoopPhase
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
@@ -414,7 +416,8 @@ private fun DownloadSuccessCard(
                 Button(
                     onClick = {
                         saving = true
-                        scope.launch { try { saver.save(info.filename, pdfBytes) } finally { saving = false } }
+                        // 存到一半离开这页也要存完，并告诉用户结果
+                        scope.launch { withContext(NonCancellable) { saver.save(info.filename, pdfBytes) }; saving = false }
                     },
                     enabled = !saving,
                     colors = ButtonDefaults.buttonColorsPrimary(),

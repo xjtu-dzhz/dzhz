@@ -64,7 +64,7 @@ internal class JwxtScheduleCore(
         return term.code
     }
 
-    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term }
+    override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term && termCheckedOn == today() }
 
     override suspend fun termList(): List<String> {
         val terms = JwxtScheduleParser.forSchedule(SchoolCourseApiCore(request).scheduleTerms())

@@ -790,7 +790,7 @@ fun BrowserScreen(
                     settings.setSupportMultipleWindows(true)
                     settings.javaScriptCanOpenWindowsAutomatically = policy == null
                     settings.setGeolocationEnabled(policy?.location == true)
-                    if (policy == null) PostFormTarget.install(this)
+                    if (policy == null && allowedOrigins.isEmpty()) PostFormTarget.install(this)
 
                     val cookieManager = if (demoProfile) androidx.webkit.WebViewCompat.getProfile(this).cookieManager
                     else CookieManager.getInstance()
@@ -891,7 +891,7 @@ fun BrowserScreen(
                             retryPending = false
                             if (policy == null) {
                                 view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
-                                view?.evaluateJavascript(PostFormTarget.JS, null)
+                                if (allowedOrigins.isEmpty()) view?.evaluateJavascript(PostFormTarget.JS, null)
                             }
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
@@ -1330,19 +1330,22 @@ h.go=function(n){n=Number(n)||0;if(n<0)b.back(-n);else go(n);};})()"""
  * 网页用 POST 表单打开新窗口（`<form method="post" target="_blank">`）时，改在当前页打开。
  *
  * 新窗口本来就落到当前页（见 `onCreateWindow`），靠的是拿到地址再加载一遍；POST 导航不经过
- * `shouldOverrideUrlLoading`，表单内容也取不回来，只能在提交之前把目标换掉。指向页面里已有框架的不动。
+ * `shouldOverrideUrlLoading`，表单内容也取不回来，只能在提交之前把目标换掉，提交完再换回去。指向页面里已有框架的不动。
+ * 限定了站点的插件页不装：改成当前页打开就绕过了它的站点限制。
  */
 private object PostFormTarget {
     /** 同一文档里重复执行不会重复包装。 */
     const val JS = """(function(){if(window.__xtbForm)return;window.__xtbForm=true;
 var P=HTMLFormElement.prototype,send=P.submit;
+function framed(w,t){for(var i=0;i<w.length;i++){try{if(w[i].name===t||framed(w[i],t))return true;}catch(e){}}return false;}
+function known(t){return framed(window.top,t)||Array.prototype.some.call(document.querySelectorAll('iframe,frame'),function(e){return e.name===t;});}
 function here(f,b){var m=b&&b.getAttribute('formmethod')||f.getAttribute('method')||'';
 var own=b&&b.getAttribute('formtarget'),t=(own||f.getAttribute('target')||'').trim();
-if(m.toLowerCase()!=='post'||!t||/^_(self|parent|top)$/i.test(t))return;
-if(t.toLowerCase()!=='_blank'&&Array.prototype.some.call(document.querySelectorAll('iframe,frame'),function(e){return e.name===t;}))return;
-if(own)b.setAttribute('formtarget','_self');else f.setAttribute('target','_self');}
-P.submit=function(){here(this);return send.call(this);};
-document.addEventListener('submit',function(e){if(e.target instanceof HTMLFormElement)here(e.target,e.submitter);},true);})()"""
+if(m.toLowerCase()!=='post'||!t||/^_(self|parent|top)$/i.test(t)||t.toLowerCase()!=='_blank'&&known(t))return function(){};
+var e=own?b:f,k=own?'formtarget':'target',v=e.getAttribute(k);e.setAttribute(k,'_self');
+return function(){e.setAttribute(k,v);};}
+P.submit=function(){var back=here(this);try{return send.call(this);}finally{back();}};
+document.addEventListener('submit',function(e){if(e.target instanceof HTMLFormElement)setTimeout(here(e.target,e.submitter),0);},true);})()"""
 
     /** 尽早装上：页面还没加载完就能点提交。不支持的 WebView 等加载完再补。 */
     fun install(web: WebView) {
