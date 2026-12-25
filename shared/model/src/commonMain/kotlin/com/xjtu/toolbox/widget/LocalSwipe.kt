@@ -30,7 +30,7 @@ data class LocalSwipe(
             streams.asSequence().filter { row ->
                 row.effective && plain(row.collectTime).let { it.startsWith("$day ") || singleDay && ' ' !in it }
             }.mapNotNull { row ->
-                minuteOfDay(row.collectTime)?.let { LocalSwipe(it, row.location) to row.collectTime }
+                minuteOfDay(row.collectTime)?.let { LocalSwipe(it, row.location) to plain(row.collectTime) }
             }.maxWithOrNull(compareBy({ it.first.minuteOfDay }, { it.second }))?.first
     }
 }

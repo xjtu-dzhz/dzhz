@@ -66,6 +66,7 @@ internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRe
  * 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。
  *
  * [replayOnExpired]：提交被登录拦下（学校没有执行）时，重登后补发一次。只给重复一次结果也一样的，如取消、签到。
+ * 途中切了账号就不补发：提交总是记着发起时的账号。
  */
 internal suspend fun SiteSession.executeBusinessRequest(
     request: CasRequest,
@@ -76,7 +77,7 @@ internal suspend fun SiteSession.executeBusinessRequest(
     request.toOkHttpRequest(oneShot = !readOnly),
     followRedirects = readOnly,
     replayOnAuthFailure = replayOnExpired,
-    accountEpoch = accountEpoch,
+    accountEpoch = accountEpoch ?: com.xjtu.toolbox.account.AccountContext.switchEpoch.takeIf { !readOnly },
 )
 
 /** 写请求不跟随跳转，仍须从 Location 识别登录失效。 */

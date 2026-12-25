@@ -50,7 +50,7 @@ object SchoolCalendarImages {
             // 取不了的原图也占一位，不然后面没标学年的会跟着错一年
             val url = imageUrl(href) ?: href.takeIf { IMAGE_PATH.containsMatchIn(it.substringBefore('#').substringBefore('?')) }?.let { "" }
                 ?: return@mapNotNull null
-            if (url.isNotEmpty() && !seen.add(url)) return@mapNotNull null
+            if (!seen.add(url.ifEmpty { href.trim().substringBefore('#') })) return@mapNotNull null
             val name = url.ifEmpty { href }.substringBefore('?').substringAfterLast('/')
             val year = YEAR.find(anchor.attr("title")) ?: YEAR.find(name)
             SchoolCalendarImage(year?.value, url)
