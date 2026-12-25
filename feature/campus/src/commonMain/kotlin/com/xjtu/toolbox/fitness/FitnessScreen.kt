@@ -63,7 +63,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
-/** 体测查询。 */
+@kotlinx.serialization.Serializable
+private data class SavedFitness(val years: List<FitnessYear>, val year: String, val score: FitnessScore)
+
+/** 体测查询。先显示上次的成绩，再去更新。 */
 @Composable
 fun FitnessScreen(
     source: FitnessSource,
@@ -81,13 +84,23 @@ fun FitnessScreen(
     var loading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val pages = remember(source) { com.xjtu.toolbox.cache.savedPages(source) }
+    var savedAt by remember { mutableStateOf<Long?>(null) }
 
     suspend fun loadYears() {
         loading = true
         error = null
         try {
+            // 用户自己选过的学年；先摆出来的上次那份不算，不然新学年的成绩出来了也不会换过去
+            val chosenBefore = selectedYearId.takeIf { savedAt == null }
+            if (score == null && chosenBefore == null) pages?.read<SavedFitness>(FITNESS_PAGE)?.let { last ->
+                years = last.value.years
+                selectedYearId = last.value.year
+                score = last.value.score
+                savedAt = last.at
+            }
             years = source.years()
-            val restored = years.firstOrNull { it.yearNum == selectedYearId }
+            val restored = years.firstOrNull { it.yearNum == chosenBefore }
             if (restored != null) {
                 score = source.score(restored.yearNum)
                 if (restored.yearNum == latestYear) score?.let { onScoreLoaded(restored, it) }
@@ -119,8 +132,12 @@ fun FitnessScreen(
                 selectedYearId = chosen.first.yearNum
                 score = chosen.second
                 latestYear = chosen.first.yearNum
+                savedAt = null
                 onScoreLoaded(chosen.first, chosen.second)
                 error = null
+                if (chosen.second.hasResults()) pages?.write(FITNESS_PAGE, SavedFitness(years, chosen.first.yearNum, chosen.second))
+            } else if (savedAt != null) {
+                error = lastError
             } else {
                 selectedYearId = candidates.firstOrNull()?.yearNum
                 score = null
@@ -197,7 +214,7 @@ fun FitnessScreen(
 
     PageScaffold(
         title = "体测查询",
-        subtitle = selectedYear?.name,
+        subtitle = com.xjtu.toolbox.cache.savedSubtitle(savedAt, updating = loading || isRefreshing, normal = selectedYear?.name),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         // 多个学年时要有切换入口：refreshCurrent() 只刷当前那一个，
@@ -404,3 +421,5 @@ private fun oneDecimal(value: Float): String {
     val body = "${scaled / 10}.${scaled % 10}"
     return if (negative) "-$body" else body
 }
+
+private const val FITNESS_PAGE = "fitness"

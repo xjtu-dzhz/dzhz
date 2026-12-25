@@ -86,7 +86,7 @@ fun VenueScreen(
     onFirstUseHintRead: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
-    val vm: VenueViewModel = viewModel { VenueViewModel(source) }
+    val vm: VenueViewModel = viewModel { VenueViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
             when (event) {
@@ -166,6 +166,11 @@ fun VenueScreen(
         largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
             VenuePage.VenueList -> "场馆预订"
             VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+        },
+        subtitle = when {
+            selectedTab == 1 -> com.xjtu.toolbox.cache.savedSubtitle(vm.ordersSavedAt, updating = vm.ordersLoading)
+            vm.page == VenuePage.VenueList -> com.xjtu.toolbox.cache.savedSubtitle(vm.venuesSavedAt, updating = vm.venueLoading || vm.venueRefreshing)
+            else -> null
         },
         scrollBehavior = scrollBehavior,
         onBack = navigateBack,
@@ -249,8 +254,9 @@ fun VenueScreen(
                         onCancel = { cancelTarget = it },
                         onPay = ::pay,
                         // 只读端不画这两个按钮（点了必然失败）：见 :core VenueSource 的 KDoc
-                        canPay = canBook,
-                        canCancel = source.canCancel,
+                        // 显示着上次的订单时也不画：可能已经付了、取消了
+                        canPay = canBook && vm.ordersSavedAt == null,
+                        canCancel = source.canCancel && vm.ordersSavedAt == null,
                         modifier = Modifier.fillMaxSize(),
                         scrollBehavior = scrollBehavior,
                         topPadding = body.top,
@@ -652,7 +658,7 @@ private fun VenueListContent(
         modifier = modifier.fillMaxSize(),
     ) {
     when {
-        isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 112.dp) }
+        isLoading && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { SkeletonList(Modifier.fillMaxSize(), rowHeight = 112.dp) }
         error != null && venues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { ErrorState(message = error, onRetry = onRetry, modifier = Modifier.fillMaxSize()) }
         sortedVenues.isEmpty() -> FullPageState(Modifier.fillMaxSize().padding(top = topPadding)) { EmptyState(title = "暂无可预订场馆", modifier = Modifier.fillMaxSize()) }
         // 宽屏场馆卡分两三列（见 AdaptiveCardGrid）

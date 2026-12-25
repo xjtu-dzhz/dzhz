@@ -102,7 +102,7 @@ fun SsActivityScreen(
     /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
     locate: (suspend () -> Pair<Double, Double>?)? = null,
 ) {
-    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site) }
+    val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site, com.xjtu.toolbox.cache.savedPages(site)) }
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
     LaunchedEffect(vm.toast) {
@@ -136,6 +136,8 @@ fun SsActivityScreen(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
     PageScaffold(
         title = "活动报名",
+        subtitle = if (tab == 0) com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = vm.loading || vm.refreshing)
+        else com.xjtu.toolbox.cache.savedSubtitle(vm.mineSavedAt, updating = vm.mineError == null),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
@@ -202,8 +204,8 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
             }
         }
         when {
-            vm.loading -> item(key = "loading") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
-            vm.error != null -> item(key = "error") {
+            vm.loading && vm.savedAt == null -> item(key = "loading") { SkeletonList(Modifier.fillMaxWidth().height(400.dp)) }
+            vm.error != null && vm.savedAt == null -> item(key = "error") {
                 ErrorState(message = vm.error.orEmpty(), onRetry = { vm.reload() }, modifier = Modifier.fillMaxWidth().height(320.dp))
             }
             vm.activities.isEmpty() -> item(key = "empty") {
@@ -227,7 +229,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
 private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
     val mine = vm.mine
     when {
-        vm.mineError != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+        vm.mineError != null && vm.mineSavedAt == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
             ErrorState(message = vm.mineError.orEmpty(), onRetry = { vm.loadMine() }, modifier = Modifier.fillMaxSize())
         }
         mine == null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }

@@ -28,6 +28,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 internal class NotificationViewModel(
     private val api: NoticeSource,
     private val preferences: KeyValueStore = keyValueStore("notification_sources" + AccountContext.safeSuffix()),
+    private val pages: com.xjtu.toolbox.cache.SavedPages? = null,
 ) : ViewModel() {
 
     var selectedSources by mutableStateOf(
@@ -112,6 +113,9 @@ internal class NotificationViewModel(
     var hasMorePages by mutableStateOf(true); private set
     private var page = 1
 
+    /** 正显示着这组来源上次的第一页，它是什么时候的。 */
+    var savedAt by mutableStateOf<Long?>(null); private set
+
     var searchResults by mutableStateOf<List<Notification>?>(null); private set
     var searchLoading by mutableStateOf(false); private set
     var searchNotice by mutableStateOf<String?>(null); private set
@@ -163,8 +167,18 @@ internal class NotificationViewModel(
         hasMorePages = true
         loadMoreFailed = false
         isLoadingMore = false
-        cache[cacheKey]?.let { notifications = it }
+        val key = cacheKey
+        cache[key]?.let { notifications = it }
+        savedAt = null
         requests.restart {
+            if (cache[key] == null) pages?.read<List<Notification>>(PAGE_KEY + key)?.let { last ->
+                if (!isCurrent || last.value.isEmpty()) return@let
+                cache[key] = last.value
+                cachedPages[key] = 1
+                notifications = last.value
+                savedAt = last.at
+                isLoading = false
+            }
             load(page = 1, append = false, showLoading = showLoading)
             if (isCurrent) reloadGeneration++
         }
@@ -176,7 +190,7 @@ internal class NotificationViewModel(
     }
 
     fun loadMore() {
-        if (searching || isLoading || isLoadingMore || !hasMorePages || notifications.isEmpty() || !tagAutoLoad) return
+        if (searching || isLoading || isLoadingMore || savedAt != null || !hasMorePages || notifications.isEmpty() || !tagAutoLoad) return
         isLoadingMore = true
         if (filtering) tagPagesLoaded++
         requests.current.launch { load(page = page + 1, append = true) }
@@ -225,6 +239,10 @@ internal class NotificationViewModel(
             }
             cache[key] = notifications
             cachedPages[key] = page
+            if (!append) {
+                savedAt = null
+                pages?.write(PAGE_KEY + key, notifications.take(MAX_SAVED))
+            }
             this@NotificationViewModel.page = page
         } catch (e: CancellationException) {
             throw e
@@ -272,3 +290,6 @@ internal fun noticeTagOptions(notices: List<Notification>): List<String> =
     notices.flatMap { it.tags }.groupingBy { it }.eachCount().entries
         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         .map { it.key }
+
+private const val PAGE_KEY = "notices_"
+private const val MAX_SAVED = 60
