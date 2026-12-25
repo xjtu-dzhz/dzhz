@@ -46,7 +46,7 @@ internal class KtorAccounts(
     private val hasAgentConfig: (String) -> Boolean = SecureAgentConfig()::contains,
     private val clearAgentConfig: (String) -> Unit = SecureAgentConfig()::clear,
     private val onOwnerChanged: () -> Unit = {},
-    private val clientFactory: () -> CasClient = { CasClient.create() },
+    private val clientFactory: () -> CasClient = { CasClient.create(hooks = academicCasClientHooks()) },
 ) : AccountsController {
     val mfa = MfaCoordinator()
     private val updates = MutableStateFlow(AccountSnapshot())

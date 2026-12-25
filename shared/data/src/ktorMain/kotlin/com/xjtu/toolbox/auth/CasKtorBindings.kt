@@ -42,8 +42,10 @@ import kotlin.coroutines.EmptyCoroutineContext
 actual typealias CasUrl = Url
 actual typealias CasCookieJar = CookiesStorage
 
-/** 认证请求或跳转目标越出允许域名时抛出。 */
-internal class CasOriginRejected : IOException("认证跳转地址无效")
+/** 认证请求或跳转目标越出允许域名时抛出。带上被拦下的地址方便排查，参数里可能有票据，只留到路径。 */
+internal class CasOriginRejected(target: String? = null) : IOException(
+    if (target == null) "认证跳转地址无效" else "认证跳转地址无效：${target.substringBefore('?').substringBefore('#').take(160)}",
+)
 
 internal const val CAS_RESPONSE_LIMIT = 8L * 1024 * 1024
 
@@ -60,6 +62,10 @@ private const val HOST_ONLY = "CasHostOnly"
 internal fun CasUrl.isCasOrigin(): Boolean =
     isHttps && port == 443 && user == null && password == null &&
         host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
+
+/** 学校有的站点跳转时把地址写成 http。换成 https 再按原来的名单核对，票据不走明文；不是默认端口的返回 null。 */
+internal fun CasUrl.upgradedToHttps(): CasUrl? =
+    if (protocol == URLProtocol.HTTP && port == 80) casHttpsHost(host) else null
 
 internal actual val CasUrl.isHttps: Boolean get() = protocol == URLProtocol.HTTPS
 internal actual val CasUrl.casEncodedPath: String get() = encodedPath
@@ -230,7 +236,9 @@ internal class AccountGatewayTickets {
             }
             // 网关反代的业务响应不能为其他站点植入网关票据。
             if (!requestUrl.isCasOrigin() || !WebVpnUrl.isGatewayRoot(requestUrl.encodedPath)) return
-            if (cookie.secure && cookie.path == "/" && cookie.domain.isNullOrEmpty()) {
+            // 网关给票据写明了 Domain，就是它自己的域名
+            val ownDomain = cookie.domain.isNullOrEmpty() || cookie.domain.equals(WebVpnUrl.INSTITUTION, ignoreCase = true)
+            if (cookie.secure && cookie.path == "/" && ownDomain) {
                 tickets.value?.addCookie(requestUrl, cookie)
             } else {
                 // 非标准作用域的票据仅留在当前站点存储，不覆盖账号级网关票据。
@@ -424,8 +432,8 @@ actual class CasClient internal constructor(
         policy: IsolatedOrigins?,
         streamHook: CasStreamHook?,
     ): HopOutcome {
-        val target = resolveWire(state.current, policy) ?: throw CasOriginRejected()
-        val logical = resolveLogical(target, policy) ?: throw CasOriginRejected()
+        val target = resolveWire(state.current, policy) ?: throw CasOriginRejected(state.current.toString())
+        val logical = resolveLogical(target, policy) ?: throw CasOriginRejected(target.toString())
         route += logical
         if (state.forwardBody && policy != null && !policy.canPost(logical)) throw CasOriginRejected()
         if (landing(logical)) {
@@ -525,7 +533,9 @@ actual class CasClient internal constructor(
     ): HopOutcome {
         val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
         if (policy != null && location.any { it == '\\' || it.isISOControl() }) throw CasOriginRejected()
-        val next = target.casResolve(location) ?: throw CasOriginRejected()
+        val resolved = target.casResolve(location) ?: throw CasOriginRejected(location)
+        val next = if (policy != null || isTerminalHttpLanding(resolved)) resolved
+            else resolved.upgradedToHttps()?.takeIf { it.isCasOrigin() } ?: resolved
         val nextWire = resolveWire(next, policy)
         val nextLogical = nextWire?.let { resolveLogical(it, policy) }
         val sameOrigin = isSameOrigin(nextLogical, logical)
@@ -534,7 +544,7 @@ actual class CasClient internal constructor(
         if (isTerminalHttpLanding(next)) {
             return HopOutcome.Done(CasResponse(next, 200, byteArrayOf(), Headers.Empty))
         }
-        if (nextLogical == null) throw CasOriginRejected()
+        if (nextLogical == null) throw CasOriginRejected(next.toString())
         val keepBody = state.forwardBody && (response.code == 307 || response.code == 308)
         if (!sameOrigin && keepBody) throw IOException("认证请求不能跨站重发")
         return HopOutcome.Follow(HopState(next, keepBody, state.forwardHeaders && sameOrigin))
