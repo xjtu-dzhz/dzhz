@@ -18,12 +18,14 @@ data class TermReportMeta(
 ) {
     companion object {
         /**
-         * 重新生成的这份该不该让位给原来的存档：有数据没取到（断网、点了跳过、登不上），又比原来多缺了几块。
+         * 重新生成的这份该不该让位给原来的存档：有哪一块这次没取到（断网、点了跳过、登不上），而原来那份是有的。
+         * 查过了、学校那边就没有的不算，不然没有体测的人永远存不进新的。
          * 缓存在更新 App 后会清空，毕业后也登不上学校系统，盖掉就再也补不回来。
          */
         fun keepsOld(exists: Boolean, old: TermReportMeta?, missing: List<String>, steps: List<FillStep>): Boolean =
-            exists && steps.any { it.state != FillState.DONE && it.state != FillState.UNAVAILABLE } &&
-                missing.any { it !in old?.missing.orEmpty() }
+            exists && steps.filterNot { it.state.answered }.map { it.key }.let { failed ->
+                missing.any { MISSING_LABEL_KEYS[it] in failed && it !in old?.missing.orEmpty() }
+            }
     }
 }
 

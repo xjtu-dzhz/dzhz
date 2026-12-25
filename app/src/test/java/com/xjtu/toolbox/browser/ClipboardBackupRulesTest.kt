@@ -28,7 +28,6 @@ class ClipboardBackupRulesTest {
             "schedule_widget_prefs.xml",
             "haptics_prefs.xml",
             "pidai_appearance.xml",
-            "library_favorites.xml",
             "venue_favorites.xml",
             "official_service_favorites.xml",
             "games.xml",

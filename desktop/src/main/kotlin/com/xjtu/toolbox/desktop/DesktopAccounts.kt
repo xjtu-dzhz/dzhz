@@ -204,6 +204,7 @@ internal class DesktopAccounts(
         runCatching {
             AccountPreferences.clearSavedData(accountId, savedIds = runCatching { store.list().map { it.accountId } }.getOrNull())
         }
+        runCatching { AccountPreferences.clearSharedKeys(accountId) }
         LibraryLog.clearAccount(accountId)
         // 小岱的设置（含 API Key）、记忆，付款码勾选
         for (name in listOf(AgentConfigStore.STORE, AgentConfigStore.STORE_SECURE, AgentMemory.STORE, "payment_code")) {

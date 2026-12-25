@@ -248,6 +248,8 @@ class DesktopAccountsJvmTest {
         for (id in ids) {
             plain.forEach { keyValueStore("${it}_$id").putString("k", "v") }
             secure.forEach { secureKeyValueStore("${it}_$id").putString("k", "v") }
+            keyValueStore("friend_timetables").putString("list_$id", "[]")
+            keyValueStore("library_favorites").putString("seat_last_booked_$id", "east|south2|056")
             for (dir in listOf("agent_sessions_$id", "term_reports_$id")) File(dataRoot, dir).apply { mkdirs() }.resolve("a.json").writeText("{}")
             courses.insert(com.xjtu.toolbox.schedule.CustomCourse(
                 courseName = "组会", weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, termCode = "2026-2027-1", accountId = id,
@@ -259,9 +261,11 @@ class DesktopAccountsJvmTest {
         suspend fun left(id: String) = plain.filter { keyValueStore("${it}_$id").getString("k") != null } +
             secure.filter { secureKeyValueStore("${it}_$id").getString("k") != null } +
             listOf("agent_sessions_$id", "term_reports_$id").filter { File(dataRoot, it).exists() } +
+            listOfNotNull(keyValueStore("friend_timetables").getString("list_$id"), keyValueStore("library_favorites").getString("seat_last_booked_$id")) +
             courses.getAll(id).map { it.courseName }
         assertEquals(emptyList(), left("2210000001"))
-        assertEquals(plain.size + secure.size + 3, left("2210000002").size)
+        assertEquals(plain.size + secure.size + 5, left("2210000002").size)
+        com.xjtu.toolbox.account.AccountPreferences.clearSharedKeys("2210000002")
         plain.forEach { keyValueStore("${it}_2210000002").clear() }
     }
 

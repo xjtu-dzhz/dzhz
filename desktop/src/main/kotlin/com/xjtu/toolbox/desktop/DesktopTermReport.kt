@@ -220,6 +220,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     FillState.DONE -> "完成 ${step.note}"
                     FillState.SKIPPED -> "跳过 ${step.note}"
                     FillState.UNAVAILABLE -> "学校没有这块 ${step.note}"
+                    FillState.EMPTY -> "暂时没有 ${step.note}"
                     FillState.FAILED -> "失败 ${step.note}"
                 },
                 color = Color.White.copy(alpha = 0.85f),

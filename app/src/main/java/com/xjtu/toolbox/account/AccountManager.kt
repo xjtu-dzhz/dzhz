@@ -490,10 +490,18 @@ class AccountManager(
         }
         for (name in ACCOUNT_PREFS) {
             if (name != "library_log" && "prefs:$name" !in keep) {
-                val prefs = recordPreferences(app, name + suffix)
-                if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
-                else runCatching { prefs.edit().clear().commit() }
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都清
+                for (key in (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()) {
+                    val prefs = recordPreferences(app, key)
+                    if (name in RECORD_PREFS) check(prefs.edit().clear().commit()) { "清理账号记录失败" }
+                    else runCatching { prefs.edit().clear().commit() }
+                }
             }
+        }
+        // 共用存储里带这个账号后缀的键；加号失败回退（keep 非空）时原来就有数据，不动
+        if (keep.isEmpty()) {
+            val library = app.getSharedPreferences("library_favorites", Context.MODE_PRIVATE)
+            library.edit().apply { library.all.keys.filter { it.endsWith(suffix) }.forEach(::remove) }.commit()
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
@@ -585,7 +593,7 @@ class AccountManager(
 
         /** 按账号后缀存放的 store 名：各端共用的在 [AccountPreferences.names]，这里只补安卓自己的。各 Store 自己拼后缀，改名要同步。 */
         private val ACCOUNT_PREFS =
-            (AccountPreferences.names + listOf("library_seat_fact", "course_colors_seen") + RECORD_PREFS).distinct()
+            (AccountPreferences.names + listOf("library_seat_fact", "library_status", "course_colors_seen") + RECORD_PREFS).distinct()
     }
 }
 

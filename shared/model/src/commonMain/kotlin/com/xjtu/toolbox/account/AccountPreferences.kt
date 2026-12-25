@@ -41,6 +41,18 @@ object AccountPreferences {
         return current + (name + legacy)
     }
 
+    /**
+     * 几个账号共用一份、键名后缀是账号的存储里，删掉这个账号的键：
+     * 图书馆的上次座位、校区、楼层，好友课表。
+     */
+    fun clearSharedKeys(accountId: String) {
+        val suffix = AccountContext.suffixFor(accountId)
+        for (name in listOf("library_favorites", "friend_timetables")) {
+            val store = keyValueStore(name)
+            store.keys().filter { it.endsWith(suffix) }.forEach(store::remove)
+        }
+    }
+
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
         for (name in names) {
             if ("prefs:$name" in keep) continue

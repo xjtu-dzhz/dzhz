@@ -2,14 +2,13 @@
 <data-extraction-rules>
     <!-- 只列换机想带走的：外观、收藏、小游戏战绩、阅读器设置。写了 include 就只备份列出的这几个文件，
          数据库、files 目录和其余偏好（凭据、令牌、聊天记忆、校园卡、待办、收纳……）都不备份，新加的存储默认也不备份。
-         path 是精确文件名，不支持通配符。这里不要再写 exclude：没被 include 盖住的 exclude 会让打包时的 lint 报错。
+         path 是精确文件名，不支持通配符。图书馆的 library_favorites 里还有学号和常坐的座位，不列。这里不要再写 exclude：没被 include 盖住的 exclude 会让打包时的 lint 报错。
          两段内容要一致。 -->
     <cloud-backup>
         <include domain="sharedpref" path="app_settings.xml"/>
         <include domain="sharedpref" path="schedule_widget_prefs.xml"/>
         <include domain="sharedpref" path="haptics_prefs.xml"/>
         <include domain="sharedpref" path="pidai_appearance.xml"/>
-        <include domain="sharedpref" path="library_favorites.xml"/>
         <include domain="sharedpref" path="venue_favorites.xml"/>
         <include domain="sharedpref" path="official_service_favorites.xml"/>
         <include domain="sharedpref" path="games.xml"/>
@@ -20,7 +19,6 @@
         <include domain="sharedpref" path="schedule_widget_prefs.xml"/>
         <include domain="sharedpref" path="haptics_prefs.xml"/>
         <include domain="sharedpref" path="pidai_appearance.xml"/>
-        <include domain="sharedpref" path="library_favorites.xml"/>
         <include domain="sharedpref" path="venue_favorites.xml"/>
         <include domain="sharedpref" path="official_service_favorites.xml"/>
         <include domain="sharedpref" path="games.xml"/>
