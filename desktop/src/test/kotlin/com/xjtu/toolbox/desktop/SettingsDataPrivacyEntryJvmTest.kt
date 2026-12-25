@@ -2,6 +2,9 @@ package com.xjtu.toolbox.desktop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.semantics.SemanticsActions
@@ -98,6 +101,8 @@ class SettingsDataPrivacyEntryJvmTest {
 
     private fun runScene(
         frames: Int = 8,
+        width: Int = 520,
+        wide: Boolean = false,
         onFrame: ((Int, ImageComposeScene) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
@@ -105,10 +110,10 @@ class SettingsDataPrivacyEntryJvmTest {
             override val viewModelStore = ViewModelStore()
         }
         val scene = onEdt {
-            ImageComposeScene(width = 520, height = 900, density = Density(1f)) {
+            ImageComposeScene(width = width, height = 900, density = Density(1f)) {
                 CompositionLocalProvider(
                     LocalViewModelStoreOwner provides owner,
-                    LocalIsWideLayout provides false,
+                    LocalIsWideLayout provides wide,
                 ) {
                     XJTUToolBoxTheme(darkModeOverride = "light") { content() }
                 }
@@ -222,6 +227,34 @@ class SettingsDataPrivacyEntryJvmTest {
         assertNull(assertNotNull(defaultGuest).dataPrivacySection)
         assertSame(customSection, assertNotNull(guestWithSection).dataPrivacySection)
         assertNull(assertNotNull(demoFromGuest).dataPrivacySection)
+    }
+
+    @Test
+    fun `移除数据与隐私组后窄屏与宽屏均保持打开关于`() = withTempStore { store ->
+        listOf(false, true).forEach { wide ->
+            var showPrivacy by mutableStateOf(true)
+            var clicked = false
+            var keptAbout = false
+            runScene(
+                frames = 14,
+                width = if (wide) 900 else 520,
+                wide = wide,
+                onFrame = { frame, scene ->
+                    if (frame >= 2 && !clicked) clicked = click(scene, "关于")
+                    else if (frame == 7) showPrivacy = false
+                    else if (frame >= 11) keptAbout = hasText(scene, "版本号") && !hasText(scene, sentinel)
+                },
+            ) {
+                val section: (@Composable () -> Unit)? = if (showPrivacy) ({ Text(sentinel) }) else null
+                SettingsScreen(
+                    store = store,
+                    host = fakeHost(dataPrivacySection = section, developerPage = { _ -> }, developerOptionsEnabled = true),
+                    onBack = {},
+                )
+            }
+            assertTrue(clicked, "wide=$wide 未点到「关于」")
+            assertTrue(keptAbout, "wide=$wide 移除「数据与隐私」后应仍停留在「关于」")
+        }
     }
 }
 

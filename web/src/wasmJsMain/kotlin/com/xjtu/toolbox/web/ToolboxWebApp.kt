@@ -220,8 +220,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         guestRoute = if (guestRoute == AppRoute.Settings && guestSettingsFromAccounts) AppRoute.Accounts else null
     }
     val guestDataPrivacySection: (@Composable () -> Unit)? =
-        if (demo == null && !(backend == ApiMode.SERVE && !serveAuthorized)) {
-            { WebDataPrivacySection(archiveActions) }
+        if (backend != null && demo == null && !(backend == ApiMode.SERVE && !serveAuthorized)) {
+            { WebDataPrivacySection(archiveActions, allowCredentials = false) }
         } else null
     val guestSettings = rememberGuestSettingsHost(
         version = "Web 构建（wasm）",
