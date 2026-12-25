@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 实时乐跑：锁屏后 CPU 不睡，学校跑步页才能接着记轨迹 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 动态课程/日程通知、上课自动勿扰在开始、结束时切换；可选授权，未授权时使用非精确闹钟。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!--

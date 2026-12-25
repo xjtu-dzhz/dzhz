@@ -202,7 +202,9 @@ class AccountManager(
             return Result.failure(IllegalArgumentException("该账号已存在"))
         }
         return changeIdentity {
-            val result = withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            val result = AccountContext.verifying(username.trim()) {
+                withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            }
             // 原发起页已卸载，失败结果由宿主显示。
             result.exceptionOrNull()?.let {
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))

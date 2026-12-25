@@ -76,7 +76,7 @@ internal object NoticeWatchSync {
         NoticeWatchStore.setLastTitles(app, titles)
         NoticeWidgetUpdater.publish(
             app,
-            items.take(NoticeWidgetStore.MAX_ENTRIES).map { NoticeWidgetStore.Entry(formatTitle(it, multi), it.date.toEpochDays(), it.link.takeIf { l -> l.startsWith("http") }) },
+            items.take(NoticeWidgetStore.MAX_ENTRIES).map { NoticeWidgetStore.Entry(formatTitle(it, multi), it.date.toEpochDays().takeIf { _ -> it.dated }, it.link.takeIf { l -> l.startsWith("http") }) },
         )
 
         val newest = items.firstOrNull()?.title
