@@ -115,7 +115,12 @@ internal fun WebDavNotices(platformNotice: String?, persistCredentialsSupported:
 }
 
 @Composable
-internal fun WebDavStatusRow(busy: Boolean, busyLabel: String, status: BackupStatus?) {
+internal fun WebDavStatusRow(
+    busy: Boolean,
+    busyLabel: String,
+    status: BackupStatus?,
+    onCancel: (() -> Unit)? = null,
+) {
     if (busy) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -127,7 +132,15 @@ internal fun WebDavStatusRow(busy: Boolean, busyLabel: String, status: BackupSta
                 text = busyLabel.ifBlank { "正在处理…" },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.weight(1f),
             )
+            if (onCancel != null) {
+                TextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    colors = appTonalTextButtonColors(),
+                )
+            }
         }
         return
     }

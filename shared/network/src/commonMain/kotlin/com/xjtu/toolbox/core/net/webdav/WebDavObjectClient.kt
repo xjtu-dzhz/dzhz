@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.core.net.webdav
 
 import com.xjtu.toolbox.core.net.webdav.WebDavClientSupport.applyAuth
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
@@ -84,6 +85,7 @@ suspend fun WebDavClient.getObject(
         val url = buildWebDavObjectUrl(t, path)
         client.prepareRequest(url) {
             method = HttpMethod.Get
+            timeout { requestTimeoutMillis = TRANSFER_TIMEOUT_MS }
             applyAuth(t)
         }.execute { resp ->
             WebDavClientSupport.guardStatus(resp.status)
@@ -144,6 +146,7 @@ suspend fun WebDavClient.putObject(
         val url = buildWebDavObjectUrl(t, path)
         client.prepareRequest(url) {
             method = HttpMethod.Put
+            timeout { requestTimeoutMillis = TRANSFER_TIMEOUT_MS }
             applyAuth(t)
             if (cleanIfMatch != null) header(HttpHeaders.IfMatch, cleanIfMatch)
             if (cleanIfNoneMatch != null) header(HttpHeaders.IfNoneMatch, cleanIfNoneMatch)

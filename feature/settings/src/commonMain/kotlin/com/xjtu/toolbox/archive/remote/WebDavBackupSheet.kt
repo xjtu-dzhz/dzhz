@@ -29,7 +29,12 @@ fun WebDavBackupSheet(
     onArchiveDownloaded: suspend (ByteArray) -> String?,
     onDismiss: () -> Unit,
 ) {
-    BackHandler(enabled = show) { onDismiss() }
+    var activeJob by remember(host) { mutableStateOf<Job?>(null) }
+    val dismissSheet = {
+        activeJob?.cancel()
+        onDismiss()
+    }
+    BackHandler(enabled = show) { dismissSheet() }
 
     val proxy = host.proxySyncActions
     val proxyRevision = proxy?.configRevision ?: 0
@@ -41,16 +46,22 @@ fun WebDavBackupSheet(
     var password by remember(host) { mutableStateOf("") }
     var formDirty by remember(host) { mutableStateOf(false) }
     var loadedProxyRevision by remember(host) { mutableIntStateOf(-1) }
-    var activeJob by remember(host) { mutableStateOf<Job?>(null) }
     var busy by remember(host) { mutableStateOf(false) }
     var busyLabel by remember(host) { mutableStateOf("") }
     var status by remember(host) { mutableStateOf<BackupStatus?>(null) }
     var autoSyncTick by remember(host) { mutableIntStateOf(0) }
     var remoteProfiles by remember(host) { mutableStateOf<Map<String, SyncProfileRef>>(emptyMap()) }
 
+    DisposableEffect(host) {
+        onDispose { activeJob?.cancel() }
+    }
+    LaunchedEffect(show) {
+        if (!show) activeJob?.cancel()
+    }
+
     LaunchedEffect(show, host) {
         if (!show) return@LaunchedEffect
-        // 抽屉关闭不会取消进行中的请求，重开时保留运行态与表单快照避免并发操作。
+        // 取消是协作式的，关闭后立刻重开时旧任务可能尚未收尾，先保留运行态避免并发操作。
         if (activeJob?.isActive == true) {
             busy = true
             return@LaunchedEffect
@@ -197,7 +208,7 @@ fun WebDavBackupSheet(
         title = "WebDAV 云端备份",
         insideMargin = DpSize(0.dp, 0.dp),
         backgroundColor = MiuixTheme.colorScheme.surface,
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissSheet,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
@@ -286,7 +297,15 @@ fun WebDavBackupSheet(
                     },
                 )
             }
-            WebDavStatusRow(isBusy, busyLabel, status)
+            WebDavStatusRow(
+                busy = isBusy,
+                busyLabel = busyLabel,
+                status = status,
+                onCancel = {
+                    activeJob?.cancel()
+                    status = BackupStatus("已取消当前操作", BackupStatusTone.INFO)
+                },
+            )
             WebDavActions(
                 canOperate = canOperate,
                 canClear = canClear,

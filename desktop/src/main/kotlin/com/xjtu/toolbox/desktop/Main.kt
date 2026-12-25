@@ -39,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.net.URI
 import java.util.concurrent.Executors
@@ -92,7 +93,7 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
             onOpen = { pendingRoute = it },
         )
         DesktopReminderService(auth, appScope).start()
-        DesktopAutoSyncService(appScope).also { it.start() }
+        DesktopAutoSyncService(appScope)
     } else {
         null
     }
@@ -115,20 +116,17 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
     // 只读实例不导入：键值写入会被写闸静默丢掉，导入标记却照样记下，之后这份存档就再也不导了（#1014）
-    // 档案里下载记录、教材书架按当前账号落盘：导入期间先认上账号，不然会写进「没有账号」的那一份，登录后看不到。
+    // 档案里下载记录、教材书架按当前账号落盘：无已保存账号时延后到登录后再导，避免写进 <store>default。
     // 只认账号、不登录：登录留给界面，那时用的是导入后的网络设置；上次停在演示账号的也不会被登录成真账号
-    val archiveError = if (lock.isOwner) {
+    val initialArchiveImport = if (lock.isOwner) {
         val account = runCatching { auth.savedAccountId() }
             .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }.getOrNull()
-        com.xjtu.toolbox.account.AccountContext.activeAccountId = account
-        try {
-            runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
-        } finally {
-            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
-        }
+        runPendingArchiveImportForAccount(account)
     } else {
-        null
+        ArchiveImportAttempt(attempted = true)
     }
+    // 启动导入完成后再开启自动同步，避免竞态访问存储或 AccountContext.activeAccountId
+    autoSync?.start()
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
@@ -138,6 +136,28 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
 
     application {
         val coroutineScope = rememberCoroutineScope()
+        var archiveImportDone by remember { mutableStateOf(!lock.isOwner || initialArchiveImport.attempted) }
+        var archiveError by remember { mutableStateOf(initialArchiveImport.error) }
+        LaunchedEffect(auth.loggedIn) {
+            if (lock.isOwner && !archiveImportDone && auth.loggedIn) {
+                val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                    ?: runCatching { auth.savedAccountId() }
+                        .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }
+                        .getOrNull()
+                if (!account.isNullOrBlank()) {
+                    archiveImportDone = true
+                    val attempt = withContext(Dispatchers.IO) {
+                        runPendingArchiveImportForAccount(account)
+                    }
+                    if (attempt.attempted) {
+                        archiveError = attempt.error
+                        if (attempt.imported) {
+                            autoSync?.refresh(runStartupPull = false)
+                        }
+                    }
+                }
+            }
+        }
         val shuttingDown = remember { mutableStateOf(false) }
         val shutdownAndExit: () -> Unit = {
             if (!shuttingDown.value) {
@@ -239,5 +259,41 @@ internal fun openInBrowser(url: String) {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
         }
         showBriefMessage("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
+    }
+}
+
+internal data class ArchiveImportAttempt(
+    val attempted: Boolean,
+    val imported: Boolean = false,
+    val error: Throwable? = null,
+)
+
+/**
+ * 仅在已知账号非空时执行待导入存档合并；若进入时 `activeAccountId` 为 `null` 则临时绑定并在结束后还原，
+ * 若已处于登录态则绝不在 `finally` 中清成 `null`。
+ */
+internal fun runPendingArchiveImportForAccount(
+    accountId: String?,
+    importBlock: () -> com.xjtu.toolbox.desktop.archive.PendingArchive? = {
+        DesktopArchiveHost.maybeImportPendingArchive()
+    },
+): ArchiveImportAttempt {
+    if (accountId.isNullOrBlank()) return ArchiveImportAttempt(attempted = false)
+    val previous = com.xjtu.toolbox.account.AccountContext.activeAccountId
+    val temporarilyBound = previous == null
+    if (temporarilyBound) {
+        com.xjtu.toolbox.account.AccountContext.activeAccountId = accountId
+    }
+    return try {
+        val result = runCatching(importBlock)
+        ArchiveImportAttempt(
+            attempted = true,
+            imported = result.getOrNull()?.outcome is com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported,
+            error = result.exceptionOrNull(),
+        )
+    } finally {
+        if (temporarilyBound) {
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
+        }
     }
 }

@@ -425,6 +425,76 @@ class DesktopWebDavAutoSyncJvmTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `runPendingArchiveImportForAccount 在无账号时跳过，启动时临时绑定，已登录时不清空`() {
+        val prevAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
+        try {
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = null
+
+            var invoked = 0
+            val deferred = runPendingArchiveImportForAccount(null) {
+                invoked++
+                null
+            }
+            assertFalse(deferred.attempted)
+            assertFalse(deferred.imported)
+            assertNull(deferred.error)
+            assertEquals(0, invoked)
+            assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
+
+            val blank = runPendingArchiveImportForAccount("  ") {
+                invoked++
+                null
+            }
+            assertFalse(blank.attempted)
+            assertEquals(0, invoked)
+
+            var seenAtStartup: String? = null
+            val startup = runPendingArchiveImportForAccount("2220001234") {
+                seenAtStartup = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                com.xjtu.toolbox.desktop.archive.PendingArchive(
+                    path = java.io.File("archive.zip"),
+                    check = com.xjtu.toolbox.desktop.archive.ArchiveCheck.Failed("skip"),
+                    outcome = com.xjtu.toolbox.desktop.archive.DesktopImportOutcome.Imported(
+                        archive = java.io.File("archive.zip"),
+                        identity = "id-1",
+                        result = com.xjtu.toolbox.archive.ImportResult.Ok(
+                            keysWritten = 1,
+                            keysKept = 0,
+                            filesWritten = 0,
+                        ),
+                    ),
+                )
+            }
+            assertTrue(startup.attempted)
+            assertTrue(startup.imported)
+            assertNull(startup.error)
+            assertEquals("2220001234", seenAtStartup)
+            assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
+
+            val boom = IllegalStateException("import boom")
+            val startupErr = runPendingArchiveImportForAccount("2220001234") { throw boom }
+            assertTrue(startupErr.attempted)
+            assertFalse(startupErr.imported)
+            assertEquals(boom, startupErr.error)
+            assertNull(com.xjtu.toolbox.account.AccountContext.activeAccountId)
+
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = "logged-in-user"
+            var seenLoggedIn: String? = null
+            val afterLogin = runPendingArchiveImportForAccount("logged-in-user") {
+                seenLoggedIn = com.xjtu.toolbox.account.AccountContext.activeAccountId
+                null
+            }
+            assertTrue(afterLogin.attempted)
+            assertFalse(afterLogin.imported)
+            assertNull(afterLogin.error)
+            assertEquals("logged-in-user", seenLoggedIn)
+            assertEquals("logged-in-user", com.xjtu.toolbox.account.AccountContext.activeAccountId)
+        } finally {
+            com.xjtu.toolbox.account.AccountContext.activeAccountId = prevAccount
+        }
+    }
 }
 
 private class CountingSyncTransport(

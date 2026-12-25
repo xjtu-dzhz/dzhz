@@ -4,6 +4,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondRedirect
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -33,10 +34,12 @@ class WebDavObjectClientTest {
 
     @Test
     fun getObjectReturnsPayloadOrNotFoundOrRejectsOversize() = runTest {
+        assertEquals(15 * 60_000L, TRANSFER_TIMEOUT_MS)
         val body = "hello-sync".encodeToByteArray()
         val okClient = clientOf(MockEngine { request ->
             assertEquals(HttpMethod.Get, request.method)
             assertEquals("/dav/dzhz-backup/sync/state.json", request.url.encodedPath)
+            assertEquals(TRANSFER_TIMEOUT_MS, request.getCapabilityOrNull(HttpTimeoutCapability)?.requestTimeoutMillis)
             respond(
                 content = ByteReadChannel(body),
                 status = HttpStatusCode.OK,
@@ -113,6 +116,10 @@ class WebDavObjectClientTest {
                 "PROPFIND" -> respond("", HttpStatusCode.NotFound)
                 "MKCOL" -> respond("", HttpStatusCode.Created)
                 "PUT" -> {
+                    assertEquals(
+                        TRANSFER_TIMEOUT_MS,
+                        request.getCapabilityOrNull(HttpTimeoutCapability)?.requestTimeoutMillis,
+                    )
                     seenIfMatch = request.headers[HttpHeaders.IfMatch]
                     seenIfNoneMatch = request.headers[HttpHeaders.IfNoneMatch]
                     seenType = request.body.contentType?.toString()

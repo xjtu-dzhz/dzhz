@@ -55,7 +55,7 @@ fun createWebDavHttpClient(engine: HttpClientEngine = toolboxEngine()): HttpClie
     }
 
 /** 传整份备份允许的总时长：几十 MB 走校园网上行，一分钟传不完。断流另有 30 秒的收发超时管。 */
-private const val TRANSFER_TIMEOUT_MS = 15 * 60_000L
+internal const val TRANSFER_TIMEOUT_MS = 15 * 60_000L
 
 /** 极简 KMP WebDAV 客户端：探测、元数据、逐级建目录上传与流式有界下载。 */
 class WebDavClient internal constructor(
