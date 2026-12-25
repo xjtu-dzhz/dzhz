@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.restoreIfNeeded
+import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
@@ -29,15 +32,36 @@ import top.yukonga.miuix.kmp.basic.TextButton
  */
 class SeatCancelActivity : AppWindowActivity() {
 
+    /** 框里写的那个座位：最近一次查到的预约。确认时一起交给后台，现查到的不是它就不取消。 */
+    private var seat by mutableStateOf<LibrarySeatFact?>(null)
+
+    private fun readSeat() {
+        // 从桌面冷启动时账号还没恢复，不先恢复会读到「没有账号」的那一份
+        if (!DemoOptions.isActive()) AccountContext.restoreIfNeeded()
+        seat = LibrarySeatStore.load(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readSeat()
+    }
+
+    /** 离开就关：留在后台的话，下次点卡片弹出来的是写着旧座位的旧框。 */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) finish()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val summary = seatCancelSummary(LibrarySeatStore.load(this))
+        readSeat()
         setWindowContent {
             var show by remember { mutableStateOf(true) }
             MorphDialog(
                 show = show,
                 title = "确认取消预约",
-                summary = summary,
+                summary = seatCancelSummary(seat),
                 onDismissRequest = { show = false },
                 onDismissFinished = { finish() },
             ) {
@@ -51,7 +75,8 @@ class SeatCancelActivity : AppWindowActivity() {
                             if (show) {
                                 show = false
                                 sendBroadcast(
-                                    Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0),
+                                    Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0)
+                                        .putExtra(LibraryActionReceiver.KEY_SEAT, seat?.takeIf { it.active }?.seat),
                                 )
                             }
                         },

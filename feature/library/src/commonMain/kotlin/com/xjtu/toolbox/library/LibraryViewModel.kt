@@ -480,6 +480,8 @@ internal class LibraryViewModel(
     /** 返回这次加载的协程（不用加载时为 null），约前核对要等它落地。 */
     private fun loadSeatsFor(areaCode: String, force: Boolean = false, quiet: Boolean = false): Job? {
         if (!force && lastLoadedAreaCode == areaCode) return null
+        // 换了区域：上一区的座位先收起来，不然加载期间长按收藏会记到新区域名下
+        if (lastLoadedAreaCode != areaCode) seats = emptyList()
         lastLoadedAreaCode = areaCode
         val generation = ++seatGeneration
         if (!quiet) {
