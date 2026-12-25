@@ -77,6 +77,32 @@ class DiscussionDetailViewModelTest {
         }
     }
 
+    /** 删掉一条楼中楼再刷新：服务端的条数已经少了一条，不能再减一次，不然「展开」就没了。 */
+    @Test
+    fun deletedReplyIsNotCountedAgainAfterRefresh() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        fun comment(id: String) = GithubDiscussionComment(id = id, body = "内容（假）", author = "fixture", isAnswer = false)
+        val floor = comment("F").copy(replyCount = 4, previewReplies = listOf(comment("R1"), comment("R2")))
+        val repo = FakeRepo(post).apply { floors = listOf(floor) }
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            vm.replies(floor)
+            vm.deleteComment(comment("R1"))
+            runCurrent()
+            assertEquals(3, vm.loader.state.value.items.single().replyCount)
+            assertEquals(listOf("R2"), vm.replies(floor).preview.map { it.id })
+
+            repo.floors = listOf(floor.copy(replyCount = 3))
+            vm.reloadAll()
+            runCurrent()
+            assertEquals(3, vm.loader.state.value.items.single().replyCount)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private class FakeRepo(var detail: GithubDiscussion) : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
@@ -84,9 +110,11 @@ class DiscussionDetailViewModelTest {
         var reactResult = CompletableDeferred(Result.success(Unit))
         var replyResult = CompletableDeferred(Result.success("C"))
         var replies = 0
+        var floors = emptyList<GithubDiscussionComment>()
 
         override suspend fun detail(owner: String, name: String, number: Int) = Result.success(detail)
-        override suspend fun comments(id: String, cursor: String?) = Result.success(GithubDiscussionComments(emptyList(), null))
+        override suspend fun comments(id: String, cursor: String?) = Result.success(GithubDiscussionComments(floors, null))
+        override suspend fun deleteComment(id: String) = Result.success(Unit)
         override suspend fun react(subjectId: String, content: String, add: Boolean) = reactResult.await()
         override suspend fun reply(discussionId: String, body: String): Result<String> {
             replies++
