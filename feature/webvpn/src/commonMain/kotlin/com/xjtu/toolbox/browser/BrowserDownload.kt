@@ -45,7 +45,7 @@ fun isBrowserOneShotDownload(url: String): Boolean {
         val value = field.substringAfter('=', "")
         when (field.substringBefore('=').lowercase()) {
             "codevalue" -> if (value.isNotBlank()) hasCode = true
-            "urltype" -> if (value.equals("news.DownloadAttachUrl", ignoreCase = true)) attachment = true
+            "urltype" -> if (value.endsWith("DownloadAttachUrl", ignoreCase = true)) attachment = true
         }
     }
     return attachment && hasCode
