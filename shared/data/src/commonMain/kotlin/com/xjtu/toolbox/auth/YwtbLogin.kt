@@ -3,9 +3,6 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
-import io.ktor.http.URLProtocol
-import io.ktor.http.Url
-import io.ktor.http.encodedPath
 import kotlin.io.encoding.Base64
 
 private const val TAG = "YwtbLogin"
@@ -26,7 +23,7 @@ class YwtbLogin(
         private set
 
     override fun postLogin(response: CasResponse) {
-        val ticketJwt = landingTicket(response.casUrl)
+        val ticketJwt = response.casLandingUrls().firstNotNullOfOrNull(::landingTicket)
             ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
 
         val parts = ticketJwt.split(".")
@@ -50,16 +47,10 @@ class YwtbLogin(
     }
 
     companion object {
-        /** 仅允许登录请求中指定的服务地址返回门户 ticket。 */
-        internal fun landingTicket(url: CasUrl): String? {
-            val target = Url(casPlainUrl(url).toString())
-            if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
-                target.user != null || target.password != null || target.fragment.isNotEmpty() ||
-                target.host != service.host || target.encodedPath != service.encodedPath ||
-                target.parameters.names().any { it != "ticket" && it !in service.parameters.names() }
-            ) return null
-            return target.parameters.getAll("ticket")?.singleOrNull()?.takeIf { it.isNotBlank() }
-        }
+        /** 门户首页带回来的 ticket；首页自己会再跳到 `main.html`，两处都认。 */
+        internal fun landingTicket(url: CasUrl): String? =
+            landingCredential(url, host = "ywtb.xjtu.edu.cn", paths = setOf("/", "/index.html", "/main.html"), name = "ticket", secure = true)
+                ?.decodedCredential()
 
         internal fun webSsoFresh(at: Long, now: Long): Boolean = now - at in 0 until WEB_SSO_TTL_MS
         internal fun webSsoAlive(url: CasUrl): Boolean = XJTULogin.casPath(url) == null
@@ -67,6 +58,5 @@ class YwtbLogin(
 
         const val YWTB_LOGIN_URL =
             "${XJTULogin.LOGIN_URL}?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
-        private val service = Url(requireNotNull(Url(YWTB_LOGIN_URL).parameters["service"]))
     }
 }

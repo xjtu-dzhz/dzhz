@@ -418,6 +418,8 @@ open class XJTULogin(
             } catch (e: Exception) {
                 hasLogin = false
                 ssoFailure = e
+                // 停在哪一页要记下来：多半是学校换了跳转的写法，只看报错猜不出来
+                Log.w(TAG, "免密走完了但没拿到凭证，停在 ${landingTrail(response)}")
                 Log.e(TAG, "init: SSO postLogin failed", e)
             }
         } else if (executionInput.isEmpty() && existingClient != null && response.code >= 400) {
