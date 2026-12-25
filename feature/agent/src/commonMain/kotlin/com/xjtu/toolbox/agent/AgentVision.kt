@@ -39,6 +39,8 @@ object AgentVision {
 
     /** 单条消息最多带几张。多了既费 token 也让模型抓不住重点。 */
     const val MAX_IMAGES_PER_MESSAGE = 4
+    const val MAX_IMAGE_EDGE = 1300
+    const val IMAGE_JPEG_QUALITY = 88
 
     /**
      * 带图轮数超过 `PRUNE_AT` 才裁到最近 `KEEP_IMAGE_TURNS` 轮：不裁每轮都重传全部图片，

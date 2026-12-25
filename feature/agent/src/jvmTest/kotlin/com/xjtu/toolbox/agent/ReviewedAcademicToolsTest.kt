@@ -515,6 +515,25 @@ class ReviewedAcademicToolsTest {
         Unit
     }
 
+    @Test fun optInReadZyxfFileAndSwitchLibraryCampusExposeExpectedDefinitions() = runBlocking {
+        val enabled = AcademicQueries(
+            queries.schedule,
+            queries.grades,
+            materials = { ScheduleAgentResult("materials") },
+            library = { ScheduleAgentResult("library") },
+            switchLibraryCampus = true,
+            readZyxfFile = { args -> ScheduleAgentResult("file:${args.argInt("file_id")}") },
+        )
+        val tools = ReviewedAcademicTools(enabled, { true }) { true }
+        val defs = Json.parseToJsonElement(tools.toolDefinitions).jsonArray
+        fun definition(name: String) = defs.single { AgentToolDeck.nameOf(it.jsonObject) == name }.toString()
+
+        assertTrue("read_zyxf_file" in tools.toolDefinitions)
+        assertFalse("不切换校区" in definition("get_library"))
+        val res = tools.execute("read_zyxf_file", """{"file_id":42}""")
+        assertEquals("file:42", res)
+    }
+
     @Test fun onlyOmittedTermDefaultsToAllGrades() = runBlocking {
         val grades = listOf(
             com.xjtu.toolbox.score.ReportedGrade("first-course", 2.0, "80", term = "2025-2026-1"),

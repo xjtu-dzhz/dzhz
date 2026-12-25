@@ -56,6 +56,9 @@ class AcademicQueries(
     internal val liveRoomStatus: Boolean = false,
     internal val calendarSharing: Boolean = false,
     cachedStudentInfo: (() -> com.xjtu.toolbox.profile.StudentInfoDoc?)? = null,
+    internal val switchLibraryCampus: Boolean = false,
+    readZyxfFile: (suspend (JsonObject) -> ScheduleAgentResult)? = null,
+    internal val canReadFiles: Boolean = readZyxfFile != null,
 ) {
     internal class Query(val title: String, val run: suspend (JsonObject) -> ScheduleAgentResult)
     internal val available = buildMap<String, Query> {
@@ -78,6 +81,7 @@ class AcademicQueries(
         if (library != null) put("get_library", Query("图书馆", library))
         if (card != null) put("get_card_info", Query("校园卡") { card(it.argInt("days"), it.argBool("detail") == true) })
         if (materials != null) put("list_zyxf", Query("学辅目录", materials))
+        if (readZyxfFile != null) put("read_zyxf_file", Query("读取学辅文件", readZyxfFile))
         if (faculty != null) put("find_faculty", Query("教师主页") { ScheduleAgentResult(faculty(it)) })
         if (advisor != null) put("advisor_contact", Query("辅导员和班主任") { ScheduleAgentResult(advisor()) })
         if (publicProfile != null) put(PublicStudentInfoQuery.NAME, Query("公开学籍信息") {
@@ -189,8 +193,8 @@ private class AcademicToolSet(
                 if (navigate != null) add(AgentCapability.OPEN_PAGE)
                 if ("app_setting" in queries.available) add(AgentCapability.APP_SETTINGS)
             },
-            settingKeys = AgentAppSettings.keys, readFiles = false, systemCalendar = queries.calendarSharing, roomLocation = false,
-            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = false, readOnlyActivities = "activity" in queries.available,
+            settingKeys = AgentAppSettings.keys, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = false,
+            liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = queries.switchLibraryCampus, readOnlyActivities = "activity" in queries.available,
         )).jsonArray
         val definitions = all.filter {
             val name = AgentToolDeck.nameOf(it.jsonObject)

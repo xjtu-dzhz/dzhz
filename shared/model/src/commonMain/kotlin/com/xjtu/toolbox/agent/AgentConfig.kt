@@ -50,6 +50,8 @@ data class AgentConfig(
     val voiceInputEnabled: Boolean = true,
     /** 是否优先使用离线语音识别。 */
     val offlineVoice: Boolean = false,
+    /** 是否优先使用本机离线扫描件 OCR。 */
+    val offlineOcr: Boolean = false,
 ) {
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 
