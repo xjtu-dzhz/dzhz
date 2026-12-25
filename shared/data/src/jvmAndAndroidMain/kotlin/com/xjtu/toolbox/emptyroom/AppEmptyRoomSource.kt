@@ -66,7 +66,7 @@ class AppEmptyRoomSource(
                 }
                 merged.sortedBy { it.name }
             } else {
-                if (force) api.refreshDay(date)
+                if (force) api.refreshDay(date, campus)
                 api.getEmptyRoomsMulti(campus, buildings, date)
             }
         }

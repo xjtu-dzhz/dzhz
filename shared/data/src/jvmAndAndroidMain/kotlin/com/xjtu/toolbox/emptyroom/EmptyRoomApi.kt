@@ -75,8 +75,8 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
         return refreshDay(date)
     }
 
-    /** 不看缓存重新下载这一天的表，成功后内存和磁盘都换成新的；失败时原来的不动。 */
-    internal fun refreshDay(date: String): JsonObject {
+    /** 不看缓存重新下载这一天的表，成功后内存和磁盘都换成新的；失败、或新表里没有 [requiredCampus] 时原来的不动。 */
+    internal fun refreshDay(date: String, requiredCampus: String? = null): JsonObject {
         val today = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
         val request = Request.Builder()
             .url("${cdnBaseUrl}?file=static/empty_room/${date}.json")
@@ -98,6 +98,7 @@ class EmptyRoomApi(store: EmptyRoomStore? = null) {
         }
 
         val json = body.safeParseJsonObject()
+        if (requiredCampus != null && json.obj(requiredCampus) == null) throw NoDataException("暂无 $requiredCampus 的数据")
         cache?.writeJson("cdn_day_$date", body)
         cachedDate = date
         cachedFetchedDay = today

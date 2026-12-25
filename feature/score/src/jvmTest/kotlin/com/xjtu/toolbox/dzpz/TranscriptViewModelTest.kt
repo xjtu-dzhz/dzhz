@@ -85,6 +85,23 @@ class TranscriptViewModelTest {
         assertTrue(source.calls.single().startsWith("downloadPdf"))
     }
 
+    /** 网页端认不出断网，下载失败都是普通异常：先拿同一个地址再下一次，还不行才重新申请。 */
+    @Test
+    fun `下载失败认不出原因：先重下一次，又失败才重新申请`() {
+        val source = FakeTranscriptSource().apply { failDownloadWith = IllegalStateException("HTTP 502") }
+        val vm = TranscriptViewModel(source, DzpzDocuments.TRANSCRIPT)
+        vm.start()
+        source.calls.clear()
+        vm.start()
+        assertEquals(1, source.calls.size, source.calls.toString())
+
+        source.failDownloadWith = null
+        source.calls.clear()
+        vm.start()
+        assertEquals(WorkflowState.SUCCESS, vm.workflowState)
+        assertTrue("submitCreate(0)" in source.calls)
+    }
+
     @Test
     fun `一键申请：七步按序走完，成功态拿到下载信息与字节`() {
         val source = FakeTranscriptSource()

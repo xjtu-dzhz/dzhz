@@ -231,14 +231,17 @@ class AppDegreeSourceCore internal constructor(
         enterApp(site, JwxtEndpoint.CATALOG_INDEX)
         val byPlan = mapOf("PYFADM" to plan.code)
         val detail = optional("方案说明") { rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_DETAIL, byPlan), "qxpyfacx").firstOrNull() }
+        // 课组和课程先查完再取成绩：取成绩要登移动教务，可能把教务那边的身份换掉
+        val groups = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_GROUPS, byPlan), "kzcx")
+        val courses = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_COURSES, byPlan), "kzkccx")
         val grades = optional("成绩") { grades() }
         return DegreeRaw(
             planCode = plan.code,
             planName = plan.name,
             required = detail?.get("ZSYQXF").safeDoubleOrNull(),
             notes = listOf("KZZD1", "KZZD2", "FATS", "XDYQ").mapNotNull { detail?.get(it).safeStringOrNull()?.takeIf { s -> s.isNotBlank() } }.joinToString("\n"),
-            groups = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_GROUPS, byPlan), "kzcx"),
-            courses = rows(post(site, JwxtEndpoint.CATALOG_INDEX, JwxtEndpoint.PLAN_COURSES, byPlan), "kzkccx"),
+            groups = groups,
+            courses = courses,
             report = null,
             grades = grades.orEmpty(),
             grade = plan.grade,

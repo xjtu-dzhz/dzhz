@@ -30,6 +30,12 @@ class SmartArbiterAgendaTest {
     }
 
     @Test
+    fun `自建日程和真课重叠时，真课的考勤照样查`() {
+        val course = WidgetCourse("高等数学", "主楼A-202", startMinute = 610, endMinute = 720, color = 0, startSection = 3, endSection = 4)
+        assertEquals(SmartArbiter.CheckKind.DUE, SmartArbiter.checkNeeded(facts(courses = listOf(meeting, course))))
+    }
+
+    @Test
     fun `上课照旧报迟到`() {
         val course = meeting.copy(name = "高等数学", startSection = 3, endSection = 4)
         val block = SmartArbiter.candidates(facts(courses = listOf(course)).copy(nowMinute = 640)).first()

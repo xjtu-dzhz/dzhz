@@ -307,6 +307,13 @@ class EmptyRoomApiJvmTest {
             runBlocking { source.rooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = false, force = true) { _, _ -> } }
             assertEquals(calls + 1, fake.emptyRoom.cdnCalls.get())
             assertTrue(store.json.values.any { ROOM_A101 in it })
+
+            // 刷新拿到的表里没有这个校区：报错，存着的那份不被盖掉
+            store.json.keys.toList().forEach { store.json[it] = "旧表" }
+            assertFailsWith<NoDataException> {
+                runBlocking { source.rooms("没有的校区", setOf(BUILDING_A), DATE, direct = false, force = true) { _, _ -> } }
+            }
+            assertTrue(store.json.values.all { it == "旧表" })
         }
         store.rooms["direct_day_${LIVE_CAMPUS}_${BUILDING_A}_$DATE"] = listOf(RoomInfo("主楼A-101", 90, List(11) { 0 }))
         assertEquals(listOf("主楼A-101"), source.readStaleRooms(LIVE_CAMPUS, setOf(BUILDING_A), DATE, direct = true)?.first?.map { it.name })

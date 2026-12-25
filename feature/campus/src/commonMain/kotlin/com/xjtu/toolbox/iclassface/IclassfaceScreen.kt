@@ -172,13 +172,6 @@ fun IclassfaceScreen(
         }
         when {
             loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
-            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
-                ErrorState(
-                    message = error!!,
-                    onRetry = { load(selectedDate) },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             else -> LazyColumn(
                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
                 modifier = Modifier
@@ -193,6 +186,14 @@ fun IclassfaceScreen(
                         onDateChange = ::changeDate,
                         onPickDate = { showDatePicker = true }
                     )
+                }
+                // 这一天没查到：日期还能换
+                val failure = error
+                if (failure != null && shownRecords.isEmpty()) {
+                    item(key = "checkin_error") {
+                        ErrorState(message = failure, onRetry = { load(selectedDate) }, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
+                    }
+                    return@LazyColumn
                 }
                 item(key = "checkin_status") {
                     StatusHero(

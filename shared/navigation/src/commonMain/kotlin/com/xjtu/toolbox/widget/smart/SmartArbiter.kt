@@ -607,9 +607,9 @@ object SmartArbiter {
      */
     fun checkNeeded(facts: SmartFacts): CheckKind {
         val now = facts.nowMinute
-        val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
+        // 自建日程（没有节次）不用考勤；和它重叠的真课照样要查
+        val current = facts.courses.firstOrNull { it.startSection > 0 && now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
             ?: return CheckKind.NONE
-        if (current.startSection <= 0) return CheckKind.NONE
         val dueMinutes = listOf(current.startMinute, attendanceEndMinute(current)).filter { now >= it }
         val latestDue = dueMinutes.maxOrNull()
         if (latestDue != null) {

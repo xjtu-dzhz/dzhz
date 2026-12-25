@@ -73,6 +73,7 @@ internal class TranscriptViewModel(
         val type = selectedType?.takeIf { value -> ctx.typeOptions.any { it.value == value && !it.cancelled } } ?: return
         if (workflowState == WorkflowState.RUNNING) return
         workflowState = WorkflowState.RUNNING
+        val resuming = downloadInfo?.takeIf { pdfBytes == null && requestedType == type }
         viewModelScope.launch {
             try {
                 suspend fun <T> step(label: String, block: suspend () -> T): T {
@@ -80,7 +81,7 @@ internal class TranscriptViewModel(
                     return block()
                 }
                 // 申请和签章都办完了，只差下载：接着下，不再提交一张新申请
-                downloadInfo?.takeIf { pdfBytes == null && requestedType == type }?.let { info ->
+                resuming?.let { info ->
                     pdfBytes = step("正在下载成绩单…") { source.downloadPdf(info.downloadUrl) }
                     workflowState = WorkflowState.SUCCESS
                     workflowProgress = "成绩单已生成"
@@ -105,8 +106,8 @@ internal class TranscriptViewModel(
                     workflowState = WorkflowState.IDLE
                     authExpiredChannel.send(Unit)
                 } else {
-                    // 断网可以拿着同一个地址再下；地址本身不认了就得重新申请
-                    if (com.xjtu.toolbox.platform.classifyNetworkFailure(e) == null) downloadInfo = null
+                    // 地址先留着再下一次；拿着同一个地址又没下成、也不是断网，才当它失效，重新申请
+                    if (resuming != null && com.xjtu.toolbox.platform.classifyNetworkFailure(e) == null) downloadInfo = null
                     workflowState = WorkflowState.ERROR
                     workflowProgress = FriendlyError.of(e, "提交申请")
                 }
