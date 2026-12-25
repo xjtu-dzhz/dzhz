@@ -64,6 +64,9 @@ class MainActivity : AppWindowActivity() {
                 intent.component?.className == INTERNAL_LAUNCH_ALIAS &&
                 (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
 
+        /** 首屏忙完大约要这么久。 */
+        private const val WEBVIEW_WARM_UP_DELAY_MS = 5_000L
+
         /** 仅 debug 包：命令行指定要装的插件包路径，直接走 inspect + commit，跳过设置页。 */
         const val EXTRA_PLUGIN_INSTALL = "extra_plugin_install"
 
@@ -108,6 +111,13 @@ class MainActivity : AppWindowActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { com.xjtu.toolbox.home.HomeStats.preloadSnapshot(applicationContext) }
             runCatching { com.xjtu.toolbox.hello.HelloProfileStore.preload(applicationContext) }
+        }
+        // 网页内核的后台准备提前做，第一次打开内置浏览器少等一会儿；等首屏忙完再开始，内存小的手机不做
+        if (getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice != true) {
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(WEBVIEW_WARM_UP_DELAY_MS)
+                com.xjtu.toolbox.util.warmUpWebViewEngine(applicationContext)
+            }
         }
         // 系统启动屏挡到首帧就绪：之前的帧不画，启动屏就一直留着
         val content = findViewById<android.view.View>(android.R.id.content)

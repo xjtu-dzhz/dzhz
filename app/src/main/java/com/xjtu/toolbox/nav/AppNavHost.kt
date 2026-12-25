@@ -899,7 +899,7 @@ private class PageEnv(
             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
             // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
-            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）首载前才补新并等待；
+            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）撞上登录页时才补新（#1283）；
             // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
             // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
             val schoolEntry = browser.external && campusBrowser && !venueFlow
@@ -937,7 +937,7 @@ private class PageEnv(
                     emptyList()
                 },
                 prepareWebSso = prepareWebSso,
-                awaitWebSsoBeforeLoad = deferred,
+                webSsoOnDemand = deferred,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )

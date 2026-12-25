@@ -1,13 +1,19 @@
 package com.xjtu.toolbox.browser
 
+import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.view.ContextThemeWrapper
 import android.webkit.WebView
 
 /**
- * 内置 WebView 的夜间模式：注入本地 Dark Reader（4.9.128），跟随 App 主题热切换。
+ * 内置 WebView 的夜间模式，跟随 App 主题热切换。
  *
- * 不用运行时拉 jsDelivr：校园网 / WebVPN / 无网都不可靠，也多一次外联。
+ * 优先用 WebView 自带的网页变暗（algorithmic darkening）：内核画页面时直接换色，几乎不花时间。
+ * 它看的是**创建时**那个 Context 的主题深浅，所以 WebView 要用 [themed] 包过的 Context 建。
+ * 系统 WebView 太旧、或页面打开后才把 App 切成深色时，退回注入本地 Dark Reader（4.9.128）。
+ *
+ * Dark Reader 不用运行时拉 jsDelivr：校园网 / WebVPN / 无网都不可靠，也多一次外联。
  * 不用 [DarkReader.auto]：它跟系统 `prefers-color-scheme`，跟不上设置里「始终浅色 / 始终深色」。
  */
 object WebViewNightMode {
@@ -21,6 +27,7 @@ object WebViewNightMode {
         (function(){
           try {
             if (!window.DarkReader) return;
+            if (DarkReader.isEnabled()) return;
             DarkReader.setFetchMethod(window.fetch);
             DarkReader.enable({brightness:100,contrast:100,sepia:0,mode:1});
           } catch (e) {}
@@ -71,6 +78,30 @@ object WebViewNightMode {
     private fun overriddenHosts(): List<String> =
         sites.getString(INDEX_KEY).orEmpty().split(',').filter { it.isNotBlank() }
 
+    /** 能用自带变暗的 WebView：内核支持，且是用深色主题建的。 */
+    private val nativeViews: MutableSet<WebView> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+    private fun nativeSupported(): Boolean =
+        androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.ALGORITHMIC_DARKENING)
+
+    /** 建 WebView 用的 Context：深浅跟 App 主题（设置里可以固定深色 / 浅色），不跟系统。 */
+    fun themed(context: Context, dark: Boolean): Context = ContextThemeWrapper(
+        context,
+        if (dark) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar,
+    )
+
+    /** WebView 建好后、加载第一个网址之前调：登记能不能用自带变暗，并按首个网址先设好。 */
+    fun attach(view: WebView, url: String?, dark: Boolean) {
+        if (dark && nativeSupported()) nativeViews.add(view)
+        prepare(view, url, dark)
+    }
+
+    private fun setNative(view: WebView, want: Boolean): Boolean {
+        if (view !in nativeViews) return false
+        androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, want)
+        return true
+    }
+
     private val earlyScripts = java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
 
     /**
@@ -82,7 +113,7 @@ object WebViewNightMode {
     fun installEarly(view: WebView, dark: Boolean) {
         if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) return
         earlyScripts.remove(view)?.remove()
-        if (!dark) return
+        if (!dark || view in nativeViews) return
         val follow = com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
         val hosts = overriddenHosts()
         fun list(v: String) = hosts.filter { sites.getString(it) == v }.joinToString(",", "[", "]") { "\"${it.replace("\"", "")}\"" }
@@ -112,12 +143,14 @@ object WebViewNightMode {
     fun prepare(view: WebView, url: String?, dark: Boolean) {
         val want = dark && enabledFor(url) && !shouldSkip(url)
         view.setBackgroundColor(if (want) Color.parseColor("#181A1B") else Color.WHITE)
+        setNative(view, want)
     }
 
     /** [dark] 是 App 此刻是否深色；真正变不变暗还要看网站选择与登录页例外。 */
     fun apply(view: WebView, dark: Boolean) {
         val want = dark && enabledFor(view.url) && !shouldSkip(view.url)
         view.setBackgroundColor(if (want) Color.parseColor("#181A1B") else Color.WHITE)
+        if (setNative(view, want)) return
         val toggle = if (want) ENABLE_JS else DISABLE_JS
         view.evaluateJavascript(HAS_JS) { loaded ->
             if (loaded == "true") {

@@ -92,4 +92,34 @@ class CookieSerializationTest {
         val cookie = Cookie.Builder().name("SESSION").value("s-1").hostOnlyDomain("login.xjtu.edu.cn").path("/cas").secure().httpOnly().build()
         assertEquals("SESSION=; Path=/cas; Max-Age=0; Secure", expireCookieForWebView(cookie))
     }
+
+    @Test
+    fun `没变的 cookie 不重写，变了、换了范围或重新开始才写`() {
+        fun cookie(value: String, path: String = "/") = Cookie.Builder()
+            .name("JSESSIONID").value(value).hostOnlyDomain("jwxt.xjtu.edu.cn").path(path).build()
+        fun WrittenCookies.write(c: Cookie) = shouldWrite(c, serializeCookieForWebView(c))
+        val written = WrittenCookies()
+        assertTrue(written.write(cookie("a")))
+        assertFalse("网页可能已经换了新会话，不能拿旧的盖回去", written.write(cookie("a")))
+        assertTrue(written.write(cookie("a", path = "/jwapp")))
+        assertTrue("App 自己换了新会话要交给网页", written.write(cookie("b")))
+        written.clear()
+        assertTrue(written.write(cookie("b")))
+    }
+
+    @Test
+    fun `只有统一认证换票那一步才等补新`() {
+        listOf(
+            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjwxt.xjtu.edu.cn%2F",
+            "https://login.xjtu.edu.cn/cas/login",
+            "https://cas.xjtu.edu.cn/cas/login?service=http://a.xjtu.edu.cn/x|y",
+        ).forEach { assertTrue(it, isCasLoginPage(it)) }
+        listOf(
+            "https://login.xjtu.edu.cn/cas/logout",
+            "https://login.xjtu.edu.cn/cas/captcha.jpg",
+            "https://jwxt.xjtu.edu.cn/cas/login?ticket=ST-1",
+            "https://login.xjtu.edu.cn.evil.example/cas/login",
+            "https://news.xjtu.edu.cn/",
+        ).forEach { assertFalse(it, isCasLoginPage(it)) }
+    }
 }
