@@ -32,6 +32,8 @@ object PortalRedirect {
         "login.xjtu.edu.cn",
     )
 
+    private val WEB = setOf(URLProtocol.HTTP, URLProtocol.HTTPS)
+
     /** 变量名是厂商起的，实际指向的是登录入口 */
     private val LOGOUT_URL_RE = Regex("var\\s+logoutUrl\\s*=\\s*\"([^\"]+)\"")
 
@@ -42,17 +44,17 @@ object PortalRedirect {
     /** 取下一跳；域名不在白名单内返回 null，链条就此停下 */
     fun nextHop(body: String): String? {
         val url = LOGOUT_URL_RE.find(body)?.groupValues?.get(1)?.let(::unescapeJs) ?: return null
-        if (!url.startsWith("https://", ignoreCase = true) ||
-            url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }
-        ) {
-            Log.w(TAG, "登录链包含非 HTTPS 或非法字符，已停止")
+        if (url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) {
+            Log.w(TAG, "登录链包含非法字符，已停止")
             return null
         }
         val target = runCatching { Url(url) }.getOrNull() ?: return null
-        if (target.protocol != URLProtocol.HTTPS || target.port != 443 ||
-            target.user != null || target.password != null || target.host.lowercase() !in ALLOWED_HOSTS
+        // 图书馆自己的站会发 http 和带端口的地址；统一认证那一跳必须是 https
+        val secure = target.protocol == URLProtocol.HTTPS && target.port == 443
+        if (target.host.lowercase() !in ALLOWED_HOSTS || target.user != null || target.password != null ||
+            !secure && (target.host.equals(XJTULogin.CAS_HOST, ignoreCase = true) || target.protocol !in WEB)
         ) {
-            Log.w(TAG, "登录链指向意料外的域名，已停止: ${target.host}")
+            Log.w(TAG, "登录链指向意料外的地址，已停止: ${target.protocol.name}://${target.host}:${target.port}")
             return null
         }
         return url
