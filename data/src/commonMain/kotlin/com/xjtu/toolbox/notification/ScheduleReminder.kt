@@ -163,15 +163,14 @@ class ScheduleReminder(
                     ScheduleCache.writeExams(store, term, items)
                     examsChanged()
                 }
-                val next = ExamCountdown.next(items, clock().toLocalDateTime(CampusTimeZone))
-                if (next != null && next.daysLeft <= ReminderRules.EXAM_AHEAD_DAYS) {
-                    val id = state.pendingExamKey(account, ReminderRules.examId(next.exam))
-                    if (id != null) {
-                        send(ReminderMessage(
-                            ReminderMessage.EXAM, "${next.exam.courseName}${next.label}",
-                            ReminderRules.examDetail(next.exam), AppRoute.Schedule, key = id,
-                        ))
-                    }
+                val now = clock().toLocalDateTime(CampusTimeZone)
+                val seen = state.seenExams(account)
+                val due = ReminderRules.dueExams(items, now) { it in seen }
+                if (due.isNotEmpty()) {
+                    val receipt = state.pendingExamKey(account, due.map { ReminderRules.examId(it.exam) })
+                    // 新到期的才发，但正文写全这几天没考的：同一个通知位，只写新的会把之前提醒过、还没考的那场顶掉
+                    val message = if (receipt != null) ReminderRules.examMessage(ReminderRules.dueExams(items, now) { false }) else null
+                    if (message != null && receipt != null) send(message.copy(key = receipt))
                 }
             },
         )

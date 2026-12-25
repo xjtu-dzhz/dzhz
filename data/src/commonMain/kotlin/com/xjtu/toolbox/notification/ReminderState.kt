@@ -123,18 +123,24 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     private fun examKey(account: String?) =
         "seen_exam_" + com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
 
+    internal fun seenExams(account: String?): Set<String> = access {
+        store.getStringSet(examKey(account)).orEmpty()
+    }
+
     /** 老版 seen_schedule 只有课名和日期，无法判定所属账号。新回执随身携带原分区，不读当前账号。 */
-    internal fun pendingExamKey(account: String?, id: String): String? = access {
+    internal fun pendingExamKey(account: String?, ids: Collection<String>): String? = access {
         val key = examKey(account)
-        if (id in store.getStringSet(key).orEmpty()) null else "$key:$id"
+        val seen = store.getStringSet(key).orEmpty()
+        val fresh = ids.distinct().filterNot { it in seen }
+        if (fresh.isEmpty()) null else "$key:${fresh.joinToString("\n")}"
     }
 
     internal fun markExamDelivered(receipt: String) = access {
         val key = receipt.substringBefore(':')
-        val id = receipt.substringAfter(':', "")
-        if (!key.startsWith("seen_exam_") || id.isEmpty()) return@access
+        val ids = receipt.substringAfter(':', "").split('\n').filter { it.isNotEmpty() }
+        if (!key.startsWith("seen_exam_") || ids.isEmpty()) return@access
         val previous = store.getStringSet(key).orEmpty()
-        store.putStringSet(key, (setOf(id) + previous).take(MAX_SEEN).toSet())
+        store.putStringSet(key, (ids.toSet() + previous).take(MAX_SEEN).toSet())
     }
 
     internal fun clearExamAndBalance(account: String) = access {
