@@ -10,14 +10,11 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** WebDAV 云端备份配置与同步操作抽屉。 */
@@ -30,6 +27,8 @@ fun WebDavBackupSheet(
     onArchiveDownloaded: suspend (ByteArray) -> String?,
     onDismiss: () -> Unit,
 ) {
+    BackHandler(enabled = show) { onDismiss() }
+
     var serverUrl by remember(host) { mutableStateOf("") }
     var remoteDir by remember(host) { mutableStateOf(WebDavSyncRecord.DEFAULT_REMOTE_DIR) }
     var username by remember(host) { mutableStateOf("") }
@@ -38,11 +37,6 @@ fun WebDavBackupSheet(
     var busy by remember(host) { mutableStateOf(false) }
     var busyLabel by remember(host) { mutableStateOf("") }
     var status by remember(host) { mutableStateOf<BackupStatus?>(null) }
-    // 云端已有备份、等用户确认覆盖；退场动画期间文字沿用 overwriteText
-    var confirmingOverwrite by remember(host) { mutableStateOf(false) }
-    var overwriteText by remember(host) { mutableStateOf("") }
-
-    BackHandler(enabled = show && !confirmingOverwrite) { onDismiss() }
 
     LaunchedEffect(show, host) {
         if (!show) return@LaunchedEffect
@@ -101,10 +95,6 @@ fun WebDavBackupSheet(
         }
     }
 
-    val upload: suspend (RemoteBackupChannel, WebDavConfig) -> BackupStatus = { channel, snapshot ->
-        performUpload(host, onConfigChanged, { busyLabel = it }, snapshot, channel)
-    }
-
     OverlayBottomSheet(
         show = show,
         title = "WebDAV 云端备份",
@@ -146,19 +136,8 @@ fun WebDavBackupSheet(
                     }
                 },
                 onUpload = {
-                    runAction("正在检查云端备份…") { channel, snapshot ->
-                        when (val check = checkBeforeUpload(channel, snapshot)) {
-                            UploadCheck.Clear -> {
-                                busyLabel = UPLOADING_LABEL
-                                upload(channel, snapshot)
-                            }
-                            is UploadCheck.Exists -> {
-                                overwriteText = check.summary
-                                confirmingOverwrite = true
-                                null
-                            }
-                            is UploadCheck.Failed -> check.status
-                        }
+                    runAction("正在导出并上传备份…") { channel, snapshot ->
+                        performUpload(host, onConfigChanged, { busyLabel = it }, snapshot, channel)
                     }
                 },
                 onPull = {
@@ -181,29 +160,4 @@ fun WebDavBackupSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
-
-    MorphDialog(
-        show = show && confirmingOverwrite,
-        title = "覆盖云端备份",
-        summary = overwriteText,
-        onDismissRequest = { confirmingOverwrite = false },
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = { confirmingOverwrite = false }, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            TextButton(
-                text = "覆盖",
-                onClick = {
-                    if (confirmingOverwrite) {
-                        confirmingOverwrite = false
-                        runAction(UPLOADING_LABEL, upload)
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                colors = appDangerTextButtonColors(),
-            )
-        }
-    }
 }
-
-private const val UPLOADING_LABEL = "正在导出并上传备份…"

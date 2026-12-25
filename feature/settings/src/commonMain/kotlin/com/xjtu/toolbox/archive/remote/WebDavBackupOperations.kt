@@ -7,8 +7,6 @@ import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.coroutines.Job
-import kotlinx.datetime.format.DateTimeComponents
-import kotlinx.datetime.format.parse
 import kotlin.time.Clock
 
 internal const val LARGE_BACKUP_WARN_BYTES = 20 * 1024 * 1024
@@ -51,37 +49,6 @@ internal suspend fun performConnectionTest(
         onFailure = { BackupStatus("连接未成功：${errorTextOf(it)}", BackupStatusTone.DANGER) },
     )
 }
-
-/** 上传前查云端的结果。 */
-internal sealed interface UploadCheck {
-    /** 云端还没有备份，可以直接上传。 */
-    data object Clear : UploadCheck
-    /** 云端已有备份，[summary] 是覆盖提示的正文。 */
-    data class Exists(val summary: String) : UploadCheck
-    data class Failed(val status: BackupStatus) : UploadCheck
-}
-
-/** 上传会替换云端唯一一份备份，先查有没有；没查清时不上传。 */
-internal suspend fun checkBeforeUpload(channel: RemoteBackupChannel, configSnapshot: WebDavConfig): UploadCheck {
-    val result = if (channel is WebDavBackupChannel) channel.fetchMetadata(configSnapshot) else channel.fetchMetadata()
-    return result.fold(
-        onSuccess = { if (it.exists) UploadCheck.Exists(overwriteSummary(it)) else UploadCheck.Clear },
-        onFailure = { UploadCheck.Failed(BackupStatus("上传未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)) },
-    )
-}
-
-internal fun overwriteSummary(meta: RemoteBackupMeta): String {
-    val size = meta.sizeBytes?.takeIf { it > 0L }?.let(::formatByteSize)
-    val time = httpDateToEpochMs(meta.lastModified)?.let { "更新于 ${formatBackupTime(it)}" }
-    val detail = listOfNotNull(time, size).joinToString("，")
-    return "云端已有备份" + (if (detail.isEmpty()) "" else "（$detail）") + "，上传后将被本机存档替换，无法恢复。"
-}
-
-/** 响应头 Last-Modified 的时间；没有或格式不对时为 null。 */
-private fun httpDateToEpochMs(value: String?): Long? = runCatching {
-    DateTimeComponents.parse(value.orEmpty().trim(), DateTimeComponents.Formats.RFC_1123)
-        .toInstantUsingOffset().toEpochMilliseconds()
-}.getOrNull()
 
 internal suspend fun performUpload(
     host: RemoteBackupHost,
