@@ -55,7 +55,11 @@ data class RollbackEntry(
 class SyncRollbackStore(private val storage: SyncRollbackStorage) {
 
     fun record(entry: RollbackEntry) {
-        val existing = loadEntries()
+        // 别的账号分区遗留的待提交记录不能与本次合并（快照会被贴错分区标签）：
+        // 把它原样转为已完成历史（保留原恢复记录，撤销时仍按它自己的分区校验），本次另起记录。
+        val existing = loadEntries().map { item ->
+            if (entry.pending && item.pending && isForeignPartition(item, entry)) item.copy(pending = false) else item
+        }
         val updated = if (entry.pending) {
             val pendingIdx = existing.indexOfFirst { it.pending }
             if (pendingIdx >= 0) {
@@ -68,6 +72,12 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
             listOf(entry) + existing
         }
         storage.saveAll(AppJson.encodeToString(trimPreservingPending(updated)))
+    }
+
+    private fun isForeignPartition(a: RollbackEntry, b: RollbackEntry): Boolean {
+        val x = a.rowAccountId
+        val y = b.rowAccountId
+        return x != null && y != null && x != y
     }
 
     /** 标记待恢复记录已完成（本地应用及基线保存成功后调用）。 */

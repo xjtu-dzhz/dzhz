@@ -710,6 +710,26 @@ class UnifiedSyncEngineTest {
         assertEquals(1L, baseline.load(destKey)!!.rev)
     }
 
+    @Test
+    fun `发布前账号分区与同步开始时不一致则中止，不发布不应用且丢弃日志`() = runTest {
+        val transport = FakeSyncTransport()
+        val rollback = MemoryRollbackStorage()
+        val host = FakeHost(listOf(account)).apply {
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+            var calls = 0
+            partitionOf = { if (calls++ == 0) "accA" else "accB" }
+        }
+        val engine = engineFor(transport, host, DeviceFormFactor.MOBILE_COMPACT, "mobile-001", rollbackStorage = rollback)
+
+        assertIs<SyncOutcome.Failed>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(!transport.objects.containsKey(SyncPaths.STATE_FILE))
+        assertTrue(!engine.canUndoLastSync())
+
+        // partition 为 null 的端不校验
+        host.partitionOf = { null }
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+    }
+
     private fun engineFor(
         transport: SyncTransport,
         host: FakeHost,
@@ -826,6 +846,7 @@ class UnifiedSyncEngineTest {
         private val binaries = linkedMapOf<Pair<String, String>, ByteArray>()
         var rowApplyCalls = 0
         var rowDeleteCalls = 0
+        var partitionOf: () -> String? = { null }
 
         override val createdBy = "test"
         override val appVersion = "1.0"
@@ -843,6 +864,7 @@ class UnifiedSyncEngineTest {
         fun file(suffix: String, relPath: String): String? = files[suffix to relPath]
 
         private val target = object : ArchiveImportTarget {
+            override fun rowAccountPartition(): String? = partitionOf()
             override fun readStore(rawName: String): StoreSnapshot? = stores[rawName]
             override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
                 val old = stores[rawName]

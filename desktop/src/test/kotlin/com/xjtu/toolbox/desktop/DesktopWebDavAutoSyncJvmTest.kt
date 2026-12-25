@@ -433,7 +433,7 @@ class DesktopWebDavAutoSyncJvmTest {
             com.xjtu.toolbox.account.AccountContext.activeAccountId = null
 
             var invoked = 0
-            val deferred = runPendingArchiveImportForAccount(null) {
+            val deferred = runPendingArchiveImportForAccount(null, hasPendingArchive = { true }) {
                 invoked++
                 null
             }
@@ -442,7 +442,7 @@ class DesktopWebDavAutoSyncJvmTest {
             assertNull(deferred.error)
             assertEquals(0, invoked)
 
-            val blank = runPendingArchiveImportForAccount("  ") {
+            val blank = runPendingArchiveImportForAccount("  ", hasPendingArchive = { true }) {
                 invoked++
                 null
             }
@@ -582,6 +582,96 @@ class DesktopWebDavAutoSyncJvmTest {
             scope.cancel()
         }
     }
+    @Test
+    fun `无账号时没有待导入存档照常放行同步，有存档等账号则保持等待`() {
+        var invoked = 0
+        val none = runPendingArchiveImportForAccount(null, hasPendingArchive = { false }) { invoked++; null }
+        assertTrue(none.attempted)
+        val waiting = runPendingArchiveImportForAccount(null, hasPendingArchive = { true }) { invoked++; null }
+        assertFalse(waiting.attempted)
+        assertEquals(0, invoked)
+    }
+
+    @Test
+    fun `延后导入拿到账号锁后发现账号已删除则不写入也不标记`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val mutex = kotlinx.coroutines.sync.Mutex()
+            var imported = 0
+            val done = java.util.concurrent.CountDownLatch(1)
+            var result: ArchiveImportAttempt? = null
+            mutex.lock() // 模拟删除流程持锁
+            val job = launchDeferredArchiveImport(
+                scope, "accA", accountLock = mutex, accountStillKnown = { false },
+                importBlock = { imported++; null },
+            ) { result = it; done.countDown() }!!
+            delay(100)
+            assertNull("删除持锁期间导入必须等待", result)
+            mutex.unlock()
+            assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            job.join()
+            assertTrue(result!!.accountRemoved)
+            assertFalse(result!!.attempted)
+            assertEquals(0, imported)
+
+            // 账号仍在 ⇒ 正常导入
+            val done2 = java.util.concurrent.CountDownLatch(1)
+            launchDeferredArchiveImport(
+                scope, "accA", accountLock = mutex, accountStillKnown = { true },
+                importBlock = { imported++; null },
+            ) { result = it; done2.countDown() }!!.join()
+            assertTrue(done2.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(result!!.attempted)
+            assertEquals(1, imported)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `同步写回目标在账号变更后拒绝写入`() {
+        var current: String? = "accA"
+        val stores = mutableMapOf<String, KeyValueStore>()
+        val delegate = DesktopArchiveImportTarget(
+            storeOf = { name -> stores.getOrPut(name) { InMemoryKeyValueStore() } },
+            files = null,
+            dataRoot = null,
+            boundAccountId = "accA",
+        )
+        val target = com.xjtu.toolbox.desktop.archive.DesktopArchiveHost.AccountPinnedArchiveImportTarget(delegate, "accA") { current }
+        target.removeKey("some_store", "k") // 账号一致：放行
+        current = "accB"
+        assertTrue(runCatching { target.removeKey("some_store", "k") }.isFailure)
+        assertTrue(runCatching { target.putFile("", "x", "{}") }.isFailure)
+        current = null
+        assertTrue(runCatching { target.applyRowFile("", "x", "[]") }.isFailure)
+    }
+
+    @Test
+    fun `回滚记录不会把另一账号分区的快照并进待提交记录`() {
+        val storage = object : SyncRollbackStorage {
+            var raw: String? = null
+            override fun loadAll() = raw
+            override fun saveAll(json: String) { raw = json }
+        }
+        val store = com.xjtu.toolbox.archive.sync.SyncRollbackStore(storage)
+        val rowA = com.xjtu.toolbox.archive.sync.RollbackRowEntry("rows/a", "[1]")
+        val rowB = com.xjtu.toolbox.archive.sync.RollbackRowEntry("rows/b", "[2]")
+        store.record(com.xjtu.toolbox.archive.sync.RollbackEntry("a", 1, 1, rows = listOf(rowA), pending = true, rowAccountId = "accA"))
+        store.record(com.xjtu.toolbox.archive.sync.RollbackEntry("b", 2, 2, rows = listOf(rowB), pending = true, rowAccountId = "accB"))
+        val entries = com.xjtu.toolbox.util.AppJson.decodeFromString<List<com.xjtu.toolbox.archive.sync.RollbackEntry>>(storage.raw!!)
+        assertEquals(2, entries.size)
+        val b = entries.first { it.id == "b" }
+        val a = entries.first { it.id == "a" }
+        assertTrue(b.pending); assertEquals(listOf(rowB), b.rows); assertEquals("accB", b.rowAccountId)
+        assertFalse(a.pending); assertEquals(listOf(rowA), a.rows); assertEquals("accA", a.rowAccountId)
+        // 同分区重试仍合并
+        store.record(com.xjtu.toolbox.archive.sync.RollbackEntry("b2", 3, 3, rows = listOf(rowA), pending = true, rowAccountId = "accB"))
+        val again = com.xjtu.toolbox.util.AppJson.decodeFromString<List<com.xjtu.toolbox.archive.sync.RollbackEntry>>(storage.raw!!)
+        assertEquals(2, again.size)
+        assertEquals(2, again.first { it.pending }.rows.size)
+    }
+
 }
 
 private class CountingSyncTransport(

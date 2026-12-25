@@ -76,6 +76,7 @@ object DesktopArchiveHost {
 
     private const val TAG = "DesktopArchive"
     private const val BASELINE_FILE = "sync_baseline.json"
+    private const val PIN_TTL_MS = 120_000L
     private const val ROLLBACK_PATH = "sync_rollback/patches.json"
 
     @Volatile
@@ -287,11 +288,20 @@ object DesktopArchiveHost {
         override val appVersion: String = DesktopArchiveHost.appVersion
         override val supportsBinaryFiles: Boolean = false
 
-        private fun snapshot(): ExportSnapshot = collectExportSnapshot(
-            now = { Clock.System.now().toEpochMilliseconds() },
-            storeOf = { secureKeyValueStore(it) },
-            accountId = AccountContext.activeAccountId,
-        )
+        /** 本轮同步在取快照时钉住的账号；回写目标绑定它，落地前再核对（切号 / 删号 ⇒ 中止）。 */
+        @Volatile private var pinnedAccountId: String? = null
+        @Volatile private var pinnedAtMs: Long = 0L
+
+        private fun snapshot(): ExportSnapshot {
+            val account = AccountContext.activeAccountId
+            pinnedAccountId = account
+            pinnedAtMs = System.currentTimeMillis()
+            return collectExportSnapshot(
+                now = { Clock.System.now().toEpochMilliseconds() },
+                storeOf = { secureKeyValueStore(it) },
+                accountId = account,
+            )
+        }
 
         override fun accounts(): List<ArchiveAccount> = snapshot().accounts
 
@@ -302,9 +312,38 @@ object DesktopArchiveHost {
         override fun readBinaryFiles(): List<ArchiveBinaryFile> = emptyList()
 
         override fun importTarget(): ArchiveImportTarget {
-            val delegate = DesktopArchiveImportTarget()
-            return if (StoreWriteGate.allowsWrites) SyncSuppressedArchiveImportTarget(delegate) else ReadOnlyArchiveImportTarget(delegate)
+            // 钉住只对刚取过快照的这一轮同步有效；撤销 / 单独预览等没有快照的调用按当下账号绑定。
+            val pinned = if (System.currentTimeMillis() - pinnedAtMs <= PIN_TTL_MS) pinnedAccountId else AccountContext.activeAccountId
+            val delegate = DesktopArchiveImportTarget(boundAccountId = pinned?.takeIf { it.isNotBlank() })
+            return if (StoreWriteGate.allowsWrites) {
+                SyncSuppressedArchiveImportTarget(AccountPinnedArchiveImportTarget(delegate, pinned) { AccountContext.activeAccountId })
+            } else {
+                ReadOnlyArchiveImportTarget(delegate)
+            }
         }
+    }
+
+    /** 每次写入前核对当前账号仍是快照时钉住的那个；切号 / 删号后不再往别的账号分区落数据。 */
+    internal class AccountPinnedArchiveImportTarget(
+        private val delegate: ArchiveImportTarget,
+        private val pinned: String?,
+        private val currentAccount: () -> String?,
+    ) : ArchiveImportTarget by delegate {
+        private fun check() {
+            val now = currentAccount()?.takeIf { it.isNotBlank() }
+            if (now != pinned?.takeIf { it.isNotBlank() }) error("账号已变更，已中止本次同步写回")
+        }
+        /** 引擎在发布前复查分区：取当前账号（而不是钉住的），切号才会被发现。 */
+        override fun rowAccountPartition(): String? = currentAccount().orEmpty()
+        override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) { check(); delegate.putKey(rawName, key, value, at) }
+        override fun putFile(suffix: String, relPath: String, content: String) { check(); delegate.putFile(suffix, relPath, content) }
+        override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) { check(); delegate.putBinaryFile(suffix, relPath, bytes) }
+        override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean { check(); return delegate.applyRowFile(suffix, relPath, content) }
+        override fun deleteRowFile(suffix: String, relPath: String): Boolean { check(); return delegate.deleteRowFile(suffix, relPath) }
+        override fun removeKey(rawName: String, key: String): Boolean { check(); return delegate.removeKey(rawName, key) }
+        override fun removeFile(suffix: String, relPath: String): Boolean { check(); return delegate.removeFile(suffix, relPath) }
+        override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo { check(); return delegate.writeRows(relPath, add, replace) }
+        override fun undoRows(relPath: String, undo: RowsUndo): Boolean { check(); return delegate.undoRows(relPath, undo) }
     }
 
     private class ReadOnlyArchiveImportTarget(private val delegate: ArchiveImportTarget) : ArchiveImportTarget {

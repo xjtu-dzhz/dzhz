@@ -119,6 +119,8 @@ class UnifiedSyncEngine(
                     if (it is CancellationException) throw it
                     return failWithBackoff(it.message ?: "读取本地同步快照失败", it)
                 }
+            // 账号分区在本轮取快照时记下，发布前再核对（partition 为 null 的端不分区，不校验）
+            val startPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
             val fastUpToDate = reconcileBaseline == null && runCatching {
                 fetched.state != null && SyncBundleBuilder.isFastUpToDate(
                     baseline,
@@ -211,6 +213,13 @@ class UnifiedSyncEngine(
                 }
             fun discardJournalIfUnpublished() {
                 if (journaled && !hadPendingBefore) rollbackStore.discardPending()
+            }
+            if (startPartition != null) {
+                val nowPartition = runCatching { provider.importTarget().rowAccountPartition() }.getOrNull()
+                if (nowPartition != startPartition) {
+                    discardJournalIfUnpublished()
+                    return failWithBackoff("同步期间账号已变更，已中止本次同步（未发布、未应用）")
+                }
             }
             when (
                 val pushed = SyncRemoteOps.pushState(

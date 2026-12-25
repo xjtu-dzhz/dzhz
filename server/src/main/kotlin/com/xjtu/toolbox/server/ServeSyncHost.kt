@@ -45,6 +45,7 @@ class DefaultServeSyncHost(
     ),
     private val webDavClient: WebDavClient = WebDavClient(),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val destinationGuard: ServeWebDavDestinationGuard = ServeWebDavDestinationGuard(),
 ) : ServeSyncHost {
     private val baselineFile = File(dataRoot, "sync_baseline.json")
     private val rollbackFile = File(dataRoot, "sync_rollback/patches.json")
@@ -96,6 +97,8 @@ class DefaultServeSyncHost(
         password: String?, keepPassword: Boolean, options: SyncOptions?,
     ): SyncConfigDto {
         if (!StoreWriteGate.allowsWrites) throw readOnlyError()
+        // 目的地约束独立于 API token：在写入任何内容之前拒绝回环/私网/元数据地址。
+        if (serverUrl != null) destinationGuard.check(serverUrl).getOrThrow()
         val prev = syncStore.load()
         val newUrl = serverUrl ?: prev.serverUrl
         val newDir = remoteDir ?: prev.remoteDir
@@ -139,25 +142,36 @@ class DefaultServeSyncHost(
     override suspend fun testConnection(): Result<RemoteBackupMeta> {
         val cfg = syncStore.toWebDavConfig()
         if (cfg.serverUrl.isBlank()) return Result.failure(IllegalArgumentException("请先配置 WebDAV 服务器地址"))
+        guardStoredDestination()?.let { return Result.failure(it) }
         return webDavClient.testConnection(cfg).onSuccess {
             if (StoreWriteGate.allowsWrites) syncStore.markConnectionTested(cfg)
         }
     }
 
+    /** 已保存目标在每次出站前复检（覆盖升级前遗留配置与 DNS 记录变化）。 */
+    private fun guardStoredDestination(): IllegalArgumentException? =
+        destinationGuard.check(syncStore.toWebDavConfig().serverUrl).exceptionOrNull() as? IllegalArgumentException
+
     override suspend fun runSync(trigger: SyncTrigger, force: Boolean): SyncOutcome =
         if (!StoreWriteGate.allowsWrites) SyncOutcome.Skipped("当前实例为只读模式")
+        else if (guardStoredDestination() != null) SyncOutcome.Skipped(ServeWebDavDestinationGuard.MSG_PRIVATE)
         else if (trigger.name.startsWith("AUTO_") && !syncStore.isCurrentDestinationTested()) SyncOutcome.Skipped("目标尚未通过连接测试，已跳过自动同步")
         else engine.syncNow(trigger, force)
 
     override suspend fun undoLastAutoSync(): Result<String> =
-        if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError()) else engine.undoLastAutoSync()
+        if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())
+        else if (guardStoredDestination() != null) Result.failure(guardStoredDestination()!!)
+        else engine.undoLastAutoSync()
 
     override suspend fun listRemoteProfiles(): Result<Map<String, SyncProfileRef>> =
         if (syncStore.toWebDavConfig().serverUrl.isBlank()) Result.failure(IllegalArgumentException("请先配置 WebDAV 服务器地址"))
+        else if (guardStoredDestination() != null) Result.failure(guardStoredDestination()!!)
         else engine.listRemoteProfiles()
 
     override suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String> =
-        if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError()) else engine.copyProfileLayoutFrom(slot)
+        if (!StoreWriteGate.allowsWrites) Result.failure(readOnlyError())
+        else if (guardStoredDestination() != null) Result.failure(guardStoredDestination()!!)
+        else engine.copyProfileLayoutFrom(slot)
 
     private companion object {
         const val KEY_SERVE_SESSIONS_OPT_IN = "serve_sync_sessions_opt_in"

@@ -35,6 +35,7 @@ import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.ui.glass.coui.DesktopGraphics
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,15 +147,24 @@ private fun launchDesktop(deepLink: AppRoute?, startInBackground: Boolean) {
                         .onFailure { com.xjtu.toolbox.platform.Log.w("Main", "导入前读不出账号", it) }
                         .getOrNull()
                 // 真正交给导入所有者（应用级作用域）之后才标记已启动；登录作用域在此之前被取消（登出）⇒ 仍是待办，下次登录重试
-                if (launchDeferredArchiveImport(coroutineScope, account) { attempt ->
+                // 先标记再启动：回调（可能把它复位为待办）先于这里的赋值执行时不会被覆盖；没真正启动则撤回
+                deferredImportStarted = true
+                val launched = launchDeferredArchiveImport(
+                        coroutineScope, account,
+                        accountLock = auth.accountSwitchLock,
+                        accountStillKnown = { id -> auth.accountStore.get(id) != null },
+                    ) { attempt ->
+                        if (attempt.accountRemoved) {
+                            // 账号已被移除：存档保持待办，下次登录别的账号再试，不开同步
+                            deferredImportStarted = false
+                            return@launchDeferredArchiveImport
+                        }
                         if (attempt.attempted) archiveError = attempt.error
                         archiveImportDone = true
                         // start() 自带启动拉取，此时导入已完成，不会与导入竞态
                         autoSync?.start()
-                    } != null
-                ) {
-                    deferredImportStarted = true
-                }
+                    }
+                if (launched == null) deferredImportStarted = false
             }
         }
         val shuttingDown = remember { mutableStateOf(false) }
@@ -265,6 +275,8 @@ internal data class ArchiveImportAttempt(
     val attempted: Boolean,
     val imported: Boolean = false,
     val error: Throwable? = null,
+    /** 延后导入等到锁时，捕获的账号已被移除：什么都没写、不标记，存档仍是待办。 */
+    val accountRemoved: Boolean = false,
 )
 
 /**
@@ -273,11 +285,15 @@ internal data class ArchiveImportAttempt(
  */
 internal fun runPendingArchiveImportForAccount(
     accountId: String?,
+    // 区分「没有待导入存档」与「有存档在等账号」：前者无需等登录，照常开自动同步
+    hasPendingArchive: () -> Boolean = {
+        runCatching { DesktopArchiveHost.pendingArchives().isNotEmpty() }.getOrDefault(true)
+    },
     importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
         DesktopArchiveHost.maybeImportPendingArchive(account)
     },
 ): ArchiveImportAttempt {
-    if (accountId.isNullOrBlank()) return ArchiveImportAttempt(attempted = false)
+    if (accountId.isNullOrBlank()) return ArchiveImportAttempt(attempted = !hasPendingArchive())
     // 导入目标绑定启动时捕获的账号，不去改进程级 AccountContext，期间登出 / 换号也不会串区。
     val result = runCatching { importBlock(accountId) }
     return ArchiveImportAttempt(
@@ -294,6 +310,9 @@ internal fun runPendingArchiveImportForAccount(
 internal fun launchDeferredArchiveImport(
     scope: kotlinx.coroutines.CoroutineScope,
     accountId: String?,
+    /** 与账号切换 / 删除共用的互斥锁：持锁期间核对账号仍在并落地，删除与导入不会交错。 */
+    accountLock: kotlinx.coroutines.sync.Mutex? = null,
+    accountStillKnown: (String) -> Boolean = { true },
     ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     importBlock: (String) -> com.xjtu.toolbox.desktop.archive.PendingArchive? = { account ->
         DesktopArchiveHost.maybeImportPendingArchive(account)
@@ -302,6 +321,15 @@ internal fun launchDeferredArchiveImport(
 ): kotlinx.coroutines.Job? {
     if (accountId.isNullOrBlank()) return null
     return scope.launch(ioDispatcher) {
-        onComplete(runPendingArchiveImportForAccount(accountId, importBlock))
+        val attempt = if (accountLock == null) {
+            runPendingArchiveImportForAccount(accountId, importBlock = importBlock)
+        } else {
+            accountLock.withLock {
+                // 用户已删号（含清本地数据）⇒ 不再把存档恢复回该账号的分区，也不写已导入标记
+                if (!accountStillKnown(accountId)) ArchiveImportAttempt(attempted = false, accountRemoved = true)
+                else runPendingArchiveImportForAccount(accountId, importBlock = importBlock)
+            }
+        }
+        onComplete(attempt)
     }
 }
