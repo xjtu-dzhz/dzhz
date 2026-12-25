@@ -248,7 +248,7 @@ class MainActivity : AppWindowActivity() {
             com.xjtu.toolbox.browser.ExternalBrowserHandoff.clear()
             return false
         }
-        val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        val launchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         val isInternalOrAlias = isInternalLaunchIntent(intent) ||
             intent.component?.className in setOf(
                 DeepLinkRouter.PIDAI_SHARE_ALIAS,

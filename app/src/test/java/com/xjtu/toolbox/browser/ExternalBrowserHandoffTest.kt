@@ -309,7 +309,7 @@ class ExternalBrowserHandoffTest {
         assertTrue(launchExternalBrowser(activity, ticketUrl, chrome, recordLease = false, newTask = true))
         val returnStart = shadowOf(activity).nextStartedActivity
         assertNotNull(returnStart)
-        assertTrue((returnStart.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue(returnStart.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(ticketUrl, returnStart.dataString)
 
         val bounce2 = ExternalBrowserHandoff.inspectIncoming(
