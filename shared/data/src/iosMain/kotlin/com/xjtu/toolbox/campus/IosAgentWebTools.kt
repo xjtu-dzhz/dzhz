@@ -44,14 +44,9 @@ class IosAgentWebTools(private val apiKey: String) : AgentTools {
     override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
 
     /** 搜索词、网址都会发到外部：对话里已有外部内容时先问用户。 */
-    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
-        val args = parse(argsJson)
-        return when (toolName) {
-            "web_search" -> context.outbound("允许小岱联网搜索？", "搜索：" + args.text("query"))
-            "web_fetch" -> args.text("url").let { context.outbound("允许小岱打开这个网页？", "网址：$it", url = it) }
-            else -> null
-        }
-    }
+    /** 联网搜索不问；打开网页只在地址是模型自己拼的时候问，规则在公共层。 */
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+        if (toolName == "web_fetch") context.openPage(parse(argsJson).text("url")) else null
 
     override suspend fun execute(name: String, argsJson: String): String {
         val args = parse(argsJson)
