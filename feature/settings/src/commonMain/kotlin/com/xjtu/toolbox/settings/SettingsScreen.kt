@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.settings
 
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
+import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import androidx.compose.material.icons.filled.Style
 import com.xjtu.toolbox.ui.skin.AppSkins
@@ -480,14 +482,21 @@ fun SettingsScreen(
     val generalGroup: @Composable () -> Unit = {
         SmallTitle("通用")
         SettingsCard {
-            // 触感和隐藏敏感数字的开关自带偏好存储，不经 SettingsStore
+            // 触感和下面两个隐藏的开关自带偏好存储，不经 SettingsStore
             if (showHaptics) HapticsSettingItem()
             SwitchPreference(
-                title = "隐藏敏感数字",
-                summary = "遮住校园卡余额、成绩、手机号和证件号，点按后显示；首页和小组件除外",
-                checked = PrivacyVeilPrefs.enabled,
+                title = "隐藏手机号和证件号",
+                summary = "点按后显示",
+                checked = PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY),
                 startAction = { SettingsIcon(Icons.Default.VisibilityOff, cGreen) },
-                onCheckedChange = { PrivacyVeilPrefs.enabled = it }
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.IDENTITY, it) }
+            )
+            SwitchPreference(
+                title = "隐藏余额和成绩",
+                summary = "校园卡页和成绩页，点按后显示",
+                checked = PrivacyVeilPrefs.hides(PrivacyKind.AMOUNTS),
+                startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, it) }
             )
             if (showNetworkMode) {
                 AppDropdownPreference(

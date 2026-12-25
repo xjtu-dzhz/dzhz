@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.ui.effect.PrivacyGroup
+import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.input.cardShowsIndication
@@ -727,7 +728,7 @@ private fun GpaStatColumn(
     label: String,
     textColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
-    /** 打开「隐藏敏感数字」时先遮住。 */
+    /** 打开「隐藏余额和成绩」时先遮住。 */
     private: Boolean = false,
 ) {
     // 字号按**最终值**的长度定，滚动过程中不跟着变，数字不会一跳一跳地换字号
@@ -755,7 +756,7 @@ private fun GpaStatColumn(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (private && value != null) PrivateContent(label, color = textColor, content = number) else number()
+        if (private && value != null) PrivateContent(PrivacyKind.AMOUNTS, label, color = textColor, content = number) else number()
         Spacer(Modifier.height(2.dp))
         Text(
             label,
@@ -934,10 +935,10 @@ fun GpaModeBreakdown(
                     results.forEach { (label, gpa, count) ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                            PrivateContent("${label}GPA", Modifier.width(56.dp)) {
+                            PrivateContent(PrivacyKind.AMOUNTS, "${label}GPA", Modifier.width(56.dp)) {
                                 Text(formatFixed(gpa.gpa, precision), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
                             }
-                            PrivateContent("${label}均分", Modifier.width(56.dp)) {
+                            PrivateContent(PrivacyKind.AMOUNTS, "${label}均分", Modifier.width(56.dp)) {
                                 Text(if (gpa.averageScore > 0) formatFixed(gpa.averageScore, precision) else "—", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                             }
                             Text(formatFixed(gpa.totalCredits, 1), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
@@ -1013,7 +1014,7 @@ private fun ReportSheet(
                                     Text("${g.coursePoint} 学分", style = MiuixTheme.textStyles.footnote2, color = summary)
                                     g.gpa?.let {
                                         Text("  ·  ", style = MiuixTheme.textStyles.footnote2, color = summary)
-                                        PrivateContent("GPA", color = summary) {
+                                        PrivateContent(PrivacyKind.AMOUNTS, "GPA", color = summary) {
                                             Text("GPA ${formatFixed(it, 1)}", style = MiuixTheme.textStyles.footnote2, color = summary)
                                         }
                                     }
@@ -1023,7 +1024,7 @@ private fun ReportSheet(
                                 ScoreTag("已补全", MiuixTheme.colorScheme.primary, MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
                                 Spacer(Modifier.width(8.dp))
                             }
-                            PrivateContent("${g.courseName}成绩") {
+                            PrivateContent(PrivacyKind.AMOUNTS, "${g.courseName}成绩") {
                                 Text(g.score, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                             }
                         }

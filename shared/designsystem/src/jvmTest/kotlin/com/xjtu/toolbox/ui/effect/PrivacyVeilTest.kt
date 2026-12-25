@@ -36,18 +36,18 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 隐私遮罩（#1220）：默认关；遮住时原内容一次都不画，读屏念「已隐藏」。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class PrivacyVeilTest {
-    @BeforeTest fun on() { PrivacyVeilPrefs.enabled = true }
-    @AfterTest fun reset() { PrivacyVeilPrefs.enabled = false; DesktopGraphics.accelerated = false }
+    @BeforeTest fun on() { PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, true) }
+    @AfterTest fun reset() { PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, false); DesktopGraphics.accelerated = false }
 
     private var draws = 0
 
     @Test fun offMeansUntouched() {
-        PrivacyVeilPrefs.enabled = false
-        InputScene.run(InputProfile.Touch, { PrivateContent("余额") { Text("12.34") } }) { assertNotNull(find("12.34")) }
+        PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, false)
+        InputScene.run(InputProfile.Touch, { PrivateContent(PrivacyKind.AMOUNTS, "余额") { Text("12.34") } }) { assertNotNull(find("12.34")) }
     }
 
     @Test fun hiddenContentIsNeverDrawnOrRead() = InputScene.run(InputProfile.Touch, {
-        PrivateContent("校园卡余额") { Text("12.34", Modifier.drawBehind { draws++ }) }
+        PrivateContent(PrivacyKind.AMOUNTS, "校园卡余额") { Text("12.34", Modifier.drawBehind { draws++ }) }
     }) {
         advance(500)
         assertEquals(0, draws)
@@ -59,8 +59,8 @@ class PrivacyVeilTest {
 
     @Test fun aGroupOpensTogether() = InputScene.run(InputProfile.Touch, {
         PrivacyGroup { Box(Modifier.size(300.dp)) {
-            PrivateContent("绩点") { Text("3.9") }
-            PrivateContent("均分", Modifier.padding(top = 100.dp)) { Text("91") }
+            PrivateContent(PrivacyKind.AMOUNTS, "绩点") { Text("3.9") }
+            PrivateContent(PrivacyKind.AMOUNTS, "均分", Modifier.padding(top = 100.dp)) { Text("91") }
         } }
     }) {
         val at = find("绩点，已隐藏")!!
@@ -75,7 +75,7 @@ class PrivacyVeilTest {
             fun shot(number: String): ByteArray {
                 val scene = ImageComposeScene(200, 60, Density(2f)) {
                     Box(Modifier.fillMaxSize().background(Color.White)) {
-                        PrivateContent("余额", Modifier.size(90.dp, 24.dp), color = Color.Black) { Text(number, fontSize = 20.sp) }
+                        PrivateContent(PrivacyKind.AMOUNTS, "余额", Modifier.size(90.dp, 24.dp), color = Color.Black) { Text(number, fontSize = 20.sp) }
                     }
                 }
                 return try {
@@ -93,7 +93,7 @@ class PrivacyVeilTest {
         DesktopGraphics.accelerated = true
         val scene = ImageComposeScene(240, 60, Density(2f)) {
             Box(Modifier.fillMaxSize().background(Color.White)) {
-                PrivateContent("余额", color = Color.Black) { Text("1234567890", color = Color.Black, fontSize = 20.sp) }
+                PrivateContent(PrivacyKind.AMOUNTS, "余额", color = Color.Black) { Text("1234567890", color = Color.Black, fontSize = 20.sp) }
             }
         }
         try {

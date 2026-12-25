@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
@@ -595,7 +596,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                         Text("校园卡余额", style = MiuixTheme.textStyles.body2,
                             color = secondary)
                         Spacer(Modifier.height(6.dp))
-                        PrivateContent("校园卡余额", color = accent) {
+                        PrivateContent(PrivacyKind.AMOUNTS, "校园卡余额", color = accent) {
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text("¥", style = MiuixTheme.textStyles.title4,
                                     fontWeight = FontWeight.Medium,
@@ -628,7 +629,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 val pending = if (info.pendingAmount > 0) "待入账 ¥" + money2(info.pendingAmount) else null
                 listOfNotNull(pending, identity.ifBlank { null }).joinToString("　").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(4.dp))
-                    PrivateContent("姓名与一卡通号", color = secondary) {
+                    PrivateContent(PrivacyKind.IDENTITY, "姓名与一卡通号", color = secondary) {
                         Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -942,7 +943,7 @@ private fun TransactionItem(tx: Transaction) {
                     color = if (isExpense) MiuixTheme.colorScheme.error
                     else MiuixTheme.colorScheme.primary)
                 val faint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-                PrivateContent("交易后余额", color = faint) {
+                PrivateContent(PrivacyKind.AMOUNTS, "交易后余额", color = faint) {
                     Text("余额 ¥" + money2(tx.balance), style = MiuixTheme.textStyles.footnote1, color = faint)
                 }
             }
@@ -1351,7 +1352,7 @@ private fun SpendingInsightsCard(
                             Icon(icon, null, modifier = Modifier.size(15.dp), tint = tint)
                         }
                         Spacer(Modifier.width(12.dp))
-                        if (text.startsWith("余额")) PrivateContent("余额") { Text(text, style = MiuixTheme.textStyles.body2) }
+                        if (text.startsWith("余额")) PrivateContent(PrivacyKind.AMOUNTS, "余额") { Text(text, style = MiuixTheme.textStyles.body2) }
                         else Text(text, style = MiuixTheme.textStyles.body2)
                     }
                 }

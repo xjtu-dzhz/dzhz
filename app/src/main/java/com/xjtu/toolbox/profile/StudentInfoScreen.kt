@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -299,19 +300,19 @@ private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modi
             Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
         }
         // 敏感信息里的证件号、电话
-        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(field.caption, content = value) else value()
+        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivacyKind.IDENTITY, field.caption, content = value) else value()
     }
 }
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
 private fun MaskedLine(field: StudentInfoField) {
-    if (PrivacyVeilPrefs.enabled) {
-        // 设置里开了「隐藏敏感数字」：整个值用颗粒遮住，不再露头尾几位
+    if (PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY)) {
+        // 设置里开了「隐藏手机号和证件号」：整个值用颗粒遮住，不再露头尾几位
         Column(Modifier.fillMaxWidth()) {
             Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             Spacer(Modifier.height(2.dp))
-            PrivateContent(field.caption) {
+            PrivateContent(PrivacyKind.IDENTITY, field.caption) {
                 Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
             }
         }

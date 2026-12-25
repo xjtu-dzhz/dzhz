@@ -21,6 +21,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,17 +65,25 @@ import kotlin.math.max
 import kotlin.math.pow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「隐藏敏感数字」的总开关，默认关。 */
+/** 遮的是哪一类，设置里各有一个开关，默认都关。 */
+enum class PrivacyKind(internal val key: String) {
+    /** 手机号、证件号、学号卡号。 */
+    IDENTITY("identity"),
+
+    /** 校园卡余额和成绩。 */
+    AMOUNTS("amounts"),
+}
+
 object PrivacyVeilPrefs {
     private fun store() = keyValueStore("privacy_veil_prefs")
-    private var state by mutableStateOf<Boolean?>(null)
+    private val state = mutableStateMapOf<PrivacyKind, Boolean>()
 
-    var enabled: Boolean
-        get() = state ?: store().getBoolean("enabled", false)
-        set(value) {
-            state = value
-            store().putBoolean("enabled", value)
-        }
+    fun hides(kind: PrivacyKind): Boolean = state[kind] ?: store().getBoolean(kind.key, false)
+
+    fun setHides(kind: PrivacyKind, value: Boolean) {
+        state[kind] = value
+        store().putBoolean(kind.key, value)
+    }
 }
 
 /** 一组一起揭开的敏感内容。 */
@@ -95,19 +104,20 @@ fun PrivacyGroup(content: @Composable () -> Unit) {
 }
 
 /**
- * 余额、绩点、证件号这类内容：设置里打开「隐藏敏感数字」后先用飘动的颗粒盖住，点一下从手指处散开；离开这一页再遮回去。
+ * 余额、绩点、证件号这类内容：设置里打开 [kind] 对应的开关后先用飘动的颗粒盖住，点一下从手指处散开；离开这一页再遮回去。
  * 没打开时就是 [content] 本身。
  *
  * [label] 是读屏念的名字（「校园卡余额」），遮住时念「校园卡余额，已隐藏」。颗粒用 [color] 的颜色，传文字的颜色。
  */
 @Composable
 fun PrivateContent(
+    kind: PrivacyKind,
     label: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     content: @Composable () -> Unit,
 ) {
-    if (!PrivacyVeilPrefs.enabled) {
+    if (!PrivacyVeilPrefs.hides(kind)) {
         Box(modifier) { content() }
         return
     }
