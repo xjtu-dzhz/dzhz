@@ -33,9 +33,15 @@ internal object IosSkikoWindow : SkikoWindow {
         }
     }
 
+    /** 只在 App 的深浅与系统不一样时才覆盖。一直覆盖的话，系统切深色传不进来，「跟随系统」就不动了。 */
     override fun setSystemBars(darkTheme: Boolean) {
-        UIApplication.sharedApplication.keyWindow?.overrideUserInterfaceStyle =
-            if (darkTheme) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        val systemDark = UIScreen.mainScreen.traitCollection.userInterfaceStyle ==
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        UIApplication.sharedApplication.keyWindow?.overrideUserInterfaceStyle = when {
+            darkTheme == systemDark -> UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified
+            darkTheme -> UIUserInterfaceStyle.UIUserInterfaceStyleDark
+            else -> UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        }
     }
 
     override fun acquireScreenOn(): () -> Unit {

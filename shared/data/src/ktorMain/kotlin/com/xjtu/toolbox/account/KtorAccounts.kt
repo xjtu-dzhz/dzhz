@@ -68,6 +68,10 @@ internal class KtorAccounts(
             committed.value?.account?.accountId == accountId && AccountContext.activeAccountId == accountId &&
             !state.value.unavailable
 
+    /** 已提交账号的会话本体；账号换了返回 null。 */
+    internal fun sessionFor(epoch: Long, accountId: String): CampusSession? =
+        committed.value?.takeIf { it.account.accountId == accountId && ownsSession(epoch, accountId) }
+
     fun browserUsesGateway(epoch: Long, accountId: String?, site: LoginType): Boolean {
         val owner = committed.value ?: return false
         return accountId != null && ownsSession(epoch, accountId) &&

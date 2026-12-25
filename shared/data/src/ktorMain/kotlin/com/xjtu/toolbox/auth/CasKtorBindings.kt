@@ -180,8 +180,14 @@ private class BrowserSessionCookie(val cookie: Cookie) : AbstractCoroutineContex
     companion object Key : CoroutineContext.Key<BrowserSessionCookie>
 }
 
+// NSURLSession 会把多条 Set-Cookie 用逗号并成一条。只在「逗号后面紧跟 名字=」处拆开，日期里的逗号不动。
+private val mergedCookieBoundary = Regex(""",\s*(?=[^\s;,=]+=)""")
+
+private fun splitMergedSetCookie(raw: String): List<String> = raw.split(mergedCookieBoundary).filter { it.isNotBlank() }
+
 private fun browserSessionCookie(headers: Headers, name: String): Cookie? {
     val raw = headers.getAll(HttpHeaders.SetCookie).orEmpty()
+        .flatMap(::splitMergedSetCookie)
         .filter { it.substringBefore('=').trim() == name }
         .singleOrNull() ?: return null
     // Ktor 可能将非法的过期属性吞成 null，这里提前拒绝包含生命周期或分区属性的 Set-Cookie。
