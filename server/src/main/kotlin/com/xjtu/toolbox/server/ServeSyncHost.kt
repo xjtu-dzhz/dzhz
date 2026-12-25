@@ -8,6 +8,8 @@ import com.xjtu.toolbox.archive.sync.*
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.util.AppJson

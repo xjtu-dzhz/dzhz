@@ -19,7 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class SyncAutoStateDto(
+data class SyncAutoStateDto(
     val enabled: Boolean, val intervalMinutes: Int, val syncSessions: Boolean,
     val syncMedia: Boolean, val syncProfile: Boolean, val pausedAuth: Boolean,
     val lastAtMs: Long, val lastRev: Long, val lastStatus: String,
@@ -27,7 +27,7 @@ internal data class SyncAutoStateDto(
 )
 
 @Serializable
-internal data class SyncConfigDto(
+data class SyncConfigDto(
     val serverUrl: String, val remoteDir: String, val username: String, val hasPassword: Boolean,
     val lastUploadAtMs: Long, val lastUploadSizeBytes: Long, val lastDownloadAtMs: Long,
     val lastEtag: String, val autoSync: SyncAutoStateDto,

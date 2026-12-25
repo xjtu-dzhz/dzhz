@@ -185,7 +185,7 @@ internal object WebArchiveHost {
 
     private object WebSyncZipCodec : SyncZipCodec {
         override fun encode(entries: Map<String, ByteArray>): ByteArray = WebArchiveIo.zipBytes(entries)
-        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = WebArchiveIo.unzipBytes(bytes)
+        override suspend fun decode(bytes: ByteArray): Map<String, ByteArray> = WebArchiveIo.unzipBytes(bytes).getOrThrow()
     }
 
     private class InMemoryBaselineStorage(private val store: KeyValueStore) : SyncBaselineStorage {

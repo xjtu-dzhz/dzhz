@@ -33,7 +33,7 @@ internal data class ServeSyncConfig(
     val autoSync: ServeSyncAutoState = ServeSyncAutoState(),
 )
 
-/** serve 模式下代理 `/api/sync/*` 的远端备份宿主，密码绝不写入 `localStorage`。 */
+/** serve 模式下代理 `/api/sync/` 接口的远端备份宿主，密码绝不写入 `localStorage`。 */
 internal fun createServeRemoteBackupHost(
     client: HttpClient, baseUrl: String = API_BASE, scope: CoroutineScope? = null,
 ): ServeRemoteBackupHost = ServeRemoteBackupHost(client, baseUrl, scope)

@@ -109,7 +109,7 @@ class AppArchiveAvatarAndWebDavRulesTest {
         val prefs = mutableMapOf<String, InMemorySharedPreferences>()
         val prefsOf: (String) -> InMemorySharedPreferences = { prefs.getOrPut(it) { InMemorySharedPreferences() } }
         val writer = AndroidArchiveFileWriter(filesRoot, cacheRoot, noopRoom)
-        val target = AppArchiveImportTarget(prefsOf, AndroidPrefsBackend(prefsOf) { prefs.keys.sorted() }, writer, noopRoom)
+        val target = AppArchiveImportTarget(prefsOf, AndroidPrefsBackend(prefsOf = prefsOf, namesOf = { prefs.keys.sorted() }), writer, noopRoom)
         val outcome = AppArchiveImport.runBytes(File(sandbox, "backup.zip"), unzipped, File(sandbox, "imported.txt")) { target }
         assertTrue("$outcome", outcome is ArchiveImportOutcome.Imported)
         assertArrayEquals(SAMPLE_JPG, writer.readBinary("_2253415556", AVATAR_REL))

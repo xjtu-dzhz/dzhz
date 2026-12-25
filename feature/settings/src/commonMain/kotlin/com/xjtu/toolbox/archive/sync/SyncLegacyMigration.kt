@@ -52,7 +52,8 @@ internal object SyncLegacyMigration {
             if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) {
                 if (syncMedia) {
                     binaryFiles += ArchiveBinaryFile(suffix, relPath, bytes)
-                    blobBytes.putIfAbsent(Sha256.hex(bytes), bytes)
+                    val hash = Sha256.hex(bytes)
+                    if (!blobBytes.containsKey(hash)) blobBytes[hash] = bytes
                 }
             } else if (!SyncBundleBuilder.isExcludedFileFamily(relPath)) {
                 files += ArchiveFile(suffix, relPath, bytes.decodeToString())

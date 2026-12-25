@@ -55,7 +55,7 @@ object ThreeWayMerger {
         }
         if (!config.syncMedia) {
             remote.blobRefs.filterValues { it.kind == SyncValueCodec.KIND_SETTINGS_MEDIA }
-                .forEach { (k, v) -> mergedBlobs.putIfAbsent(k, v) }
+                .forEach { (k, v) -> if (!mergedBlobs.containsKey(k)) mergedBlobs[k] = v }
         }
         val uploads = SyncFileAndBlobMerger.computeUploads(mergedBlobs, remote.blobRefs, allBlobs)
         val mergedAccountIds = (local.accountIds + remote.accountIds).distinct().sorted()
@@ -185,7 +185,7 @@ object ThreeWayMerger {
             snap.keys.forEach { (k, v) ->
                 if (ArchiveRegistry.syncClassForKey("app_settings", k) == SyncClass.OPTIONAL_HEAVY) {
                     val ek = SyncValueCodec.entryKey(snap.rawName, k)
-                    out.putIfAbsent(ek, TypedEntry(snap.rawName, id.base, id.suffix, k, v, snap.writtenAt[k], SyncValueCodec.hashValue(v)))
+                    if (!out.containsKey(ek)) out[ek] = TypedEntry(snap.rawName, id.base, id.suffix, k, v, snap.writtenAt[k], SyncValueCodec.hashValue(v))
                 }
             }
         }
