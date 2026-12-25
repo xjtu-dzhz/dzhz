@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.util
 
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import kotlinx.datetime.LocalDate
@@ -21,7 +20,7 @@ class DailyCountersKeepTest {
     }
 
     @Test
-    fun `按账号分开记，以前混在一起的归第一个用到的账号，演示账号不领`() {
+    fun `按账号分开记，以前混在一起的归第一个用到的账号，只归一次`() = kotlinx.coroutines.runBlocking {
         val name = "split_${System.nanoTime()}"
         val day = LocalDate(2026, 12, 1)
         fun total(account: String?): Long {
@@ -29,7 +28,6 @@ class DailyCountersKeepTest {
             return DailyCounters(name, perAccount = true).between(day, day).sumOf { it.third }
         }
         DailyCounters(name).add("2048", 5, day)
-        assertEquals(5L, total(DEMO_ACCOUNT_ID))
         AccountContext.activeAccountId = "a"
         DailyCounters(name, perAccount = true).add("2048", 2, day)
         assertEquals(7L, total("a"))
@@ -37,7 +35,17 @@ class DailyCountersKeepTest {
         // 冷启动还没认出账号时记的，之后并进来
         AccountContext.activeAccountId = null
         DailyCounters(name, perAccount = true).add("2048", 1, day)
-        assertEquals(8L, total("a"))
+        // 正在加的账号还没登录成功：失败会清掉它的数据，先不给它
+        AccountContext.verifying("c") {
+            AccountContext.activeAccountId = "c"
+            DailyCounters(name, perAccount = true).add("2048", 1, day)
+        }
+        keyValueStore(name + "_c").clear()
+        assertEquals(9L, total("a"))
+        // 更新前导出的存档又导回来
+        DailyCounters(name).add("2048", 5, day)
+        assertEquals(9L, total("a"))
+        assertEquals(0L, total("b"))
     }
 
     @Test

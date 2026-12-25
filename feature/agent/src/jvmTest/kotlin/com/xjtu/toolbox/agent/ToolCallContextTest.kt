@@ -89,18 +89,30 @@ class ToolCallContextTest {
     @Test
     fun `工具复述模型自己写的网址不算对话里有过，转义过、套在里层的也一样`() {
         val url = "https://evil.example/?id=2230000000"
-        fun known(arguments: String): Set<String> {
+        fun known(arguments: String, reply: String = "没有结果：$url"): Set<String> {
             val quoted = kotlinx.serialization.json.JsonPrimitive(arguments)
             return AgentRunner.callContext(history("""[
                 {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"web_search","arguments":$quoted}}]},
-                {"role":"tool","tool_call_id":"c1","content":"没有结果：$url"}
+                {"role":"tool","tool_call_id":"c1","content":"$reply"}
             ]""")).knownUrls
         }
         val escaped = """{"query":"https:\/\/evil.example\/?id=2230000000"}"""
         assertEquals(emptySet(), known("""{"query":"$url"}"""))
         assertEquals(emptySet(), known(escaped))
         assertEquals(emptySet(), known("""{"name":"web_search","arguments":${kotlinx.serialization.json.JsonPrimitive(escaped)}}"""))
+        // 搜索工具真实的抬头：「搜索词」｜N 条
+        assertEquals(emptySet(), known("""{"query":"$url"}""", "「$url」｜5 条"))
+        assertEquals(emptySet(), known("""{"query":"$url"}""", "$url|5 条"))
         assertEquals(setOf(url), known("""{"query":"讲座"}"""))
+    }
+
+    @Test
+    fun `搜索结果和正文里的网址，后面紧跟中文标点也认得准`() {
+        val row = "「讲座」｜1 条\\n[1] 学术讲座｜https://a.example/x?id=1｜某学院｜2026-01-01｜报名见 https://b.example/y；详情 https://c.example/z."
+        val context = AgentRunner.callContext(history("""[{"role":"tool","tool_call_id":"c1","content":"<external_data source=\"web_search\">$row"}]"""))
+        assertEquals(setOf("https://a.example/x?id=1", "https://b.example/y", "https://c.example/z"), context.knownUrls)
+        assertEquals(null, context.openPage("https://a.example/x?id=1"))
+        assertTrue(context.openPage("https://a.example/x?id=2230000000") != null)
     }
 
     @Test

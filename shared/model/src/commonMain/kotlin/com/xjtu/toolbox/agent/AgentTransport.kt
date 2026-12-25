@@ -172,14 +172,27 @@ class ToolCallContext(
      * 对话里原样出现过的地址带不走别的东西，直接打开。
      */
     fun openPage(url: String): ToolApproval? =
-        if (!tainted || url.trim().trimEnd('/') in knownUrls) null
+        if (!tainted || bare(url.trim()) in knownUrls) null
         else ToolApproval("允许小岱打开这个网页？", "网址：$url", ToolApproval.Kind.OUTBOUND)
 
     companion object {
-        private val URL = Regex("""https?://[^\s<>"'）)\]]+""")
+        /** 网址里没有中文字符，碰到就停：正文、搜索结果里网址后面常常直接跟着「｜」「；」「，」。 */
+        private val URL = Regex("""https?://[^\s<>"')\]\u0080-\uFFFF]+""")
 
-        /** 从一段文本里收地址（去掉结尾斜杠，比对时同样处理）。 */
-        fun urlsIn(text: String): Set<String> = URL.findAll(text).mapTo(HashSet()) { it.value.trimEnd('/', '.', '，', '。') }
+        /** 从一段文本里收地址，都是 [bare] 过的。 */
+        fun urlsIn(text: String): Set<String> = URL.findAll(text).mapTo(HashSet()) { bare(it.value) }
+
+        /** 去掉结尾的斜杠和标点，比对时两边都这样处理。 */
+        private fun bare(url: String) = url.trimEnd('/', '.', ',', ';', ':', '!')
+
+        /**
+         * [url] 是不是工具在复述模型自己写的 [written]：一样的，或者一个是另一个的开头（复述时接了别的字、截短了）。
+         * 只有域名的带不走东西，不按开头比，不然搜过一次站名，这个站的网址就都要问。
+         */
+        fun echoes(url: String, written: Set<String>): Boolean = written.any { own ->
+            val (short, long) = if (url.length <= own.length) url to own else own to url
+            url == own || (long.startsWith(short) && short.substringAfter("://").any { it == '/' || it == '?' })
+        }
     }
 }
 

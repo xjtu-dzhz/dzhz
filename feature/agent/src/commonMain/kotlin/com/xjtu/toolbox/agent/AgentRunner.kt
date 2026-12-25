@@ -196,7 +196,7 @@ class AgentRunner(
                 when {
                     role == "tool" -> {
                         if (EXTERNAL_OPEN in text) tainted = true
-                        known += ToolCallContext.urlsIn(text) - composed
+                        known += ToolCallContext.urlsIn(text).filterNot { ToolCallContext.echoes(it, composed) }
                     }
                     role == "user" -> {
                         if (ToolReply.EXTERNAL_DATA in text || ToolReply.EXTERNAL_DATA_BELOW in text) tainted = true
