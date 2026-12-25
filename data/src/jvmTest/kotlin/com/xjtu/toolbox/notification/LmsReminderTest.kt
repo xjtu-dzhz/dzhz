@@ -49,6 +49,19 @@ class LmsReminderTest {
         }
     }
 
+    /** 安卓没有收件账号就不发通知：每一批都得带着。 */
+    @Test fun messagesCarryTheirRecipient() {
+        val batches = reminder.messageBatches(listOf(message(1)), emptySet(), false, owner)
+        assertEquals(listOf<String?>(owner), batches.map { it.message.recipient })
+    }
+
+    /** 老版提醒过的考试，升级后不再提醒一遍。 */
+    @Test fun oldExamRecordsStillCount() {
+        state.markSeen(ReminderKind.SCHEDULE, listOf("exam-1"))
+        assertEquals(null, state.pendingExamKey(owner, listOf("exam-1")))
+        assertTrue(state.pendingExamKey(owner, listOf("exam-1", "exam-2")).orEmpty().endsWith("exam-2"))
+    }
+
     @Test fun disablingDueDuringFetchKeepsMessagesAndRejectsOldDueData() = runBlocking {
         val work = CampusReminderWork(state)
         val result = work.learning(owner, { true }, null) { active, dueActive, messageActive, _ ->

@@ -27,6 +27,8 @@ class RoomAgentQueries(
     private val profileCampus: () -> String? = { null },
     private val sourcePref: String? = null,
     private val mySeatLine: () -> String = { "" },
+    /** 失败原因怎么跟模型说；不给就只说失败。 */
+    private val reasonOf: (Exception) -> String? = { null },
 ) {
     companion object {
         suspend fun query(
@@ -233,7 +235,7 @@ class RoomAgentQueries(
                     throw e
                 } catch (e: Exception) {
                     if (e is AccountSwitchedFailure) throw e
-                    return ToolReply.failed("get_empty_rooms", "课表查询失败" +
+                    return ToolReply.failed("get_empty_rooms", "课表查询失败" + reasonOf(e)?.let { "：$it" }.orEmpty() +
                         if (liveSnapshot != null) "；实时状态已取得" else "")
                 }
                 val basis = head + (live.note?.let { "$it\n" } ?: "")
@@ -287,7 +289,7 @@ class RoomAgentQueries(
                 throw e
             } catch (e: Exception) {
                 if (e is AccountSwitchedFailure) throw e
-                ToolReply.failed("get_empty_rooms", null)
+                ToolReply.failed("get_empty_rooms", reasonOf(e))
             }
         }
 
@@ -298,7 +300,7 @@ class RoomAgentQueries(
                 throw e
             } catch (e: Exception) {
                 if (e is AccountSwitchedFailure) throw e
-                return LiveStep(note = "basis: timetable; live: unavailable（查询失败）")
+                return LiveStep(note = "basis: timetable; live: unavailable（${reasonOf(e)?.take(60) ?: "查询失败"}）")
             } ?: return LiveStep(note = "basis: timetable; live: unavailable（${liveUnavailable()}）")
             val reply = liveRoomsReply(snap, campus, buildings, walk)
                 ?: return LiveStep(note = "basis: timetable; live: unavailable（实时平台没有${buildings?.joinToString("、") ?: "这些楼"}）")

@@ -150,7 +150,8 @@ private fun dispositionName(header: String?): String? {
         }
     }
     val raw = plain?.trim() ?: return null
-    val decoded = decodeName(raw) ?: raw
+    // 服务器认不出中文时会把名字写成 `????.docx`：换成下划线，扩展名还在。带 `=` 的是网址参数，照旧不用
+    val decoded = (decodeName(raw) ?: raw).let { if ('=' in it) it else it.replace('?', '_') }
     // 一些服务器将 UTF-8 文件名直接写入按 Latin-1 读取的响应头。
     if (decoded.all { it.code <= 255 } && decoded.any { it.code >= 128 }) {
         val repaired = ByteArray(decoded.length) { decoded[it].code.toByte() }.decodeToString()

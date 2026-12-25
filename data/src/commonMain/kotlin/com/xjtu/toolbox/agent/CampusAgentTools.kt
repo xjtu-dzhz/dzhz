@@ -629,6 +629,7 @@ abstract class CampusAgentTools(
             here = ::here, preferredCampus = ::preferredCampus, profileCampus = ::profileCampus,
             sourcePref = emptyRoomSourcePref(),
             mySeatLine = ::mySeatLine,
+            reasonOf = { it.message },
         ).runQuery(campus, building, section, date, view, sections, minimum, from, until = until)
         result.widget?.let { pendingWidgets.emitWidget(it) }
         return result.text
