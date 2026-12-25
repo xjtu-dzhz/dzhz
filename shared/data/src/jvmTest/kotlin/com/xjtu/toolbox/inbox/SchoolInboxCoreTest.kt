@@ -214,5 +214,6 @@ class SchoolInboxCoreTest {
         override fun setTodos(category: String, items: List<InboxItem>, account: String?) {
             data[account] = get(account).let { it.copy(todos = it.todos + (category to items)) }
         }
+        override fun todos(category: String, account: String?) = get(account).todos[category].orEmpty()
     }
 }
