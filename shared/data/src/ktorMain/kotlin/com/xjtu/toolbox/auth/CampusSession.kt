@@ -315,7 +315,11 @@ internal class CampusSession(
                 ensureGateway(venueClient, interactive)
                 VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
             }
-            LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
+            LoginType.LIBRARY -> {
+                // 座位系统只走网关；没登网关时它停在网关自己的登录壳上，不会转去统一认证
+                ensureGateway(client, interactive)
+                LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
+            }
             else -> siteExtension?.createLogin(type, transport, visitor, key, identity)
                 ?: error("${type.label}暂未接入")
         }
