@@ -155,7 +155,10 @@ object SmartWidgetUpdater {
             checkedAt = lastCheck,
             card = BalanceCard(balanceRaw, spend, cacheTime = balanceAt),
             seat = runCatching { LibrarySeatStore.load(context) }.getOrNull(),
-            hasNotices = runCatching { NoticeWidgetStore.read(context).entries.isNotEmpty() }.getOrDefault(false),
+            // 缓存里一直留着最近几条，昨天起发的才算新
+            hasNotices = runCatching {
+                NoticeWidgetStore.read(context).entries.any { (it.day ?: 0L) >= today.toEpochDays() - 1 }
+            }.getOrDefault(false),
             money = { "¥%.2f".format(it) },
             clock = ::clockOf,
         )

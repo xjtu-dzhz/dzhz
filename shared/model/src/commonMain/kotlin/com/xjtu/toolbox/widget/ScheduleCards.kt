@@ -449,7 +449,8 @@ object ScheduleCards {
         // 开学头几周没课时默认跳到第一个教学周；但本周有考试就留在本周，不然今天的考试看不到
         val skipToFirst = firstTeachWeek != null && baseWeek in 1..maxWeek &&
             baseWeek < firstTeachWeek && !ExamSchedule.hasExamInWeek(exams, startDate, baseWeek)
-        return if (skipToFirst) firstTeachWeek else baseWeek.coerceIn(1, maxWeek)
+        // 学期过完了停在最后一周的后面一格：往前翻一次正好是最后一周
+        return if (skipToFirst) firstTeachWeek else baseWeek.coerceIn(1, maxWeek + 1)
     }
 
     private fun resolveSelectedDate(

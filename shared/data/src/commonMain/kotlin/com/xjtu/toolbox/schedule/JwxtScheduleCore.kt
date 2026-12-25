@@ -11,6 +11,7 @@ import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 
 private const val TAG = "JwxtScheduleApi"
@@ -25,6 +26,7 @@ internal fun interface JwxtTransport {
 
 /** 每个教务会话持有自己的学期快照。表单和请求头均交给传输层原样编码一次。 */
 internal class JwxtScheduleCore(
+    private val today: () -> LocalDate = ::todayOnCampus,
     private val transport: JwxtTransport,
 ) : JwxtScheduleSource {
     private val request = transport.courses()
@@ -32,6 +34,9 @@ internal class JwxtScheduleCore(
     private val names = mutableMapOf<String, String>()
     private val weeks = mutableMapOf<String, Int>()
     private var cachedTermCode: String? = null
+
+    /** [cachedTermCode] 是哪天问到的：隔天重新问一次，App 一直开着跨了学期也能跟上。 */
+    private var termCheckedOn: LocalDate? = null
 
     override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
     override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
@@ -45,14 +50,16 @@ internal class JwxtScheduleCore(
     }
 
     override suspend fun currentTerm(): String {
-        synchronizedBlock(cacheLock) { cachedTermCode }?.let { return it }
+        val day = today()
+        synchronizedBlock(cacheLock) { cachedTermCode.takeIf { termCheckedOn == day } }?.let { return it }
         val root = post(JwxtEndpoint.CURRENT_TERM, emptyMap(),
             mapOf("Accept" to "application/json, text/javascript, */*; q=0.01"))
-        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
+        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(day)
         require(JwxtScheduleParser.isTermCode(term.code))
         synchronizedBlock(cacheLock) {
             ScheduleTermStore.usableName(term.code, term.name)?.let { names[term.code] = it }
             cachedTermCode = term.code
+            termCheckedOn = day
         }
         return term.code
     }

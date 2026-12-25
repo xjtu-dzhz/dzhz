@@ -4,6 +4,11 @@ import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
+import com.xjtu.toolbox.agent.AgentInsightEngine
+import com.xjtu.toolbox.agent.AgentInsightHub
+import com.xjtu.toolbox.agent.AgentInsights
+import com.xjtu.toolbox.agent.AgentPendingPrompt
+import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.DemoScoreSupplement
@@ -123,6 +128,7 @@ import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
+import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.ScheduleRoutePage
 import com.xjtu.toolbox.main.ZyxfRoutePage
 import com.xjtu.toolbox.media.AndroidVideoPlayerHost
@@ -233,6 +239,23 @@ fun AppNavHost(
     }
     com.xjtu.toolbox.nav.TrackSystemMotion()
     RefreshHomeOnReturn(backStack)
+    if (deps.demo == null) ProvideAgentInsights(deps.loginState, deps.router)
+}
+
+/**
+ * 各页的小岱卡（通知精选、今天吃啥……）都走这一个入口；「接着问小岱」切到小岱 tab。
+ * 挂在宿主上而不是栈底页：栈深时栈底页会退出组合，子页上的小岱面板就会当成没配好。
+ */
+@Composable
+private fun ProvideAgentInsights(loginState: AppLoginState, router: AppRouter) {
+    val context = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(loginState, router) {
+        AgentInsightHub.insights = AgentInsightEngine(AndroidAgentHost(context.applicationContext, loginState)) { prompt, snapshot ->
+            AgentPendingPrompt.set(prompt, snapshot)
+            router.selectTab(BottomTab.PIDAI)
+        }
+        onDispose { AgentInsightHub.insights = AgentInsights.None }
+    }
 }
 
 /**
