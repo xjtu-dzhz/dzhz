@@ -77,4 +77,15 @@ class ZyxfDownloaderTest {
         val seen = hops("https://a.xjtu.edu.cn/f", mapOf("https://a.xjtu.edu.cn/f" to "http://a.xjtu.edu.cn/f")) { "leak=1" }
         assertTrue(seen.last().second == null, seen.toString())
     }
+
+    /** 起点就是 http、中途走过 https：再落回 http 时，原来那份和现取的都不带。 */
+    @Test
+    fun redirect_downgradeAfterHttpsHopDropsCookie() {
+        val seen = hops("http://a.xjtu.edu.cn/f", mapOf(
+            "http://a.xjtu.edu.cn/f" to "https://b.xjtu.edu.cn/g",
+            "https://b.xjtu.edu.cn/g" to "http://b.xjtu.edu.cn/h",
+            "http://b.xjtu.edu.cn/h" to "http://a.xjtu.edu.cn/i",
+        )) { "other=2" }
+        assertTrue(seen.map { it.second } == listOf("session=1", "other=2", null, null), seen.toString())
+    }
 }

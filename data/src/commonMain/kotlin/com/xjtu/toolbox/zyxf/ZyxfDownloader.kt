@@ -115,7 +115,7 @@ object ZyxfDownloader {
 
     /**
      * 发请求并跟随跳转。带上 WebView 的 UA 与 cookie：资料站不少链接要登录态，缺了会拿到 403 或登录页 HTML。
-     * [cookie] 只给 [url] 那个站点；跳到别处用 [cookieFor] 现取，从 https 降到 http 时不带。
+     * [cookie] 只给 [url] 那个站点；跳到别处用 [cookieFor] 现取；中间走过 https 之后再落到 http 的，一律不带。
      */
     internal fun open(
         url: String,
@@ -127,12 +127,14 @@ object ZyxfDownloader {
     ): Response {
         val first = url.toHttpUrl()
         var target = first
+        var secured = false
         repeat(MAX_REDIRECTS + 1) {
             val sameSite = target.scheme == first.scheme && target.host == first.host && target.port == first.port
-            val downgraded = first.isHttps && !target.isHttps
+            secured = secured || target.isHttps
+            val downgraded = secured && !target.isHttps
             val request = Request.Builder().url(target).header("Accept", "*/*").apply {
                 userAgent?.takeIf { it.isNotBlank() }?.let { header("User-Agent", it) }
-                (if (sameSite) cookie else if (downgraded) null else cookieFor(target.toString()))
+                (if (downgraded) null else if (sameSite) cookie else cookieFor(target.toString()))
                     ?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
                 referer?.takeIf { it.isNotBlank() }?.let { header("Referer", it) }
             }.get().build()

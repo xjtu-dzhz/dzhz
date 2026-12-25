@@ -372,7 +372,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     val html = r.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context))
                     if (switched()) return@launch
                     // 有数据没取到时不覆盖已有的那份：缓存清过之后，盖掉就补不回来了
-                    val incomplete = filled.any { it.state in setOf(FillState.WAITING, FillState.RUNNING, FillState.FAILED) }
+                    val incomplete = YearDataFill.incomplete(filled)
                     val keepOld = archive && incomplete && withContext(Dispatchers.IO) { YearReportStore.load(env, year) != null }
                     if (keepOld) showBriefMessage("部分数据没有取到，原来的存档已保留")
                     else if (archive) withContext(Dispatchers.IO) { YearReportStore.save(env, startAccount, year, html) }

@@ -408,7 +408,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             }
             TermDataFill.GRADES -> {
                 val terms = fetchAllGrades(env) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
-                if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
+                if (terms.isEmpty()) return@withContext FillState.UNAVAILABLE to "教务还没有成绩"
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 StoreJwappScoreCache(cache).write(terms)
                 val n = terms.filter { it.termCode.startsWith("${year - 1}-$year-") }.sumOf { it.scoreList.size }
@@ -421,6 +421,10 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     companion object {
         const val PROFILE = "profile"
         const val TERMS = "terms"
+
+        /** 有该拉的没拉到（断网、登不上、点了跳过），生成的可能缺一大块。个人档案只是辅助推算，不算在内。 */
+        fun incomplete(steps: List<FillStep>): Boolean =
+            steps.any { it.key != PROFILE && it.state != FillState.DONE && it.state != FillState.UNAVAILABLE }
     }
 
     suspend fun runStep(step: FillStep): FillStep = try {

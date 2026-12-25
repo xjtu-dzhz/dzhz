@@ -533,11 +533,13 @@ class AccountManager(
             }
             val stored = runCatching { recordPreferenceNames() }.getOrNull()
             for (name in ACCOUNT_PREFS) {
-                if (name in RECORD_PREFS && (stored == null || name + suffix in stored)) {
+                // 有几个店名的后缀规则不同（见 AccountPreferences.stores），两种都看
+                val keys = (AccountPreferences.stores(name, accountId) + (name + suffix)).distinct()
+                if (name in RECORD_PREFS && (stored == null || keys.any { it in stored })) {
                     add("prefs:$name")
                     continue
                 }
-                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                if (runCatching { keys.any { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.isNotEmpty() } }
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")

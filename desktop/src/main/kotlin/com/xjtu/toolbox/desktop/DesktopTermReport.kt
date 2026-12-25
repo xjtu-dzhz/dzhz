@@ -154,13 +154,16 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 steps = emptyList()
                 val report = loadTermReport(env, term)
                 val html = report.toHtml(topInsetPx = 64, bottomInsetPx = 44)
-                withContext(Dispatchers.IO) {
+                val keptOld = withContext(Dispatchers.IO) {
                     // 有数据没取到、又比存着的那份缺得多：只给看，不覆盖原来的存档
                     val lacking = report.missing.map { it.first }
-                    if (!TermReportMeta.keepsOld(TermReportStore.load(env, term.code) != null, TermReportStore.meta(env, term.code), lacking, progress)) {
+                    val keep = TermReportMeta.keepsOld(TermReportStore.load(env, term.code) != null, TermReportStore.meta(env, term.code), lacking, progress)
+                    if (!keep) {
                         TermReportStore.save(env, term.code, html, TermReportMeta(title = termLabel(term.code), updatedAt = System.currentTimeMillis(), missing = lacking))
                     }
+                    keep
                 }
+                if (keptOld) com.xjtu.toolbox.platform.showBriefMessage("部分数据没有取到，原来的存档已保留")
                 missing = report.missing.map { it.first }.filter { MISSING_LABEL_KEYS[it] != null }
                 saved = TermReportStore.codes(env)
                 open(term, term.code, html)
