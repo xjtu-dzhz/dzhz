@@ -223,29 +223,71 @@ object KmpAgentDocReader {
         }
         val shared = parts.firstOrNull { it.first == "xl/sharedStrings.xml" }?.second.orEmpty()
             .let { xml -> XLSX_SI_RE.findAll(xml).map { xmlTexts(it.groupValues[1], "t").joinToString("") }.toList() }
-        return parts.filter { it.first != "xl/sharedStrings.xml" }
+        val sheets = parts.filter { it.first != "xl/sharedStrings.xml" }
             .sortedBy { (n, _) -> SHEET_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
-            .joinToString("\n") { (_, xml) -> sheetRows(xml, shared) }
+        val out = StringBuilder()
+        for ((_, xml) in sheets) {
+            if (out.length >= MAX_XLSX_TEXT_CHARS) break
+            appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS)
+        }
+        return out.toString()
     }
 
+    private const val MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024
     private val XLSX_SI_RE = Regex("""<si(?:\s[^>]*)?>(.*?)</si>""", RegexOption.DOT_MATCHES_ALL)
     private val XLSX_ROW_RE = Regex("""<row(?:\s[^>]*)?>(.*?)</row>""", RegexOption.DOT_MATCHES_ALL)
     private val XLSX_CELL_RE = Regex("""<c(\s[^>]*?)?(?:/>|>(.*?)</c>)""", RegexOption.DOT_MATCHES_ALL)
     private val XLSX_REF_RE = Regex("""\br="([A-Z]{1,3})\d+"""")
 
-    private fun sheetRows(xml: String, shared: List<String>): String = XLSX_ROW_RE.findAll(xml).map { row ->
-        val cells = mutableListOf<String>()
-        XLSX_CELL_RE.findAll(row.groupValues[1]).forEach { cell ->
-            // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
-            val column = XLSX_REF_RE.find(cell.groupValues[1])?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
-            while (column != null && cells.size < column - 1) cells += ""
-            val body = cell.groupValues[2]
-            val value = XLSX_VALUE_RE.find(body)?.groupValues?.get(1)?.let(::unescape)
-            cells += if ("t=\"s\"" in cell.groupValues[1]) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
-            else value ?: xmlTexts(body, "t").joinToString("")
+    private fun appendSheetRows(xml: String, shared: List<String>, out: StringBuilder, limit: Int) {
+        val rowBuf = StringBuilder()
+        for (row in XLSX_ROW_RE.findAll(xml)) {
+            if (out.length >= limit) return
+            val remaining = limit - out.length - if (out.isEmpty()) 0 else 1
+            if (remaining <= 0) return
+            appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
+            if (rowBuf.isNotBlank()) {
+                if (out.isNotEmpty()) out.append('\n')
+                out.append(rowBuf)
+            }
         }
-        cells.joinToString("\t").trimEnd()
-    }.filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    private fun appendSheetRow(rowXml: String, shared: List<String>, rowBuf: StringBuilder, remaining: Int) {
+        rowBuf.setLength(0)
+        var columnCount = 0
+        for (cell in XLSX_CELL_RE.findAll(rowXml)) {
+            if (rowBuf.length >= remaining) break
+            columnCount = appendSheetCell(cell, shared, rowBuf, remaining, columnCount)
+        }
+        while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+    }
+
+    private fun appendSheetCell(
+        cell: MatchResult,
+        shared: List<String>,
+        rowBuf: StringBuilder,
+        remaining: Int,
+        startColumn: Int,
+    ): Int {
+        var columnCount = startColumn
+        val attrs = cell.groupValues[1]
+        // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
+        val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
+        val targetIndex = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
+        while (columnCount < targetIndex && rowBuf.length < remaining) {
+            if (columnCount > 0) rowBuf.append('\t')
+            columnCount++
+        }
+        if (rowBuf.length >= remaining) return columnCount
+        if (columnCount > 0) rowBuf.append('\t')
+        val body = cell.groupValues[2]
+        val value = XLSX_VALUE_RE.find(body)?.groupValues?.get(1)?.let(::unescape)
+        val cellText = if ("t=\"s\"" in attrs) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
+        else value ?: xmlTexts(body, "t").joinToString("")
+        rowBuf.append(cellText, 0, minOf(cellText.length, remaining - rowBuf.length))
+        return columnCount + 1
+    }
 
     private fun zipEntries(
         bytes: ByteArray,

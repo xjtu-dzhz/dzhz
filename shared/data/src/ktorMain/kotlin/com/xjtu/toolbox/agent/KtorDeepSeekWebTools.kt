@@ -150,58 +150,62 @@ class KtorDeepSeekWebTools(
 
     /** Retry once after a short delay on 408, 429, and 5xx; report all other failures directly. */
     private suspend fun post(endpoint: String, body: JsonObject): Outcome = withContext(Dispatchers.IO) {
-        val key = apiKey.trim()
-        if (key.isBlank() || key.any { it.isISOControl() }) return@withContext Outcome.Failed("api_key_missing")
-        val trimmedBase = baseUrl.trim().trimEnd('/')
-        val parsedBase = parseUrl(trimmedBase)
-        if (parsedBase == null || parsedBase.protocol != URLProtocol.HTTPS || parsedBase.host.isBlank() ||
-            !parsedBase.user.isNullOrEmpty() || !parsedBase.password.isNullOrEmpty() || parsedBase.fragment.isNotEmpty()
-        ) {
-            return@withContext Outcome.Failed("invalid_base_url")
-        }
+        val key = apiKey.trim().takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+            ?: return@withContext Outcome.Failed("api_key_missing")
+        val trimmedBase = validatedBaseUrl() ?: return@withContext Outcome.Failed("invalid_base_url")
         val url = "$trimmedBase/v1/tools/$endpoint"
         var last: Outcome = Outcome.Failed("network")
         for (attempt in 0..1) {
             requireCurrent()
             if (attempt > 0) delay(RETRY_DELAY_MS)
             requireCurrent()
-            last = try {
-                client.preparePost(url) {
-                    bearerAuth(key)
-                    contentType(ContentType.Application.Json)
-                    setBody(body.toString())
-                }.execute { resp ->
-                    requireCurrent()
-                    val len = resp.contentLength()
-                    if (len != null && len > MAX_RESPONSE_BYTES) {
-                        return@execute Outcome.Failed("response_too_large")
-                    }
-                    val bytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
-                    requireCurrent()
-                    if (bytes.size.toLong() > MAX_RESPONSE_BYTES) {
-                        return@execute Outcome.Failed("response_too_large")
-                    }
-                    val text = bytes.decodeToString()
-                    if (resp.status.isSuccess()) {
-                        Outcome.Ok(AppJson.parseToJsonElement(text).jsonObject)
-                    } else {
-                        val message = runCatching {
-                            AppJson.parseToJsonElement(text).jsonObject.obj("error")?.get("message")?.stringValue
-                        }.getOrNull()
-                        Outcome.Failed(reasonOf(resp.status.value, message))
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Outcome.Failed(e.message ?: "network")
-            }
-            val retry = (last as? Outcome.Failed)?.reason?.let {
-                it.startsWith("rate_limited") || it.startsWith("server_") || it.startsWith("timeout")
-            }
-            if (retry != true) break
+            last = executePostOnce(url, key, body)
+            if (!shouldRetry(last)) break
         }
         last
+    }
+
+    private fun validatedBaseUrl(): String? {
+        val trimmedBase = baseUrl.trim().trimEnd('/')
+        val parsed = parseUrl(trimmedBase) ?: return null
+        val invalid = parsed.protocol != URLProtocol.HTTPS || parsed.host.isBlank() ||
+            !parsed.user.isNullOrEmpty() || !parsed.password.isNullOrEmpty() || parsed.fragment.isNotEmpty()
+        return if (invalid) null else trimmedBase
+    }
+
+    private suspend fun executePostOnce(url: String, key: String, body: JsonObject): Outcome = try {
+        client.preparePost(url) {
+            bearerAuth(key)
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }.execute { resp -> readPostOutcome(resp) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Outcome.Failed(e.message ?: "network")
+    }
+
+    private suspend fun readPostOutcome(resp: io.ktor.client.statement.HttpResponse): Outcome {
+        requireCurrent()
+        val len = resp.contentLength()
+        if (len != null && len > MAX_RESPONSE_BYTES) return Outcome.Failed("response_too_large")
+        val bytes = resp.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).readByteArray()
+        requireCurrent()
+        if (bytes.size.toLong() > MAX_RESPONSE_BYTES) return Outcome.Failed("response_too_large")
+        val text = bytes.decodeToString()
+        return if (resp.status.isSuccess()) {
+            Outcome.Ok(AppJson.parseToJsonElement(text).jsonObject)
+        } else {
+            val message = runCatching {
+                AppJson.parseToJsonElement(text).jsonObject.obj("error")?.get("message")?.stringValue
+            }.getOrNull()
+            Outcome.Failed(reasonOf(resp.status.value, message))
+        }
+    }
+
+    private fun shouldRetry(outcome: Outcome): Boolean {
+        val reason = (outcome as? Outcome.Failed)?.reason ?: return false
+        return reason.startsWith("rate_limited") || reason.startsWith("server_") || reason.startsWith("timeout")
     }
 
     private fun reasonOf(code: Int, message: String?): String = when (code) {

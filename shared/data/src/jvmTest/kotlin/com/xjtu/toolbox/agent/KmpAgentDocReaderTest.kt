@@ -47,7 +47,7 @@ class KmpAgentDocReaderTest {
         for (i in 0 until count) {
             crc = crc xor (chunk[i].toInt() and 0xff).toUInt()
             repeat(8) {
-                val mask = if ((crc and 1u) != 0u) 0xedb88320u else 0u
+                val mask = if (crc and 1u != 0u) 0xedb88320u else 0u
                 crc = (crc shr 1) xor mask
             }
         }
@@ -121,6 +121,25 @@ class KmpAgentDocReaderTest {
         )
         val xlsResult = KmpAgentDocReader.read(noopBackend(), "grades.xlsx", xlsx, KmpAgentDocOptions(null), null, jvmZipCodec)
         assertTrue(xlsResult.text.contains("课程\t学分\t备注\n4\t\t备注"), xlsResult.text)
+    }
+
+    @Test
+    fun xlsxRepeatedSharedStringsStayBounded() {
+        val bigCell = "A".repeat(32_000)
+        val rows = buildString {
+            repeat(120) { i ->
+                append("<row><c r=\"A${i + 1}\" t=\"s\"><v>0</v></c></row>")
+            }
+        }
+        val xlsx = makeZip(
+            listOf(
+                "xl/sharedStrings.xml" to "<sst><si><t>$bigCell</t></si></sst>",
+                "xl/worksheets/sheet1.xml" to "<worksheet><sheetData>$rows</sheetData></worksheet>",
+            ),
+        )
+        val text = KmpAgentDocReader.xlsxText(xlsx, jvmZipCodec)
+        assertTrue(text.length <= 2 * 1024 * 1024, "expected bounded XLSX output, got ${text.length}")
+        assertTrue(text.startsWith(bigCell))
     }
 
     @Test

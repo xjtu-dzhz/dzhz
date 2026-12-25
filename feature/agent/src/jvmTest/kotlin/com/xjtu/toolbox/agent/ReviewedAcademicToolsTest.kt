@@ -846,4 +846,29 @@ class ReviewedAcademicToolsTest {
         assertFailsWith<com.xjtu.toolbox.auth.StaleSessionOperation> { tools.execute("get_campus_bus", "{}") }
         assertEquals(1, reads)
     }
+
+    @Test fun lmsAttachmentSchemaRequiresLmsReaderNotReadZyxfFile() {
+        fun lmsParams(zyxf: Boolean, lmsAttach: Boolean): Set<String> {
+            val reader: (suspend (JsonObject) -> ScheduleAgentResult)? =
+                if (zyxf) { { ScheduleAgentResult("file") } } else null
+            val q = AcademicQueries(
+                queries.schedule,
+                queries.grades,
+                lms = { _, _ -> ScheduleAgentResult("lms") },
+                readZyxfFile = reader,
+                canReadLmsAttachments = lmsAttach,
+            )
+            val tools = ReviewedAcademicTools(q, { true }) { true }
+            val def = Json.parseToJsonElement(tools.toolDefinitions).jsonArray
+                .single { AgentToolDeck.nameOf(it.jsonObject) == "get_lms_activity" }.jsonObject
+            return AgentToolDeck.parametersOf(def).getValue("properties").jsonObject.keys
+        }
+        val onlyZyxf = lmsParams(zyxf = true, lmsAttach = false)
+        assertFalse("file" in onlyZyxf)
+        assertFalse("pages" in onlyZyxf)
+        assertFalse("text_offset" in onlyZyxf)
+
+        val withLms = lmsParams(zyxf = false, lmsAttach = true)
+        assertTrue(setOf("file", "pages", "mode", "query", "text_offset").all { it in withLms })
+    }
 }

@@ -59,6 +59,7 @@ class AcademicQueries(
     internal val switchLibraryCampus: Boolean = false,
     readZyxfFile: (suspend (JsonObject) -> ScheduleAgentResult)? = null,
     internal val canReadFiles: Boolean = readZyxfFile != null,
+    internal val canReadLmsAttachments: Boolean = false,
 ) {
     internal class Query(val title: String, val run: suspend (JsonObject) -> ScheduleAgentResult)
     internal val available = buildMap<String, Query> {
@@ -195,6 +196,7 @@ private class AcademicToolSet(
             },
             settingKeys = AgentAppSettings.keys, readFiles = queries.canReadFiles, systemCalendar = queries.calendarSharing, roomLocation = false,
             liveRoomStatus = queries.liveRoomStatus, switchLibraryCampus = queries.switchLibraryCampus, readOnlyActivities = "activity" in queries.available,
+            readLmsAttachments = queries.canReadLmsAttachments,
         )).jsonArray
         val definitions = all.filter {
             val name = AgentToolDeck.nameOf(it.jsonObject)
