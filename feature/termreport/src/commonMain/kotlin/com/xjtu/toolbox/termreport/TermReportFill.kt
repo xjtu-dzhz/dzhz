@@ -247,7 +247,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "体测 ${y.yearNum} 成绩拉取失败：${e.javaClass.simpleName} ${e.message}")
+                Log.w(TAG, "体测 ${y.yearNum} 成绩拉取失败：${e::class.simpleName} ${e.message}")
                 failed = true
                 null
             }
@@ -288,7 +288,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Log.w(TAG, "${step.key} 补齐失败：${e.javaClass.simpleName} ${e.message}")
+        Log.w(TAG, "${step.key} 补齐失败：${e::class.simpleName} ${e.message}")
         step.copy(state = FillState.FAILED, note = FriendlyError.of(e, "加载${step.label}"))
     }
 
@@ -426,7 +426,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Log.w(TAG, "year ${step.key} 补齐失败：${e.javaClass.simpleName} ${e.message}")
+        Log.w(TAG, "year ${step.key} 补齐失败：${e::class.simpleName} ${e.message}")
         step.copy(state = FillState.FAILED, note = FriendlyError.of(e, "加载${step.label}"))
     }
 }

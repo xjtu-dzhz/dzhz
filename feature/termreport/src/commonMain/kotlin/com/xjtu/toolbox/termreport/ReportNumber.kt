@@ -59,3 +59,8 @@ internal fun fixed(value: Double, digits: Int): String {
     val body = if (digits == 0) integer else "$integer.${kept.substring(cut)}"
     return if (negative) "-$body" else body
 }
+
+/** 按 [key] 累加计数。 */
+internal fun <K> MutableMap<K, Int>.add(key: K, count: Int) {
+    this[key] = (this[key] ?: 0) + count
+}

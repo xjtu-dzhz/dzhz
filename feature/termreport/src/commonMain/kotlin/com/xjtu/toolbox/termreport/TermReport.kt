@@ -628,7 +628,7 @@ private suspend fun dailyActivity(env: TermReportEnv, account: String?, code: St
         .forEach { bump(localOf(it.submittedAt).date, 3) }
     val cardPerDay = HashMap<LocalDate, Int>()
     (termCardTransactions(env, account, code) ?: env.cardSnapshot(account)?.transactions)
-        ?.forEach { tx -> dateOf(tx.time)?.let { cardPerDay.merge(it, 1, Int::plus) } }
+        ?.forEach { tx -> dateOf(tx.time)?.let { cardPerDay.add(it, 1) } }
     cardPerDay.forEach { (d, c) -> bump(d, c.coerceAtMost(6)) }
     AppUsage.between(start, until).filter { it.second == "launch" }
         .forEach { (d, _, c) -> bump(d, ((c + 2) / 3).toInt().coerceAtMost(4)) }
@@ -792,11 +792,11 @@ private suspend fun courseStats(env: TermReportEnv, account: String?, code: Stri
         total += active.size * sections
         if (c.dayOfWeek in 1..7) perWeekday[c.dayOfWeek - 1] += active.size * sections
         if (c.startSection == 1) early += active.size
-        active.forEach { w -> perDay.merge(w * 10 + c.dayOfWeek, sections, Int::plus) }
+        active.forEach { w -> perDay.add(w * 10 + c.dayOfWeek, sections) }
         c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }
-            .forEach { teachers.merge(it, active.size * sections, Int::plus) }
-        if (c.location.isNotBlank()) buildings.merge(buildingOf(c.location), active.size * sections, Int::plus)
-        if (c.courseName.isNotBlank()) byCourse.merge(c.courseName.trim(), active.size * sections, Int::plus)
+            .forEach { teachers.add(it, active.size * sections) }
+        if (c.location.isNotBlank()) buildings.add(buildingOf(c.location), active.size * sections)
+        if (c.courseName.isNotBlank()) byCourse.add(c.courseName.trim(), active.size * sections)
         for (s in c.startSection..c.endSection.coerceAtLeast(c.startSection)) {
             periods[if (s <= 4) 0 else if (s <= 8) 1 else 2] += active.size
         }

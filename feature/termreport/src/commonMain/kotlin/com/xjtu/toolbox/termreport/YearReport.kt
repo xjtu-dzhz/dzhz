@@ -482,14 +482,14 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
             val n = dates.size * sections
             dates.forEach { d ->
                 perMonth[d.monthNumber - 1] += sections
-                perDay.merge(d, sections, Int::plus)
+                perDay.add(d, sections)
                 if (c.courseName.isNotBlank()) dayCourses.getOrPut(d) { mutableListOf() } += c.startSection to c.courseName.trim()
                 if (first == null || d < first!!.first) first = d to c.courseName.trim()
             }
             if (c.startSection == 1) early += dates.size
-            c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { teachers.merge(it, n, Int::plus) }
-            if (c.location.isNotBlank()) buildings.merge(buildingOf(c.location), n, Int::plus)
-            if (c.courseName.isNotBlank()) byCourse.merge(c.courseName.trim(), n, Int::plus)
+            c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { teachers.add(it, n) }
+            if (c.location.isNotBlank()) buildings.add(buildingOf(c.location), n)
+            if (c.courseName.isNotBlank()) byCourse.add(c.courseName.trim(), n)
         }
     }
     if (byCourse.isEmpty()) return null
