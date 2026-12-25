@@ -340,7 +340,7 @@ class DesktopWebDavAutoSyncJvmTest {
             releaseFirstSync.complete(Unit)
             delay(150L)
             assertFalse("首次同步不应被取消", firstSyncCancelled.get())
-            assertEquals("仅同步写入不应触发补同步", 1, transport.getCount)
+            assertEquals("仅同步写入不应触发补同步", 1, transport.stateGetCount)
 
             // 同步在途时用户线程写入不应被抑制，也不能取消在途同步。
             val secondSyncEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -375,11 +375,11 @@ class DesktopWebDavAutoSyncJvmTest {
 
             releaseSecondSync.complete(Unit)
             val deadline = System.currentTimeMillis() + 2_000L
-            while (followUpTransport.getCount < 2 && System.currentTimeMillis() < deadline) {
+            while (followUpTransport.stateGetCount < 2 && System.currentTimeMillis() < deadline) {
                 delay(20L)
             }
             assertFalse(secondSyncCancelled.get())
-            assertTrue("并发用户写入应在首次同步后触发补同步，实际 getCount=${followUpTransport.getCount}", followUpTransport.getCount >= 2)
+            assertTrue("并发用户写入应在首次同步后触发补同步，实际 stateGetCount=${followUpTransport.stateGetCount}", followUpTransport.stateGetCount >= 2)
             followUpService.stop()
         } finally {
             com.xjtu.toolbox.platform.keyValueStoreWriteObserver = prevObserver
@@ -419,7 +419,7 @@ class DesktopWebDavAutoSyncJvmTest {
             service.markDirty()
             debouncedEntered.await()
             service.flushOnShutdown()
-            assertTrue("防抖同步未完成时 flushOnShutdown 必须发起补刷，实际 getCount=${transport.getCount}", transport.getCount >= 2)
+            assertTrue("防抖同步未完成时 flushOnShutdown 必须发起补刷，实际 stateGetCount=${transport.stateGetCount}", transport.stateGetCount >= 2)
             service.stop()
         } finally {
             scope.cancel()
@@ -431,10 +431,15 @@ private class CountingSyncTransport(
     private val onGet: suspend (callIndex: Int) -> Unit = {},
 ) : SyncTransport {
     private val counter = java.util.concurrent.atomic.AtomicInteger(0)
+    private val stateCounter = java.util.concurrent.atomic.AtomicInteger(0)
     val getCount: Int get() = counter.get()
+    val stateGetCount: Int get() = stateCounter.get()
 
     override suspend fun getObject(config: WebDavConfig, relativePath: String, maxBytes: Long): Result<WebDavObjectResult> {
         val callIndex = counter.incrementAndGet()
+        if (relativePath == com.xjtu.toolbox.archive.sync.SyncPaths.STATE_FILE) {
+            stateCounter.incrementAndGet()
+        }
         onGet(callIndex)
         return Result.failure(WebDavNotFoundException("404 $relativePath"))
     }

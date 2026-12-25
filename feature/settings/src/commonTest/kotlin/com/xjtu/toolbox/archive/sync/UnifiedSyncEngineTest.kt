@@ -592,7 +592,7 @@ class UnifiedSyncEngineTest {
         val shelfRel = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
         val shelfJson = """[{"ssno":"1001","title":"高数"}]"""
         val remoteHost = FakeHost(listOf(account)).apply {
-            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark")), mapOf("dark_mode" to 2_000L)))
             seedFile("", shelfRel, shelfJson)
         }
         assertIs<SyncOutcome.Synced>(engineFor(transport, remoteHost, DeviceFormFactor.MOBILE_COMPACT, "rem-rb").syncNow(SyncTrigger.MANUAL_SYNC))
@@ -602,7 +602,7 @@ class UnifiedSyncEngineTest {
             accountList = listOf(account),
             failRowApply = { failRowWrite },
         ).apply {
-            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light"))))
+            seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light")), mapOf("dark_mode" to 1_000L)))
         }
         val rollbackStorage = MemoryRollbackStorage()
         val rollbackStore = SyncRollbackStore(rollbackStorage)
