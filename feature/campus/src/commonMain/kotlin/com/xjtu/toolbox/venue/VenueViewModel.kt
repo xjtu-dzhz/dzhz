@@ -338,10 +338,10 @@ internal class VenueViewModel(
                 }
                 val result = source.orders(page = page, pageSize = 20)
                 ordersSavedAt = null
-                if (reset) pages?.write(ORDERS_PAGE, result.orders)
                 orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
+                if (reset) pages?.write(ORDERS_PAGE, result.orders)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

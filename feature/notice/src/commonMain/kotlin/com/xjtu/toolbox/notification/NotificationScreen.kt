@@ -141,7 +141,7 @@ fun NotificationScreen(
         scrollBehavior = scrollBehavior,
         subtitle = when {
             // 只在没更新成功时说；正在更新时来源照常显示
-            vm.savedAt != null && vm.errorMessage != null -> com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = false)
+            vm.savedAt != null && (vm.errorMessage != null || vm.skippedSourceNotice != null) -> com.xjtu.toolbox.cache.savedSubtitle(vm.savedAt, updating = false)
             sources.isEmpty() -> "还没选来源"
             sources.size <= 2 -> sources.joinToString("、") { it.displayName }
             else -> sources.take(2).joinToString("、") { it.displayName } + " 等 ${sources.size} 个来源"

@@ -166,8 +166,9 @@ fun DegreeScreen(
                     modifier = Modifier.fillMaxSize().padding(top = page.top),
                 )
                 else -> AppPullToRefresh(
-                    // 先显示着上次的时不转圈，顶栏那行字说明在更新
-                    isRefreshing = vm.isLoading && vm.savedAt == null,
+                    isRefreshing = vm.isLoading,
+                    // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
+                    indicateBackgroundLoad = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

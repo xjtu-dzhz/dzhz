@@ -178,6 +178,18 @@ class AttendanceViewModelTest {
         assertTrue(state.loaded); assertNotNull(state.savedAt); assertNull(state.error)
     }
 
+    /** 系统回收后恢复：记着的学期正好是存的那份就先摆出来，是别的学期就不拿它顶。 */
+    @Test
+    fun `恢复到某个学期时，只摆同一学期的`() = runBlocking {
+        val pages = SavedPages(MemoryCache())
+        AttendanceViewModel(FakeAttendanceSource(), SavedStateHandle(), pages)
+        waitUntil { pages.read<SavedAttendance>("attendance") != null }
+        suspend fun reopen(bh: String) = AttendanceViewModel(FakeAttendanceSource().apply { failRecordsFor += bh }, SavedStateHandle(mapOf("termBh" to bh)), pages)
+            .state.first { !it.loading }
+        assertNotNull(reopen("646").savedAt)
+        assertTrue(!reopen("999").loaded)
+    }
+
     private suspend fun waitUntil(ready: suspend () -> Boolean) = kotlinx.coroutines.withTimeout(5_000) { while (!ready()) kotlinx.coroutines.delay(5) }
 
     private class MemoryCache : ScheduleCacheStore {

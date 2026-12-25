@@ -100,6 +100,7 @@ internal class DegreeViewModel(private val source: DegreeSource, private val pag
                     mine = fresh
                     savedAt = null
                     rebuild(fresh)
+                    isLoading = false
                     if (!fresh.gradesMissing) pages?.write(PAGE_KEY, fresh)
                 }
                 isLoading = false

@@ -84,6 +84,8 @@ class AttendanceViewModel(
 
     fun load(fromPull: Boolean = false, term: String = mutable.value.menuTermBh.ifBlank { savedTerm }) {
         val switching = mutable.value.loaded && term != mutable.value.termBh
+        // 正显示着上次那份、没有另选学期：还按打开时那样查，不然学校换了新学期会一直停在旧的
+        val asked = if (mutable.value.savedAt != null && !switching) savedTerm else term
         mutable.update {
             it.copy(
                 loading = !it.loaded || it.savedAt != null,
@@ -94,10 +96,10 @@ class AttendanceViewModel(
         }
         requests.restart {
             try {
-                if (term.isBlank() && !mutable.value.loaded) showSaved()
-                val next = fetch(term)
+                if (!mutable.value.loaded) showSaved(asked)
+                val next = fetch(asked)
                 if (!isCurrent) return@restart
-                if (term.isBlank()) currentTerm = next.termBh
+                if (asked.isBlank()) currentTerm = next.termBh
                 savedTerm = next.termBh
                 saved[TERM_KEY] = next.termBh
                 mutable.value = next
@@ -125,11 +127,11 @@ class AttendanceViewModel(
         }
     }
 
-    /** 先把上次的摆出来，新的到了整份换掉。 */
-    private suspend fun LatestRequest.Round.showSaved() {
+    /** 先把上次的摆出来，新的到了整份换掉。指定了学期 [bh] 时，存的正好是它才摆。 */
+    private suspend fun LatestRequest.Round.showSaved(bh: String) {
         val last = pages?.read<SavedAttendance>(PAGE_KEY) ?: return
-        if (!isCurrent) return
         val page = last.value
+        if (!isCurrent || bh.isNotBlank() && bh != page.termBh) return
         currentTerm = page.termBh
         mutable.value = AttendanceUiState(
             studentName = page.studentName, terms = page.terms, termBh = page.termBh, records = page.records,

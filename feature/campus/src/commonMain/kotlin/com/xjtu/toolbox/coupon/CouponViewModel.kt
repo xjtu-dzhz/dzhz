@@ -38,6 +38,8 @@ internal class CouponViewModel(
     var isLoading by mutableStateOf(true); private set
     var isLoadingMore by mutableStateOf(false); private set
     var isRefreshing by mutableStateOf(false); private set
+    /** 正在从第一页重新拉（打开、换分类、下拉、领券之后）。这期间不翻页：两边会互相顶掉，接出来的页就跳了。 */
+    var isReloading by mutableStateOf(false); private set
     var errorMessage by mutableStateOf<String?>(null); private set
     /** 翻页失败只提示、停止自动翻页，保住已加载的列表。 */
     var loadMoreError by mutableStateOf<String?>(null); private set
@@ -66,17 +68,15 @@ internal class CouponViewModel(
     }
 
     fun loadMore() {
-        // 刷新会取消正在翻的页、翻页也会顶掉刷新，两边撞上就跳页
-        if (isLoadingMore || isLoading || isRefreshing || savedAt != null) return
+        if (isLoadingMore || isReloading || savedAt != null) return
         load(page = page + 1, append = true)
     }
 
     fun load(page: Int = 1, append: Boolean = false, silent: Boolean = false) {
         if (!append) job?.cancel()
-        when {
-            append -> isLoadingMore = true
-            !silent -> isLoading = true
-        }
+        isLoadingMore = append
+        isReloading = !append
+        if (!append && !silent) isLoading = true
         errorMessage = null
         loadMoreError = null
         val filter = filter
@@ -89,13 +89,15 @@ internal class CouponViewModel(
                     savedAt = last.at
                 }
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
-                savedAt = null
-                if (!append) pages?.write(PAGE_KEY + filter.name, data.records)
                 this@CouponViewModel.page = page
+                savedAt = null
                 records = if (append) records + data.records else data.records
                 // 翻到空页就是到底了：总数偏大时不按总数接着翻，不然会一直请求
                 total = if (append && data.records.isEmpty()) records.size else data.total
-                if (!append) pushHomeStat(filter, data.total)
+                if (!append) {
+                    pushHomeStat(filter, data.total)
+                    pages?.write(PAGE_KEY + filter.name, data.records)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -111,6 +113,7 @@ internal class CouponViewModel(
                 if (job === coroutineContext[kotlinx.coroutines.Job]) {
                     isLoading = false
                     isLoadingMore = false
+                    isReloading = false
                     isRefreshing = false
                 }
             }

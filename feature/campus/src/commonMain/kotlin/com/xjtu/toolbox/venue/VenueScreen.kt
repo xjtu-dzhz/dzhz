@@ -444,8 +444,10 @@ fun VenueScreen(
         orderDetail?.let { order ->
             // 本端能不能支付/取消：只读端这两条都不画（订单模型自己的 canPay/canCancel 只说明
             // 「服务端允不允许」，不代表「这一端做得到」）
-            val canPay = canBook && order.canPay
-            val canCancel = source.canCancel && order.canCancel &&
+            // 从上次的列表点开的也一样：等订单更新了，按更新后的状态决定
+            val fresh = vm.orders?.firstOrNull { it.orderId == order.orderId }.takeIf { vm.ordersSavedAt == null }
+            val canPay = canBook && fresh?.canPay == true
+            val canCancel = source.canCancel && fresh?.canCancel == true &&
                 !order.hasStarted(com.xjtu.toolbox.ui.rememberCampusNow())
             BackHandler { orderDetail = null }
             OverlayDialog(

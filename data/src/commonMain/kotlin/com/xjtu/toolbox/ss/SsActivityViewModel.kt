@@ -76,6 +76,10 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
             if (silent) refreshing = true else loading = true
             error = null
             // 只存默认的那种排法，搜索和别的排法每次现查
+            // 读上次那份要等一会儿，期间还能接着输入：这一轮查什么先定下来
+            val groupProof = groupProof
+            val keyword = keyword
+            val order = order
             val plain = !groupProof && keyword.isBlank() && order == SsActivityApi.Order.TIME
             if (plain && activities.isEmpty()) pages?.read<List<SsActivity>>(LIST_PAGE)?.takeIf { it.value.isNotEmpty() }?.let {
                 activities = it.value

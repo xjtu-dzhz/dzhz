@@ -188,7 +188,7 @@ internal class CampusSportsViewModel(
                     shown = SportsPageState(SportsPage.Run(run.terms, run.term, run.score, run.records, start = run.start), savedAt = last.at)
                     pages[key] = shown.copy(loading = true)
                 }
-                val data = fetch(target, old.data, requestSource)
+                val data = fetch(target, shown.data, requestSource)
                 if (epoch != dataEpoch) return@launch
                 val complete = data !is SportsPage.Run ||
                     data.scoreError == null && data.recordsError == null && data.calendarError == null
@@ -200,15 +200,20 @@ internal class CampusSportsViewModel(
                 else if (refresh && reviewable && destination == target && complete && pending.canReview(target, data)) {
                     reviewedDestination = target
                 }
-                pages[key] = SportsPageState(data)
-                if (target == SportsDestination.Run() && complete && data is SportsPage.Run) {
-                    savedPages?.write(RUN_PAGE, SavedRun(data.terms, data.term, data.score, data.records, data.start))
-                }
+                // 成绩、记录没取全就还留着上次那份：时间也留着，不当成刚取到的
+                val last = shown.data as? SportsPage.Run
+                val stillSaved = data is SportsPage.Run && last != null &&
+                    data.score === last.score && data.records === last.records
+                pages[key] = SportsPageState(data, savedAt = shown.savedAt.takeIf { stillSaved })
                 if (refresh && destination == target && complete) {
                     // A detail refresh alone cannot resolve an uncertain write: reload its parent lists too.
                     dataEpoch++
                     pages.keys.filter { it != key }.forEach { pages.remove(it) }
                     showBriefMessage("已刷新学校数据")
+                }
+                // 存盘会让出线程，放在页面状态都换好之后
+                if (target == SportsDestination.Run() && complete && data is SportsPage.Run) {
+                    savedPages?.write(RUN_PAGE, SavedRun(data.terms, data.term, data.score, data.records, data.start))
                 }
             } catch (e: CancellationException) {
                 if (epoch == dataEpoch) pages[key] = shown

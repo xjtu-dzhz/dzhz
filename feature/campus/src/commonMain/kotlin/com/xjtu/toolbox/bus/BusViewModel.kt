@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 
 /** 余量一直在变，切日期、下拉都现查。班次变得少：先显示上次的，里面的座位数抹掉，等现查的来了再显示。 */
 internal class BusViewModel(
@@ -103,20 +105,24 @@ internal class BusViewModel(
     }
 
     private suspend fun showSaved(target: LocalDate) {
-        val last = pages?.read<Map<String, List<BusRun>>>(PAGE_KEY) ?: return
-        val saved = last.value[target.toString()]?.takeIf { it.isNotEmpty() } ?: return
+        val saved = pages?.read<Map<String, SavedDay>>(PAGE_KEY)?.value?.get(target.toString()) ?: return
         if (date != target) return
-        saved.forEach { if (it.category != it.lineName) lineCategories[it.lineName] = it.category }
-        runs = saved.map { it.copy(seats = 0, usedSeats = 0) }
-        savedAt = last.at
+        saved.runs.forEach { if (it.category != it.lineName) lineCategories[it.lineName] = it.category }
+        runs = saved.runs.map { it.copy(seats = 0, usedSeats = 0) }
+        if (category !in categories) category = null
+        savedAt = saved.at
     }
 
     /** 只留今天起的几天。 */
     private suspend fun remember(target: LocalDate, value: List<BusRun>) {
         val keep = dates.mapTo(HashSet()) { it.toString() }
-        val old = pages?.read<Map<String, List<BusRun>>>(PAGE_KEY)?.value.orEmpty()
-        pages?.write(PAGE_KEY, old.filterKeys { it in keep } + (target.toString() to value))
+        val old = pages?.read<Map<String, SavedDay>>(PAGE_KEY)?.value.orEmpty()
+        pages?.write(PAGE_KEY, old.filterKeys { it in keep } + (target.toString() to SavedDay(value, Clock.System.now().toEpochMilliseconds())))
     }
+
+    /** 几天存在一起，各记各的时间：刷新今天不会让明天那份显得也是新的。 */
+    @Serializable
+    private data class SavedDay(val runs: List<BusRun>, val at: Long)
 
     private companion object {
         const val PAGE_KEY = "bus"

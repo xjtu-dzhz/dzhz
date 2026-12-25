@@ -161,6 +161,7 @@ fun FitnessScreen(
         error = null
         try {
             score = source.score(year.yearNum)
+            savedAt = null
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
@@ -169,6 +170,7 @@ fun FitnessScreen(
                 return
             }
             score = null
+            savedAt = null
             error = FriendlyError.of(e, "查询体测")
         } finally {
             loading = false
@@ -178,7 +180,8 @@ fun FitnessScreen(
     suspend fun refreshCurrent() {
         isRefreshing = true
         try {
-            selectedYear?.let { year ->
+            // 还显示着上次那份时整个重查：可能已经有新学年的成绩了
+            selectedYear?.takeIf { savedAt == null }?.let { year ->
                 error = null
                 try {
                     score = source.score(year.yearNum)

@@ -127,6 +127,8 @@ internal class NotificationViewModel(
     private val cache = mutableMapOf<String, List<Notification>>()
     /** 与 [cache] 同步：缓存里那份列表翻到了第几页。一条都没拉到、退回缓存时页码跟着退回，翻页才接得上。 */
     private val cachedPages = mutableMapOf<String, Int>()
+    /** 与 [cache] 同步：缓存里那份还是本机存的上次的，它是什么时候的；取到新的就去掉。 */
+    private val cachedSavedAt = mutableMapOf<String, Long>()
     // 枚举的自然序就是 ordinal 序，只当缓存 map 的键用。
     private val cacheKey: String get() = selectedSources.sorted().joinToString(",")
     val searching get() = searchQuery.isNotBlank()
@@ -169,12 +171,13 @@ internal class NotificationViewModel(
         isLoadingMore = false
         val key = cacheKey
         cache[key]?.let { notifications = it }
-        savedAt = null
+        savedAt = cachedSavedAt[key]
         requests.restart {
             if (cache[key] == null) pages?.read<List<Notification>>(PAGE_KEY + key)?.let { last ->
                 if (!isCurrent || last.value.isEmpty()) return@let
                 cache[key] = last.value
                 cachedPages[key] = 1
+                cachedSavedAt[key] = last.at
                 notifications = last.value
                 savedAt = last.at
                 isLoading = false
@@ -239,11 +242,12 @@ internal class NotificationViewModel(
             }
             cache[key] = notifications
             cachedPages[key] = page
+            this@NotificationViewModel.page = page
             if (!append) {
                 savedAt = null
+                cachedSavedAt.remove(key)
                 pages?.write(PAGE_KEY + key, notifications.take(MAX_SAVED))
             }
-            this@NotificationViewModel.page = page
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
