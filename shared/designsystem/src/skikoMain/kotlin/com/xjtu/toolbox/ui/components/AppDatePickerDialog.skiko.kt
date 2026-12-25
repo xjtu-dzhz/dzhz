@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.components
 import androidx.compose.runtime.Composable
 import kotlinx.datetime.LocalDate
 
-/** iOS：没有系统月历，用 [FallbackDatePickerDialog]（一个 YYYY-MM-DD 输入框）。 */
 @Composable
 actual fun AppDatePickerDialog(
     show: Boolean,
@@ -13,4 +12,4 @@ actual fun AppDatePickerDialog(
     maxDate: LocalDate,
     onDismiss: () -> Unit,
     onConfirm: (LocalDate) -> Unit,
-) = FallbackDatePickerDialog(show, title, date, minDate, maxDate, onDismiss, onConfirm)
+) = MonthCalendarDialog(show, title, date, minDate, maxDate, onDismiss, onConfirm)
