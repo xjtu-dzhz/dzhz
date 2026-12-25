@@ -8,17 +8,16 @@ import io.ktor.http.encodedPath
 /**
  * 登录跳转落地的网址里带着的凭证（一网通办的 `ticket`、移动教务的 `token`），经 WebVPN 的先还原；没有返回 null。
  *
- * 只核对和安全有关的：域名必须是 [host]、路径在 [paths] 里、端口是网页的默认端口、网址里没有夹带账号；[secure] 时必须是 https。
- * 学校和网关怎么拼剩下的部分不归我们管：结尾的斜杠、多出来的参数、`#` 后面的东西，都不影响取凭证。
+ * 只核对和安全有关的：域名必须是 [host]、端口是网页的默认端口、网址里没有夹带账号；[secure] 时必须是 https。
+ * 跳到这个站的哪一页、网址剩下的部分怎么拼，由学校决定，随时会改（移动教务就从 `app/index` 换到了 `app/mobile`），不核对。
  * 同一个凭证出现两次算一个；出现两个不一样的，不知道该信哪个，不取。
  */
-internal fun landingCredential(url: CasUrl, host: String, paths: Set<String>, name: String, secure: Boolean): String? {
+internal fun landingCredential(url: CasUrl, host: String, name: String, secure: Boolean): String? {
     val plain = casPlainUrl(url).toString()
     val target = runCatching { Url(plain) }.getOrNull() ?: return null
     if (!target.host.equals(host, ignoreCase = true) || target.user != null || target.password != null) return null
     if (target.protocol != URLProtocol.HTTPS && (secure || target.protocol != URLProtocol.HTTP)) return null
     if (target.port != 80 && target.port != 443) return null
-    if (target.encodedPath.trimEnd('/').ifEmpty { "/" } !in paths) return null
     return Regex("[?&#]${Regex.escape(name)}=([^&#]*)").findAll(plain).map { it.groupValues[1] }
         .filter { it.isNotBlank() && it.none(Char::isISOControl) }.distinct().singleOrNull()
 }

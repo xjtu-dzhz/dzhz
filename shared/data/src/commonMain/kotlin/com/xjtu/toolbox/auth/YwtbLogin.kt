@@ -47,9 +47,9 @@ class YwtbLogin(
     }
 
     companion object {
-        /** 门户首页带回来的 ticket；首页自己会再跳到 `main.html`，两处都认。 */
+        /** 跳回门户时带着的 ticket。 */
         internal fun landingTicket(url: CasUrl): String? =
-            landingCredential(url, host = "ywtb.xjtu.edu.cn", paths = setOf("/", "/index.html", "/main.html"), name = "ticket", secure = true)
+            landingCredential(url, host = "ywtb.xjtu.edu.cn", name = "ticket", secure = true)
                 ?.decodedCredential()
 
         internal fun webSsoFresh(at: Long, now: Long): Boolean = now - at in 0 until WEB_SSO_TTL_MS

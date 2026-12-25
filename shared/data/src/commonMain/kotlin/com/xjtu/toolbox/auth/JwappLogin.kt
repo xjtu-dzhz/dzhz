@@ -16,7 +16,7 @@ class JwappLogin(
         private set
 
     /**
-     * 开放平台带着 `?token=` 跳到移动教务的 `app/index`（直连或经 WebVPN）：凭证已经到手，
+     * 开放平台带着 `?token=` 跳回移动教务（直连或经 WebVPN）：凭证已经到手，
      * 不再加载那一页——它在学校那边会整页卡住几十秒，登录跟着超时、成绩打不开（2026-12-14 实测）。
      */
     override fun isLanding(url: CasUrl): Boolean = landingToken(url) != null
@@ -32,7 +32,7 @@ class JwappLogin(
 
         /** OkHttp 看到网关包装地址，Ktor 看到逻辑目标地址；保留原始编码令牌。 */
         internal fun landingToken(url: CasUrl): String? =
-            landingCredential(url, host = "jwapp.xjtu.edu.cn", paths = setOf("/app/index"), name = "token", secure = false)
+            landingCredential(url, host = "jwapp.xjtu.edu.cn", name = "token", secure = false)
 
         internal fun isAuthFailureBody(body: String): Boolean {
             // 分项成绩接口对「这门课没有细则」也会给 JSON code=401，不能单凭数字当掉登录。

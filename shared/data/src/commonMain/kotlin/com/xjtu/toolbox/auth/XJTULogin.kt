@@ -286,7 +286,7 @@ open class XJTULogin(
 
     /**
      * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
-     * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
+     * 移动教务的落地页会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
      * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
      */
     protected open fun isLanding(url: CasUrl): Boolean = false
