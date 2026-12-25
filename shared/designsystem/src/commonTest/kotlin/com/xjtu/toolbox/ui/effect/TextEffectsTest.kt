@@ -19,32 +19,69 @@ class TextEffectsTest {
         assertEquals("a", singleLine("a\u200D"))
     }
 
+    private class Answer(settledBlocks: Int = 0) {
+        val queue = RevealQueue().also { it.active = true; it.settledBlocks = settledBlocks }
+        val blocks = ArrayList<BlurRevealState>()
+
+        fun block(length: Int) { blocks += BlurRevealState(queue, blocks.size).also { queue.attach(it.timeline); it.measured(length) } }
+        fun run(frames: Int) = repeat(frames) { queue.advance(0.016f) }
+        fun progress(block: Int, glyph: Int) = blocks[block].timeline.progress(glyph, queue.clock)
+        fun shown(block: Int) = blocks[block].timeline.let { it.settled }
+    }
+
     @Test fun onlyTheNewTailMoves() {
-        val line = RevealTimeline(startSettled = true)
-        line.update(20, animate = true)
-        assertTrue(line.idle)
-        line.update(24, animate = true)
-        assertEquals(1f, line.progress(19)); assertEquals(0f, line.progress(23))
-        repeat(60) { line.advance(0.016f) }
-        assertTrue(line.idle); assertEquals(24, line.settled)
+        val answer = Answer(settledBlocks = 1)
+        answer.block(20)
+        assertTrue(!answer.queue.busy)
+        answer.blocks[0].measured(24)
+        assertEquals(1f, answer.progress(0, 19)); assertEquals(0f, answer.progress(0, 20))
+        answer.run(60)
+        assertTrue(!answer.queue.busy); assertEquals(24, answer.shown(0))
     }
 
     @Test fun shrinkingTextDoesNotReplay() {
-        val line = RevealTimeline(startSettled = true)
+        val answer = Answer()
         // 「**粗」收尾成「粗」：变短以后再长，只有长出来的算新字
-        line.update(10, true); line.update(12, true)
-        repeat(60) { line.advance(0.016f) }
-        line.update(9, true); assertTrue(line.idle)
-        line.update(10, true); assertEquals(1f, line.progress(8)); assertEquals(0f, line.progress(9))
+        answer.block(12); answer.run(60)
+        answer.blocks[0].measured(9); assertTrue(!answer.queue.busy)
+        answer.blocks[0].measured(10); assertEquals(1f, answer.progress(0, 8)); assertEquals(0f, answer.progress(0, 9))
     }
 
-    @Test fun aFastStreamNeverFallsFarBehind() {
-        val line = RevealTimeline(startSettled = false)
-        var length = 0
-        repeat(300) { length += 4; line.update(length, true); line.advance(0.016f) }
-        assertTrue(length - line.settled < 200, "落后 ${length - line.settled} 个字")
-        repeat(60) { line.advance(0.016f) }
-        assertEquals(length, line.settled)
+    /** 三段同时到：后一段的第一个字不早于前一段的最后一个字。 */
+    @Test fun paragraphsComeOutInReadingOrder() {
+        val answer = Answer()
+        repeat(3) { answer.block(40) }
+        repeat(200) {
+            answer.run(1)
+            for (i in 0..1) if (answer.progress(i + 1, 0) > 0f) assertTrue(answer.progress(i, 39) > 0f, "第 ${i + 2} 段先出来了")
+        }
+        assertTrue(!answer.queue.busy)
+    }
+
+    /** 每秒来 60 到 480 个字，落后的始终只有零点几秒的量。 */
+    @Test fun revealKeepsUpWithTheStream() {
+        for (perFrame in listOf(1, 4, 8)) {
+            val answer = Answer()
+            var total = 0
+            repeat(6) { answer.block(0); repeat(60) {
+                total += perFrame
+                val last = answer.blocks.last()
+                last.measured((it + 1) * perFrame)
+                answer.run(1)
+                assertTrue(answer.blocks.sumOf { b -> b.timeline.waiting } <= perFrame * 62 * 0.3f + 2, "每帧 $perFrame 个字时落后太多")
+            } }
+            answer.run(70)
+            assertEquals(total, answer.blocks.indices.sumOf(answer::shown))
+        }
+    }
+
+    /** 前面的段收尾时换了种类（一段文字变成表格）：后面已经放出来了，不回头重演。 */
+    @Test fun aBlockThatChangesKindDoesNotReplay() {
+        val answer = Answer()
+        answer.block(5); answer.block(5); answer.run(80)
+        val table = BlurRevealState(answer.queue, 0)
+        answer.queue.attach(table.timeline); table.measured(1)
+        assertEquals(1f, table.head)
     }
 
     @Test fun aBigChunkComesOutAtASteadyPace() {

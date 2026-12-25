@@ -178,8 +178,9 @@ internal class StreamLine(initial: List<String>) {
         // 按计划的时刻放，不足一帧的余量留给下一个；等新字的空档不攒
         if (glyphs.size < target.size && nextRelease < clock - 2 * ReleaseSeconds) nextRelease = clock
         while (glyphs.size < target.size && nextRelease <= clock) {
+            // 攒多了就放快一点，长的一句也在 [MaxRunSeconds] 左右写完
+            nextRelease += minOf(ReleaseSeconds, MaxRunSeconds / (target.size - glyphs.size))
             glyphs += FlyGlyph(target[glyphs.size], clock)
-            nextRelease += ReleaseSeconds
             revision++
         }
         ghosts = ghosts.filter { clock - it.start < GhostSeconds }
@@ -345,6 +346,7 @@ private fun springSpeed(t: Float, omega: Float, damping: Float): Float {
 
 /** 每隔这么久放出一个字。 */
 private const val ReleaseSeconds = 0.045f
+private const val MaxRunSeconds = 0.6f
 private const val FlyOmega = 14.1f
 private const val FlyDamping = 0.45f
 private const val FlySquash = 0.5f
