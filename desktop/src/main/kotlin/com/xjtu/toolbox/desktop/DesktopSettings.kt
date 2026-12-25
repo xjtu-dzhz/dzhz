@@ -292,7 +292,7 @@ private fun DesktopUpdateSection() {
 
 /** 「数据与隐私」组（接上）：两行归档动作 + 一行结果文本。 */
 @Composable
-private fun DesktopDataPrivacySection() {
+internal fun DesktopDataPrivacySection() {
     val scope = rememberCoroutineScope()
     val remoteHost = remember { DesktopArchiveHost.createDesktopRemoteBackupHost() }
     var status by remember { mutableStateOf<String?>(null) }

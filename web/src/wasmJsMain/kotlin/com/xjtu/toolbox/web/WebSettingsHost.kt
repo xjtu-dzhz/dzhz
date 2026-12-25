@@ -86,7 +86,7 @@ internal class WebSettingsHost(
 
 /** 「数据与隐私」组（接上）：两行归档动作 + WebDAV 云端备份 + 一行结果文本。 */
 @Composable
-private fun WebDataPrivacySection(archive: WebArchiveActions) {
+internal fun WebDataPrivacySection(archive: WebArchiveActions) {
     val scope = rememberCoroutineScope()
     val remoteHost = remember { WebArchiveHost.createWebRemoteBackupHost() }
     SmallTitle("数据与隐私")

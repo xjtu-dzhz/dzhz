@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
@@ -595,7 +596,6 @@ fun SettingsScreen(
             )
         }
         host.updateSection?.invoke()
-        host.dataPrivacySection?.invoke()
     }
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
@@ -610,6 +610,9 @@ fun SettingsScreen(
         }
         host.agentPage?.let {
             add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
+        }
+        host.dataPrivacySection?.let {
+            add(SettingsGroup("数据与隐私", Icons.Default.CloudSync, cTeal, it))
         }
         add(SettingsGroup("关于", Icons.Default.Info, cBlue, aboutGroup))
         // 开发者选项（#843）放列表**末尾**：解锁时插入到末尾不会挪动已有分类的下标，

@@ -423,6 +423,14 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     )
 }
 
+/** 未登录态设置页复用的「数据与隐私」组，与登录态共用同一实现。 */
+@Composable
+internal fun AppDataPrivacySection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    DataPrivacySection(context, scope)
+}
+
 @Composable
 private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     var cacheSizeText by remember { mutableStateOf("计算中…") }
