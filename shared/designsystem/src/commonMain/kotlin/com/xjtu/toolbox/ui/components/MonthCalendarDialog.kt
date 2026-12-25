@@ -55,10 +55,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
-import kotlinx.datetime.minusMonth
 import kotlinx.datetime.number
 import kotlinx.datetime.plus
-import kotlinx.datetime.plusMonth
 import kotlinx.datetime.yearMonth
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -84,27 +82,26 @@ internal fun MonthCalendarDialog(
     onConfirm: (LocalDate) -> Unit,
 ) {
     if (!show) return
-    var picked by remember { mutableStateOf(date.coerceIn(minDate, maxDate)) }
-    var month by remember { mutableStateOf(picked.yearMonth) }
-    fun pick(day: LocalDate) {
-        picked = day
-        month = day.yearMonth
-    }
+    var chosen by remember { mutableStateOf(date) }
+    // 开着跨过零点时上下界会变：每次都按当前的界限收住
+    val picked = chosen.coerceIn(minDate, maxDate)
+    // 翻月时选中的日期跟着走，「确定」的总是屏上看得见的这一天
+    val month = picked.yearMonth
     WindowDialog(
         show = true,
         title = title.ifBlank { "选择日期" },
         onDismissRequest = onDismiss,
     ) {
         Column {
-            MonthHeader(month, minDate, maxDate) { month = it }
+            MonthHeader(month, minDate, maxDate) { chosen = picked.plus(it, DateTimeUnit.MONTH) }
             MonthGrid(
                 month = month,
                 picked = picked,
                 range = minDate..maxDate,
-                onPick = ::pick,
+                onPick = { chosen = it },
                 // 窗口很矮（横屏的手机浏览器）时只滚日期，月份和按钮留在原处
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).calendarKeys(
-                    onMove = { pick(it(picked).coerceIn(minDate, maxDate)) },
+                    onMove = { chosen = it(picked) },
                     onEnter = { onConfirm(picked) },
                 ),
             )
@@ -124,9 +121,9 @@ internal fun MonthCalendarDialog(
 }
 
 @Composable
-private fun MonthHeader(month: YearMonth, minDate: LocalDate, maxDate: LocalDate, onChange: (YearMonth) -> Unit) {
+private fun MonthHeader(month: YearMonth, minDate: LocalDate, maxDate: LocalDate, onMove: (months: Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        MonthArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上个月", month > minDate.yearMonth) { onChange(month.minusMonth()) }
+        MonthArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "上个月", month > minDate.yearMonth) { onMove(-1) }
         Text(
             "${month.year} 年 ${month.month.number} 月",
             modifier = Modifier.weight(1f),
@@ -134,7 +131,7 @@ private fun MonthHeader(month: YearMonth, minDate: LocalDate, maxDate: LocalDate
             style = MiuixTheme.textStyles.body1,
             fontWeight = FontWeight.Medium,
         )
-        MonthArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下个月", month < maxDate.yearMonth) { onChange(month.plusMonth()) }
+        MonthArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "下个月", month < maxDate.yearMonth) { onMove(1) }
     }
 }
 
