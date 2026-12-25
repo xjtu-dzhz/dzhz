@@ -31,9 +31,10 @@ kotlin {
             implementation(libs.highlights)
             // markdownSummary 要用 AST，版本跟 renderer 走
             implementation(libs.jetbrains.markdown)
+            // 加载动画的形变（全 KMP）
+            implementation(libs.androidx.graphics.shapes)
         }
         androidMain.dependencies {
-            implementation(libs.androidx.graphics.shapes)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
         }
