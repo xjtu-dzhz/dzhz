@@ -5,6 +5,8 @@ import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.showBriefMessage
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 成绩单 PDF 在桌面端的落盘 —— `:feature:score` 的 [TranscriptSaveSink] 在桌面侧的填法。 */
 object DesktopTranscriptSaver : TranscriptSaveSink {
@@ -19,7 +21,13 @@ object DesktopTranscriptSaver : TranscriptSaveSink {
     private val saveDirectory: File
         get() = userDownloadsDir()
 
-    override fun save(filename: String, bytes: ByteArray) {
+    override suspend fun save(filename: String, bytes: ByteArray) {
+        val message = withContext(Dispatchers.IO) { write(filename, bytes) }
+        showBriefMessage(message)
+    }
+
+    /** 写进下载目录，返回给用户看的结果。 */
+    private fun write(filename: String, bytes: ByteArray): String =
         try {
             val dir = saveDirectory
             if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir")
@@ -27,11 +35,10 @@ object DesktopTranscriptSaver : TranscriptSaveSink {
             val name = filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "成绩单.pdf" }
             val target = uniqueFile(dir, name)
             target.writeBytes(bytes)
-            showBriefMessage("已保存到 ${target.path}")
+            "已保存到 ${target.path}"
         } catch (e: Exception) {
-            showBriefMessage(FriendlyError.of(e, "保存"))
+            FriendlyError.of(e, "保存")
         }
-    }
 
     /** 同名已存在就加「 (1)」「 (2)」…，不覆盖之前下的那一份。 */
     private fun uniqueFile(dir: File, name: String): File {
