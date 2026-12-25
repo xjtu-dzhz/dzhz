@@ -50,9 +50,19 @@ class NavigationGestureTest {
         assertEquals(0, preview, "高亮没退回当前页")
     }
 
-    @Test fun tapDoesNotTick() = bar {
+    @Test fun tapTicksOnlyWhenThePageChanges() = bar {
         touchDown(cell(1)); touchUp(cell(1))
-        assertEquals(listOf(1), picked); assertEquals(0, ticks)
+        assertEquals(listOf(1), picked); assertEquals(1, ticks)
+        touchDown(cell(1)); touchUp(cell(1))
+        assertEquals(1, ticks)
+    }
+
+    /** 拇指划弧线，中途滑出胶囊上沿也照样换格、照样震。 */
+    @Test fun slidingAboveTheBarStillTicks() = bar {
+        touchDown(cell(0)); touchMove(cell(1) - Offset(0f, 60f)); touchMove(cell(2) - Offset(0f, 60f))
+        assertEquals(2, preview); assertEquals(2, ticks)
+        touchUp(cell(2) - Offset(0f, 60f))
+        assertEquals(listOf(2), picked); assertEquals(2, ticks)
     }
 
     private fun bar(test: InputScene.() -> Unit) = InputScene.run(InputProfile.Touch, {

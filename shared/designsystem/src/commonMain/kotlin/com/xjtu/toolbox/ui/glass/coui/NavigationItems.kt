@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
@@ -98,16 +99,23 @@ internal fun NavigationItems(
                 var downItem: Int? = null
                 var hasLeftDownItem = false
                 fun hit(position: Offset): Int? = itemBounds.entries.firstOrNull { it.value.contains(position) }?.key
+                // 滑动时只看横向：拇指划的是弧线，会滑出胶囊上下沿；格子之间的缝归离得近的那格
+                fun nearest(x: Float): Int? = itemBounds.entries.minByOrNull { abs(it.value.center.x - x) }?.key
                 // position 为 null 表示被系统打断（上滑回桌面、下拉通知栏）：不切页，预选退回当前页
                 fun finish(position: Offset?) {
                     val target = position?.let {
                         couiNavigationReleaseTarget(currentSelection, pending, downItem, hit(it))
                     }
+                    val slid = pending != null && hasLeftDownItem
                     active = null
                     pending = null
                     downItem = null
                     hasLeftDownItem = false
-                    if (target != null) onSelect(target)
+                    if (target != null) {
+                        // 滑过来的每一格已经震过，点一下换格的在这里震
+                        if (!slid && target != currentSelection) haptics.click()
+                        onSelect(target)
+                    }
                 }
                 try {
                     awaitPointerEventScope {
@@ -124,12 +132,12 @@ internal fun NavigationItems(
                             if (active == null) {
                                 downItem = hit(pointer.position)
                             } else if (pointer.pressed && pointer.position != pointer.previousPosition) {
-                                hit(pointer.position)?.let { index ->
+                                nearest(pointer.position.x)?.let { index ->
                                     // 离开过按下的那格，再滑回来也要震
                                     if (index != downItem) hasLeftDownItem = true
                                     if (index != (pending ?: currentSelection)) {
                                         pending = index
-                                        if (hasLeftDownItem) haptics.tick()
+                                        if (hasLeftDownItem) haptics.click()
                                     }
                                 }
                             }
