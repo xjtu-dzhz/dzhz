@@ -90,7 +90,10 @@ object LibraryPages {
         //    包括「没有预约」——不再往下猜文本。
         if (doc.cards().any()) {
             if (doc.cards().none { it.hasClass("well") }) return MyPage.NoBooking
-            return parseBookingCard(doc, html, finalUrl)?.let { MyPage.Booked(it) } ?: MyPage.Unrecognized
+            parseBookingCard(doc, html, finalUrl)?.let { return MyPage.Booked(it) }
+            // 卡片里没有座位行：也没有能点的操作，就是没有预约；还能取消、签到，说明有预约只是没认出来
+            val actions = actionsFromConfirmModal(html, finalUrl).ifEmpty { parseActionsFromHtml(doc, finalUrl) }
+            return if (actions.isEmpty()) MyPage.NoBooking else MyPage.Unrecognized
         }
 
         // ② 模板不认识，退回文本启发式。先认「暂无预约」：页面上的统计数字（「今日累计 120 人次」）

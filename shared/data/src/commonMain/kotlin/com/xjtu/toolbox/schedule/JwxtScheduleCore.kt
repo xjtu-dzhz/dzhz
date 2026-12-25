@@ -38,7 +38,8 @@ internal class JwxtScheduleCore(
 
     private suspend fun post(endpoint: JwxtEndpoint, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
         val body = request.request(endpoint.url, form, headers)
-        if (body.trimStart().startsWith("<") || XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
+        // 只有登录页才算登录失效；502、维护页也是网页，重新登录没用，下面会说「返回了网页而非数据」
+        if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
         val root = body.safeParseJsonObject()
         if (root["code"].safeString().trim() in setOf("401", "403")) throw AuthExpiredException("教务系统")
         return root

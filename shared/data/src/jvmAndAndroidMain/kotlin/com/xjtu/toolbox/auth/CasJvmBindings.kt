@@ -62,15 +62,20 @@ internal actual fun CasClient.casCall(request: CasAuthRequest): CasResponse = ne
 @Suppress("UNUSED_PARAMETER")
 internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
-/** 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。 */
+/**
+ * 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。
+ *
+ * [replayOnExpired]：提交被登录拦下（学校没有执行）时，重登后补发一次。只给重复一次结果也一样的，如取消、签到。
+ */
 internal suspend fun SiteSession.executeBusinessRequest(
     request: CasRequest,
     readOnly: Boolean,
     accountEpoch: Long? = null,
+    replayOnExpired: Boolean = readOnly,
 ): CasResponse = executeWithReAuth(
     request.toOkHttpRequest(oneShot = !readOnly),
     followRedirects = readOnly,
-    replayOnAuthFailure = readOnly,
+    replayOnAuthFailure = replayOnExpired,
     accountEpoch = accountEpoch,
 )
 
@@ -78,7 +83,8 @@ internal suspend fun SiteSession.executeBusinessRequest(
 internal fun CasResponse.redirectsToLogin(siteLogin: (CasUrl) -> Boolean = { false }): Boolean {
     if (!isRedirect) return false
     val target = header("Location")?.let(casUrl::resolve) ?: return false
-    return XJTULogin.isCasLoginUrl(target) || com.xjtu.toolbox.webvpn.WebVpnUtil.isLoginLanding(target) ||
+    // 去统一认证或开放平台的都是要重新登录，不管是哪个入口（智慧社区走的就是 OAuth，不是 /cas/login）
+    return XJTULogin.casPath(target) != null || casPlainUrl(target).host == CampusOAuth.HOST || com.xjtu.toolbox.webvpn.WebVpnUtil.isLoginLanding(target) ||
         siteLogin(target)
 }
 

@@ -516,6 +516,7 @@ open class XJTULogin(
         // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
         val postTarget = casUrlOrNull(postUrl)?.takeIf { !requireHttpsCredentials || it.isHttps }
         if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "没有打开登录页，停在 ${casUrlOrNull(postUrl)?.let(::landingShape) ?: "空"}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
@@ -643,6 +644,9 @@ open class XJTULogin(
             // 解析失败兜底（不应该发生）：退化为 FAIL，避免误报 SUCCESS
             hasLogin = false
             return LoginResult(LoginState.FAIL, "二次认证页面解析失败")
+        } catch (e: Exception) {
+            Log.w("XJTULogin", "密码通过了但没进到业务系统，停在 ${landingTrail(loginResponse)}")
+            throw e
         }
         return LoginResult(LoginState.SUCCESS, session = client)
     }
