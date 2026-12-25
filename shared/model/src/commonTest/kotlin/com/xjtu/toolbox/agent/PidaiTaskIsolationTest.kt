@@ -73,5 +73,40 @@ class PidaiTaskIsolationTest {
         assertTrue(PidaiTaskBudget.take(acc, day2))
         assertEquals(1, PidaiTaskBudget.used(acc, day2))
         assertFalse(PidaiTaskBudget.take("", day2))
+        assertFalse(PidaiTaskBudget.take(acc, ""))
+        assertEquals(0, PidaiTaskBudget.used(acc, ""))
+    }
+
+    @Test
+    fun taskBudgetPreservesCurrentDayCountOnDelayedPriorDayCall() {
+        val acc = "iso_budget_delayed"
+        val yesterday = "2026-12-25"
+        val today = "2026-12-26"
+        repeat(PidaiTaskBudget.DAILY_BUDGET) {
+            assertTrue(PidaiTaskBudget.take(acc, today))
+        }
+        assertFalse(PidaiTaskBudget.take(acc, today))
+
+        assertTrue(PidaiTaskBudget.take(acc, yesterday))
+        assertEquals(1, PidaiTaskBudget.used(acc, yesterday))
+        assertEquals(PidaiTaskBudget.DAILY_BUDGET, PidaiTaskBudget.used(acc, today))
+        assertFalse(PidaiTaskBudget.take(acc, today))
+    }
+
+    @Test
+    fun taskBudgetUsesLosslessAccountSuffixAndClearsWithAccountPreferences() {
+        val accDash = "iso-budget-pair"
+        val accUnderscore = "iso_budget_pair"
+        val day = "2026-12-25"
+        assertTrue(PidaiTaskBudget.take(accDash, day))
+        assertEquals(1, PidaiTaskBudget.used(accDash, day))
+        assertEquals(0, PidaiTaskBudget.used(accUnderscore, day))
+
+        assertTrue(PidaiTaskBudget.take(accUnderscore, day))
+        assertEquals(1, PidaiTaskBudget.used(accUnderscore, day))
+
+        com.xjtu.toolbox.account.AccountPreferences.clearSavedData(accDash)
+        assertEquals(0, PidaiTaskBudget.used(accDash, day))
+        assertEquals(1, PidaiTaskBudget.used(accUnderscore, day))
     }
 }

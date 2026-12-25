@@ -15,6 +15,8 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -102,28 +104,39 @@ object PidaiTaskStore {
     }
 }
 
-/** 后台定时任务的每日调用预算（按账号、按天隔离）。 */
+/** 后台定时任务的每日调用预算（按账号、按天隔离，单键原子写入避免跨天部分失败）。 */
 object PidaiTaskBudget {
     const val DAILY_BUDGET = 6
-    private const val KEY_DAY = "day"
-    private const val KEY_COUNT = "count"
+    private const val KEY_RECORD = "record"
+    private const val MAX_RETAINED_DAYS = 7
+    private val mapSerializer = MapSerializer(String.serializer(), Int.serializer())
     private val lock = Any()
 
-    private fun storeFor(accountId: String) = keyValueStore("pidai_budget" + AccountContext.suffixFor(accountId))
+    private fun storeFor(accountId: String) = keyValueStore("pidai_budget" + AccountContext.scheduleSuffix(accountId))
+
+    private fun decodeCounts(raw: String?): Map<String, Int> =
+        raw?.let { runCatching { AppJson.decodeFromString(mapSerializer, it) }.getOrNull() }.orEmpty()
 
     fun take(accountId: String, today: String, maxPerDay: Int = DAILY_BUDGET): Boolean = synchronizedBlock(lock) {
-        if (accountId.isBlank() || maxPerDay <= 0) return@synchronizedBlock false
+        if (accountId.isBlank() || today.isBlank() || maxPerDay <= 0) return@synchronizedBlock false
         val store = storeFor(accountId)
-        val count = if (store.getString(KEY_DAY) == today) store.getInt(KEY_COUNT, 0) else 0
+        val counts = decodeCounts(store.getString(KEY_RECORD))
+        val count = counts[today] ?: 0
         if (count >= maxPerDay) return@synchronizedBlock false
-        store.putString(KEY_DAY, today)
-        store.putInt(KEY_COUNT, count + 1)
+        val updated = LinkedHashMap<String, Int>(counts.size + 1)
+        counts.entries
+            .filter { it.key != today && it.value > 0 }
+            .sortedByDescending { it.key }
+            .take(MAX_RETAINED_DAYS - 1)
+            .forEach { (day, used) -> updated[day] = used }
+        updated[today] = count + 1
+        store.putString(KEY_RECORD, AppJson.encodeToString(mapSerializer, updated))
         true
     }
 
     fun used(accountId: String, today: String): Int = synchronizedBlock(lock) {
-        val store = storeFor(accountId)
-        if (store.getString(KEY_DAY) == today) store.getInt(KEY_COUNT, 0) else 0
+        if (accountId.isBlank() || today.isBlank()) return@synchronizedBlock 0
+        decodeCounts(storeFor(accountId).getString(KEY_RECORD))[today] ?: 0
     }
 }
 

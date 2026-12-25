@@ -12,7 +12,7 @@ object AccountPreferences {
         // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
         "campus_card_data_cache", "agent_shares", "degree",
         // 小岱的定时任务、解读结果、用量、卡片上点过的记录
-        "pidai_tasks", "agent_insight", "agent_usage", "agent_plan_added", "agent_post_published", "agent_activity_confirm",
+        "pidai_tasks", "pidai_budget", "agent_insight", "agent_usage", "agent_plan_added", "agent_post_published", "agent_activity_confirm",
         "notice_picks", "notification_sources", "widget_balance",
         // 自习座位、转专业记录、图书馆与作业记录
         "study_seat", "major_history", "library_log", "lms_due", "lms_submit_log",
@@ -20,7 +20,7 @@ object AccountPreferences {
         "game_playtime", "app_usage", "zyxf_usage", "room_queries",
     )
 
-    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance")
+    private val losslessNames = setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg", "score_cursor", "widget_balance", "pidai_budget")
 
     /** 课程名称与自选配色共用同一个保留策略。 */
     fun stores(name: String, accountId: String): List<String> {
