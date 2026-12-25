@@ -18,7 +18,11 @@
 -keep @androidx.annotation.Keep class * { *; }
 -keepclasseswithmembers class * {
     @androidx.annotation.Keep <methods>;
+}
+-keepclasseswithmembers class * {
     @androidx.annotation.Keep <fields>;
+}
+-keepclasseswithmembers class * {
     @androidx.annotation.Keep <init>(...);
 }
 
@@ -39,6 +43,11 @@
 -keep class * implements coil3.util.DecoderServiceLoaderTarget { *; }
 -keep class * implements coil3.util.FetcherServiceLoaderTarget { *; }
 -dontwarn coil3.**
+
+# ── kotlinx.coroutines Swing Main dispatcher（ServiceLoader）──────────────────
+# Compose 1.13 默认规则里已有 `-keep class kotlinx.coroutines.swing.SwingDispatcherFactory`，
+# 这里显式补全 `{ *; }`，避免后续升级默认规则变动影响 Dispatchers.Main。
+-keep class kotlinx.coroutines.swing.SwingDispatcherFactory { *; }
 
 # ── 桌面端可选运行期类 ──────────────────────────────────────────────────────
 -dontwarn com.google.re2j.**

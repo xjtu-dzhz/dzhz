@@ -1,4 +1,5 @@
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Properties
@@ -407,19 +408,31 @@ abstract class RecompressDmg : DefaultTask() {
 
     @TaskAction
     fun run() {
-        dmgDir.get().asFile.listFiles { f -> f.isFile && f.extension == "dmg" }.orEmpty().forEach { dmg ->
-            val tmp = File(temporaryDir, dmg.name).apply { delete() }
-            val tmpDmg = File("${tmp.path}.dmg").apply { delete() }
-            try {
-                exec.exec { commandLine("hdiutil", "convert", dmg.path, "-format", "ULMO", "-o", tmp.path) }
-                val produced = tmp.takeIf(File::isFile) ?: tmpDmg
-                check(produced.isFile) { "hdiutil 没有产出 ${produced.path}" }
-                produced.copyTo(dmg, overwrite = true)
-            } finally {
-                tmp.delete()
-                tmpDmg.delete()
+        dmgDir.get().asFile
+            .listFiles { f -> f.isFile && f.extension == "dmg" && !f.name.startsWith(".") }
+            .orEmpty()
+            .forEach { dmg ->
+                val tmp = File(dmg.parentFile, ".${dmg.nameWithoutExtension}.ulmo-tmp.dmg").apply { delete() }
+                val tmpDmg = File("${tmp.path}.dmg").apply { delete() }
+                try {
+                    exec.exec { commandLine("hdiutil", "convert", dmg.path, "-format", "ULMO", "-o", tmp.path) }
+                    val produced = tmp.takeIf(File::isFile) ?: tmpDmg
+                    check(produced.isFile) { "hdiutil 没有产出 ${produced.path}" }
+                    try {
+                        Files.move(
+                            produced.toPath(),
+                            dmg.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE,
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(produced.toPath(), dmg.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    tmp.delete()
+                    tmpDmg.delete()
+                }
             }
-        }
     }
 }
 
