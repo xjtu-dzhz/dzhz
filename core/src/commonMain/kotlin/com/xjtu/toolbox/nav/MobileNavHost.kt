@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -94,6 +95,8 @@ inline fun <reified T : AppRoute> NavEntryBuilder.mobilePage(
 }
 
 /** [mobilePage] 给页面套的那一层。转场期间（含放大、平移、返回）不播控件入场、停常驻循环，页面画面在转场里保持不动。 */
+// 不许跳过重组：下面的 originOf 读的是普通表，参数没变也要重读，否则返回拦截会停在上次进栈的样子
+@NonSkippableComposable
 @Composable
 fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRoute, content: @Composable () -> Unit) {
     // 预测性返回只给「划入划出」的子页（#736）：从首页卡片放大进来的页跟手缩回卡片观感很差，
