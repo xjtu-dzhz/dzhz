@@ -73,12 +73,16 @@ internal suspend fun performCopyProfile(
     )
 }
 
-internal fun statusForSyncOutcome(outcome: SyncOutcome): BackupStatus = when (outcome) {
+internal fun statusForSyncOutcome(outcome: SyncOutcome, upload: Boolean = false): BackupStatus = when (outcome) {
     is SyncOutcome.Synced -> BackupStatus(
-        outcome.summary.ifBlank { "同步完成（rev ${outcome.rev}）" },
+        if (upload) "上传完成：${outcome.summary.ifBlank { "rev ${outcome.rev}" }}"
+        else outcome.summary.ifBlank { "同步完成（rev ${outcome.rev}）" },
         BackupStatusTone.SUCCESS,
     )
-    is SyncOutcome.UpToDate -> BackupStatus("已是最新（rev ${outcome.rev}）", BackupStatusTone.SUCCESS)
+    is SyncOutcome.UpToDate -> BackupStatus(
+        if (upload) "上传完成：已是最新" else "已是最新（rev ${outcome.rev}）",
+        BackupStatusTone.SUCCESS,
+    )
     is SyncOutcome.NeedsConfirmation -> BackupStatus(
         outcome.reason.ifBlank { "需要确认后继续同步" },
         BackupStatusTone.WARNING,
@@ -87,8 +91,16 @@ internal fun statusForSyncOutcome(outcome: SyncOutcome): BackupStatus = when (ou
         outcome.message.ifBlank { "鉴权失败，已暂停自动同步" },
         BackupStatusTone.DANGER,
     )
-    is SyncOutcome.Skipped -> BackupStatus(outcome.reason.ifBlank { "已跳过同步" }, BackupStatusTone.INFO)
-    is SyncOutcome.Failed -> BackupStatus(outcome.message.ifBlank { "同步未完成" }, BackupStatusTone.DANGER)
+    is SyncOutcome.Skipped -> BackupStatus(
+        if (upload) "上传未完成：${outcome.reason.ifBlank { "已跳过同步" }}"
+        else outcome.reason.ifBlank { "已跳过同步" },
+        BackupStatusTone.INFO,
+    )
+    is SyncOutcome.Failed -> BackupStatus(
+        if (upload) "上传未完成：${outcome.message.ifBlank { "同步未完成" }}"
+        else outcome.message.ifBlank { "同步未完成" },
+        BackupStatusTone.DANGER,
+    )
 }
 
 internal fun formFactorLabel(formFactor: DeviceFormFactor): String = when (formFactor) {

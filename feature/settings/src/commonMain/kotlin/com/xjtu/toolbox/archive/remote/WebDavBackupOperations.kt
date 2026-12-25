@@ -87,29 +87,7 @@ internal suspend fun performUpload(
             }
             onConfigChanged()
         }
-        return when (outcome) {
-            is SyncOutcome.Synced -> BackupStatus(
-                "上传完成：${outcome.summary.ifBlank { "rev ${outcome.rev}" }}",
-                BackupStatusTone.SUCCESS,
-            )
-            is SyncOutcome.UpToDate -> BackupStatus("上传完成：已是最新", BackupStatusTone.SUCCESS)
-            is SyncOutcome.NeedsConfirmation -> BackupStatus(
-                outcome.reason.ifBlank { "需要确认后继续同步" },
-                BackupStatusTone.WARNING,
-            )
-            is SyncOutcome.PausedAuthError -> BackupStatus(
-                outcome.message.ifBlank { "鉴权失败，已暂停自动同步" },
-                BackupStatusTone.DANGER,
-            )
-            is SyncOutcome.Skipped -> BackupStatus(
-                "上传未完成：${outcome.reason.ifBlank { "已跳过同步" }}",
-                BackupStatusTone.INFO,
-            )
-            is SyncOutcome.Failed -> BackupStatus(
-                "上传未完成：${outcome.message.ifBlank { "同步未完成" }}",
-                BackupStatusTone.DANGER,
-            )
-        }
+        return statusForSyncOutcome(outcome, upload = true)
     }
     val bytes = host.exportArchiveZip().getOrElse {
         return BackupStatus("导出存档未完成：${errorTextOf(it)}", BackupStatusTone.DANGER)

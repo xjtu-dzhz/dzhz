@@ -522,68 +522,80 @@ class AppRoomRows(
 
     override fun deleteRowFile(relPath: String): Boolean = applyRowFile(relPath, "[]")
 
-    private suspend fun applyCustomCourses(family: ArchiveRowFamilies.Family, incomingObjects: List<JsonObject>) {
-        val dao = db.customCourseDao()
-        val incomingByKey = linkedMapOf<String, CustomCourseEntity>()
+    private suspend fun <T> syncByBusinessKey(
+        family: ArchiveRowFamilies.Family,
+        incomingObjects: List<JsonObject>,
+        filterIncoming: (JsonObject) -> Boolean = { true },
+        parseIncoming: (JsonObject) -> T,
+        loadLocal: suspend (Collection<T>) -> List<T>,
+        jsonOf: (T) -> JsonObject,
+        idOf: (T) -> Long,
+        withId: (T, Long) -> T,
+        insert: suspend (T) -> Unit,
+        deleteById: suspend (Long) -> Unit,
+    ) {
+        val incomingByKey = linkedMapOf<String, T>()
         for (obj in incomingObjects) {
-            if (!family.requiredColumns.all { obj[it] != null }) continue
+            if (!filterIncoming(obj)) continue
             val key = ArchiveRowFamilies.businessKey(family, obj) ?: continue
-            incomingByKey[key] = RoomArchiveFamilies.customCourseOf(obj)
+            incomingByKey[key] = parseIncoming(obj)
         }
-        val accountIds = (accountIdsOf() + incomingByKey.values.map { it.accountId }).distinct()
-        val local = RoomArchiveFamilies.readCustomCourses(dao, accountIds)
-        val localByKey = linkedMapOf<String, CustomCourseEntity>()
+        val localByKey = linkedMapOf<String, T>()
         val extraLocalIds = mutableListOf<Long>()
-        for (row in local) {
-            val key = ArchiveRowFamilies.businessKey(family, row.toArchiveJson()) ?: continue
-            if (key !in localByKey) localByKey[key] = row else extraLocalIds += row.id
+        for (row in loadLocal(incomingByKey.values)) {
+            val key = ArchiveRowFamilies.businessKey(family, jsonOf(row)) ?: continue
+            if (key !in localByKey) localByKey[key] = row else extraLocalIds += idOf(row)
         }
         val matchedLocalIds = mutableSetOf<Long>()
         for ((key, incoming) in incomingByKey) {
             val mine = localByKey[key]
             if (mine != null) {
-                matchedLocalIds += mine.id
-                val candidate = incoming.copy(id = mine.id)
-                if (candidate != mine) dao.insert(candidate)
+                val id = idOf(mine)
+                matchedLocalIds += id
+                val candidate = withId(incoming, id)
+                if (candidate != mine) insert(candidate)
             } else {
-                dao.insert(incoming.copy(id = 0))
+                insert(withId(incoming, 0))
             }
         }
-        for (id in extraLocalIds) dao.deleteById(id)
+        for (id in extraLocalIds) deleteById(id)
         for ((_, row) in localByKey) {
-            if (row.id !in matchedLocalIds) dao.deleteById(row.id)
+            val id = idOf(row)
+            if (id !in matchedLocalIds) deleteById(id)
         }
+    }
+
+    private suspend fun applyCustomCourses(family: ArchiveRowFamilies.Family, incomingObjects: List<JsonObject>) {
+        val dao = db.customCourseDao()
+        syncByBusinessKey(
+            family = family,
+            incomingObjects = incomingObjects,
+            filterIncoming = { obj -> family.requiredColumns.all { obj[it] != null } },
+            parseIncoming = RoomArchiveFamilies::customCourseOf,
+            loadLocal = { incoming ->
+                RoomArchiveFamilies.readCustomCourses(dao, (accountIdsOf() + incoming.map { it.accountId }).distinct())
+            },
+            jsonOf = { it.toArchiveJson() },
+            idOf = { it.id },
+            withId = { row, id -> row.copy(id = id) },
+            insert = { dao.insert(it) },
+            deleteById = { dao.deleteById(it) },
+        )
     }
 
     private suspend fun applyDownloadTasks(family: ArchiveRowFamilies.Family, incomingObjects: List<JsonObject>) {
         val dao = db.downloadTaskDao()
-        val incomingByKey = linkedMapOf<String, DownloadTaskEntity>()
-        for (obj in incomingObjects) {
-            val key = ArchiveRowFamilies.businessKey(family, obj) ?: continue
-            incomingByKey[key] = RoomArchiveFamilies.downloadTaskOf(obj)
-        }
-        val local = RoomArchiveFamilies.readDownloadTasks(dao)
-        val localByKey = linkedMapOf<String, DownloadTaskEntity>()
-        val extraLocalIds = mutableListOf<Long>()
-        for (row in local) {
-            val key = ArchiveRowFamilies.businessKey(family, row.toArchiveJson()) ?: continue
-            if (key !in localByKey) localByKey[key] = row else extraLocalIds += row.id
-        }
-        val matchedLocalIds = mutableSetOf<Long>()
-        for ((key, incoming) in incomingByKey) {
-            val mine = localByKey[key]
-            if (mine != null) {
-                matchedLocalIds += mine.id
-                val candidate = incoming.copy(id = mine.id)
-                if (candidate != mine) dao.insert(candidate)
-            } else {
-                dao.insert(incoming.copy(id = 0))
-            }
-        }
-        for (id in extraLocalIds) dao.deleteById(id)
-        for ((_, row) in localByKey) {
-            if (row.id !in matchedLocalIds) dao.deleteById(row.id)
-        }
+        syncByBusinessKey(
+            family = family,
+            incomingObjects = incomingObjects,
+            parseIncoming = RoomArchiveFamilies::downloadTaskOf,
+            loadLocal = { RoomArchiveFamilies.readDownloadTasks(dao) },
+            jsonOf = { it.toArchiveJson() },
+            idOf = { it.id },
+            withId = { row, id -> row.copy(id = id) },
+            insert = { dao.insert(it) },
+            deleteById = { dao.deleteById(it) },
+        )
     }
 
     private suspend fun applyJiaocaiShelf(incomingObjects: List<JsonObject>) {

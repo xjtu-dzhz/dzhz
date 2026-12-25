@@ -6,28 +6,6 @@ import kotlin.time.Clock
 /** Web：`localStorage`。 */
 const val PREFIX = "xjtu-toolbox."
 
-private const val WRITTEN_AT_SUFFIX = "#written_at"
-private val WRITTEN_AT_EXCLUDED_STORES = setOf(
-    "webdav_credentials",
-    "webdav_sync",
-    "data_cache_meta",
-    "serve",
-    "agent_config_fallback",
-    "archive_written_at",
-    "xjtu_credentials",
-    "xjtu_accounts",
-    "xjtu_cookies",
-    "github_community",
-)
-private val WRITTEN_AT_EXCLUDED_PREFIXES = listOf(
-    "agent_config_secure",
-    "cookies_",
-    "sites_",
-)
-
-private fun isWrittenAtExcludedStore(name: String): Boolean =
-    name in WRITTEN_AT_EXCLUDED_STORES || WRITTEN_AT_EXCLUDED_PREFIXES.any { name.startsWith(it) }
-
 private class WebKeyValueStore(private val name: String) : KeyValueStore {
     private fun k(key: String) = "$PREFIX$name.$key"
     private fun shouldStamp(key: String): Boolean =

@@ -13,31 +13,13 @@ object AndroidWrittenAtStore {
     const val PREFS_NAME = "archive_written_at"
     private const val KEY_SEPARATOR = '\u001F'
 
-    private val EXCLUDED_STORES = setOf(
-        PREFS_NAME,
-        "webdav_credentials",
-        "webdav_sync",
-        "data_cache_meta",
-        "serve",
-        "agent_config_fallback",
-        "xjtu_credentials",
-        "xjtu_accounts",
-        "xjtu_cookies",
-        "github_community",
-    )
-    private val EXCLUDED_PREFIXES = listOf(
-        "agent_config_secure",
-        "cookies_",
-        "sites_",
-    )
-
     private val syncLock = Any()
 
     /** 与 [AndroidKeyValueStore] 写操作和 `AndroidPrefsBackend.readStore` 共用，保证 `(value, writtenAt)` 成对快照一致。 */
     fun <T> withLock(block: () -> T): T = synchronized(syncLock, block)
 
     private fun isExcludedStore(storeName: String): Boolean =
-        storeName in EXCLUDED_STORES || EXCLUDED_PREFIXES.any { storeName.startsWith(it) }
+        storeName == PREFS_NAME || isWrittenAtExcludedStore(storeName)
 
     fun record(
         context: Context,
