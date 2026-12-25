@@ -127,7 +127,8 @@ fun FitnessScreen(
                 }
                 if (fallback == null) fallback = year to s
             }
-            val chosen = picked ?: fallback
+            // 上次有成绩、这次只取到还没测的新学年：成绩留着
+            val chosen = picked ?: fallback.takeIf { savedAt == null }
             if (chosen != null) {
                 selectedYearId = chosen.first.yearNum
                 score = chosen.second

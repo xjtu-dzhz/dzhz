@@ -215,7 +215,8 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                 items(vm.activities, key = { "activity:${it.id}" }) { a ->
                     LaunchedEffect(a.id) { vm.prefetch(a.id) }
                     ActivityCard(a, vm, vm.cardInfo[a.id]) { vm.open(a.id) }
-                    if (a.id == vm.activities.last().id) LaunchedEffect(a.id) { vm.loadMore() }
+                    // 更新期间翻不了页，更新完最后一条没变也要再试一次
+                    if (a.id == vm.activities.last().id) LaunchedEffect(a.id, vm.endReached, vm.loading || vm.refreshing) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }

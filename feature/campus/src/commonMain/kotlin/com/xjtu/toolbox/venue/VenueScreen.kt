@@ -106,6 +106,7 @@ fun VenueScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var orderDetail by remember { mutableStateOf<OrderInfo?>(null) }
+    var detailFromSaved by remember { mutableStateOf(false) }
     var cancelTarget by remember { mutableStateOf<OrderInfo?>(null) }
     com.xjtu.toolbox.ui.components.ReportToPidai(
         "场馆预订",
@@ -250,7 +251,7 @@ fun VenueScreen(
                         onRetry = { vm.loadOrders(reset = true) },
                         onRefresh = { vm.loadOrders(reset = true) },
                         onLoadMore = { vm.loadOrders(reset = false) },
-                        onDetail = { orderDetail = it },
+                        onDetail = { orderDetail = it; detailFromSaved = vm.ordersSavedAt != null },
                         onCancel = { cancelTarget = it },
                         onPay = ::pay,
                         // 只读端不画这两个按钮（点了必然失败）：见 :core VenueSource 的 KDoc
@@ -445,7 +446,9 @@ fun VenueScreen(
             // 本端能不能支付/取消：只读端这两条都不画（订单模型自己的 canPay/canCancel 只说明
             // 「服务端允不允许」，不代表「这一端做得到」）
             // 从上次的列表点开的也一样：等订单更新了，按更新后的状态决定
+            // 刚取到的列表点开的，刷新后不在第一页里也还按它自己的
             val fresh = vm.orders?.firstOrNull { it.orderId == order.orderId }.takeIf { vm.ordersSavedAt == null }
+                ?: order.takeIf { !detailFromSaved }
             val canPay = canBook && fresh?.canPay == true
             val canCancel = source.canCancel && fresh?.canCancel == true &&
                 !order.hasStarted(com.xjtu.toolbox.ui.rememberCampusNow())

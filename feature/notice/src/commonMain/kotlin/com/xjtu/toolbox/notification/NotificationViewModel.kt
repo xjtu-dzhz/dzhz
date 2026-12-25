@@ -172,6 +172,8 @@ internal class NotificationViewModel(
         val key = cacheKey
         cache[key]?.let { notifications = it }
         savedAt = cachedSavedAt[key]
+        // 屏上还是上一组来源的：读本机、等第一页期间不能接着翻页，不然两组会混在一起
+        if (cache[key] == null) isLoading = true
         requests.restart {
             if (cache[key] == null) pages?.read<List<Notification>>(PAGE_KEY + key)?.let { last ->
                 if (!isCurrent || last.value.isEmpty()) return@let

@@ -146,6 +146,18 @@ class NotificationViewModelTest {
         }
     }
 
+    /** 换来源后还没读到本机那份时，屏上是上一组的：这时滑到底不翻页，两组不混。 */
+    @Test fun switchingSourcesDoesNotPageTheOldList() = runTest(dispatcher) {
+        val source = FakeNotices()
+        val vm = NotificationViewModel(source, preferences, pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher))
+            .also { store.put("notices", it) }
+        runCurrent()
+        vm.selectSources(setOf(NotificationSource.EE))
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(20) { vm.loadMore(); dispatcher.scheduler.runCurrent() }
+        assertEquals(setOf(NotificationSource.EE), vm.notifications.map { it.source }.toSet())
+    }
+
     /** 断网重试几次，显示的还是本机存的那份：时间一直标着，也不接着翻页。 */
     @Test fun savedNoticesKeepTheirTimeAcrossFailedRetries() = runTest(dispatcher) {
         val pages = com.xjtu.toolbox.cache.SavedPages(MemoryCache(), dispatcher = dispatcher)
