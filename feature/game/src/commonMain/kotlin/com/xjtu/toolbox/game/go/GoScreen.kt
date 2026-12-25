@@ -493,6 +493,8 @@ private class GoOnlineMatch {
         s.events.collect { ev ->
             when (ev) {
                 is OnlineGameEvent.RemoteMove -> {
+                    // 我认输时对方那一手可能已经在路上：分出胜负后不再接着走，两次虚手也不重新数子
+                    if (finished) return@collect
                     val move = adapter.decodeMove(ev.code)
                     val legal = turn == peerColor && move != null &&
                         adapter.applyIfLegal(board, move, peerColor.ordinal)

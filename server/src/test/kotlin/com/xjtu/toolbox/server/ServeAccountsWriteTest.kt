@@ -46,7 +46,7 @@ class ServeAccountsWriteTest {
         val token = AccessToken.newToken()
         val (server, http) = startEndpointServer(token) { accountRoutes(session, store, httpsEnabled = https) }
         try {
-            block(WriteHarness(http, token, store))
+            block(WriteHarness(http, token, store, session))
         } finally {
             server.stop(gracePeriodMillis = 100, timeoutMillis = 500)
             wipeSecureStore(JvmCredentialStore.FILE_NAME)
@@ -61,6 +61,7 @@ class ServeAccountsWriteTest {
         private val http: EndpointHarness,
         private val token: String,
         val store: AccountStore,
+        val session: ServeSession,
     ) {
 
         fun get() = http.get(ACCOUNT_PATH)
@@ -313,14 +314,28 @@ class ServeAccountsWriteTest {
     }
 
     @Test
-    fun `登录页用新密码登的账号：切走再切回来用的是新密码`() {
+    fun `冷启动恢复的旧密码不盖掉账号表里改过的新密码`() {
         withAccountsServer { serve ->
-            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
-            serve.store.upsert(Account(accountId = AccountsFixture.STUDENT_NO, password = "old", accountType = AccountType.UNDERGRADUATE), setActive = false)
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, "old")
+            serve.store.upsert(Account(accountId = AccountsFixture.STUDENT_NO, password = AccountsFixture.PASSWORD, accountType = AccountType.UNDERGRADUATE), setActive = false)
             serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
 
             assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
             assertEquals(AccountsFixture.PASSWORD, serve.store.get(AccountsFixture.STUDENT_NO)?.password)
+        }
+    }
+
+    @Test
+    fun `退出登录：登录页登的那条从账号表移走，手动加的留着`() {
+        withAccountsServer { serve ->
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+            // 切走再切回来：登录页那条被补进了表里
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"${AccountsFixture.STUDENT_NO}"}""").statusCode())
+            serve.session.logout()
+            assertNull(serve.store.get(AccountsFixture.STUDENT_NO))
+            assertEquals("pw", serve.store.get("2230000009")?.password)
         }
     }
 

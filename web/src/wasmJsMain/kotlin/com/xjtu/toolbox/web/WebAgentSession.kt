@@ -137,7 +137,11 @@ internal class WebAgentSession(
 
     override fun switchSession(id: String) {
         // 点的就是眼前这段：正在生成也不打断它
-        if (id == currentSessionId && messages.isNotEmpty()) return
+        if (id == currentSessionId && messages.isNotEmpty()) {
+            // 刚点了别的、还没换过去又点回来：那一次作废，不然加载完会跳走
+            if (selecting?.isActive == true) selection++
+            return
+        }
         // 切走就取消（照 `AgentViewModel`：切换前停掉旧生成，避免两个会话内容串台）
         cancelTurn()
         val mine = ++selection

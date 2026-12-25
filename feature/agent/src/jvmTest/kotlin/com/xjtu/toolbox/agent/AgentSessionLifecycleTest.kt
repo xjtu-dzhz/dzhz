@@ -73,9 +73,24 @@ class AgentSessionLifecycleTest {
         }
     }
 
-    private fun runningChat(store: Sessions): AgentViewModel {
+    /** 真实联网取消时，收尾要等 IO 线程回来，比切走晚一步。 */
+    private class SlowToStop : AgentTransport {
+        override suspend fun stream(
+            config: AgentConfig, reqBody: kotlinx.serialization.json.JsonObject,
+            onDelta: suspend (String) -> Unit, onReasoningDelta: suspend (String) -> Unit,
+        ): AgentStreamResult {
+            onDelta("已经帮你加好了")
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { Thread.sleep(80) }
+            }
+        }
+    }
+
+    private fun runningChat(store: Sessions, transport: AgentTransport = Hanging()): AgentViewModel {
         Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
-        val vm = AgentViewModel(object : AgentHost { override fun transport(): AgentTransport = Hanging() })
+        val vm = AgentViewModel(object : AgentHost { override fun transport(): AgentTransport = transport })
         vm.bind(store)
         vm.sendMessage("把周五实验加进日程", AgentConfig(apiKey = "k"))
         awaitUntil { vm.messages.any { it.role == "assistant" } }
@@ -127,12 +142,12 @@ class AgentSessionLifecycleTest {
     @Test fun leavingARunningChatDoesNotTakeTheNextChatsState() {
         val store = Sessions()
         store.save("full", StoredConversation(messages = listOf(StoredMessage("user", "长对话")), contextExhausted = true), "满了")
-        val vm = runningChat(store)
+        val vm = runningChat(store, SlowToStop())
         val id = vm.currentSessionId!!
         vm.switchSession("full")
         assertTrue(vm.contextExhausted)
         awaitUntil { store.load(id)?.messages.orEmpty().any { it.role == "assistant" } }
-        Thread.sleep(100)
+        Thread.sleep(300)
         assertFalse(store.load(id)!!.contextExhausted)
     }
 

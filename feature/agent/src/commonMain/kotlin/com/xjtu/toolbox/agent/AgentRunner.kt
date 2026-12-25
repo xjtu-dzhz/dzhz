@@ -183,6 +183,10 @@ class AgentRunner(
                         if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
                     }
                     role == "user" && ToolReply.EXTERNAL_DATA in text -> tainted = true
+                    // 用户自己写在消息里的网址就是让打开的，不用再问；带着页面内容的不算
+                    role == "user" -> if (!isSyntheticUser(m) && AgentAnnex.PAGE_CONTENT !in text && AgentAnnex.SNAPSHOT !in text) {
+                        searched += ToolCallContext.urlsIn(text)
+                    }
                     // 模型在服务端搜的结果不走工具消息，留在原样保存的块里
                     role == "assistant" -> (m[AgentAnthropicFormat.NATIVE_KEY] as? JsonArray)?.forEach { block ->
                         if ((block as? JsonObject)?.get("type")?.stringValue?.endsWith("_tool_result") == true) {

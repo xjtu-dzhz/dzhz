@@ -362,6 +362,11 @@ fun FeedbackScreen(
 
 // ───────────────────────────────────────────── 提反馈
 
+/** 正在发送的那条的正文，页面关掉再进来也认得：不然草稿还在、发送键可点，会再发出一条重复的。 */
+private object AskInFlight {
+    var text by mutableStateOf<String?>(null)
+}
+
 /** 一次提交的状态，由页面持有：发送中、刚发出去的工单号（回执条显示它）、发送失败的提示。 */
 internal class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
@@ -451,7 +456,18 @@ private fun AskForm(
 ) {
     val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
-    val submitting = submission.submitting
+    val sending = AskInFlight.text
+    val submitting = submission.submitting || sending != null
+    // 重新进来时上一次还在发：等它有了结果，发成了就清掉这里的正文、刷新「我的反馈」
+    var watching by remember { mutableStateOf(sending) }
+    LaunchedEffect(sending) {
+        val sent = watching
+        watching = sending
+        if (sent != null && sending == null && store.draft.isBlank() && submission.content.trim() == sent) {
+            submission.content = ""
+            onSubmitted()
+        }
+    }
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
     val error = hint ?: submission.error
@@ -495,11 +511,16 @@ private fun AskForm(
             val ticket = store.newTicket()
             // 请求发出去就收不回：退出页面也等它回来，把工单记下，不然回复查不到、再发就是重复的一条
             val result = withContext(NonCancellable) {
-                runCatching {
-                    source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
-                }.onSuccess {
-                    store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
-                    if (store.draft.trim() == text) store.draft = ""
+                AskInFlight.text = text
+                try {
+                    runCatching {
+                        source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+                    }.onSuccess {
+                        store.addTicket(FeedbackStore.Ticket(ticket, sentCategory, text, Clock.System.now().toEpochMilliseconds()))
+                        if (store.draft.trim() == text) store.draft = ""
+                    }
+                } finally {
+                    AskInFlight.text = null
                 }
             }
             submission.submitting = false

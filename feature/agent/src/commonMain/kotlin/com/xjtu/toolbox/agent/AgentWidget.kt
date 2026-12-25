@@ -910,9 +910,12 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
         val item = w.items[i]
         states[i] = PlanAddState.Busy
         val (name, args) = AgentPlanCard.addCall(item, force)
-        val reply = runCatching { run(name, args) }.getOrElse { "error: ${it.message}" }
+        // 写进去和记下「已加入」一起做完：中途滑走只写了一半，回来再点就加重了
+        val reply = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            runCatching { run(name, args) }.getOrElse { "error: ${it.message}" }.also { if (it.startsWith("ok:")) PlanAddedLog.add(item) }
+        }
         states[i] = when {
-            reply.startsWith("ok:") -> PlanAddState.Added.also { PlanAddedLog.add(item) }
+            reply.startsWith("ok:") -> PlanAddState.Added
             "conflict" in reply -> PlanAddState.Conflict(reply.substringAfter("with: ", "").substringBefore("; retry").ifBlank { "已有安排" })
             else -> PlanAddState.Failed
         }
@@ -986,35 +989,40 @@ private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boole
 /** 发过 / 取消过的帖子按原稿记在本机：重绘历史消息、重启后仍是「已发布」或「已取消」，不会重复发。 */
 private object PostPublishedLog {
     private const val CANCELLED = "cancelled"
-    private val store get() = com.xjtu.toolbox.platform.keyValueStore("agent_post_published" + com.xjtu.toolbox.account.AccountContext.safeSuffix())
+    /** 当前账号；提交前取一次，之后的状态和结果都按它记，途中换账号也不会记错人。 */
+    fun owner() = com.xjtu.toolbox.account.AccountContext.safeSuffix()
+    private fun store(owner: String) = com.xjtu.toolbox.platform.keyValueStore("agent_post_published$owner")
     private fun keyOf(w: PostWidget) = (w.title + "\u0001" + w.body).hashCode().toString()
     /** 这次打开期间的状态。卡片滑出屏幕会重建，发布中、失败原因得记在卡片外面，不然滑回来又能点一次「发布」。 */
     private val live = androidx.compose.runtime.mutableStateMapOf<String, PostState>()
-    private fun liveKey(w: PostWidget) = com.xjtu.toolbox.account.AccountContext.safeSuffix() + keyOf(w)
-    fun setLive(w: PostWidget, state: PostState) { live[liveKey(w)] = state }
-    fun liveOf(w: PostWidget): PostState? = live[liveKey(w)]
-    fun stateOf(w: PostWidget): PostState = when (val v = store.getString(keyOf(w))) {
+    fun setLive(w: PostWidget, state: PostState, owner: String = owner()) { live[owner + keyOf(w)] = state }
+    fun liveOf(w: PostWidget): PostState? = live[owner() + keyOf(w)]
+    fun stateOf(w: PostWidget): PostState = when (val v = store(owner()).getString(keyOf(w))) {
         null -> PostState.Idle
         CANCELLED -> PostState.Cancelled
         else -> v.toIntOrNull()?.let { PostState.Done(it) } ?: PostState.Idle
     }
-    fun put(w: PostWidget, number: Int) = store.putString(keyOf(w), number.toString())
-    fun cancel(w: PostWidget) = store.putString(keyOf(w), CANCELLED)
+    fun put(w: PostWidget, number: Int, owner: String) = store(owner).putString(keyOf(w), number.toString())
+    fun cancel(w: PostWidget) = store(owner()).putString(keyOf(w), CANCELLED)
 }
 
 // ── 活动报名确认 ─────────────────────────────────────────────────────
 
 /** 提交过的确认卡按卡记在本机：重绘历史消息时仍显示已完成；同一活动后来新出的卡不受影响。 */
 private object ActivityConfirmLog {
-    private val store get() = com.xjtu.toolbox.platform.keyValueStore("agent_activity_confirm" + com.xjtu.toolbox.account.AccountContext.safeSuffix())
+    fun owner() = com.xjtu.toolbox.account.AccountContext.safeSuffix()
+    private fun store(owner: String) = com.xjtu.toolbox.platform.keyValueStore("agent_activity_confirm$owner")
     private fun keyOf(w: ActivityConfirmWidget) = w.action + "|" + w.id + "|" + w.cardId
-    fun done(w: ActivityConfirmWidget) = store.getString(keyOf(w)) != null
-    /** 正在提交的，值恒为 true：卡片滑出屏幕重建后也不能再点一次。 */
-    private val busy = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
-    private fun busyKey(w: ActivityConfirmWidget) = com.xjtu.toolbox.account.AccountContext.safeSuffix() + keyOf(w)
-    fun isBusy(w: ActivityConfirmWidget) = busyKey(w) in busy
-    fun setBusy(w: ActivityConfirmWidget, value: Boolean) { if (value) busy[busyKey(w)] = true else busy.remove(busyKey(w)) }
-    fun put(w: ActivityConfirmWidget) = store.putString(keyOf(w), "1")
+    fun done(w: ActivityConfirmWidget) = store(owner()).getString(keyOf(w)) != null
+    /** 这次打开期间的提交状态，记在卡片外面：滑出屏幕重建后也不能再点一次，失败原因还看得到。空串 = 提交中。 */
+    private val live = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun isBusy(w: ActivityConfirmWidget) = live[owner() + keyOf(w)] == ""
+    fun failureOf(w: ActivityConfirmWidget) = live[owner() + keyOf(w)].orEmpty()
+    fun begin(w: ActivityConfirmWidget, owner: String) { live[owner + keyOf(w)] = "" }
+    fun end(w: ActivityConfirmWidget, owner: String, failure: String?) {
+        if (failure == null) live.remove(owner + keyOf(w)) else live[owner + keyOf(w)] = failure
+    }
+    fun put(w: ActivityConfirmWidget, owner: String) = store(owner).putString(keyOf(w), "1")
 }
 
 @Composable
@@ -1022,8 +1030,8 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val apply = w.action == "apply"
     var state by remember(w) { androidx.compose.runtime.mutableStateOf(if (ActivityConfirmLog.done(w)) PlanAddState.Added else PlanAddState.Idle) }
-    var error by remember(w) { androidx.compose.runtime.mutableStateOf("") }
     val submitting = ActivityConfirmLog.isBusy(w)
+    val error = ActivityConfirmLog.failureOf(w)
     // 提交途中卡片重建过：结果出来后按记下的那份显示
     androidx.compose.runtime.LaunchedEffect(submitting) { if (!submitting && ActivityConfirmLog.done(w)) state = PlanAddState.Added }
     val done = state == PlanAddState.Added
@@ -1053,14 +1061,13 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
                     onClick = {
                         val run = onTool ?: return@PidaiChip
                         scope.launch {
-                            error = ""
                             // 报名提交了收不回：卡片滑出屏幕也等到结果记下
                             val failure = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                                ActivityConfirmLog.setBusy(w, true)
-                                try { submitActivityConfirm(w, run) } finally { ActivityConfirmLog.setBusy(w, false) }
+                                val owner = ActivityConfirmLog.owner()
+                                ActivityConfirmLog.begin(w, owner)
+                                submitActivityConfirm(w, run, owner).also { ActivityConfirmLog.end(w, owner, it) }
                             }
                             state = if (failure == null) PlanAddState.Added else PlanAddState.Failed
-                            if (failure != null) error = failure
                         }
                     },
                 )
@@ -1084,11 +1091,11 @@ private fun ActivityConfirmInfo(w: ActivityConfirmWidget) {
 }
 
 /** 调活动工具提交报名 / 取消；成功返回 null 并记下，失败返回要显示的错误文案。 */
-private suspend fun submitActivityConfirm(w: ActivityConfirmWidget, run: suspend (String, String) -> String): String? {
+private suspend fun submitActivityConfirm(w: ActivityConfirmWidget, run: suspend (String, String) -> String, owner: String): String? {
     val args = """{"action":"${w.action}","id":${kotlinx.serialization.json.JsonPrimitive(w.id)},"$USER_CONFIRMED_ARG":true}"""
     val reply = runCatching { run("activity", args) }.getOrElse { "error: ${it.message}" }
     if (reply.startsWith("ok:")) {
-        ActivityConfirmLog.put(w)
+        ActivityConfirmLog.put(w, owner)
         return null
     }
     return reply.removePrefix("error:").trim().ifBlank { "没提交成功，可再试一次" }
@@ -1167,8 +1174,9 @@ private fun PostWidgetView(
                                 editing = false
                                 // 发出去的帖子收不回：卡片滑出屏幕也要等到结果记下，不然回来看到的还是「发布」
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                                    PostPublishedLog.setLive(w, PostState.Busy)
-                                    PostPublishedLog.setLive(w, publishPost(w, onTool, title.trim(), body.trim(), category))
+                                    val owner = PostPublishedLog.owner()
+                                    PostPublishedLog.setLive(w, PostState.Busy, owner)
+                                    PostPublishedLog.setLive(w, publishPost(w, onTool, title.trim(), body.trim(), category, owner), owner)
                                 }
                             }
                         },
@@ -1229,12 +1237,13 @@ private suspend fun publishPost(
     title: String,
     body: String,
     category: String,
+    owner: String,
 ): PostState {
     val reply = runCatching { onTool(AgentPostCard.TOOL, AgentPostCard.publishArgs(title, body, category)) }
         .getOrElse { "error: ${it.message}" }
     val number = reply.takeIf { it.startsWith("ok:") }?.substringAfter('#')?.takeWhile { it.isDigit() }?.toIntOrNull()
     return if (number != null) {
-        PostPublishedLog.put(w, number)
+        PostPublishedLog.put(w, number, owner)
         PostState.Done(number)
     } else PostState.Failed(reply.removePrefix("error:").trim().ifBlank { "没发出去，可再试一次" })
 }

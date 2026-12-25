@@ -56,13 +56,9 @@ internal class ServeAccountsHost(
     private fun listCurrentAccount() {
         if (!session.authenticated) return
         val id = AccountContext.activeAccountId ?: return
+        if (store.get(id) != null) return
         val (user, password) = session.sessionManager.credentials ?: return
         if (user != id) return
-        if (store.get(id) != null) {
-            // 学校那边改过密码、在登录页用新密码登的：表里那份也换新，不然切走再切回来又拿旧密码去登
-            store.update(id) { if (it.password == password) it else it.copy(password = password) }
-            return
-        }
         store.upsert(
             Account(
                 accountId = id,
@@ -73,6 +69,7 @@ internal class ServeAccountsHost(
             ),
             setActive = false,
         )
+        session.noteAutoListed(id)
     }
 
     /** 四条写动作串行：切换会把当前会话整个换掉，删除会清缓存，并发进来分不清谁先谁后。 */
@@ -180,6 +177,7 @@ internal class ServeAccountsHost(
             runCatching { SessionBackend.wipe(AccountContext.suffixFor(account.accountId)) }
         }
         store.remove(account.accountId)
+        session.forgetAutoListed(account.accountId)
         AccountsWriteOutcome.Done(
             changed = true,
             message = if (wasActive) {
