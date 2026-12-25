@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.update
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -24,6 +30,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 /** 断点续传（#1262）：用拦截器扮演下载服务器，不联网。 */
 class PackageFetchTest {
@@ -144,6 +153,45 @@ class PackageFetchTest {
         assertThrows(IllegalStateException::class.java) { runBlocking { fetch.run(listOf("https://a.test/x.apk")) } }
         assertFalse(partial.exists())
         assertEquals("内容不对不用再等一轮", 1, requests.size)
+    }
+
+    @Test
+    fun partialContentWithoutAskingIsNotRetriedForever() {
+        val wrong = apk.copyOf().also { it[500] = (it[500] + 1).toByte() }
+        val fetch = fetch {
+            respond(it, 206, wrong.toResponseBody(), "Content-Range" to "bytes 0-${wrong.size - 1}/${wrong.size}")
+        }
+        assertThrows(IllegalStateException::class.java) { runBlocking { fetch.run(listOf("https://a.test/x.apk")) } }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun cancelCutsAStalledConnection() = runBlocking {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            // 发一点数据就不动了，连接也不断：以前要等到读超时才退出
+            val stalled = CompletableDeferred<Unit>()
+            val peer = thread {
+                runCatching {
+                    server.accept().use { socket ->
+                        socket.getInputStream().read(ByteArray(1024))
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 200 OK\r\nContent-Length: ${apk.size}\r\n\r\n".toByteArray())
+                            write(apk, 0, 1000)
+                            flush()
+                        }
+                        stalled.complete(Unit)
+                        socket.getInputStream().read()
+                    }
+                }
+            }
+            val client = OkHttpClient()
+            val fetch = PackageFetch(partial, sha, client::newCall, onProgress = {})
+            val job = launch(Dispatchers.IO) { fetch.run(listOf("http://127.0.0.1:${server.localPort}/x.apk")) }
+            stalled.await()
+            delay(200)
+            withTimeout(3_000) { job.cancelAndJoin() }
+            peer.join(3_000)
+        }
     }
 
     @Test

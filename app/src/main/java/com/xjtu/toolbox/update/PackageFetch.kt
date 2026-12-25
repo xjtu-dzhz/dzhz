@@ -1,16 +1,19 @@
 package com.xjtu.toolbox.update
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
-import kotlin.coroutines.coroutineContext
 
 /**
  * 把一个安装包下到 [partial]：断了接着下，换线路也接着下（同一个包，内容由 SHA-256 保证）。
@@ -67,8 +70,14 @@ internal class PackageFetch(
         fetchVerified(url)
     }
 
-    /** 返回这次是不是接着上次的内容下的。边下边看协程还在不在，取消时立刻断开连接。 */
-    private suspend fun fetch(url: String): Boolean {
+    /** 返回这次是不是接着上次的内容下的。取消时立刻断开连接，网络卡住也不等读超时。 */
+    private suspend fun fetch(url: String): Boolean = attempt(url)
+        // 手上那一截没用、已经删了：从头下
+        ?: attempt(url)
+        ?: error("下载内容不是有效安装包")
+
+    /** 发一次请求；null 表示手上那一截接不上，已删掉，要从头再来。 */
+    private suspend fun attempt(url: String): Boolean? = coroutineScope {
         val have = if (partial.isFile) partial.length() else 0L
         beforeRequest()
         val request = Request.Builder().url(url)
@@ -77,20 +86,26 @@ internal class PackageFetch(
             .apply { if (have > 0) header("Range", "bytes=$have-") }
             .build()
         val call = newCall(request)
-        val job = coroutineContext[Job]
-        val hook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
+        // 发起线程可能正堵在读上，不响应协程取消：在别的线程上等取消，来了就断开连接
+        val watcher = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
         try {
             call.execute().use { response ->
                 if (response.code == RANGE_NOT_SATISFIABLE && have > 0) {
                     // 手上的比服务器的还长：不是同一个包，扔掉
                     partial.delete()
-                    return@use
+                    return@use null
                 }
                 if (!response.isSuccessful) error(refusal(response.code) ?: "下载失败（${response.code}）")
                 val append = response.code == PARTIAL_CONTENT && startOf(response.header("Content-Range")) == have
                 if (response.code == PARTIAL_CONTENT && !append) {
                     partial.delete()
-                    return@use
+                    return@use null
                 }
                 val body = response.body ?: error("下载内容为空")
                 var done = if (append) have else 0L
@@ -99,7 +114,7 @@ internal class PackageFetch(
                     FileOutputStream(partial, append).use { output ->
                         val buffer = ByteArray(32 * 1024)
                         while (true) {
-                            job?.ensureActive()
+                            ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
@@ -108,16 +123,15 @@ internal class PackageFetch(
                         }
                     }
                 }
-                return append
+                // 没有旧内容时服务器也可能回 206：那是从头下的，校验不过不能当成「旧的那截坏了」再来一遍
+                append && have > 0
             }
         } catch (e: IOException) {
-            job?.ensureActive()
+            ensureActive()
             throw e
         } finally {
-            hook?.dispose()
+            watcher.cancel()
         }
-        // 走到这里是手上那一截没用、已经删了：从头下
-        return fetch(url)
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.update
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -14,13 +15,13 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 
 /**
  * 更新包的下载（#1262）。跟着进程走，不跟着弹窗走：弹窗收起、切到别的应用都继续下，
@@ -155,6 +156,8 @@ object UpdateDownloads {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 已经取消、别的下载接手了：这次的失败与现在的状态无关
+                ensureActive()
                 Log.w(TAG, "下载更新失败：${info.version}", e)
                 if (isQuiet()) {
                     _state.value = null
@@ -176,8 +179,15 @@ object UpdateDownloads {
         }
     }
 
-    private fun inForeground(): Boolean =
-        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    /**
+     * 现在弹得出安装界面。进程级生命周期在按 Home 后还有 700ms 停在前台，这段时间系统已经不让弹了，
+     * 弹了也没有报错，所以再问一次系统自己是不是真在前台。
+     */
+    private fun inForeground(): Boolean {
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
+        val process = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
 
     private fun scope(app: Context) = (app as XjtuApp).applicationScope
 

@@ -85,7 +85,11 @@ internal object UpdateNotifications {
     @SuppressLint("MissingPermission")
     private fun post(context: Context, notification: Notification) {
         val manager = NotificationManagerCompat.from(context)
-        resultShown = manager.areNotificationsEnabled() && runCatching { manager.notify(RESULT_ID, notification) }.isSuccess
+        // 只关了「应用更新」这一类时，发了也不显示、不报错
+        val channelOn = manager.getNotificationChannel(AppNotificationChannels.CHANNEL_UPDATE)
+            ?.importance != NotificationManager.IMPORTANCE_NONE
+        resultShown = manager.areNotificationsEnabled() && channelOn &&
+            runCatching { manager.notify(RESULT_ID, notification) }.isSuccess
     }
 
     private fun builder(context: Context) = NotificationCompat.Builder(context, AppNotificationChannels.CHANNEL_UPDATE)

@@ -14,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
@@ -49,8 +48,8 @@ class UpdateDownloadService : Service() {
     }
 
     private suspend fun watch() {
-        // 系统对通知更新有频率限制，太快会被丢掉：半秒一次，中间的合并，最后一个状态总会收到
-        UpdateDownloads.state.conflate().collect { state ->
+        // 系统对通知更新有频率限制，太快会被丢掉：半秒一次，中间的自动合并，最后一个状态总会收到
+        UpdateDownloads.state.collect { state ->
             if (state !is UpdateDownloads.State.Running) {
                 finish()
                 return@collect
@@ -64,6 +63,8 @@ class UpdateDownloadService : Service() {
     }
 
     private fun finish() {
+        watching?.cancel()
+        watching = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
