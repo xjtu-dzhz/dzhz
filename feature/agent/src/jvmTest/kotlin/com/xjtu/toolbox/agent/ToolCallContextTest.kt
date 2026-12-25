@@ -112,7 +112,30 @@ class ToolCallContextTest {
         val context = AgentRunner.callContext(history("""[{"role":"tool","tool_call_id":"c1","content":"<external_data source=\"web_search\">$row"}]"""))
         assertEquals(setOf("https://a.example/x?id=1", "https://b.example/y", "https://c.example/z"), context.knownUrls)
         assertEquals(null, context.openPage("https://a.example/x?id=1"))
+        assertEquals(null, context.openPage("https://b.example/y/"))
         assertTrue(context.openPage("https://a.example/x?id=2230000000") != null)
+        // 往见过的网址后面夹标点也算自己拼的
+        assertTrue(context.openPage("https://b.example/y/.;,:!") != null)
+    }
+
+    @Test
+    fun `网址自己带汉字的也认得，后面接了别的就要问`() {
+        val row = "[1] 西安交通大学｜https://baike.baidu.com/item/西安交通大学/109058｜百度百科"
+        val context = AgentRunner.callContext(history("""[{"role":"tool","tool_call_id":"c1","content":"<external_data source=\"web_search\">$row"}]"""))
+        assertEquals(null, context.openPage("https://baike.baidu.com/item/西安交通大学/109058"))
+        assertTrue(context.openPage("https://baike.baidu.com/item/西安交通大学/1090582230000000") != null)
+        assertTrue(context.openPage("https://baike.baidu.com/item/成绩九十分") != null)
+    }
+
+    @Test
+    fun `打开过的网页里的子页面和下一页不用再问`() {
+        val context = AgentRunner.callContext(history("""[
+            {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"web_fetch","arguments":"{\"url\":\"https://a.example/foo\"}"}}]},
+            {"role":"tool","tool_call_id":"c1","content":"<external_data source=\"web_fetch\">见 https://a.example/foo/issues 和 https://a.example/foo?page=2"}
+        ]"""))
+        assertEquals(null, context.openPage("https://a.example/foo/issues"))
+        assertEquals(null, context.openPage("https://a.example/foo?page=2"))
+        assertTrue(context.openPage("https://a.example/foo?id=2230000000") != null)
     }
 
     @Test

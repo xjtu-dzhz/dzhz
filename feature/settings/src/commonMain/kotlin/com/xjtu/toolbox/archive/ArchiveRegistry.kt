@@ -118,6 +118,9 @@ object ArchiveRegistry {
         "reminder_watch" to setOf("seen_exam_*", "cursor_lms*"),
     )
 
+    /** 手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步。 */
+    val usageCounters = setOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")
+
     private val table: Map<String, Entry> = buildMap {
         // ── 全局档（无账号后缀） ──
         put("app_settings", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
@@ -183,8 +186,7 @@ object ArchiveRegistry {
         put("pidai_card_visibility", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("agent_memory", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("agent_sessions", Entry(Scope.ACCOUNT, Carrier.FILES, syncClass = SyncClass.OPTIONAL_HEAVY))
-        // 手账计数：一份 JSON 存着这台设备的累计，两台设备整份互相覆盖只会算错，不自动同步
-        for (name in listOf("app_usage", "game_playtime", "zyxf_usage", "room_queries")) {
+        for (name in usageCounters) {
             put(name, Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         }
         put("empty_room_cache", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV, rebuildable = true))

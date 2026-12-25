@@ -169,30 +169,38 @@ class ToolCallContext(
 ) {
     /**
      * 打开 [url] 要不要问用户。读过外部内容以后，它可能哄着模型把成绩、学号拼进网址里带出去，所以只拦模型自己拼的地址；
-     * 对话里原样出现过的地址带不走别的东西，直接打开。
+     * 对话里原样出现过的地址带不走别的东西，直接打开。[url] 就是实际要打开的那串，除了结尾一个斜杠不做别的宽松，免得有人往后面夹东西。
      */
     fun openPage(url: String): ToolApproval? =
-        if (!tainted || bare(url.trim()) in knownUrls) null
+        if (!tainted || url.trim().removeSuffix("/") in knownUrls) null
         else ToolApproval("允许小岱打开这个网页？", "网址：$url", ToolApproval.Kind.OUTBOUND)
 
     companion object {
-        /** 网址里没有中文字符，碰到就停：正文、搜索结果里网址后面常常直接跟着「｜」「；」「，」。 */
+        /** 碰到中文就停：正文里网址后面常常直接跟着汉字。 */
         private val URL = Regex("""https?://[^\s<>"')\]\u0080-\uFFFF]+""")
 
-        /** 从一段文本里收地址，都是 [bare] 过的。 */
-        fun urlsIn(text: String): Set<String> = URL.findAll(text).mapTo(HashSet()) { bare(it.value) }
+        /** 网址自己带汉字的（百科词条那种）：只在「｜」「；」「，」这些中文标点处停。 */
+        private val URL_WITH_HAN = Regex("""https?://[^\s<>"')\]\u2000-\u206F\u3000-\u303F\uFF00-\uFFEF]+""")
 
-        /** 去掉结尾的斜杠和标点，比对时两边都这样处理。 */
+        /** 从一段文本里收地址，都是 [bare] 过的。后面跟着汉字时分不清是不是网址的一部分，两种都收。 */
+        fun urlsIn(text: String): Set<String> =
+            (URL.findAll(text) + URL_WITH_HAN.findAll(text)).mapTo(HashSet()) { bare(it.value) }
+
+        /** 去掉结尾的斜杠和句子的标点。 */
         private fun bare(url: String) = url.trimEnd('/', '.', ',', ';', ':', '!')
 
         /**
          * [url] 是不是工具在复述模型自己写的 [written]：一样的，或者一个是另一个的开头（复述时接了别的字、截短了）。
-         * 只有域名的带不走东西，不按开头比，不然搜过一次站名，这个站的网址就都要问。
+         * 只有域名的带不走东西，不按开头比，不然搜过一次站名，这个站的网址就都要问；
+         * 往下多出一段路径或参数的是网页里的子页面、下一页，不是复述。
          */
         fun echoes(url: String, written: Set<String>): Boolean = written.any { own ->
             val (short, long) = if (url.length <= own.length) url to own else own to url
-            url == own || (long.startsWith(short) && short.substringAfter("://").any { it == '/' || it == '?' })
+            url == own || (long.startsWith(short) && short.substringAfter("://").any { it == '/' || it == '?' } &&
+                !(long == url && goesDeeper(long.substring(short.length))))
         }
+
+        private fun goesDeeper(rest: String) = rest.length > 1 && rest[0] in "/?&#" && rest[1].isLetterOrDigit()
     }
 }
 
