@@ -23,6 +23,9 @@ internal class WebArchiveImportTarget(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ArchiveImportTarget {
 
+    override fun supportsRowFamily(relPath: String): Boolean =
+        relPath == "courses/custom_courses.json"
+
     override fun readStore(rawName: String): StoreSnapshot? = archiveStoreBackend().readStore(rawName)
 
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {

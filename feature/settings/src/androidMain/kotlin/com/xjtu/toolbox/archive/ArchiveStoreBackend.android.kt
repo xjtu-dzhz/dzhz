@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.xjtu.toolbox.platform.AndroidWrittenAtStore
 import com.xjtu.toolbox.platform.androidPlatformContext
 import java.io.File
 
@@ -16,7 +17,16 @@ class AndroidPrefsBackend(
         namesOf().filterNot { it == ArchiveRegistry.WRITTEN_AT_STORE }.sorted()
 
     override fun readStore(rawName: String): StoreSnapshot? {
-        val all = prefsOf(rawName).all
+        val prefs = prefsOf(rawName)
+        val (all, writtenAt) = AndroidWrittenAtStore.withLock {
+            val snapshot = prefs.all
+            val timestamps = if (rawName != ArchiveRegistry.WRITTEN_AT_STORE && !ArchiveRegistry.isExcluded(rawName)) {
+                writtenAtOf(rawName)
+            } else {
+                emptyMap()
+            }
+            snapshot to timestamps
+        }
         val keys = linkedMapOf<String, StoreValue>()
         all.forEach { (key, value) ->
             keys[key] = when (value) {
@@ -29,11 +39,6 @@ class AndroidPrefsBackend(
                 // v 不可为 null，三端 putString(key, null) 都等于删键 ⇒ null 值不会出现在 keys 里
                 else -> return@forEach
             }
-        }
-        val writtenAt = if (rawName != ArchiveRegistry.WRITTEN_AT_STORE && !ArchiveRegistry.isExcluded(rawName)) {
-            writtenAtOf(rawName)
-        } else {
-            emptyMap()
         }
         return StoreSnapshot(rawName, keys, writtenAt)
     }

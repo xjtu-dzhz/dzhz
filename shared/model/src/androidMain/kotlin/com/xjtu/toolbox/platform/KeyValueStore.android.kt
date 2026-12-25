@@ -31,29 +31,37 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun putString(key: String, value: String?) {
         val context = requireContext()
         val preferences = prefs
-        // 与 SharedPreferences 语义一致：写 null 等于删键
-        if (value == null) {
-            preferences.edit().remove(key).apply()
-            AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
-        } else {
-            preferences.edit().putString(key, value).apply()
-            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            // 与 SharedPreferences 语义一致：写 null 等于删键
+            if (value == null) {
+                preferences.edit().remove(key).apply()
+                AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
+            } else {
+                preferences.edit().putString(key, value).apply()
+                AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+            }
         }
     }
 
     override fun putStringDurably(key: String, value: String?) {
         val context = requireContext()
         val preferences = prefs
-        val previous = getString(key)
-        if (!preferences.edit().putString(key, value).commit()) {
-            // commit 先改进程内的值。即使回写磁盘也失败，下一轮仍应读到旧值。
-            preferences.edit().putString(key, previous).commit()
-            error("偏好存储写入失败")
-        }
-        if (value == null) {
-            AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
-        } else {
-            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            val previous = try {
+                preferences.getString(key, null)
+            } catch (_: ClassCastException) {
+                preferences.all[key]?.toString()
+            }
+            if (!preferences.edit().putString(key, value).commit()) {
+                // commit 先改进程内的值。即使回写磁盘也失败，下一轮仍应读到旧值。
+                preferences.edit().putString(key, previous).commit()
+                error("偏好存储写入失败")
+            }
+            if (value == null) {
+                AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
+            } else {
+                AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+            }
         }
     }
 
@@ -61,16 +69,20 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun putBoolean(key: String, value: Boolean) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().putBoolean(key, value).apply()
-        AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().putBoolean(key, value).apply()
+            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        }
     }
 
     override fun getInt(key: String, default: Int): Int = prefs.getInt(key, default)
     override fun putInt(key: String, value: Int) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().putInt(key, value).apply()
-        AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().putInt(key, value).apply()
+            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        }
     }
 
     // 从桌面导入的存档里这两种是文本，按原类型读不出来就转一次
@@ -79,8 +91,10 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun putLong(key: String, value: Long) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().putLong(key, value).apply()
-        AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().putLong(key, value).apply()
+            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        }
     }
 
     override fun getFloat(key: String, default: Float): Float =
@@ -88,8 +102,10 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun putFloat(key: String, value: Float) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().putFloat(key, value).apply()
-        AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().putFloat(key, value).apply()
+            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        }
     }
 
     /** 集合那一档直接用 `SharedPreferences.getStringSet`。 */
@@ -98,15 +114,19 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun putStringSet(key: String, value: Set<String>) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().putStringSet(key, LinkedHashSet(value)).apply()
-        AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().putStringSet(key, LinkedHashSet(value)).apply()
+            AndroidWrittenAtStore.recordIfSeparate(context, name, preferences, key)
+        }
     }
 
     override fun remove(key: String) {
         val context = requireContext()
         val preferences = prefs
-        preferences.edit().remove(key).apply()
-        AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
+        AndroidWrittenAtStore.withLock {
+            preferences.edit().remove(key).apply()
+            AndroidWrittenAtStore.removeIfSeparate(context, name, preferences, key)
+        }
     }
 
     override fun contains(key: String): Boolean = prefs.contains(key)
@@ -117,9 +137,11 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
     override fun clear() {
         val context = requireContext()
         val preferences = prefs
-        // 只清这个 store 的文件 —— 与现在 :app 里各 Store 自己 clear 自己那份的语义一致
-        preferences.edit().clear().apply()
-        AndroidWrittenAtStore.clearStoreIfSeparate(context, name, preferences)
+        AndroidWrittenAtStore.withLock {
+            // 只清这个 store 的文件 —— 与现在 :app 里各 Store 自己 clear 自己那份的语义一致
+            preferences.edit().clear().apply()
+            AndroidWrittenAtStore.clearStoreIfSeparate(context, name, preferences)
+        }
     }
 }
 

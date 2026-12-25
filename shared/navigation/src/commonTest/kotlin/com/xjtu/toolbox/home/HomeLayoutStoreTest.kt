@@ -146,6 +146,26 @@ class HomeLayoutStoreTest {
         assertEquals(listOf(androidOnly), rescued.tiles)
     }
 
+    @Test
+    fun `removeGroupKeepingLast migrated hidden tile is not duplicated by keepingHiddenRoutes`() {
+        val visibleQuick = HomeTile("quick/shared#0", "shared", 0f, 0f, 2f, 1f)
+        val visibleCustom = HomeTile("custom/other#0", "other", 0f, 0f, 2f, 1f)
+        val hiddenOnly = HomeTile("custom/hidden_route#0", "hidden_route", 2f, 0f, 2f, 1f)
+        val stored = HomeLayout(
+            listOf(
+                HomeGroup("quick", "常用", "", listOf(visibleQuick)),
+                HomeGroup("custom", "自定义", "", listOf(visibleCustom, hiddenOnly)),
+            ),
+        )
+
+        val edited = stored.removeGroupKeepingLast("custom", "quick")
+        val saved = edited.keepingHiddenRoutes(stored, shown = setOf("shared", "other"))
+
+        assertEquals(null, saved.group("custom"))
+        assertEquals(1, saved.count("hidden_route"))
+        assertEquals(true, saved.isConsistent())
+    }
+
     private companion object {
         const val KEY_LAYOUT = "home_cards_layout"
         const val KEY_SEEN = "home_seen_routes"

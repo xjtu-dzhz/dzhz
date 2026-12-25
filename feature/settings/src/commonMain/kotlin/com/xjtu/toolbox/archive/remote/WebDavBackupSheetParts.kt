@@ -31,6 +31,7 @@ internal fun WebDavFormFields(
     username: String,
     password: String,
     enabled: Boolean,
+    hasSavedPassword: Boolean = false,
     onServerUrl: (String) -> Unit,
     onRemoteDir: (String) -> Unit,
     onUsername: (String) -> Unit,
@@ -67,7 +68,8 @@ internal fun WebDavFormFields(
         TextField(
             value = password,
             onValueChange = onPassword,
-            label = "密码 / 应用专用密码",
+            label = if (hasSavedPassword && password.isEmpty()) "密码 / 应用专用密码（已保存，留空保留）"
+            else "密码 / 应用专用密码",
             singleLine = true,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().sensitive(),
@@ -156,6 +158,7 @@ internal fun NoticeBanner(text: String, semanticColor: SemanticColor) {
 internal fun WebDavActions(
     canOperate: Boolean,
     canClear: Boolean,
+    showDirectTransferActions: Boolean = true,
     onSave: () -> Unit,
     onTest: () -> Unit,
     onUpload: () -> Unit,
@@ -179,21 +182,23 @@ internal fun WebDavActions(
                 colors = appTonalTextButtonColors(),
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(
-                text = "上传备份",
-                onClick = onUpload,
-                modifier = Modifier.weight(1f),
-                enabled = canOperate,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-            TextButton(
-                text = "拉取恢复",
-                onClick = onPull,
-                modifier = Modifier.weight(1f),
-                enabled = canOperate,
-                colors = appTonalTextButtonColors(),
-            )
+        if (showDirectTransferActions) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(
+                    text = "上传备份",
+                    onClick = onUpload,
+                    modifier = Modifier.weight(1f),
+                    enabled = canOperate,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "拉取恢复",
+                    onClick = onPull,
+                    modifier = Modifier.weight(1f),
+                    enabled = canOperate,
+                    colors = appTonalTextButtonColors(),
+                )
+            }
         }
         TextButton(
             text = "清除配置",

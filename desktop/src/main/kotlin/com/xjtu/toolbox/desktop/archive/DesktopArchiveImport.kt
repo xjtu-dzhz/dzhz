@@ -129,6 +129,16 @@ class DesktopArchiveImportTarget(
         ArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean =
+        DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf)
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        if (suffix.isNotEmpty()) return false
+        val family = ArchiveRowFamilies.of(relPath) ?: return false
+        storeOf(DesktopArchiveRows.storeName(family)).remove(family.key)
+        return true
+    }
+
     /**
      * 删键（镜像档）：桌面店就是一份 `.properties`，[KeyValueStore.remove] 就是删掉；
      * 连着侧挂时间戳一起删，回滚时 [putKey] 会把两者一起放回去。

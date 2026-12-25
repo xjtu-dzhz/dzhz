@@ -29,6 +29,9 @@ object SyncPaths {
 
     fun profilePath(slotId: String): String = "$PROFILES_DIR/$slotId.json"
 
+    fun profilePath(slotId: String, sha256: String): String =
+        if (sha256.isBlank()) profilePath(slotId) else "$PROFILES_DIR/$slotId-$sha256.json"
+
     fun blobPath(sha256: String): String = "$BLOBS_DIR/$sha256.bin"
 }
 
@@ -37,6 +40,7 @@ data class SyncProfileRef(
     val sha256: String,
     val updatedAt: Long,
     val updatedBy: String,
+    val path: String = "",
 )
 
 @Serializable
@@ -165,6 +169,8 @@ interface SyncRollbackStorage {
 interface SyncSnapshotProvider {
     val createdBy: String
     val appVersion: String
+    val supportsBinaryFiles: Boolean get() = true
+    val supportsSessions: Boolean get() = true
     fun accounts(): List<ArchiveAccount>
     fun readStores(): List<StoreSnapshot>
     fun readFiles(): List<ArchiveFile>

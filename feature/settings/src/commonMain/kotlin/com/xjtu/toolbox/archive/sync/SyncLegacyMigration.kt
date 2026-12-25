@@ -24,6 +24,7 @@ internal object SyncLegacyMigration {
         remoteState: SyncState?,
         downloadedBlobs: Map<String, ByteArray>,
         syncMedia: Boolean,
+        includeBinaryFiles: Boolean = syncMedia,
     ): SyncBundle {
         val manifest = entries["manifest.json"]?.decodeToString()
             ?.let { runCatching { ArchiveCodec.decodeManifest(it) }.getOrNull() }
@@ -36,9 +37,16 @@ internal object SyncLegacyMigration {
         val rawStores = entries.entries.mapNotNull { (path, bytes) ->
             val (base, suffix) = ArchivePaths.parseStorePath(path) ?: return@mapNotNull null
             if (SyncValueCodec.isForbiddenStore(base, ArchivePaths.rawStoreName(base, suffix))) return@mapNotNull null
-            runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }.getOrNull()
+            decodeStoreOrThrow(path, bytes)
         }
-        val stores = SyncBundleBuilder.normalizeStores(rawStores, suffixes, syncMedia, blobBytes, blobRefs)
+        val stores = SyncBundleBuilder.normalizeStores(
+            rawStores,
+            suffixes,
+            syncMedia,
+            blobBytes,
+            blobRefs,
+            preserveMediaEntries = true,
+        )
         val profileKeys = if (profilePayload != null) {
             decodeProfilePayload(profilePayload)
         } else {
@@ -50,7 +58,7 @@ internal object SyncLegacyMigration {
         entries.forEach { (path, bytes) ->
             val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return@forEach
             if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) {
-                if (syncMedia) {
+                if (includeBinaryFiles) {
                     binaryFiles += ArchiveBinaryFile(suffix, relPath, bytes)
                     val hash = Sha256.hex(bytes)
                     if (!blobBytes.containsKey(hash)) blobBytes[hash] = bytes
@@ -59,10 +67,12 @@ internal object SyncLegacyMigration {
                 files += ArchiveFile(suffix, relPath, bytes.decodeToString())
             }
         }
-        if (syncMedia && remoteState != null) {
+        if (includeBinaryFiles && remoteState != null) {
             remoteState.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { ref ->
-                val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key) ?: return@forEach
-                val bytes = blobBytes[ref.sha256] ?: return@forEach
+                val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key)
+                    ?: throw IllegalStateException("远端二进制文件路径无效：${ref.key}")
+                val bytes = blobBytes[ref.sha256]
+                    ?: throw IllegalStateException("缺少远端二进制文件：${ref.key}")
                 if (binaryFiles.none { it.suffix == suffix && it.relPath == relPath }) {
                     binaryFiles += ArchiveBinaryFile(suffix, relPath, bytes)
                 }
@@ -108,7 +118,9 @@ internal object SyncLegacyMigration {
     fun decodeProfilePayload(payload: SyncProfilePayload): Map<String, Pair<StoreValue, Long?>> =
         payload.keys.entries.mapNotNull { (k, raw) ->
             if (ArchiveRegistry.syncClassForKey("app_settings", k) != SyncClass.PROFILE_SLOT) return@mapNotNull null
-            SyncValueCodec.decodeValueJson(raw)?.let { k to it }
+            val decoded = SyncValueCodec.decodeValueJson(raw)
+                ?: throw IllegalStateException("远端布局配置键格式无效：$k")
+            k to decoded
         }.toMap()
 
     /** 把远端统一目录重组为标准 `ARCHIVE_VERSION = 1` zip 条目，供 `ArchiveImportDialog` 预览。 */
@@ -127,7 +139,7 @@ internal object SyncLegacyMigration {
         val stores = sharedEntries.entries.mapNotNull { (path, bytes) ->
             val (base, suffix) = ArchivePaths.parseStorePath(path) ?: return@mapNotNull null
             if (SyncValueCodec.isForbiddenStore(base, ArchivePaths.rawStoreName(base, suffix))) return@mapNotNull null
-            runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }.getOrNull()
+            decodeStoreOrThrow(path, bytes)
         }.map { materializeMediaMarkers(it, blobs) }.toMutableList()
         mergeProfileIntoStores(stores, profilePayload)
 
@@ -136,9 +148,12 @@ internal object SyncLegacyMigration {
             if (ArchiveBinaryPaths.isBinaryRelPath(relPath)) return@mapNotNull null
             ArchiveFile(suffix, relPath, bytes.decodeToString())
         }
-        val binaries = remoteState.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.mapNotNull { ref ->
-            val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key) ?: return@mapNotNull null
-            blobs[ref.sha256]?.let { ArchiveBinaryFile(suffix, relPath, it) }
+        val binaries = remoteState.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.map { ref ->
+            val (relPath, suffix) = ArchivePaths.parseFilePath(ref.key)
+                ?: throw IllegalStateException("远端二进制文件路径无效：${ref.key}")
+            val bytes = blobs[ref.sha256]
+                ?: throw IllegalStateException("缺少远端二进制文件：${ref.key}")
+            ArchiveBinaryFile(suffix, relPath, bytes)
         }
         return StoreArchive.exportBinary(
             accounts = accounts,
@@ -163,13 +178,17 @@ internal object SyncLegacyMigration {
         entries.forEach { (path, bytes) ->
             val (base, _) = ArchivePaths.parseStorePath(path) ?: return@forEach
             if (base != "app_settings") return@forEach
-            val snap = runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }.getOrNull() ?: return@forEach
+            val snap = decodeStoreOrThrow(path, bytes)
             snap.keys.values.filterIsInstance<StoreValue.S>().forEach { v ->
                 SyncValueCodec.blobShaOfMarker(v.v)?.let(shas::add)
             }
         }
         return shas
     }
+
+    private fun decodeStoreOrThrow(path: String, bytes: ByteArray): StoreSnapshot =
+        runCatching { ArchiveCodec.decodeStore(bytes.decodeToString()).snapshot }
+            .getOrElse { throw IllegalStateException("远端存储解码失败：$path", it) }
 
     private fun mergeProfileIntoStores(stores: MutableList<StoreSnapshot>, profilePayload: SyncProfilePayload?) {
         val profileKeys = profilePayload?.let(::decodeProfilePayload).orEmpty()
@@ -194,7 +213,8 @@ internal object SyncLegacyMigration {
         val keys = snap.keys.mapValues { (k, v) ->
             val sha = (v as? StoreValue.S)?.let { SyncValueCodec.blobShaOfMarker(it.v) }
             if (sha != null && ArchiveRegistry.syncClassForKey("app_settings", k) == SyncClass.OPTIONAL_HEAVY) {
-                blobs[sha]?.let { StoreValue.S(SyncValueCodec.encodeBase64(it)) } ?: v
+                val bytes = blobs[sha] ?: throw IllegalStateException("缺少远端媒体对象：$sha")
+                StoreValue.S(SyncValueCodec.encodeBase64(bytes))
             } else v
         }
         return snap.copy(keys = keys)

@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,7 +34,9 @@ fun WebDavBackupPreference(
     host: RemoteBackupHost,
     scope: CoroutineScope,
 ) {
-    var record by remember(host) { mutableStateOf(host.store.load()) }
+    var localTick by remember(host) { mutableIntStateOf(0) }
+    val proxyRevision = host.proxySyncActions?.configRevision ?: 0
+    val record = remember(host, proxyRevision, localTick) { host.store.load() }
     var showSheet by remember { mutableStateOf(false) }
     var pendingZipBytes by remember { mutableStateOf<ByteArray?>(null) }
     var mergePlan by remember { mutableStateOf<ArchiveImportPlan?>(null) }
@@ -58,7 +61,7 @@ fun WebDavBackupPreference(
         summary = backupPreferenceSummary(record),
         startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
         onClick = {
-            record = host.store.load()
+            localTick++
             showSheet = true
         },
     )
@@ -67,7 +70,7 @@ fun WebDavBackupPreference(
         show = showSheet,
         host = host,
         scope = scope,
-        onConfigChanged = { record = host.store.load() },
+        onConfigChanged = { localTick++ },
         onArchiveDownloaded = { bytes ->
             when (val outcome = runPlanSafely(host, bytes, ArchiveImportMode.MERGE)) {
                 is ArchivePlanOutcome.Ok -> {
@@ -128,7 +131,7 @@ fun WebDavBackupPreference(
                 importBusy = true
                 scope.launch {
                     try {
-                        applyPlanAndNotify(host, plan) { record = host.store.load() }
+                        applyPlanAndNotify(host, plan) { localTick++ }
                     } finally {
                         importBusy = false
                         clearPreview()

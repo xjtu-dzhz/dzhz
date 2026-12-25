@@ -205,12 +205,9 @@ internal fun isSameDestination(record: WebDavSyncRecord, target: WebDavConfig): 
 internal fun formatRemoteDirForInput(remoteDir: String): String =
     remoteDir.ifEmpty { "/" }
 
-internal fun saveValidatedConfig(
-    store: WebDavSyncStore,
+internal fun validateDraftConfig(
     serverUrl: String,
     remoteDir: String,
-    username: String,
-    password: String,
 ): Result<Pair<String, String>> {
     val cleanUrl = serverUrl.trim()
     if (cleanUrl.isEmpty()) return Result.failure(IllegalArgumentException("请填写 WebDAV 服务器地址"))
@@ -220,9 +217,20 @@ internal fun saveValidatedConfig(
     }
     val rawDir = remoteDir.trim().ifEmpty { WebDavSyncRecord.DEFAULT_REMOTE_DIR }
     val cleanDir = WebDavUrlPolicy.normalizeRemoteDir(rawDir).getOrElse { return Result.failure(it) }
+    return Result.success(validated.baseUrl to cleanDir)
+}
+
+internal fun saveValidatedConfig(
+    store: WebDavSyncStore,
+    serverUrl: String,
+    remoteDir: String,
+    username: String,
+    password: String,
+): Result<Pair<String, String>> {
+    val (baseUrl, cleanDir) = validateDraftConfig(serverUrl, remoteDir).getOrElse { return Result.failure(it) }
     return runCatching {
-        store.saveConfig(validated.baseUrl, cleanDir, username, password)
-        validated.baseUrl to cleanDir
+        store.saveConfig(baseUrl, cleanDir, username, password)
+        baseUrl to cleanDir
     }.onFailure {
         if (it is CancellationException) throw it
     }

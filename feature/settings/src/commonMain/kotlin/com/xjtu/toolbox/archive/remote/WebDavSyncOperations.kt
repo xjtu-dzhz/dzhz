@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive.remote
 
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOutcome
+import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import kotlin.time.Clock
 
@@ -11,9 +12,25 @@ internal suspend fun performSyncNow(
     force: Boolean = false,
     onChanged: () -> Unit = {},
 ): BackupStatus {
+    val proxy = host.proxySyncActions
+    if (proxy != null) {
+        return proxy.runSync(trigger, force).fold(
+            onSuccess = { outcome ->
+                host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
+                onChanged()
+                statusForSyncOutcome(outcome)
+            },
+            onFailure = { BackupStatus("同步未完成：${errorTextOf(it)}", BackupStatusTone.DANGER) },
+        )
+    }
     val engine = host.syncEngine ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
+    val prevPaused = host.store.loadAutoSyncState().pausedAuth
     val outcome = engine.syncNow(trigger, force)
     host.store.recordAutoSyncOutcome(outcome, Clock.System.now().toEpochMilliseconds())
+    val nextState = host.store.loadAutoSyncState()
+    if (prevPaused != nextState.pausedAuth) {
+        host.onAutoSyncConfigChanged(nextState.options)
+    }
     onChanged()
     return statusForSyncOutcome(outcome)
 }
@@ -22,8 +39,10 @@ internal suspend fun performUndoSync(
     host: RemoteBackupHost,
     onChanged: () -> Unit = {},
 ): BackupStatus {
-    val engine = host.syncEngine ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
-    return engine.undoLastAutoSync().fold(
+    val result = host.proxySyncActions?.undoLastSync()
+        ?: host.syncEngine?.undoLastAutoSync()
+        ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
+    return result.fold(
         onSuccess = { msg ->
             onChanged()
             BackupStatus(msg.ifBlank { "已撤销上次自动同步" }, BackupStatusTone.SUCCESS)
@@ -32,13 +51,20 @@ internal suspend fun performUndoSync(
     )
 }
 
+internal suspend fun loadRemoteProfiles(host: RemoteBackupHost): Result<Map<String, SyncProfileRef>> {
+    host.proxySyncActions?.let { return it.listProfiles() }
+    return host.syncEngine?.listRemoteProfiles() ?: Result.success(emptyMap())
+}
+
 internal suspend fun performCopyProfile(
     host: RemoteBackupHost,
     slot: DeviceFormFactor,
     onChanged: () -> Unit = {},
 ): BackupStatus {
-    val engine = host.syncEngine ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
-    return engine.copyProfileLayoutFrom(slot).fold(
+    val result = host.proxySyncActions?.copyProfileLayoutFrom(slot)
+        ?: host.syncEngine?.copyProfileLayoutFrom(slot)
+        ?: return BackupStatus("当前平台未启用统一同步", BackupStatusTone.INFO)
+    return result.fold(
         onSuccess = { msg ->
             onChanged()
             BackupStatus(msg.ifBlank { "已复制${formFactorLabel(slot)}布局" }, BackupStatusTone.SUCCESS)

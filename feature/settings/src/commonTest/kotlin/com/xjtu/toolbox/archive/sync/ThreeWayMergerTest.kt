@@ -252,4 +252,177 @@ class ThreeWayMergerTest {
         assertTrue(""""id":"b"""" in idx)
         assertTrue(""""id":"c"""" in idx)
     }
+
+    @Test
+    fun `supportsBinaryFiles 为 false 时保留远端二进制引用且不产生删除`() {
+        val ref = SyncBlobRef(SyncValueCodec.KIND_BINARY_FILE, "accounts/_2210000001/files/profile/custom_avatar.jpg", "sha-avatar", 42L, "image/jpeg")
+        val refKey = SyncValueCodec.blobRefKey(ref.kind, ref.key)
+        val fileKey = SyncValueCodec.fileKey("_2210000001", "profile/custom_avatar.jpg")
+        val base = SyncBaseline(binaryHashes = mapOf(fileKey to "sha-avatar"), accountIds = listOf(accountA.accountId))
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            blobRefs = mapOf(refKey to ref),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(
+                base = base,
+                local = SyncBundle(accounts = listOf(accountA)),
+                remote = remote,
+                config = defaultConfig.copy(supportsBinaryFiles = false),
+            ),
+        )
+        assertEquals(ref, ok.mergedBlobs[refKey])
+        assertTrue(ok.localBinaryMutations.isEmpty())
+        assertFalse(ok.remoteChanged)
+        assertEquals(mapOf(fileKey to "sha-avatar"), ok.nextBaseline.binaryHashes)
+    }
+
+    @Test
+    fun `supportsRowFamily 为 false 时保留远端不支持的行族及基线哈希`() {
+        val shelfRel = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val shelfJson = """[{"ssno":"1001","title":"高等数学"}]"""
+        val hKey = SyncValueCodec.entryKey(shelfRel, "1001")
+        val base = SyncBaseline(rowHashes = mapOf(hKey to "prev-hash"), accountIds = listOf(accountA.accountId))
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(ArchiveFile("", shelfRel, shelfJson)),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(
+                base = base,
+                local = SyncBundle(accounts = listOf(accountA)),
+                remote = remote,
+                config = defaultConfig.copy(supportsRowFamily = { it != shelfRel }),
+            ),
+        )
+        assertEquals(shelfJson, ok.mergedSharedFiles.first { it.relPath == shelfRel }.content)
+        assertTrue(ok.localRowMutations.isEmpty())
+        assertFalse(ok.remoteChanged)
+        assertEquals("prev-hash", ok.nextBaseline.rowHashes[hKey])
+    }
+
+    @Test
+    fun `行族畸形 JSON、非数组和缺业务键抛异常，合法空数组正常合并`() {
+        val shelfRel = com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(ArchiveFile("", shelfRel, """[{"ssno":"1001","title":"线代"}]""")),
+        )
+        val base = baselineOf(local)
+        for (bad in listOf("not-json", "{}", """[{}]""", """[123]""")) {
+            val failed = runCatching {
+                ThreeWayMerger.merge(
+                    base = base,
+                    local = local,
+                    remote = SyncBundle(accounts = listOf(accountA), files = listOf(ArchiveFile("", shelfRel, bad))),
+                    config = defaultConfig,
+                )
+            }
+            assertTrue(failed.isFailure, "Expected failure for row payload: $bad")
+        }
+        val emptyOk = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(
+                base = base,
+                local = local,
+                remote = SyncBundle(accounts = listOf(accountA), files = listOf(ArchiveFile("", shelfRel, "[]"))),
+                config = defaultConfig,
+            ),
+        )
+        assertEquals(setOf("1001"), emptyOk.localRowMutations.single().removeBusinessKeys)
+    }
+
+    @Test
+    fun `空的 agent_sessions index_json 保留在基线，empty 字段按胜出正文重算`() {
+        val emptyLocal = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(ArchiveFile("_2210000001", "agent_sessions/index.json", "[]")),
+        )
+        val emptyRes = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(null, emptyLocal, emptyLocal, defaultConfig))
+        val idxKey = SyncValueCodec.fileKey("_2210000001", "agent_sessions/index.json")
+        assertTrue(emptyRes.mergedSharedFiles.any { it.relPath == "agent_sessions/index.json" && it.content == "[]" })
+        assertEquals(SyncValueCodec.hashString("[]"), emptyRes.nextBaseline.files[idxKey])
+
+        val emptyConvo = """{"messages":[],"llmHistory":"[]"}"""
+        val nonEmptyConvo = """{"messages":[{"role":"user","content":"你好"}],"llmHistory":"[]"}"""
+        val baseBundle = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", """[{"id":"s1","title":"空","createdAt":1,"updatedAt":10,"empty":true}]"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_s1.json", emptyConvo),
+            ),
+        )
+        val base = baselineOf(baseBundle)
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", """[{"id":"s1","title":"空","createdAt":1,"updatedAt":20,"empty":false}]"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_s1.json", nonEmptyConvo),
+            ),
+        )
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(
+                ArchiveFile("_2210000001", "agent_sessions/index.json", """[{"id":"s1","title":"改名","createdAt":1,"updatedAt":30,"empty":true}]"""),
+                ArchiveFile("_2210000001", "agent_sessions/convo_s1.json", emptyConvo),
+            ),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, local, remote, defaultConfig))
+        val mergedIdx = ok.mergedSharedFiles.first { it.relPath == "agent_sessions/index.json" }.content
+        assertTrue(""""empty":false""" in mergedIdx || """"empty":true""" !in mergedIdx)
+        assertTrue(""""title":"改名"""" in mergedIdx)
+        assertEquals(nonEmptyConvo, ok.mergedSharedFiles.first { it.relPath == "agent_sessions/convo_s1.json" }.content)
+    }
+
+    @Test
+    fun `supportsSessions 为 false 时保留远端会话且不写入或删除`() {
+        val convoKey = SyncValueCodec.fileKey("_2210000001", "agent_sessions/convo_a.json")
+        val base = SyncBaseline(files = mapOf(convoKey to "old-hash"), accountIds = listOf(accountA.accountId))
+        val remote = SyncBundle(
+            accounts = listOf(accountA),
+            files = listOf(ArchiveFile("_2210000001", "agent_sessions/convo_a.json", """{"messages":[],"llmHistory":"[]"}""")),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(
+            ThreeWayMerger.merge(base, SyncBundle(accounts = listOf(accountA)), remote, defaultConfig.copy(supportsSessions = false)),
+        )
+        assertTrue(ok.mergedSharedFiles.any { it.relPath == "agent_sessions/convo_a.json" })
+        assertTrue(ok.localFileMutations.isEmpty())
+        assertFalse(ok.remoteChanged)
+        assertEquals("old-hash", ok.nextBaseline.files[convoKey])
+    }
+
+    @Test
+    fun `syncMedia 关闭时保留远端媒体设置与基线哈希`() {
+        val marker = SyncValueCodec.toBlobMarker("sha-wp")
+        val wpKey = SyncValueCodec.entryKey("app_settings", "home_wallpaper_image")
+        val remoteEntries = SyncLegacyMigration.encodeSharedSnapshotEntries(
+            accounts = listOf(accountA),
+            createdBy = "android",
+            appVersion = "1.0",
+            stores = listOf(StoreSnapshot("app_settings", mapOf("home_wallpaper_image" to StoreValue.S(marker), "dark_mode" to StoreValue.S("dark")))),
+            files = emptyList(),
+            nowMs = 1_000L,
+        )
+        val remote = SyncLegacyMigration.bundleFromArchiveEntries(
+            entries = remoteEntries,
+            profilePayload = null,
+            remoteState = SyncState(accountIds = listOf(accountA.accountId)),
+            downloadedBlobs = emptyMap(),
+            syncMedia = false,
+        )
+        val base = SyncBaseline(
+            keys = mapOf(
+                wpKey to BaselineKeyEntry(SyncValueCodec.hashValue(StoreValue.S(marker)), 10L),
+                SyncValueCodec.entryKey("app_settings", "dark_mode") to BaselineKeyEntry(SyncValueCodec.hashValue(StoreValue.S("light")), 10L),
+            ),
+            accountIds = listOf(accountA.accountId),
+        )
+        val local = SyncBundle(
+            accounts = listOf(accountA),
+            stores = listOf(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light")))),
+        )
+        val ok = assertIs<MergeOutcome.Ok>(ThreeWayMerger.merge(base, local, remote, defaultConfig.copy(syncMedia = false)))
+        val mergedApp = ok.mergedSharedStores.first { it.rawName == "app_settings" }
+        assertEquals(StoreValue.S(marker), mergedApp.keys["home_wallpaper_image"])
+        assertEquals(SyncValueCodec.hashValue(StoreValue.S(marker)), ok.nextBaseline.keys[wpKey]?.hash)
+    }
 }

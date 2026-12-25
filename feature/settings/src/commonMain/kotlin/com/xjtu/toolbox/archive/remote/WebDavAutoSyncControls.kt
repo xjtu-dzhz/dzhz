@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.ui.components.Switch
 import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
@@ -28,11 +29,20 @@ internal fun AutoSyncActionBlock(
     canOperate: Boolean,
     isBusy: Boolean,
     canUndo: Boolean,
+    remoteProfiles: Map<String, SyncProfileRef> = emptyMap(),
     onSyncNow: (Boolean) -> Unit,
     onUndoLastSync: () -> Unit,
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
     val otherSlots = remember(formFactor) { DeviceFormFactor.entries.filter { it != formFactor } }
+    val availableHint = remember(otherSlots, remoteProfiles) {
+        otherSlots.mapNotNull { slot ->
+            remoteProfiles[slot.slotId]?.let { ref ->
+                if (ref.updatedAt > 0L) "${formFactorLabel(slot)}（${formatBackupTime(ref.updatedAt)}）"
+                else formFactorLabel(slot)
+            }
+        }.joinToString(" · ")
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(
             text = "立即同步",
@@ -62,6 +72,13 @@ internal fun AutoSyncActionBlock(
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+        if (availableHint.isNotEmpty()) {
+            Text(
+                text = "远端已有：$availableHint",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             otherSlots.forEach { slot ->
                 TextButton(

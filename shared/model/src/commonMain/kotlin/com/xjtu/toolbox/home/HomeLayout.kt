@@ -326,8 +326,10 @@ data class HomeLayout(val groups: List<HomeGroup> = emptyList()) {
      */
     fun keepingHiddenRoutes(stored: HomeLayout, shown: Set<String>): HomeLayout {
         val have = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.id } }
+        // 若删组时 removeGroupKeepingLast 已把某隐藏路由迁入别的组（生成了新 id），不能再按旧 id 把它复原出第二份。
+        val haveRoutes = groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.routeId } }
         return stored.groups.withIndex().fold(this) { acc, (index, group) ->
-            val hidden = group.tiles.filter { it.routeId !in shown && it.id !in have }
+            val hidden = group.tiles.filter { it.routeId !in shown && it.id !in have && it.routeId !in haveRoutes }
             if (hidden.isEmpty()) return@fold acc
             if (acc.group(group.id) == null) {
                 val restored = HomeGroup(id = group.id, title = group.title, colorHex = group.colorHex, tiles = hidden)

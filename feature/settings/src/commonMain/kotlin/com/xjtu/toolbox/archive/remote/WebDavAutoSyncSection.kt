@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
+import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -46,20 +47,24 @@ internal fun WebDavAutoSyncSection(
     destinationTested: Boolean,
     formFactor: DeviceFormFactor,
     supportsWifiOnly: Boolean,
+    supportsSessionSync: Boolean = true,
+    defaultExpanded: Boolean = false,
     canOperate: Boolean,
     isBusy: Boolean,
     canUndo: Boolean,
+    remoteProfiles: Map<String, SyncProfileRef> = emptyMap(),
     onOptionsChange: (SyncOptions) -> Unit,
     onSyncNow: (Boolean) -> Unit,
     onUndoLastSync: () -> Unit,
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
-    val initiallyExpanded = state.options.enabled ||
+    val initiallyExpanded = defaultExpanded ||
+        state.options.enabled ||
         state.pausedAuth ||
         state.pendingConfirmReason.isNotBlank()
     var expanded by remember { mutableStateOf(initiallyExpanded) }
-    LaunchedEffect(state.pausedAuth, state.pendingConfirmReason) {
-        if (state.pausedAuth || state.pendingConfirmReason.isNotBlank()) expanded = true
+    LaunchedEffect(defaultExpanded, state.pausedAuth, state.pendingConfirmReason) {
+        if (defaultExpanded || state.pausedAuth || state.pendingConfirmReason.isNotBlank()) expanded = true
     }
 
     Column(
@@ -107,6 +112,7 @@ internal fun WebDavAutoSyncSection(
                     destinationTested = destinationTested,
                     formFactor = formFactor,
                     supportsWifiOnly = supportsWifiOnly,
+                    supportsSessionSync = supportsSessionSync,
                     isBusy = isBusy,
                     onOptionsChange = onOptionsChange,
                 )
@@ -117,6 +123,7 @@ internal fun WebDavAutoSyncSection(
                     canOperate = canOperate,
                     isBusy = isBusy,
                     canUndo = canUndo,
+                    remoteProfiles = remoteProfiles,
                     onSyncNow = onSyncNow,
                     onUndoLastSync = onUndoLastSync,
                     onCopyProfileFrom = onCopyProfileFrom,
@@ -132,6 +139,7 @@ private fun AutoSyncOptionsBlock(
     destinationTested: Boolean,
     formFactor: DeviceFormFactor,
     supportsWifiOnly: Boolean,
+    supportsSessionSync: Boolean,
     isBusy: Boolean,
     onOptionsChange: (SyncOptions) -> Unit,
 ) {
@@ -176,12 +184,14 @@ private fun AutoSyncOptionsBlock(
                 onCheckedChange = { onOptionsChange(options.copy(wifiOnly = it)) },
             )
         }
-        AutoSyncSwitchRow(
-            title = "小岱对话记录",
-            checked = options.syncSessions,
-            enabled = !isBusy,
-            onCheckedChange = { onOptionsChange(options.copy(syncSessions = it)) },
-        )
+        if (supportsSessionSync) {
+            AutoSyncSwitchRow(
+                title = "小岱对话记录",
+                checked = options.syncSessions,
+                enabled = !isBusy,
+                onCheckedChange = { onOptionsChange(options.copy(syncSessions = it)) },
+            )
+        }
         AutoSyncSwitchRow(
             title = "头像与壁纸",
             checked = options.syncMedia,

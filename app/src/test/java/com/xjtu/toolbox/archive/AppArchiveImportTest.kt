@@ -280,6 +280,37 @@ class AppArchiveImportTest {
         assertEquals("只有 b 是新的", 1, room.added.getValue(RoomArchiveFamilies.DOWNLOAD_TASKS_REL).size)
     }
 
+    @Test
+    fun `AppArchiveImportTarget applyRowFile 与 deleteRowFile 走行写侧且拒绝非行族或带后缀路径`() {
+        val prefs = Prefs()
+        val room = RecordingRoomRows()
+        val target = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = null,
+            rows = room,
+        )
+        assertTrue(target.supportsRowFamily(RoomArchiveFamilies.CUSTOM_COURSES_REL))
+        assertFalse(target.supportsRowFamily("agent_sessions/index.json"))
+        assertFalse(target.applyRowFile("_2253415556", RoomArchiveFamilies.JIAOCAI_SHELF_REL, "[]"))
+        assertFalse(target.applyRowFile("", "agent_sessions/index.json", "[]"))
+        assertTrue(target.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, """[{"ssno":"S-1"}]"""))
+        assertEquals("""[{"ssno":"S-1"}]""", room.applied[RoomArchiveFamilies.JIAOCAI_SHELF_REL])
+        assertFalse(target.deleteRowFile("_2253415556", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertTrue(target.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertEquals(listOf(RoomArchiveFamilies.JIAOCAI_SHELF_REL), room.deleted)
+
+        val noRoomTarget = AppArchiveImportTarget(
+            prefsOf = { prefs.of(it) },
+            storeBackend = prefs.backend,
+            files = null,
+            rows = null,
+        )
+        assertFalse(noRoomTarget.supportsRowFamily(RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+        assertFalse(noRoomTarget.applyRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL, "[]"))
+        assertFalse(noRoomTarget.deleteRowFile("", RoomArchiveFamilies.JIAOCAI_SHELF_REL))
+    }
+
     // ── files 层：两族真文件 ────────────────────────────────────────────────
 
     @Test
@@ -443,6 +474,8 @@ private class Prefs {
 private class RecordingRoomRows(private val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
 
     val added = mutableMapOf<String, List<kotlinx.serialization.json.JsonObject>>()
+    val applied = mutableMapOf<String, String>()
+    val deleted = mutableListOf<String>()
 
     override fun read(relPath: String): String? = local[relPath]
 
@@ -456,6 +489,18 @@ private class RecordingRoomRows(private val local: MutableMap<String, String> = 
     }
 
     override fun undoRows(relPath: String, undo: RowsUndo): Boolean = true
+
+    override fun applyRowFile(relPath: String, content: String): Boolean {
+        applied[relPath] = content
+        local[relPath] = content
+        return true
+    }
+
+    override fun deleteRowFile(relPath: String): Boolean {
+        deleted += relPath
+        local.remove(relPath)
+        return true
+    }
 }
 
 /** `:app` 单测没有真 `Context`，把 `AndroidKeyValueStore` 的同一串调用架在 `InMemorySharedPreferences` 上。 */

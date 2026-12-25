@@ -84,7 +84,7 @@ private fun launchServer(config: ServeConfig) {
                 exitProcess(2)
             }
             val https = try {
-                ServeHttps.start(config, token, session, material.context)
+                ServeHttps.start(config, token, session, material.context, syncHost = syncHost)
             } catch (e: IOException) {
                 System.err.println("绑不上 HTTPS 端口 https://${config.host}:${config.port}：${e.message}")
                 exitProcess(2)

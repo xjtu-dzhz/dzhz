@@ -186,6 +186,58 @@ class DesktopWebDavAutoSyncJvmTest {
                 override fun saveAll(json: String) {}
             },
         )
+
+    @Test
+    fun `DesktopArchiveRows 汇总所有已知账号书架并保留较新阅读进度`() {
+        val backing = mutableMapOf<String, InMemoryKeyValueStore>()
+        val storeOf: (String) -> KeyValueStore = { name -> backing.getOrPut(name) { InMemoryKeyValueStore() } }
+        val shelfA = com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore.storeName("A")
+        val shelfB = com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore.storeName("B")
+        storeOf(shelfA).putString(
+            "rows",
+            """[{"ssno":"S-1","title":"A-Book","author":"a","coverUrl":"","totalPages":10,"lastReadIndex":5,"lastReadAt":200,"addedAt":100},{"ssno":"S-2","title":"Only-A","author":"a","coverUrl":"","totalPages":8,"lastReadIndex":1,"lastReadAt":50,"addedAt":50}]""",
+        )
+        storeOf(shelfB).putString(
+            "rows",
+            """[{"ssno":"S-1","title":"B-Book","author":"b","coverUrl":"","totalPages":10,"lastReadIndex":2,"lastReadAt":150,"addedAt":120}]""",
+        )
+        val files = com.xjtu.toolbox.desktop.archive.DesktopArchiveRows.filesOf(
+            storeOf = storeOf,
+            accountId = "B",
+            knownAccountIds = listOf("A", "B"),
+        )
+        val shelfFile = files.single { it.relPath == com.xjtu.toolbox.archive.ArchiveRowFamilies.JIAOCAI_SHELF_REL }
+        val parsed = com.xjtu.toolbox.util.AppJson.parseToJsonElement(shelfFile.content) as kotlinx.serialization.json.JsonArray
+        val bySsno = parsed.associateBy {
+            ((it as kotlinx.serialization.json.JsonObject)["ssno"] as kotlinx.serialization.json.JsonPrimitive).content
+        }
+        assertEquals(setOf("S-1", "S-2"), bySsno.keys)
+        val s1 = bySsno.getValue("S-1") as kotlinx.serialization.json.JsonObject
+        assertEquals("A-Book", (s1["title"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    @Test
+    fun `KeyValueStore jvm 写观察者跳过排除 store 并在偏好变更时回调`() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("xjtu-kv-observer").toFile()
+        val prevRoot = com.xjtu.toolbox.platform.keyValueStoreRootOverride
+        val prevObserver = com.xjtu.toolbox.platform.keyValueStoreWriteObserver
+        val observed = mutableListOf<String>()
+        try {
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = tempRoot
+            com.xjtu.toolbox.platform.keyValueStoreWriteObserver = { observed += it }
+            com.xjtu.toolbox.platform.keyValueStore("webdav_sync").putString("last_status", "ok")
+            com.xjtu.toolbox.platform.keyValueStore("webdav_credentials").putString("password", "pw")
+            assertTrue("排除 store 不应触发观察者", observed.isEmpty())
+
+            val settings = com.xjtu.toolbox.platform.keyValueStore("app_settings_observer_test")
+            settings.putString("theme", "dark")
+            assertEquals(listOf("app_settings_observer_test"), observed)
+        } finally {
+            com.xjtu.toolbox.platform.keyValueStoreWriteObserver = prevObserver
+            com.xjtu.toolbox.platform.keyValueStoreRootOverride = prevRoot
+            tempRoot.deleteRecursively()
+        }
+    }
 }
 
 private class CountingSyncTransport : SyncTransport {

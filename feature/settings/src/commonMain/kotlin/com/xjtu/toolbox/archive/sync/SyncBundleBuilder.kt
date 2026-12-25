@@ -20,11 +20,12 @@ internal object SyncBundleBuilder {
         val blobRefs = linkedMapOf<String, SyncBlobRef>()
         val stores = normalizeStores(rawStores, suffixes, options.syncMedia, blobBytes, blobRefs)
         val profileKeys = if (options.syncProfile) extractProfileKeys(rawStores, suffixes) else emptyMap()
+        val effectiveSessions = options.syncSessions && provider.supportsSessions
         val files = provider.readFiles().filter { f ->
-            if (!options.syncSessions && SyncSessionMerger.isSessionFile(f.relPath)) false
+            if (!effectiveSessions && SyncSessionMerger.isSessionFile(f.relPath)) false
             else !isExcludedFileFamily(f.relPath)
         }
-        val binaryFiles = if (options.syncMedia) {
+        val binaryFiles = if (options.syncMedia && provider.supportsBinaryFiles) {
             provider.readBinaryFiles().onEach { bf ->
                 val sha = Sha256.hex(bf.bytes)
                 blobBytes[sha] = bf.bytes
@@ -57,6 +58,7 @@ internal object SyncBundleBuilder {
         syncMedia: Boolean,
         blobBytes: MutableMap<String, ByteArray>,
         blobRefs: MutableMap<String, SyncBlobRef>,
+        preserveMediaEntries: Boolean = false,
     ): List<StoreSnapshot> {
         val ids = ArchiveNames.split(rawStores.map { it.rawName }, suffixes)
         return rawStores.zip(ids).mapNotNull { (snap, id) ->
@@ -68,9 +70,14 @@ internal object SyncBundleBuilder {
                 if (cls == SyncClass.CORE_SYNC) {
                     keys[k] = v
                     snap.writtenAt[k]?.let { writtenAt[k] = it }
-                } else if (syncMedia && cls == SyncClass.OPTIONAL_HEAVY && id.base == "app_settings") {
-                    keys[k] = normalizeMediaValue(id.base, k, v, blobBytes, blobRefs)
-                    snap.writtenAt[k]?.let { writtenAt[k] = it }
+                } else if (cls == SyncClass.OPTIONAL_HEAVY && id.base == "app_settings") {
+                    if (syncMedia) {
+                        keys[k] = normalizeMediaValue(id.base, k, v, blobBytes, blobRefs)
+                        snap.writtenAt[k]?.let { writtenAt[k] = it }
+                    } else if (preserveMediaEntries) {
+                        keys[k] = v
+                        snap.writtenAt[k]?.let { writtenAt[k] = it }
+                    }
                 }
             }
             if (keys.isEmpty()) null else StoreSnapshot(snap.rawName, keys, writtenAt)
@@ -106,6 +113,9 @@ internal object SyncBundleBuilder {
         local: SyncBundle,
         options: SyncOptions,
         formFactor: DeviceFormFactor,
+        supportsBinaryFiles: Boolean = true,
+        supportsSessions: Boolean = true,
+        supportsRowFamily: (String) -> Boolean = { true },
     ): Boolean {
         if (base == null || base.rev != state.rev || base.sharedSha256 != state.sharedSha256) return false
         if (local.accountIds != state.accountIds || base.accountIds != state.accountIds) return false
@@ -114,18 +124,47 @@ internal object SyncBundleBuilder {
             if (local.profileKeys.keys != base.profileKeys.keys) return false
             if (!local.profileKeys.all { (k, v) -> base.profileKeys[k]?.hash == SyncValueCodec.hashValue(v.first) }) return false
         }
+        val suffixes = (local.accounts.map { it.suffix } + listOf("default", "_")).distinct()
         val keyHashes = localKeyHashes(local, options)
-        if (keyHashes.keys != base.keys.keys) return false
-        if (!keyHashes.all { (k, h) -> base.keys[k]?.hash == h }) return false
+        val baseKeys = if (options.syncMedia) base.keys else base.keys.filterKeys { !ThreeWayMerger.isSettingsMediaEntryKey(it, suffixes) }
+        if (keyHashes.keys != baseKeys.keys) return false
+        if (!keyHashes.all { (k, h) -> baseKeys[k]?.hash == h }) return false
         val fileHashes = local.files.filterNot { SyncRowMerger.isAnyRowFamily(it.relPath) }
             .associate { SyncValueCodec.fileKey(it.suffix, it.relPath) to SyncValueCodec.hashString(it.content) }
-        val baseFiles = if (options.syncSessions) base.files else base.files.filterKeys { !isSessionKey(it) }
+        val effectiveSessions = options.syncSessions && supportsSessions
+        val baseFiles = if (effectiveSessions) base.files else base.files.filterKeys { !isSessionKey(it) }
         if (fileHashes != baseFiles) return false
-        if (options.syncMedia) {
+        if (options.syncMedia && supportsBinaryFiles) {
             val binHashes = local.binaryFiles.associate { SyncValueCodec.fileKey(it.suffix, it.relPath) to Sha256.hex(it.bytes) }
             if (binHashes != base.binaryHashes) return false
         }
-        return SyncRowMerger.hashLocalRows(local.files) == base.rowHashes
+        val localRowHashes = SyncRowMerger.hashLocalRows(local.files, supportsRowFamily)
+        val baseRowHashes = base.rowHashes.filterKeys { SyncRowMerger.isSupportedHashKey(it, supportsRowFamily) }
+        return localRowHashes == baseRowHashes
+    }
+
+    fun bundleDigest(bundle: SyncBundle): String {
+        val sb = StringBuilder()
+        bundle.accountIds.sorted().forEach { sb.append("a:").append(it).append('\n') }
+        bundle.accounts.sortedBy { "${it.accountId}|${it.suffix}" }.forEach {
+            sb.append("ac:").append(it.accountId).append('|').append(it.suffix).append('\n')
+        }
+        bundle.stores.sortedBy { it.rawName }.forEach { snap ->
+            sb.append("s:").append(snap.rawName).append('\n')
+            snap.keys.entries.sortedBy { it.key }.forEach { (k, v) ->
+                sb.append("k:").append(k).append('=').append(SyncValueCodec.encodeValueJson(v, snap.writtenAt[k])).append('\n')
+            }
+        }
+        bundle.profileKeys.entries.sortedBy { it.key }.forEach { (k, p) ->
+            sb.append("p:").append(k).append('=').append(SyncValueCodec.encodeValueJson(p.first, p.second)).append('\n')
+        }
+        bundle.files.sortedWith(compareBy({ it.suffix }, { it.relPath })).forEach { f ->
+            sb.append("f:").append(f.suffix).append('/').append(f.relPath).append('=').append(SyncValueCodec.hashString(f.content)).append('\n')
+        }
+        bundle.binaryFiles.sortedWith(compareBy({ it.suffix }, { it.relPath })).forEach { bf ->
+            sb.append("b:").append(bf.suffix).append('/').append(bf.relPath).append('=').append(Sha256.hex(bf.bytes)).append('\n')
+        }
+        return Sha256.hex(sb.toString())
     }
 
     private fun localKeyHashes(local: SyncBundle, options: SyncOptions): Map<String, String> {

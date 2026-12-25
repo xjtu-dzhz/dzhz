@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.archive.sync
 
 import com.xjtu.toolbox.agent.AgentSession
+import com.xjtu.toolbox.agent.StoredConversation
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.util.AppJson
 
@@ -52,14 +53,18 @@ internal object SyncSessionMerger {
         var remoteChanged = false
 
         for (suffix in suffixes) {
-            val lIdx = parseIndex(localByKey[SyncValueCodec.fileKey(suffix, INDEX_REL)]?.content)
-            val rIdx = parseIndex(remoteByKey[SyncValueCodec.fileKey(suffix, INDEX_REL)]?.content)
+            val idxKey = SyncValueCodec.fileKey(suffix, INDEX_REL)
+            val lIdxRaw = localByKey[idxKey]?.content
+            val rIdxRaw = remoteByKey[idxKey]?.content
+            val lIdx = parseIndex(lIdxRaw)
+            val rIdx = parseIndex(rIdxRaw)
             val paths = (
                 localByKey.values.filter { it.suffix == suffix && isSessionConvo(it.relPath) }.map { it.relPath } +
                     remoteByKey.values.filter { it.suffix == suffix && isSessionConvo(it.relPath) }.map { it.relPath }
                 ).distinct().sorted()
 
             val surviving = linkedSetOf<String>()
+            val winningConvos = linkedMapOf<String, String>()
             for (relPath in paths) {
                 val id = sessionIdOf(relPath) ?: continue
                 val key = SyncValueCodec.fileKey(suffix, relPath)
@@ -75,17 +80,15 @@ internal object SyncSessionMerger {
                     if (rText != null) remoteChanged = true
                 } else {
                     surviving += id
+                    winningConvos[id] = winner
                     merged += ArchiveFile(suffix, relPath, winner)
                     hashes[key] = SyncValueCodec.hashString(winner)
                     if (lText != winner) mutations += FileMutation(suffix, relPath, winner)
                     if (rText != winner) remoteChanged = true
                 }
             }
-            if (surviving.isNotEmpty() || lIdx.isNotEmpty() || rIdx.isNotEmpty()) {
-                val rebuilt = rebuildIndexJson(surviving, lIdx, rIdx)
-                val idxKey = SyncValueCodec.fileKey(suffix, INDEX_REL)
-                val lIdxRaw = localByKey[idxKey]?.content
-                val rIdxRaw = remoteByKey[idxKey]?.content
+            if (surviving.isNotEmpty() || lIdx.isNotEmpty() || rIdx.isNotEmpty() || lIdxRaw != null || rIdxRaw != null) {
+                val rebuilt = rebuildIndexJson(surviving, lIdx, rIdx, winningConvos)
                 merged += ArchiveFile(suffix, INDEX_REL, rebuilt)
                 hashes[idxKey] = SyncValueCodec.hashString(rebuilt)
                 if (lIdxRaw != rebuilt && (surviving.isNotEmpty() || lIdxRaw != null)) {
@@ -128,18 +131,27 @@ internal object SyncSessionMerger {
         ids: Set<String>,
         localIdx: Map<String, AgentSession>,
         remoteIdx: Map<String, AgentSession>,
+        winningConvos: Map<String, String>,
     ): String {
         val entries = ids.map { id ->
             val l = localIdx[id]
             val r = remoteIdx[id]
-            when {
+            val baseMeta = when {
                 l == null && r != null -> r
                 r == null && l != null -> l
                 l != null && r != null -> if (r.updatedAt > l.updatedAt) r else l
                 else -> AgentSession(id = id, title = "新对话")
             }
+            baseMeta.copy(empty = deriveEmpty(winningConvos[id], baseMeta.empty))
         }.sortedWith(compareByDescending<AgentSession> { it.updatedAt }.thenBy { it.id })
         return AppJson.encodeToString(entries)
+    }
+
+    private fun deriveEmpty(winningConvoJson: String?, fallback: Boolean): Boolean {
+        if (winningConvoJson == null) return fallback
+        val convo = runCatching { AppJson.decodeFromString<StoredConversation>(winningConvoJson) }.getOrNull()
+            ?: return fallback
+        return convo.messages.isEmpty() && convo.llmHistory.trim().let { it.isEmpty() || it == "[]" }
     }
 
     private fun isSessionFileKey(key: String): Boolean {

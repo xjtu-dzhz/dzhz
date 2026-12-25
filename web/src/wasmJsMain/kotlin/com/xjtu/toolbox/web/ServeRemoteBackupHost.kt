@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.web
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.archive.*
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.remote.*
@@ -50,8 +54,46 @@ internal class ServeRemoteBackupHost(
     override val persistCredentialsSupported = true
     override val formFactor = DeviceFormFactor.DESKTOP_WEB
     override val supportsWifiOnlyConstraint = false
-    var hasSavedPassword = false
+    var hasSavedPassword: Boolean by mutableStateOf(false)
         private set
+    var configRevision: Int by mutableIntStateOf(0)
+        private set
+
+    override val proxySyncActions: RemoteProxySyncActions = object : RemoteProxySyncActions {
+        override val hasSavedPassword: Boolean get() = this@ServeRemoteBackupHost.hasSavedPassword
+        override val configRevision: Int get() = this@ServeRemoteBackupHost.configRevision
+
+        override suspend fun saveConfig(
+            serverUrl: String?,
+            remoteDir: String?,
+            username: String?,
+            password: String?,
+            keepPassword: Boolean,
+            options: SyncOptions?,
+        ): Result<Unit> = this@ServeRemoteBackupHost.saveConfig(
+            serverUrl = serverUrl,
+            remoteDir = remoteDir,
+            username = username,
+            password = password,
+            keepPassword = keepPassword,
+            options = options,
+        ).map { }
+
+        override suspend fun clearConfig(): Result<Unit> =
+            this@ServeRemoteBackupHost.clearConfig().map { }
+
+        override suspend fun runSync(trigger: SyncTrigger, force: Boolean): Result<SyncOutcome> =
+            this@ServeRemoteBackupHost.runSync(trigger, force)
+
+        override suspend fun undoLastSync(): Result<String> =
+            this@ServeRemoteBackupHost.undoLastSync()
+
+        override suspend fun listProfiles(): Result<Map<String, SyncProfileRef>> =
+            this@ServeRemoteBackupHost.listProfiles()
+
+        override suspend fun copyProfileLayoutFrom(slot: DeviceFormFactor): Result<String> =
+            this@ServeRemoteBackupHost.copyProfileLayoutFrom(slot)
+    }
 
     override val channel = object : RemoteBackupChannel {
         override val id = "serve-webdav"
@@ -60,20 +102,10 @@ internal class ServeRemoteBackupHost(
         override suspend fun fetchMetadata() = refreshConfig().map { c ->
             RemoteBackupMeta(c.lastUploadAtMs > 0L, "state.json", c.lastUploadSizeBytes.takeIf { it > 0L }, etag = c.lastEtag.ifBlank { null })
         }
-        override suspend fun uploadArchive(zipBytes: ByteArray) = withDraftPushed {
-            runSync(SyncTrigger.MANUAL_UPLOAD, false).map { o ->
-                when (o) {
-                    is SyncOutcome.Synced -> RemoteBackupMeta(true, "state.json", lastModified = o.summary)
-                    is SyncOutcome.UpToDate -> RemoteBackupMeta(true, "state.json")
-                    is SyncOutcome.NeedsConfirmation -> error(o.reason)
-                    is SyncOutcome.PausedAuthError -> error(o.message)
-                    is SyncOutcome.Skipped -> error(o.reason)
-                    is SyncOutcome.Failed -> error(o.message)
-                }
-            }
-        }
+        override suspend fun uploadArchive(zipBytes: ByteArray): Result<RemoteBackupMeta> =
+            Result.failure(UnsupportedOperationException("serve 代理模式不支持上传浏览器本地压缩包，请使用服务端同步"))
         override suspend fun downloadArchive(): Result<ByteArray> =
-            Result.failure(UnsupportedOperationException("serve 代理模式请由服务端执行同步"))
+            Result.failure(UnsupportedOperationException("serve 代理模式不支持拉取压缩包到浏览器，请使用服务端同步"))
     }
 
     override suspend fun exportArchiveZip() = runGuard { WebArchiveHost.exportArchiveZipBytes() }
@@ -99,9 +131,9 @@ internal class ServeRemoteBackupHost(
     }
 
     suspend fun clearConfig() = runGuard {
-        val data = writeSync("/api/sync/config", HttpMethod.Delete)
+        val parsed = parseServeSyncConfig(writeSync("/api/sync/config", HttpMethod.Delete))
         store.clear(); hasSavedPassword = false
-        applyRemoteConfig(parseServeSyncConfig(data))
+        applyRemoteConfig(parsed)
     }
 
     suspend fun proxyTestConnection() = withDraftPushed {
@@ -155,12 +187,17 @@ internal class ServeRemoteBackupHost(
         if (cfg.lastDownloadAtMs > 0L) store.recordDownload(cfg.lastDownloadAtMs)
         val a = cfg.autoSync
         store.saveAutoSyncOptions(SyncOptions(a.enabled, a.intervalMinutes, false, a.syncSessions, a.syncMedia, a.syncProfile))
-        if (a.tested && cfg.serverUrl.isNotBlank()) store.markConnectionTested(store.toWebDavConfig())
+        if (a.tested && cfg.serverUrl.isNotBlank()) {
+            store.markConnectionTested(store.toWebDavConfig())
+        } else {
+            configMem.remove("auto_sync_tested_dest")
+        }
         configMem.putString("auto_sync_paused_auth", a.pausedAuth.toString())
         configMem.putString("auto_sync_last_at_ms", a.lastAtMs.toString())
         configMem.putString("auto_sync_last_rev", a.lastRev.toString())
         configMem.putString("auto_sync_last_status", a.lastStatus)
         configMem.putString("auto_sync_pending_confirm", a.pendingConfirmReason)
+        configRevision += 1
         return cfg
     }
 

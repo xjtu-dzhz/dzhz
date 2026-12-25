@@ -31,6 +31,11 @@ object AndroidWrittenAtStore {
         "sites_",
     )
 
+    private val syncLock = Any()
+
+    /** 与 [AndroidKeyValueStore] 写操作和 `AndroidPrefsBackend.readStore` 共用，保证 `(value, writtenAt)` 成对快照一致。 */
+    fun <T> withLock(block: () -> T): T = synchronized(syncLock, block)
+
     private fun isExcludedStore(storeName: String): Boolean =
         storeName in EXCLUDED_STORES || EXCLUDED_PREFIXES.any { storeName.startsWith(it) }
 
@@ -39,26 +44,26 @@ object AndroidWrittenAtStore {
         storeName: String,
         key: String,
         atMs: Long = System.currentTimeMillis(),
-    ) {
-        val atPrefs = openPrefs(context, storeName) ?: return
+    ) = synchronized(syncLock) {
+        val atPrefs = openPrefs(context, storeName) ?: return@synchronized
         atPrefs.edit().putLong(compositeKey(storeName, key), atMs).apply()
     }
 
-    fun remove(context: Context, storeName: String, key: String) {
-        val atPrefs = openPrefs(context, storeName) ?: return
+    fun remove(context: Context, storeName: String, key: String) = synchronized(syncLock) {
+        val atPrefs = openPrefs(context, storeName) ?: return@synchronized
         val composite = compositeKey(storeName, key)
         if (atPrefs.contains(composite)) {
             atPrefs.edit().remove(composite).apply()
         }
     }
 
-    fun clearStore(context: Context, storeName: String) {
-        val atPrefs = openPrefs(context, storeName) ?: return
+    fun clearStore(context: Context, storeName: String) = synchronized(syncLock) {
+        val atPrefs = openPrefs(context, storeName) ?: return@synchronized
         clearWithPrefix(atPrefs, storeName)
     }
 
-    fun readStore(context: Context, storeName: String): Map<String, Long> {
-        val atPrefs = openPrefs(context, storeName) ?: return emptyMap()
+    fun readStore(context: Context, storeName: String): Map<String, Long> = synchronized(syncLock) {
+        val atPrefs = openPrefs(context, storeName) ?: return@synchronized emptyMap()
         val prefix = "$storeName$KEY_SEPARATOR"
         val out = linkedMapOf<String, Long>()
         for ((composite, rawValue) in atPrefs.all) {
@@ -66,7 +71,7 @@ object AndroidWrittenAtStore {
             val ts = rawValue as? Long ?: continue
             out[composite.substring(prefix.length)] = ts
         }
-        return out
+        out
     }
 
     internal fun recordIfSeparate(
@@ -75,8 +80,8 @@ object AndroidWrittenAtStore {
         primaryPrefs: SharedPreferences,
         key: String,
         atMs: Long = System.currentTimeMillis(),
-    ) {
-        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return
+    ) = synchronized(syncLock) {
+        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return@synchronized
         atPrefs.edit().putLong(compositeKey(storeName, key), atMs).apply()
     }
 
@@ -85,8 +90,8 @@ object AndroidWrittenAtStore {
         storeName: String,
         primaryPrefs: SharedPreferences,
         key: String,
-    ) {
-        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return
+    ) = synchronized(syncLock) {
+        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return@synchronized
         val composite = compositeKey(storeName, key)
         if (atPrefs.contains(composite)) {
             atPrefs.edit().remove(composite).apply()
@@ -97,8 +102,8 @@ object AndroidWrittenAtStore {
         context: Context,
         storeName: String,
         primaryPrefs: SharedPreferences,
-    ) {
-        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return
+    ) = synchronized(syncLock) {
+        val atPrefs = openSeparatePrefs(context, storeName, primaryPrefs) ?: return@synchronized
         clearWithPrefix(atPrefs, storeName)
     }
 

@@ -15,8 +15,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,8 +102,22 @@ private fun WebDataPrivacySection(
         if (serveMode && apiClient != null) createServeRemoteBackupHost(apiClient, scope = scope)
         else WebArchiveHost.createWebRemoteBackupHost()
     }
+    var refreshError by remember(remoteHost) { mutableStateOf<String?>(null) }
+    var failedRevision by remember(remoteHost) { mutableStateOf<Int?>(null) }
     LaunchedEffect(remoteHost) {
-        if (remoteHost is ServeRemoteBackupHost) remoteHost.refreshConfig()
+        if (remoteHost is ServeRemoteBackupHost) {
+            refreshError = null
+            failedRevision = null
+            remoteHost.refreshConfig().onFailure { err ->
+                refreshError = "读取服务端同步配置失败：${err.message?.takeIf { it.isNotBlank() } ?: "请检查 serve 连接"}"
+                failedRevision = remoteHost.configRevision
+            }
+        }
+    }
+    val visibleRefreshError = if (remoteHost is ServeRemoteBackupHost && failedRevision == remoteHost.configRevision) {
+        refreshError
+    } else {
+        null
     }
     SmallTitle("数据与隐私")
     WebSettingsCard {
@@ -120,6 +137,14 @@ private fun WebDataPrivacySection(
             },
         )
         WebDavBackupPreference(remoteHost, scope)
+        visibleRefreshError?.let {
+            Text(
+                it,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
         archive.status?.let {
             Text(
                 it,

@@ -26,29 +26,66 @@ internal object SyncLocalApply {
         ok: MergeOutcome.Ok,
         rev: Long,
         ts: Long,
-    ) {
-        if (!ok.localChanged) return
+    ): Result<Unit> = runCatching {
+        if (!ok.localChanged) return@runCatching
         val target = provider.importTarget()
+        val accountIdBySuffix = ok.mergedAccounts.associate { it.suffix to it.accountId.takeIf(String::isNotBlank) }
+        val keyMutations = ok.localKeyMutations.filterNot { SyncValueCodec.isForbiddenStore(it.rawName, it.rawName) }
+        val fileMutations = ok.localFileMutations.mapNotNull { m ->
+            val accountId = accountIdBySuffix[m.suffix]
+            val localRelPath = target.fileRelPath(m.suffix, accountId, m.relPath) ?: return@mapNotNull null
+            val localContent = if (m.content == null) null else {
+                target.fileContent(m.suffix, accountId, m.relPath, m.content) ?: return@mapNotNull null
+            }
+            FileMutation(m.suffix, localRelPath, localContent)
+        }
+        if (keyMutations.isEmpty() && fileMutations.isEmpty() && ok.localBinaryMutations.isEmpty() && ok.localRowMutations.isEmpty()) {
+            return@runCatching
+        }
         rollbackStore.record(
             rollbackStore.captureBeforeApply(
                 id = "sync-$rev-$ts", createdAtMs = ts, rev = rev, target = target,
-                keyMutations = ok.localKeyMutations, fileMutations = ok.localFileMutations,
+                keyMutations = keyMutations, fileMutations = fileMutations,
                 binaryMutations = ok.localBinaryMutations, rowMutations = ok.localRowMutations,
             )
         )
-        ok.localKeyMutations.forEach { m ->
-            if (SyncValueCodec.isForbiddenStore(m.rawName, m.rawName)) return@forEach
+        keyMutations.forEach { m ->
             if (m.value == null) {
-                if (!ArchiveRedLines.isProtected(m.rawName)) target.removeKey(m.rawName, m.key)
-            } else target.putKey(m.rawName, m.key, m.value, m.at)
+                if (!ArchiveRedLines.isProtected(m.rawName)) {
+                    val removed = target.removeKey(m.rawName, m.key)
+                    if (!removed && target.readStore(m.rawName)?.keys?.containsKey(m.key) == true) {
+                        error("删除设置失败：${m.rawName}/${m.key}")
+                    }
+                }
+            } else {
+                target.putKey(m.rawName, m.key, m.value, m.at)
+            }
         }
-        ok.localFileMutations.forEach { m ->
-            if (m.content == null) target.removeFile(m.suffix, m.relPath) else target.putFile(m.suffix, m.relPath, m.content)
+        fileMutations.forEach { m ->
+            if (m.content == null) {
+                val removed = target.removeFile(m.suffix, m.relPath)
+                if (!removed && target.readFile(m.suffix, m.relPath) != null) {
+                    error("删除文件失败：${m.relPath}")
+                }
+            } else {
+                target.putFile(m.suffix, m.relPath, m.content)
+            }
         }
         ok.localBinaryMutations.forEach { m ->
-            if (m.bytes == null) target.removeFile(m.suffix, m.relPath) else target.putBinaryFile(m.suffix, m.relPath, m.bytes)
+            if (m.bytes == null) {
+                val removed = target.removeFile(m.suffix, m.relPath)
+                if (!removed && target.readBinaryFile(m.suffix, m.relPath) != null) {
+                    error("删除二进制文件失败：${m.relPath}")
+                }
+            } else {
+                target.putBinaryFile(m.suffix, m.relPath, m.bytes)
+            }
         }
-        ok.localRowMutations.forEach { SyncRowMerger.applyMutation(target, it) }
+        ok.localRowMutations.forEach { m ->
+            if (!SyncRowMerger.applyMutation(target, m)) {
+                error("写入数据表失败：${m.relPath}")
+            }
+        }
     }
 
     fun flattenSharedStores(

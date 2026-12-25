@@ -63,6 +63,35 @@ internal object SyncRemoteOps {
         return SyncStepResult.Err(classifyFailure(legacyErr, onFail))
     }
 
+    suspend fun fetchProfile(
+        transport: SyncTransport,
+        config: WebDavConfig,
+        slotId: String,
+        ref: SyncProfileRef,
+    ): Result<SyncProfilePayload> = runCatching {
+        val obj = if (ref.path.isNotBlank()) {
+            transport.getObject(config, ref.path).getOrThrow()
+        } else if (ref.sha256.isNotBlank()) {
+            transport.getObject(config, SyncPaths.profilePath(slotId, ref.sha256)).getOrElse { err ->
+                if (err is CancellationException) throw err
+                if (err is WebDavNotFoundException) {
+                    transport.getObject(config, SyncPaths.profilePath(slotId)).getOrThrow()
+                } else {
+                    throw err
+                }
+            }
+        } else {
+            transport.getObject(config, SyncPaths.profilePath(slotId)).getOrThrow()
+        }
+        if (ref.sha256.isNotBlank() && Sha256.hex(obj.bytes) != ref.sha256) {
+            error("远端布局配置校验失败")
+        }
+        val payload = SyncLegacyMigration.decodeProfile(obj.bytes)
+            ?: error("远端布局配置格式无效")
+        SyncLegacyMigration.decodeProfilePayload(payload)
+        payload
+    }.onFailure { if (it is CancellationException) throw it }
+
     suspend fun loadRemoteBundle(
         transport: SyncTransport,
         config: WebDavConfig,
@@ -72,15 +101,25 @@ internal object SyncRemoteOps {
         zipCodec: SyncZipCodec,
         localBlobBytes: Map<String, ByteArray>,
         onFail: (String, Throwable?) -> SyncOutcome,
+        supportsBinaryFiles: Boolean = true,
     ): SyncStepResult<SyncBundle> {
+        val includeBinaryFiles = options.syncMedia && supportsBinaryFiles
         if (head.legacyBytes != null) {
             val entries = runCatching { zipCodec.decode(head.legacyBytes) }
                 .getOrElse {
                     if (it is CancellationException) throw it
                     return SyncStepResult.Err(onFail("旧版备份解包失败", it))
                 }
-            return SyncStepResult.Ok(
-                SyncLegacyMigration.bundleFromArchiveEntries(entries, null, null, emptyMap(), options.syncMedia)
+            return runCatching {
+                SyncLegacyMigration.bundleFromArchiveEntries(
+                    entries, null, null, emptyMap(), options.syncMedia, includeBinaryFiles,
+                )
+            }.fold(
+                onSuccess = { SyncStepResult.Ok(it) },
+                onFailure = {
+                    if (it is CancellationException) throw it
+                    SyncStepResult.Err(onFail(it.message ?: "旧版备份解码失败", it))
+                },
             )
         }
         val state = head.state ?: return SyncStepResult.Ok(SyncBundle())
@@ -96,14 +135,25 @@ internal object SyncRemoteOps {
                 }
         } else emptyMap()
         val profile = if (options.syncProfile && formFactor.slotId in state.profiles) {
-            transport.getObject(config, SyncPaths.profilePath(formFactor.slotId)).getOrNull()
-                ?.bytes?.let(SyncLegacyMigration::decodeProfile)
+            fetchProfile(transport, config, formFactor.slotId, state.profiles.getValue(formFactor.slotId))
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    return SyncStepResult.Err(classifyFailure(it, onFail))
+                }
         } else null
         val blobs = linkedMapOf<String, ByteArray>()
         if (options.syncMedia) {
+            val settingsMediaShas = runCatching {
+                SyncLegacyMigration.extractBlobShasFromEntries(sharedEntries)
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                return SyncStepResult.Err(onFail(it.message ?: "远端快照解码失败", it))
+            }
             val shas = linkedSetOf<String>().apply {
-                addAll(SyncLegacyMigration.extractBlobShasFromEntries(sharedEntries))
-                state.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { add(it.sha256) }
+                addAll(settingsMediaShas)
+                if (includeBinaryFiles) {
+                    state.blobs.values.filter { it.kind == SyncValueCodec.KIND_BINARY_FILE }.forEach { add(it.sha256) }
+                }
             }
             for (sha in shas) {
                 val localHit = localBlobBytes[sha]
@@ -111,13 +161,26 @@ internal object SyncRemoteOps {
                     blobs[sha] = localHit
                     continue
                 }
-                val res = transport.getObject(config, SyncPaths.blobPath(sha))
-                res.onSuccess { blobs[sha] = it.bytes }
-                res.onFailure { if (it is CancellationException) throw it }
+                val bytes = transport.getObject(config, SyncPaths.blobPath(sha)).getOrElse {
+                    if (it is CancellationException) throw it
+                    return SyncStepResult.Err(classifyFailure(it, onFail))
+                }.bytes
+                if (Sha256.hex(bytes) != sha) {
+                    return SyncStepResult.Err(onFail("远端媒体校验失败：$sha", null))
+                }
+                blobs[sha] = bytes
             }
         }
-        return SyncStepResult.Ok(
-            SyncLegacyMigration.bundleFromArchiveEntries(sharedEntries, profile, state, blobs, options.syncMedia)
+        return runCatching {
+            SyncLegacyMigration.bundleFromArchiveEntries(
+                sharedEntries, profile, state, blobs, options.syncMedia, includeBinaryFiles,
+            )
+        }.fold(
+            onSuccess = { SyncStepResult.Ok(it) },
+            onFailure = {
+                if (it is CancellationException) throw it
+                SyncStepResult.Err(onFail(it.message ?: "远端快照解码失败", it))
+            },
         )
     }
 
@@ -136,10 +199,16 @@ internal object SyncRemoteOps {
         ts: Long,
         onFail: (String, Throwable?) -> SyncOutcome,
     ): PushResult {
+        if (head.state != null && head.etag == null) {
+            return PushResult.Error(onFail("远端 state.json 缺少 ETag，无法安全执行条件写入", null))
+        }
         var uploadedBlobs = 0
         for ((sha, bytes) in ok.blobsToUpload) {
             val path = SyncPaths.blobPath(sha)
-            if (transport.headObject(config, path).getOrNull()?.exists == true) continue
+            val blobExists = transport.headObject(config, path)
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.exists == true
+            if (blobExists) continue
             transport.putObject(config, path, bytes, ContentType.Application.OctetStream).onFailure {
                 if (it is CancellationException) throw it
                 return PushResult.Error(classifyFailure(it, onFail))
@@ -164,17 +233,18 @@ internal object SyncRemoteOps {
                 SyncLegacyMigration.encodeProfilePayload(formFactor.slotId, ts, deviceId, ok.mergedProfile)
             ).encodeToByteArray()
             profileSha = Sha256.hex(payloadBytes)
-            transport.putObject(config, SyncPaths.profilePath(formFactor.slotId), payloadBytes, ContentType.Application.Json)
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    return PushResult.Error(classifyFailure(it, onFail))
-                }
-            profiles[formFactor.slotId] = SyncProfileRef(profileSha, ts, deviceId)
-        }
-        if (head.state != null && head.etag == null) {
-            val recheck = transport.getObject(config, SyncPaths.STATE_FILE).getOrNull()
-                ?.bytes?.let(SyncLegacyMigration::decodeState)
-            if (recheck != null && recheck.rev != head.state.rev) return PushResult.Conflict
+            val profilePath = SyncPaths.profilePath(formFactor.slotId, profileSha)
+            val profileExists = transport.headObject(config, profilePath)
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.exists == true
+            if (!profileExists) {
+                transport.putObject(config, profilePath, payloadBytes, ContentType.Application.Json)
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        return PushResult.Error(classifyFailure(it, onFail))
+                    }
+            }
+            profiles[formFactor.slotId] = SyncProfileRef(profileSha, ts, deviceId, path = profilePath)
         }
         val history = buildList {
             head.state?.sharedPath?.takeIf { it.isNotBlank() && it != sharedPath }?.let(::add)

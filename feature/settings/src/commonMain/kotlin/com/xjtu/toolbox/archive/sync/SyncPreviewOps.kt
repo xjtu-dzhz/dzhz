@@ -5,6 +5,7 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
+import com.xjtu.toolbox.util.Sha256
 import kotlinx.coroutines.CancellationException
 
 /** 远端预览重组与跨槽位布局复制操作。 */
@@ -30,9 +31,8 @@ internal object SyncPreviewOps {
         val sharedEntries = if (state.sharedPath.isNotBlank()) {
             zipCodec.decode(transport.getObject(config, state.sharedPath).getOrThrow().bytes)
         } else emptyMap()
-        val profile = state.profiles[formFactor.slotId]?.let {
-            transport.getObject(config, SyncPaths.profilePath(formFactor.slotId)).getOrNull()
-                ?.bytes?.let(SyncLegacyMigration::decodeProfile)
+        val profile = state.profiles[formFactor.slotId]?.let { ref ->
+            SyncRemoteOps.fetchProfile(transport, config, formFactor.slotId, ref).getOrThrow()
         }
         val shas = linkedSetOf<String>().apply {
             addAll(SyncLegacyMigration.extractBlobShasFromEntries(sharedEntries))
@@ -40,7 +40,9 @@ internal object SyncPreviewOps {
         }
         val blobs = linkedMapOf<String, ByteArray>()
         shas.forEach { sha ->
-            transport.getObject(config, SyncPaths.blobPath(sha)).getOrNull()?.let { blobs[sha] = it.bytes }
+            val bytes = transport.getObject(config, SyncPaths.blobPath(sha)).getOrThrow().bytes
+            if (Sha256.hex(bytes) != sha) error("远端媒体校验失败：$sha")
+            blobs[sha] = bytes
         }
         zipCodec.encode(
             SyncLegacyMigration.reassembleArchiveEntries(
@@ -59,9 +61,8 @@ internal object SyncPreviewOps {
     ): Result<String> = runCatching {
         val stateObj = transport.getObject(config, SyncPaths.STATE_FILE).getOrThrow()
         val state = SyncLegacyMigration.decodeState(stateObj.bytes) ?: error("远端 state.json 格式无效")
-        if (slot.slotId !in state.profiles) error("远端尚无 ${slot.slotId} 的布局配置")
-        val payloadBytes = transport.getObject(config, SyncPaths.profilePath(slot.slotId)).getOrThrow().bytes
-        val payload = SyncLegacyMigration.decodeProfile(payloadBytes) ?: error("布局配置格式无效")
+        val profileRef = state.profiles[slot.slotId] ?: error("远端尚无 ${slot.slotId} 的布局配置")
+        val payload = SyncRemoteOps.fetchProfile(transport, config, slot.slotId, profileRef).getOrThrow()
         val mutations = SyncLegacyMigration.decodeProfilePayload(payload)
             .map { (k, pair) -> KeyMutation("app_settings", k, pair.first, pair.second) }
         val target = provider.importTarget()

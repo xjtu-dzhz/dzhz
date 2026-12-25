@@ -1,11 +1,23 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.JvmFileBackend
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncOutcome
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
+import com.xjtu.toolbox.platform.dataRootOverride
+import java.io.File
+import java.net.ProxySelector
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.security.KeyStore
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -13,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -190,6 +203,99 @@ class SyncRoutesTest {
             assertEquals(DeviceFormFactor.MOBILE_COMPACT, fake.lastCopiedSlot)
         } finally {
             server.stop(50, 200)
+        }
+    }
+
+    @Test
+    fun `ServeHttps forwards injected syncHost to sync routes`() {
+        val prevRoot = dataRootOverride
+        val root = Files.createTempDirectory("xjtu-serve-https-sync-host").toFile()
+        dataRootOverride = root
+        val fake = FakeSyncHost().apply { serverUrl = "https://injected.example.com/dav" }
+        var https: ServeHttps? = null
+        try {
+            val config = ServeConfig.parse(arrayOf("--https", "--port", "0"))
+            val material = ServeTls.prepare(assertNotNull(config.tls), config.host)
+            val token = "https-sync-token-123"
+            https = ServeHttps.start(config, token, ServeSession(), material.context, syncHost = fake)
+
+            val certificate = ServeTls.certificate(material.keyStore, material.alias)
+            val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry(material.alias, certificate)
+            }
+            val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(trust)
+            }
+            val ssl = SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
+            val client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .sslContext(ssl)
+                .proxy(ProxySelector.of(null))
+                .build()
+            val req = HttpRequest.newBuilder(URI.create("https://127.0.0.1:${https.port}/api/sync/config"))
+                .header("Authorization", "Bearer $token")
+                .GET()
+                .build()
+            val resp = client.send(req, HttpResponse.BodyHandlers.ofString())
+            assertEquals(200, resp.statusCode())
+            assertTrue(resp.body().contains("https://injected.example.com/dav"))
+        } finally {
+            https?.close()
+            dataRootOverride = prevRoot
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `discoverSessionSuffixes and ServeSnapshotProvider include imported session directories on disk`() {
+        val prevRoot = dataRootOverride
+        val root = Files.createTempDirectory("xjtu-serve-session-discovery").toFile()
+        val outside = Files.createTempDirectory("xjtu-serve-session-outside").toFile()
+        dataRootOverride = root
+        try {
+            File(root, "agent_sessions").mkdirs()
+            val importedDir = File(root, "agent_sessions_imported").apply { mkdirs() }
+            File(importedDir, "convo_1.json").writeText("""{"id":"1"}""")
+            File(root, "agent_sessions..").mkdirs()
+            File(root, "agent_sessions_not_dir").writeText("ignored")
+            runCatching { Files.createSymbolicLink(root.toPath().resolve("agent_sessions_escape"), outside.toPath()) }
+
+            val suffixes = discoverSessionSuffixes(root, accountSuffixes = listOf("_local", "_imported"))
+            assertTrue("_local" in suffixes)
+            assertTrue("default" in suffixes)
+            assertTrue("_" in suffixes)
+            assertTrue("" in suffixes)
+            assertTrue("_imported" in suffixes)
+            assertEquals(suffixes.size, suffixes.distinct().size)
+            assertFalse(".." in suffixes)
+            assertFalse("_not_dir" in suffixes)
+            assertFalse("_escape" in suffixes, "指向数据根外部的符号链接目录必须被忽略")
+
+            val provider = ServeSnapshotProvider(root, fileBackend = { JvmFileBackend(root) })
+            val files = provider.readFiles()
+            assertTrue(files.any { it.suffix == "_imported" && it.relPath == "agent_sessions/convo_1.json" && it.content == """{"id":"1"}""" })
+        } finally {
+            dataRootOverride = prevRoot
+            root.deleteRecursively()
+            outside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `serve snapshot provider and import target declare unsupported binary and row families`() {
+        val root = Files.createTempDirectory("xjtu-serve-caps").toFile()
+        try {
+            val provider = ServeSnapshotProvider(root)
+            assertFalse(provider.supportsBinaryFiles)
+            assertTrue(provider.supportsSessions)
+
+            val target = ServeArchiveImportTarget(root)
+            assertFalse(target.supportsRowFamily("courses/custom_courses.json"))
+            assertFalse(target.supportsRowFamily("jiaocai/jiaocai1_shelf.json"))
+            assertFalse(target.supportsRowFamily("downloads/tasks.json"))
+        } finally {
+            root.deleteRecursively()
         }
     }
 }

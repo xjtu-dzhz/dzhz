@@ -60,8 +60,9 @@ internal object SyncFileAndBlobMerger {
         local: SyncBundle,
         remote: SyncBundle,
         syncMedia: Boolean,
+        supportsBinaryFiles: Boolean = true,
     ): BinOutput {
-        if (!syncMedia) {
+        if (!syncMedia || !supportsBinaryFiles) {
             val kept = remote.blobRefs.filterValues { it.kind == SyncValueCodec.KIND_BINARY_FILE }
             return BinOutput(emptyList(), base, kept, remoteChanged = false)
         }

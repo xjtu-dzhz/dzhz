@@ -150,16 +150,44 @@ private class JvmRollbackStorage(private val file: File) : SyncRollbackStorage {
     override fun saveAll(json: String) { if (StoreWriteGate.allowsWrites) ArchiveIo.writeFile(file, json.toByteArray(Charsets.UTF_8)) }
 }
 
-private class ServeSnapshotProvider(private val dataRoot: File) : SyncSnapshotProvider {
+internal fun discoverSessionSuffixes(dataRoot: File, accountSuffixes: List<String>): List<String> {
+    val rootPath = runCatching { dataRoot.canonicalFile.toPath() }.getOrNull()
+    val onDisk = if (rootPath == null) {
+        emptyList()
+    } else {
+        dataRoot.listFiles()
+            ?.asSequence()
+            ?.filter { dir ->
+                dir.isDirectory &&
+                    dir.name.startsWith("agent_sessions") &&
+                    ArchivePaths.isSafeSuffix(dir.name.removePrefix("agent_sessions")) &&
+                    runCatching {
+                        val path = dir.canonicalFile.toPath()
+                        path.startsWith(rootPath) && path != rootPath
+                    }.getOrDefault(false)
+            }
+            ?.map { it.name.removePrefix("agent_sessions") }
+            ?.sorted()
+            ?.toList()
+            .orEmpty()
+    }
+    return (accountSuffixes + listOf("default", "_") + onDisk).distinct()
+}
+
+internal class ServeSnapshotProvider(
+    private val dataRoot: File,
+    private val fileBackend: () -> ArchiveFileBackend? = ::archiveFileBackend,
+) : SyncSnapshotProvider {
     override val createdBy: String = "serve"
     override val appVersion: String = "serve"
+    override val supportsBinaryFiles: Boolean = false
     override fun accounts(): List<ArchiveAccount> = AccountStore().list().map {
         ArchiveAccount(it.accountId, ArchiveNames.suffixFor(it.accountId), it.accountType.name, it.lastUsedAt)
     }
     override fun readStores(): List<StoreSnapshot> = archiveStoreBackend().let { b -> b.storeNames().mapNotNull(b::readStore) }
     override fun readFiles(): List<ArchiveFile> {
-        val fb = archiveFileBackend() ?: return emptyList()
-        return (accounts().map { it.suffix } + listOf("default", "_")).distinct().flatMap { s ->
+        val fb = fileBackend() ?: return emptyList()
+        return discoverSessionSuffixes(dataRoot, accounts().map { it.suffix }).flatMap { s ->
             fb.list(s, "agent_sessions").mapNotNull { rel -> fb.read(s, rel)?.let { ArchiveFile(s, rel, it) } }
         }
     }
@@ -167,10 +195,11 @@ private class ServeSnapshotProvider(private val dataRoot: File) : SyncSnapshotPr
     override fun importTarget(): ArchiveImportTarget = ServeArchiveImportTarget(dataRoot)
 }
 
-private class ServeArchiveImportTarget(
+internal class ServeArchiveImportTarget(
     private val dataRoot: File,
     private val storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
 ) : ArchiveImportTarget {
+    override fun supportsRowFamily(relPath: String): Boolean = false
     override fun readStore(rawName: String): StoreSnapshot? = archiveStoreBackend().readStore(rawName)
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
         val s = storeOf(rawName)

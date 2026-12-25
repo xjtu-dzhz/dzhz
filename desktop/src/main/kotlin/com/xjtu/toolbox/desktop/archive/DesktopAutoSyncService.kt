@@ -7,6 +7,8 @@ import com.xjtu.toolbox.archive.sync.SyncTrigger
 import com.xjtu.toolbox.archive.sync.UnifiedSyncEngine
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.platform.keyValueStoreWriteObserver
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,12 +36,17 @@ internal class DesktopAutoSyncService(
     private val lock = Any()
     private var loopJob: Job? = null
     private var debounceJob: Job? = null
+    private val syncing = AtomicBoolean(false)
+    private val writeObserver: (String) -> Unit = { _ ->
+        if (!syncing.get()) markDirtyActive()
+    }
 
     @Volatile
     private var dirty: Boolean = false
 
     fun start() {
         active = this
+        keyValueStoreWriteObserver = writeObserver
         refresh(runStartupPull = true)
     }
 
@@ -105,7 +112,12 @@ internal class DesktopAutoSyncService(
 
     fun stop() {
         synchronized(lock) {
-            if (active === this) active = null
+            if (active === this) {
+                active = null
+                if (keyValueStoreWriteObserver === writeObserver) {
+                    keyValueStoreWriteObserver = null
+                }
+            }
             dirty = false
             debounceJob?.cancel()
             debounceJob = null
@@ -119,6 +131,7 @@ internal class DesktopAutoSyncService(
 
     private suspend fun runSync(trigger: SyncTrigger): SyncOutcome? {
         if (!canRun()) return null
+        syncing.set(true)
         return try {
             val outcome = engine.syncNow(trigger)
             if (allowsWrites()) {
@@ -133,6 +146,8 @@ internal class DesktopAutoSyncService(
         } catch (e: Throwable) {
             Log.w(TAG, "桌面自动同步失败：${e.message}")
             null
+        } finally {
+            syncing.set(false)
         }
     }
 

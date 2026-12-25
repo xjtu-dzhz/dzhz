@@ -25,6 +25,9 @@ data class MergeConfig(
     val syncMedia: Boolean = true,
     val syncProfile: Boolean = true,
     val force: Boolean = false,
+    val supportsBinaryFiles: Boolean = true,
+    val supportsSessions: Boolean = true,
+    val supportsRowFamily: (String) -> Boolean = { true },
 )
 
 data class KeyMutation(val rawName: String, val key: String, val value: StoreValue?, val at: Long?)

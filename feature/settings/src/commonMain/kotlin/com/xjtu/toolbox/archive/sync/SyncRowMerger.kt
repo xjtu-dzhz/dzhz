@@ -24,10 +24,19 @@ internal object SyncRowMerger {
         val remoteChanged: Boolean,
     )
 
+    fun isHashKeyForFamily(hashKey: String, family: ArchiveRowFamilies.Family): Boolean =
+        hashKey.startsWith("${family.relPath.length}:${family.relPath}/")
+
+    fun isSupportedHashKey(hashKey: String, supportsRowFamily: (String) -> Boolean): Boolean {
+        val family = syncableFamilies.firstOrNull { isHashKeyForFamily(hashKey, it) } ?: return true
+        return supportsRowFamily(family.relPath)
+    }
+
     fun merge(
         baseRowHashes: Map<String, String>,
         localFiles: List<ArchiveFile>,
         remoteFiles: List<ArchiveFile>,
+        supportsRowFamily: (String) -> Boolean = { true },
     ): Output {
         val localByRel = localFiles.filter { it.suffix.isEmpty() }.associateBy { it.relPath }
         val remoteByRel = remoteFiles.filter { it.suffix.isEmpty() }.associateBy { it.relPath }
@@ -37,6 +46,11 @@ internal object SyncRowMerger {
         var remoteChanged = false
 
         for (family in syncableFamilies) {
+            if (!supportsRowFamily(family.relPath)) {
+                remoteByRel[family.relPath]?.let { merged += it }
+                baseRowHashes.forEach { (k, v) -> if (isHashKeyForFamily(k, family)) hashes[k] = v }
+                continue
+            }
             val lRows = parseRowsByKey(family, localByRel[family.relPath]?.content)
             val rRows = parseRowsByKey(family, remoteByRel[family.relPath]?.content)
             val allKeys = (lRows.keys + rRows.keys).distinct().sorted()
@@ -79,10 +93,14 @@ internal object SyncRowMerger {
         return Output(merged, mutations, hashes, remoteChanged)
     }
 
-    fun hashLocalRows(localFiles: List<ArchiveFile>): Map<String, String> {
+    fun hashLocalRows(
+        localFiles: List<ArchiveFile>,
+        supportsRowFamily: (String) -> Boolean = { true },
+    ): Map<String, String> {
         val byRel = localFiles.filter { it.suffix.isEmpty() }.associateBy { it.relPath }
         val hashes = linkedMapOf<String, String>()
         for (family in syncableFamilies) {
+            if (!supportsRowFamily(family.relPath)) continue
             parseRowsByKey(family, byRel[family.relPath]?.content).forEach { (bk, row) ->
                 hashes[SyncValueCodec.entryKey(family.relPath, bk)] = rowHash(family, row)
             }
@@ -90,19 +108,26 @@ internal object SyncRowMerger {
         return hashes
     }
 
-    fun applyMutation(target: ArchiveImportTarget, m: RowMutation) {
-        val family = ArchiveRowFamilies.of(m.relPath) ?: return
+    fun applyMutation(target: ArchiveImportTarget, m: RowMutation): Boolean {
+        val family = ArchiveRowFamilies.of(m.relPath) ?: return true
+        if (!target.supportsRowFamily(m.relPath)) return true
         val before = target.readFile("", m.relPath)
         val filtered = if (m.removeBusinessKeys.isEmpty() || before.isNullOrBlank()) before else {
-            val arr = runCatching { AppJson.parseToJsonElement(before) as? JsonArray }.getOrNull()
-            if (arr == null) before else JsonArray(arr.filterIsInstance<JsonObject>().filterNot {
+            val arr = runCatching { AppJson.parseToJsonElement(before) as? JsonArray }.getOrNull() ?: return false
+            JsonArray(arr.filterIsInstance<JsonObject>().filterNot {
                 ArchiveRowFamilies.businessKey(family, it) in m.removeBusinessKeys
             }).toString()
         }
-        if (m.add.isNotEmpty() || m.replace.isNotEmpty()) {
-            target.putFile("", m.relPath, ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace))
+        return if (m.add.isNotEmpty() || m.replace.isNotEmpty()) {
+            target.applyRowFile("", m.relPath, ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace))
         } else if (filtered != before) {
-            target.putFile("", m.relPath, filtered ?: "[]")
+            if (filtered.isNullOrBlank() || filtered == "[]") {
+                target.deleteRowFile("", m.relPath) || target.readFile("", m.relPath) == null
+            } else {
+                target.applyRowFile("", m.relPath, filtered)
+            }
+        } else {
+            true
         }
     }
 
@@ -124,13 +149,22 @@ internal object SyncRowMerger {
 
     private fun parseRowsByKey(family: ArchiveRowFamilies.Family, raw: String?): Map<String, JsonObject> {
         if (raw.isNullOrBlank()) return emptyMap()
-        val arr = runCatching { AppJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyMap()
-        return arr.filterIsInstance<JsonObject>()
-            .mapNotNull { row ->
-                val bk = ArchiveRowFamilies.businessKey(family, row) ?: return@mapNotNull null
-                if (!family.requiredColumns.all { row[it] != null }) return@mapNotNull null
-                bk to row
-            }.toMap()
+        val parsed = runCatching { AppJson.parseToJsonElement(raw) }
+            .getOrElse { throw IllegalStateException("数据表 JSON 解析失败：${family.relPath}", it) }
+        val arr = parsed as? JsonArray
+            ?: throw IllegalStateException("数据表格式不是数组：${family.relPath}")
+        val out = linkedMapOf<String, JsonObject>()
+        arr.forEachIndexed { idx, element ->
+            val row = element as? JsonObject
+                ?: throw IllegalStateException("数据表第 $idx 行不是对象：${family.relPath}")
+            val bk = ArchiveRowFamilies.businessKey(family, row)
+                ?: throw IllegalStateException("数据表第 $idx 行缺少业务键：${family.relPath}")
+            if (!family.requiredColumns.all { row[it] != null }) {
+                throw IllegalStateException("数据表第 $idx 行缺少必填列：${family.relPath}")
+            }
+            out[bk] = row
+        }
+        return out
     }
 
     private fun rowHash(family: ArchiveRowFamilies.Family, row: JsonObject): String {

@@ -44,10 +44,21 @@ object ThreeWayMerger {
                 remoteAccounts = remote.accountIds,
             )
         }
-        val sessions = SyncSessionMerger.mergeSessions(base?.files.orEmpty(), local.files, remote.files, config.syncSessions)
-        val rows = SyncRowMerger.merge(base?.rowHashes.orEmpty(), local.files, remote.files)
+        val sessions = SyncSessionMerger.mergeSessions(
+            base?.files.orEmpty(),
+            local.files,
+            remote.files,
+            config.syncSessions && config.supportsSessions,
+        )
+        val rows = SyncRowMerger.merge(base?.rowHashes.orEmpty(), local.files, remote.files, config.supportsRowFamily)
         val plains = SyncFileAndBlobMerger.mergePlainFiles(base?.files.orEmpty(), local.files, remote.files)
-        val bins = SyncFileAndBlobMerger.mergeBinaries(base?.binaryHashes.orEmpty(), local, remote, config.syncMedia)
+        val bins = SyncFileAndBlobMerger.mergeBinaries(
+            base?.binaryHashes.orEmpty(),
+            local,
+            remote,
+            config.syncMedia,
+            config.supportsBinaryFiles,
+        )
 
         val mergedBlobs = linkedMapOf<String, SyncBlobRef>().apply {
             putAll(kv.blobRefs)
@@ -71,6 +82,11 @@ object ThreeWayMerger {
             if (config.syncMedia) kv.mergedEntries
             else preserveRemoteMediaEntries(kv.mergedEntries, remote.stores, suffixes),
         )
+        val nextKeys = if (config.syncMedia) kv.baseline else LinkedHashMap(kv.baseline).apply {
+            base?.keys.orEmpty().forEach { (k, v) ->
+                if (isSettingsMediaEntryKey(k, suffixes) && !containsKey(k)) put(k, v)
+            }
+        }
         return MergeOutcome.Ok(
             mergedAccounts = allAccounts,
             mergedAccountIds = mergedAccountIds,
@@ -86,7 +102,7 @@ object ThreeWayMerger {
             remoteChanged = remoteChanged,
             localChanged = localChanged,
             nextBaseline = SyncBaseline(
-                keys = kv.baseline,
+                keys = nextKeys,
                 profileKeys = profile.baseline,
                 files = plains.hashes + sessions.fileHashes,
                 binaryHashes = bins.hashes,
@@ -95,6 +111,19 @@ object ThreeWayMerger {
             ),
             deletedKeysCount = deletedKeys,
         )
+    }
+
+    internal fun isSettingsMediaEntryKey(entryKey: String, suffixes: List<String>): Boolean {
+        val colon = entryKey.indexOf(':')
+        if (colon <= 0) return false
+        val len = entryKey.substring(0, colon).toIntOrNull() ?: return false
+        val start = colon + 1
+        val slash = start + len
+        if (slash >= entryKey.length || entryKey[slash] != '/') return false
+        val rawName = entryKey.substring(start, slash)
+        val key = entryKey.substring(slash + 1)
+        val base = ArchiveNames.split(listOf(rawName), suffixes).first().base
+        return base == "app_settings" && ArchiveRegistry.syncClassForKey("app_settings", key) == SyncClass.OPTIONAL_HEAVY
     }
 
     private data class KvResult(

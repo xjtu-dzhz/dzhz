@@ -65,7 +65,9 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         val latest = entries.firstOrNull()
             ?: return Result.failure(IllegalStateException("没有可撤销的同步记录"))
         val restored = restore(latest, target)
-        storage.saveAll(AppJson.encodeToString(entries.drop(1)))
+        if (restored.isSuccess) {
+            storage.saveAll(AppJson.encodeToString(entries.drop(1)))
+        }
         return restored
     }
 
@@ -108,23 +110,49 @@ class SyncRollbackStore(private val storage: SyncRollbackStorage) {
         entry.keys.forEach { k ->
             if (SyncValueCodec.isForbiddenStore(k.rawName, k.rawName)) return@forEach
             if (!k.existed) {
-                if (!ArchiveRedLines.isProtected(k.rawName)) target.removeKey(k.rawName, k.key)
+                if (!ArchiveRedLines.isProtected(k.rawName)) {
+                    val removed = target.removeKey(k.rawName, k.key)
+                    if (!removed && target.readStore(k.rawName)?.keys?.containsKey(k.key) == true) {
+                        error("恢复删键失败：${k.rawName}/${k.key}")
+                    }
+                }
             } else {
                 val decoded = k.encodedValue?.let(SyncValueCodec::decodeValueJson)?.first
-                if (decoded != null) target.putKey(k.rawName, k.key, decoded, k.at)
+                    ?: error("恢复设置解码失败：${k.rawName}/${k.key}")
+                target.putKey(k.rawName, k.key, decoded, k.at)
             }
         }
         entry.files.forEach { f ->
-            if (!f.existed) target.removeFile(f.suffix, f.relPath)
-            else if (f.content != null) target.putFile(f.suffix, f.relPath, f.content)
+            if (!f.existed) {
+                val removed = target.removeFile(f.suffix, f.relPath)
+                if (!removed && target.readFile(f.suffix, f.relPath) != null) {
+                    error("恢复删文件失败：${f.relPath}")
+                }
+            } else {
+                val content = f.content ?: error("恢复文件缺少内容：${f.relPath}")
+                target.putFile(f.suffix, f.relPath, content)
+            }
         }
         entry.binaries.forEach { b ->
-            if (!b.existed) target.removeFile(b.suffix, b.relPath)
-            else b.base64?.let(SyncValueCodec::decodeBase64)?.let { target.putBinaryFile(b.suffix, b.relPath, it) }
+            if (!b.existed) {
+                val removed = target.removeFile(b.suffix, b.relPath)
+                if (!removed && target.readBinaryFile(b.suffix, b.relPath) != null) {
+                    error("恢复删二进制文件失败：${b.relPath}")
+                }
+            } else {
+                val bytes = b.base64?.let(SyncValueCodec::decodeBase64)
+                    ?: error("恢复二进制文件解码失败：${b.relPath}")
+                target.putBinaryFile(b.suffix, b.relPath, bytes)
+            }
         }
         entry.rows.forEach { r ->
             if (ArchiveRowFamilies.of(r.relPath) != null) {
-                target.putFile("", r.relPath, r.beforeJson ?: "[]")
+                val ok = if (r.beforeJson == null) {
+                    target.deleteRowFile("", r.relPath) || target.readFile("", r.relPath) == null
+                } else {
+                    target.applyRowFile("", r.relPath, r.beforeJson)
+                }
+                if (!ok) error("恢复数据表失败：${r.relPath}")
             }
         }
         "已撤销同步（还原 ${entry.keys.size} 项设置、${entry.files.size + entry.binaries.size} 个文件、${entry.rows.size} 张表）"

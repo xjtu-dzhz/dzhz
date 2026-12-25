@@ -16,6 +16,10 @@ import kotlin.time.Clock
 @Volatile
 var keyValueStoreRootOverride: File? = null
 
+/** JVM 偏好存储实际落盘变更后的轻量观察者（跳过排除的内部/凭据 store，且在锁外回调）。 */
+@Volatile
+var keyValueStoreWriteObserver: ((storeName: String) -> Unit)? = null
+
 /** 本端普通键值存储的根目录。 */
 fun keyValueStoreRoot(): File =
     keyValueStoreRootOverride
@@ -149,31 +153,43 @@ internal class JvmFileKeyValueStore(
         }
     }
 
-    private fun mutate(block: (Properties) -> Unit) = synchronized(lock) {
+    private fun mutateLocked(block: (Properties) -> Unit): Boolean {
         val next = Properties().apply { putAll(props) }
         block(next)
+        val changed = next != props
         persist(next)
         // 写入失败不发布新快照；只读模式维持原来的内存编辑语义。
         props = next
+        return changed && StoreWriteGate.allowsWrites && writable && !isWrittenAtExcludedStore(storeName)
     }
 
-    override fun getString(key: String): String? = synchronized(lock) { props.getProperty(key) }
+    private fun mutate(block: (Properties) -> Unit) {
+        val shouldNotify = synchronized(lock) { mutateLocked(block) }
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
+    }
 
-    override fun putString(key: String, value: String?) = mutate {
+    private fun applyPutString(target: Properties, key: String, value: String?) {
         if (value == null) {
-            it.remove(key)
-            if (shouldStamp(key)) it.remove(key + WRITTEN_AT_SUFFIX)
+            target.remove(key)
+            if (shouldStamp(key)) target.remove(key + WRITTEN_AT_SUFFIX)
         } else {
-            it.setProperty(key, value)
+            target.setProperty(key, value)
             if (shouldStamp(key)) {
-                it.setProperty(key + WRITTEN_AT_SUFFIX, Clock.System.now().toEpochMilliseconds().toString())
+                target.setProperty(key + WRITTEN_AT_SUFFIX, Clock.System.now().toEpochMilliseconds().toString())
             }
         }
     }
 
-    override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
-        check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
-        putString(key, value)
+    override fun getString(key: String): String? = synchronized(lock) { props.getProperty(key) }
+
+    override fun putString(key: String, value: String?) = mutate { applyPutString(it, key, value) }
+
+    override fun putStringDurably(key: String, value: String?) {
+        val shouldNotify = synchronized(lock) {
+            check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+            mutateLocked { applyPutString(it, key, value) }
+        }
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
     }
 
     override fun getBoolean(key: String, default: Boolean): Boolean =
@@ -210,12 +226,17 @@ internal class JvmFileKeyValueStore(
 
     override fun clear() = mutate { it.clear() }
 
-    internal fun wipe() = synchronized(lock) {
-        if (StoreWriteGate.allowsWrites) {
-            Files.deleteIfExists(file.toPath())
-            writable = true
+    internal fun wipe() {
+        val shouldNotify = synchronized(lock) {
+            val hadData = props.isNotEmpty() || file.exists()
+            if (StoreWriteGate.allowsWrites) {
+                Files.deleteIfExists(file.toPath())
+                writable = true
+            }
+            props.clear()
+            hadData && StoreWriteGate.allowsWrites && !isWrittenAtExcludedStore(storeName)
         }
-        props.clear()
+        if (shouldNotify) keyValueStoreWriteObserver?.invoke(storeName)
     }
 }
 

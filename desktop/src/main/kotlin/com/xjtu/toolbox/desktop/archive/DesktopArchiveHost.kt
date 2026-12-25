@@ -285,6 +285,7 @@ object DesktopArchiveHost {
     private fun desktopSnapshotProvider(): SyncSnapshotProvider = object : SyncSnapshotProvider {
         override val createdBy: String = DesktopArchiveHost.createdBy
         override val appVersion: String = DesktopArchiveHost.appVersion
+        override val supportsBinaryFiles: Boolean = false
 
         private fun snapshot(): ExportSnapshot = collectExportSnapshot(
             now = { Clock.System.now().toEpochMilliseconds() },
@@ -316,12 +317,15 @@ object DesktopArchiveHost {
         override fun fileContent(suffix: String, accountId: String?, relPath: String, content: String): String? =
             delegate.fileContent(suffix, accountId, relPath, content)
         override fun listFiles(suffix: String, family: String): List<String> = delegate.listFiles(suffix, family)
+        override fun supportsRowFamily(relPath: String): Boolean = delegate.supportsRowFamily(relPath)
         override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) =
             error("当前为只读模式，已禁止写入")
         override fun putFile(suffix: String, relPath: String, content: String) =
             error("当前为只读模式，已禁止写入")
         override fun putBinaryFile(suffix: String, relPath: String, bytes: ByteArray) =
             error("当前为只读模式，已禁止写入")
+        override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean = false
+        override fun deleteRowFile(suffix: String, relPath: String): Boolean = false
         override fun removeKey(rawName: String, key: String): Boolean = false
         override fun removeFile(suffix: String, relPath: String): Boolean = false
         override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
@@ -396,7 +400,8 @@ object DesktopArchiveHost {
         return ExportSnapshot(
             accounts = accounts,
             stores = stores.filterNot { it.rawName in fileFamilyStores },
-            files = readFiles(archiveFileBackend(), suffixes) + readRowFiles(storeOf, accountId) +
+            files = readFiles(archiveFileBackend(), suffixes) +
+                readRowFiles(storeOf, accountId, accounts.map { it.accountId }) +
                 readScoreFiles(accounts.map { it.accountId }, now = now),
         )
     }
@@ -405,7 +410,8 @@ object DesktopArchiveHost {
     fun readRowFiles(
         storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
         accountId: String? = AccountContext.activeAccountId,
-    ): List<ArchiveFile> = DesktopArchiveRows.filesOf(storeOf, accountId)
+        accountIds: List<String> = emptyList(),
+    ): List<ArchiveFile> = DesktopArchiveRows.filesOf(storeOf, accountId, accountIds)
 
     /**
      * 「成绩缓存」那一族：端内是键值店 `score_report<账号后缀>` 的 `score_report_<学号>`

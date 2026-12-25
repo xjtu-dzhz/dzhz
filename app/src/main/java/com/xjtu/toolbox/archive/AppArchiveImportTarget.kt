@@ -16,7 +16,9 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfEntity
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.media.DownloadTaskEntity
 import com.xjtu.toolbox.schedule.CustomCourseEntity
+import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** `:app` 侧的导入写入缝：`:feature:settings` 的 [ArchiveImportTarget] 在 Android 上的落点。 */
@@ -60,12 +62,25 @@ class AppArchiveImportTarget(
 
     override fun readFile(suffix: String, relPath: String): String? = files?.read(suffix, relPath)
 
+    override fun supportsRowFamily(relPath: String): Boolean =
+        ArchiveRowFamilies.of(relPath) != null && rows != null
+
     /** 行族走 Room 事务（见 [AppRoomRows.writeRows]），不经文件那一层。 */
     override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
         checkNotNull(rows) { "这一端没有数据库" }.writeRows(relPath, add, replace)
 
     override fun undoRows(relPath: String, undo: RowsUndo): Boolean =
         rows?.undoRows(relPath, undo) ?: false
+
+    override fun applyRowFile(suffix: String, relPath: String, content: String): Boolean {
+        if (suffix.isNotEmpty() || ArchiveRowFamilies.of(relPath) == null) return false
+        return rows?.applyRowFile(relPath, content) ?: false
+    }
+
+    override fun deleteRowFile(suffix: String, relPath: String): Boolean {
+        if (suffix.isNotEmpty() || ArchiveRowFamilies.of(relPath) == null) return false
+        return rows?.deleteRowFile(relPath) ?: false
+    }
 
     override fun putFile(suffix: String, relPath: String, content: String) {
         files?.write(suffix, relPath, content)
@@ -185,6 +200,12 @@ interface RoomRowWriter {
 
     /** 撤销一次 [writeRows]。 */
     fun undoRows(relPath: String, undo: RowsUndo): Boolean
+
+    /** 按完整行数组快照替换整族（单事务，用于同步删除与回滚）；失败返回 false。 */
+    fun applyRowFile(relPath: String, content: String): Boolean = false
+
+    /** 清空该行族的可同步行（单事务，保留本地 PDF 等非档案行）；失败返回 false。 */
+    fun deleteRowFile(relPath: String): Boolean = false
 }
 
 /** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，真文件（含自定义头像）走文件系统。 */
@@ -476,6 +497,111 @@ class AppRoomRows(
             }
             true
         }.getOrDefault(false)
+    }
+
+    /** 按完整行数组快照替换整族（单事务，保留命中业务键的本机主键并跳过本地 PDF 书架项）。 */
+    override fun applyRowFile(relPath: String, content: String): Boolean {
+        val family = ArchiveRowFamilies.of(relPath) ?: return false
+        val incomingObjects = runCatching {
+            val array = AppJson.parseToJsonElement(content) as? JsonArray ?: return false
+            array.mapNotNull { it as? JsonObject }
+        }.getOrElse { return false }
+        return runCatching {
+            runBlocking {
+                db.withTransaction {
+                    when (family) {
+                        ArchiveRowFamilies.Family.CUSTOM_COURSES -> applyCustomCourses(family, incomingObjects)
+                        ArchiveRowFamilies.Family.DOWNLOAD_TASKS -> applyDownloadTasks(family, incomingObjects)
+                        ArchiveRowFamilies.Family.JIAOCAI_SHELF -> applyJiaocaiShelf(incomingObjects)
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun deleteRowFile(relPath: String): Boolean = applyRowFile(relPath, "[]")
+
+    private suspend fun applyCustomCourses(family: ArchiveRowFamilies.Family, incomingObjects: List<JsonObject>) {
+        val dao = db.customCourseDao()
+        val incomingByKey = linkedMapOf<String, CustomCourseEntity>()
+        for (obj in incomingObjects) {
+            if (!family.requiredColumns.all { obj[it] != null }) continue
+            val key = ArchiveRowFamilies.businessKey(family, obj) ?: continue
+            incomingByKey[key] = RoomArchiveFamilies.customCourseOf(obj)
+        }
+        val accountIds = (accountIdsOf() + incomingByKey.values.map { it.accountId }).distinct()
+        val local = RoomArchiveFamilies.readCustomCourses(dao, accountIds)
+        val localByKey = linkedMapOf<String, CustomCourseEntity>()
+        val extraLocalIds = mutableListOf<Long>()
+        for (row in local) {
+            val key = ArchiveRowFamilies.businessKey(family, row.toArchiveJson()) ?: continue
+            if (key !in localByKey) localByKey[key] = row else extraLocalIds += row.id
+        }
+        val matchedLocalIds = mutableSetOf<Long>()
+        for ((key, incoming) in incomingByKey) {
+            val mine = localByKey[key]
+            if (mine != null) {
+                matchedLocalIds += mine.id
+                val candidate = incoming.copy(id = mine.id)
+                if (candidate != mine) dao.insert(candidate)
+            } else {
+                dao.insert(incoming.copy(id = 0))
+            }
+        }
+        for (id in extraLocalIds) dao.deleteById(id)
+        for ((_, row) in localByKey) {
+            if (row.id !in matchedLocalIds) dao.deleteById(row.id)
+        }
+    }
+
+    private suspend fun applyDownloadTasks(family: ArchiveRowFamilies.Family, incomingObjects: List<JsonObject>) {
+        val dao = db.downloadTaskDao()
+        val incomingByKey = linkedMapOf<String, DownloadTaskEntity>()
+        for (obj in incomingObjects) {
+            val key = ArchiveRowFamilies.businessKey(family, obj) ?: continue
+            incomingByKey[key] = RoomArchiveFamilies.downloadTaskOf(obj)
+        }
+        val local = RoomArchiveFamilies.readDownloadTasks(dao)
+        val localByKey = linkedMapOf<String, DownloadTaskEntity>()
+        val extraLocalIds = mutableListOf<Long>()
+        for (row in local) {
+            val key = ArchiveRowFamilies.businessKey(family, row.toArchiveJson()) ?: continue
+            if (key !in localByKey) localByKey[key] = row else extraLocalIds += row.id
+        }
+        val matchedLocalIds = mutableSetOf<Long>()
+        for ((key, incoming) in incomingByKey) {
+            val mine = localByKey[key]
+            if (mine != null) {
+                matchedLocalIds += mine.id
+                val candidate = incoming.copy(id = mine.id)
+                if (candidate != mine) dao.insert(candidate)
+            } else {
+                dao.insert(incoming.copy(id = 0))
+            }
+        }
+        for (id in extraLocalIds) dao.deleteById(id)
+        for ((_, row) in localByKey) {
+            if (row.id !in matchedLocalIds) dao.deleteById(row.id)
+        }
+    }
+
+    private suspend fun applyJiaocaiShelf(incomingObjects: List<JsonObject>) {
+        val dao = db.jiaocai1ShelfDao()
+        val incomingBySsno = linkedMapOf<String, Jiaocai1ShelfEntity>()
+        for (obj in incomingObjects) {
+            val row = RoomArchiveFamilies.jiaocaiShelfOf(obj)
+            if (row.ssno.isBlank() || isLocalPdfSsno(row.ssno)) continue
+            incomingBySsno[row.ssno] = row
+        }
+        val local = RoomArchiveFamilies.readJiaocaiShelf(dao)
+        val localBySsno = local.associateBy { it.ssno }
+        for ((ssno, incoming) in incomingBySsno) {
+            if (localBySsno[ssno] != incoming) dao.upsert(incoming)
+        }
+        for (row in local) {
+            if (row.ssno !in incomingBySsno) dao.delete(row.ssno)
+        }
     }
 }
 
