@@ -22,6 +22,7 @@ import platform.CoreFoundation.CFTypeRef
 import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanTrue
 import platform.CoreFoundation.kCFStringEncodingUTF8
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSRecursiveLock
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
@@ -73,14 +74,14 @@ private fun itemName(name: String): String =
 /** 卸载 App 时系统不清钥匙串。重新安装后先清掉上次留下的，免得别人装回来直接进了旧账号。 */
 private fun dropLeftoversOfPreviousInstall() {
     if (installChecked) return
-    val marker = keyValueStore(INSTALL_MARKER)
-    if (!marker.getBoolean("seen", false)) {
+    // 看文件在不在，不看内容：手机重启后还没解锁时文件读不出来，按内容判断会把账号误清掉
+    if (!NSFileManager.defaultManager.fileExistsAtPath("${keyValueStoreRootPath()}/$INSTALL_MARKER.json")) {
         val status = withCfString(SERVICE) { service ->
             useCfDictionary(kSecClass to kSecClassGenericPassword, kSecAttrService to service) { SecItemDelete(it) }
         }
         // 手机重启后还没解锁时删不动，下次再试
         if (status != errSecSuccess && status != errSecItemNotFound && status != errSecMissingEntitlement) return
-        marker.putBoolean("seen", true)
+        keyValueStore(INSTALL_MARKER).putBoolean("seen", true)
     }
     installChecked = true
 }

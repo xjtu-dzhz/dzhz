@@ -41,7 +41,7 @@ internal fun IosUnsupportedScreen(route: AppRoute, onBackHome: () -> Unit) {
                 textAlign = TextAlign.Center,
             )
             Text(
-                "iOS 版正在逐步接入。",
+                "请在手机或电脑上的其他版本使用。",
                 color = colors.onSurfaceVariantSummary,
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,

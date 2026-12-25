@@ -124,7 +124,10 @@ internal actual val CasResponse.casUrl: CasUrl get() = finalUrl
 internal actual fun CasResponse.casResponseUrl(): CasUrl = finalUrl
 internal actual fun CasResponse.casText(): String = text
 internal actual fun CasResponse.casHeader(name: String): String? = headers[name]
-internal actual fun CasResponse.casHeaders(name: String): List<String> = headers.getAll(name).orEmpty()
+internal actual fun CasResponse.casHeaders(name: String): List<String> {
+    val values = headers.getAll(name).orEmpty()
+    return if (name.equals(HttpHeaders.SetCookie, ignoreCase = true)) values.flatMap(::splitMergedSetCookie) else values
+}
 internal actual fun CasResponse.casBytes(): ByteArray = content
 internal actual fun CasResponse.casClose() = Unit
 

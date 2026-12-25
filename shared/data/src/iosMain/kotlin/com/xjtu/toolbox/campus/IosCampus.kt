@@ -18,6 +18,10 @@ import com.xjtu.toolbox.feedback.publicFeedbackClient
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,6 +53,8 @@ class IosAccounts(
     clearBrowser: () -> Unit,
     /** 换成另一个账号之前调用：撤掉上一个账号排好的提醒、小组件数据等。 */
     onOwnerChanged: () -> Unit,
+    /** 真正开始删账号之前调用。同步记录要赶在任何数据被清之前作废，否则删到一半失败，下次同步会把少掉的从云端也删掉。 */
+    private val beforeRemove: () -> Unit,
     /** 删除账号时清它留在本机的数据。 */
     deleteData: suspend (accountId: String) -> Unit,
 ) : AccountsController {
@@ -91,7 +97,7 @@ class IosAccounts(
         ktor.loginFromProfile(username, password, type)
     }
 
-    /** 退出当前账号；还有别的账号时切过去。 */
+    /** 退出当前账号。账号仍留在本机，可以在账号管理里切回或删除。 */
     suspend fun logout() {
         ktor.logout()
     }
@@ -112,7 +118,15 @@ class IosAccounts(
         ktor.addAccount(username, password, accountType)
     override suspend fun updatePassword(accountId: String, newPassword: String) = ktor.updatePassword(accountId, newPassword)
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean =
-        ktor.removeAccount(accountId, deleteCache)
+        keepGoing.async {
+            beforeRemove()
+            ktor.removeAccount(accountId, deleteCache)
+        }.await()
+
+    private companion object {
+        /** 删当前账号会先把主界面拆掉，发起的那一页也没了；挂在页面上会删到一半被取消。 */
+        val keepGoing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    }
 }
 
 /**

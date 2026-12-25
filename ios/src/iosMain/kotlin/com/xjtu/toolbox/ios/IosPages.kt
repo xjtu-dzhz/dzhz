@@ -1,128 +1,70 @@
 package com.xjtu.toolbox.ios
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.Dp
-import com.xjtu.toolbox.account.AccountManagerScreen
-import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
-import com.xjtu.toolbox.attendance.AttendanceScreen
-import com.xjtu.toolbox.bus.BusScreen
-import com.xjtu.toolbox.calendar.SchoolCalendarScreen
-import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.degree.DegreeScreen
-import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
-import com.xjtu.toolbox.demo.DemoAccountSettings
-import com.xjtu.toolbox.demo.DemoBusSource
-import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.demo.DemoScoreSupplement
-import com.xjtu.toolbox.demo.DemoTextbooks
-import com.xjtu.toolbox.demo.accounts
-import com.xjtu.toolbox.demo.withDemoCapabilities
-import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
-import com.xjtu.toolbox.jiaocai.TextbookScreen
-import com.xjtu.toolbox.jwapp.JwappScoreScreen
-import com.xjtu.toolbox.library.LibraryScreen
-import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.schedule.ScheduleScreen
-import com.xjtu.toolbox.schedule.SchoolCourseScreen
-import com.xjtu.toolbox.settings.SettingsScreen
-import com.xjtu.toolbox.tips.TipsScreen
 
 /**
  * 路由表。接进来的页要同时登记到 [IOS_OPENABLE_ROUTE_IDS]，其余一律落到「iOS 暂不支持」。
- *
- * 现在只有演示数据。直连学校做好以后，各页照桌面的写法换成 `demo?.xxx ?: 真实数据源`，页面本身不用动。
+ * 每一页自己分演示与真实数据：先看 `context.demo`，再过 [IosSiteGate] 拿会话。
  */
 @Composable
-internal fun IosPage(
-    options: DemoAccountSettings,
-    demo: DemoScheduleHost,
-    route: AppRoute,
-    /** 浮着的底栏占掉多少。只有首页和课表当参数收，其余的页由 `ProvideBottomPadding` 让开。 */
-    bottomPadding: Dp,
-    onAppearanceChanged: () -> Unit,
-    onBack: () -> Unit,
-    onNavigate: (IosTarget) -> Unit,
-) {
-    val open: (AppRoute) -> Unit = { next ->
-        // 没有内置浏览器，外链交给 Safari
-        if (next is AppRoute.Browser) next.url.takeIf { it.isNotBlank() }?.let(::openInSafari)
-        else onNavigate(IosTarget.App(next))
-    }
+internal fun IosPage(context: IosPageContext, route: AppRoute) {
     when (route) {
-        AppRoute.Main -> IosHomeScreen(demo, bottomPadding, onNavigate)
+        AppRoute.Main -> IosHomeScreen(context)
+        AppRoute.Settings -> IosSettingsPage(context)
+        AppRoute.Accounts -> IosAccountsPage(context)
+        AppRoute.Agent -> IosAgentPage(context)
 
-        AppRoute.Settings -> SettingsScreen(
-            store = iosSettings,
-            host = remember { IosSettingsHost(notifyAppearanceChanged = onAppearanceChanged).withDemoCapabilities() },
-            onBack = onBack,
-        )
+        // 教务
+        AppRoute.Schedule -> IosSchedulePage(context)
+        AppRoute.JwappScore -> IosScorePage(context)
+        AppRoute.Transcript -> IosTranscriptPage(context)
+        AppRoute.DegreeProgress -> IosDegreePage(context)
+        AppRoute.SchoolCourse -> IosSchoolCoursePage(context)
+        AppRoute.Judge -> IosJudgePage(context)
+        AppRoute.Attendance -> IosAttendancePage(context)
+        AppRoute.Iclassface -> IosIclassfacePage(context)
+        AppRoute.SchoolCalendar -> IosSchoolCalendarPage(context)
+        AppRoute.Fitness -> IosFitnessPage(context)
+        AppRoute.Certificates -> IosCertificatesPage(context)
 
-        AppRoute.Accounts -> AccountManagerScreen(
-            options.accounts(null),
-            DEMO_ACCOUNT_ID,
-            canAddAccount = false,
-            canManageRealAccounts = false,
-            accountsRevision = options.added,
-            onBack = onBack,
-        )
+        // 校园生活
+        AppRoute.CampusCard -> IosCampusCardPage(context)
+        AppRoute.PaymentCode -> IosPaymentCodePage(context)
+        AppRoute.Coupon -> IosCouponPage(context)
+        AppRoute.Library -> IosLibraryPage(context)
+        AppRoute.Venue -> IosVenuePage(context)
+        AppRoute.EmptyRoom -> IosEmptyRoomPage(context)
+        AppRoute.CampusBus -> IosBusPage(context)
+        AppRoute.YellowPage -> IosYellowPagePage(context)
+        AppRoute.Faculty -> IosFacultyPage(context)
+        AppRoute.Notification -> IosNotificationPage(context)
+        AppRoute.Inbox -> IosInboxPage(context)
+        AppRoute.SsActivity -> IosSsActivityPage(context)
 
-        AppRoute.Schedule -> ScheduleScreen(
-            host = demo,
-            onBack = onBack,
-            contentBottomPadding = bottomPadding,
-            onNavigate = open,
-        )
+        // 学习资料
+        is AppRoute.Lms -> IosLmsPage(context, route)
+        AppRoute.Jiaocai, AppRoute.Jiaocai1 -> IosTextbookPage(context, route)
+        is AppRoute.Jiaocai1Reader -> IosTextbookReaderPage(context, route)
+        AppRoute.Zyxf -> IosZyxfPage(context)
+        is AppRoute.DownloadManager -> IosDownloadsPage(context, route)
 
-        AppRoute.JwappScore -> JwappScoreScreen(
-            source = demo.student.scores,
-            onBack = onBack,
-            // 电子成绩单还没接，不给入口
-            onOpenTranscript = null,
-            jwxt = remember(demo) { DemoScoreSupplement(demo.student) },
-            sampleReport = true,
-        )
+        // 网页
+        is AppRoute.Browser -> IosBrowserPage(context, route)
+        AppRoute.OfficialServices -> IosOfficialServicesPage(context)
+        AppRoute.WebVpnConverter -> IosWebVpnPage(context)
 
-        AppRoute.Attendance -> AttendanceScreen(source = demo.student.attendance, onBack = onBack, onOpenIclassface = null)
-        AppRoute.SchoolCourse -> SchoolCourseScreen(source = demo.student.schoolCourses, onBack = onBack)
-        AppRoute.DegreeProgress -> DegreeScreen(source = demo.degree, onBack = onBack)
-        AppRoute.SchoolCalendar -> SchoolCalendarScreen(source = demo.schoolCalendar, onBack = onBack)
+        // 社区与其他
+        AppRoute.Community -> IosCommunityPage(context, null)
+        is AppRoute.CommunityPost -> IosCommunityPage(context, route.number)
+        AppRoute.Feedback -> IosFeedbackPage(context)
+        AppRoute.Match -> IosMatchPage(context)
+        AppRoute.QrScan -> IosQrScanPage(context)
+        AppRoute.Tips -> IosTipsPage(context)
+        is AppRoute.NoticeDetail -> IosNoticeDetailPage(context, route)
+        AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
+        AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi -> IosGamePage(context, route)
 
-        AppRoute.Jiaocai -> {
-            val textbooks = remember(demo) { DemoTextbooks(demo) }
-            TextbookScreen(
-                source = textbooks,
-                termTextbooks = textbooks,
-                onBack = onBack,
-                onOpenBook = { ssno, title -> open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                onUnavailableLibrary = { showBriefMessage(DEMO_UNAVAILABLE) },
-            )
-        }
-
-        is AppRoute.Lms -> LmsScreen(
-            source = demo.lms,
-            initialCourseId = route.courseId,
-            initialActivityId = route.activityId,
-            initialBulletinId = route.bulletinId,
-            initialMessages = route.messages,
-            onBack = onBack,
-        )
-
-        AppRoute.CampusCard -> CampusCardScreen(source = demo.student.campusCard, onBack = onBack)
-        AppRoute.Library -> LibraryScreen(source = demo.library, onBack = onBack, demo = true)
-        AppRoute.CampusBus -> BusScreen(source = DemoBusSource, onBack = onBack)
-        AppRoute.EmptyRoom -> EmptyRoomScreen(
-            source = demo.emptyRooms,
-            accountType = null,
-            onBack = onBack,
-            showCdnTip = false,
-            onCdnTipRead = {},
-        )
-
-        AppRoute.Tips -> TipsScreen(onBack = onBack, onRoute = open, openableRouteIds = IOS_OPENABLE_ROUTE_IDS)
-
-        else -> IosUnsupportedScreen(route) { onNavigate(IosTarget.App(AppRoute.Main)) }
+        else -> IosUnsupportedScreen(route) { context.open(AppRoute.Main) }
     }
 }
