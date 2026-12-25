@@ -823,7 +823,7 @@ fun CourseCell(
     source.Publish(cornerRadius = radius, decoration = decorationPart, background = backgroundPart, content = contentPart)
     val preview = rememberPreviewMenu()
     if (menu != null) {
-        PreviewMenu(preview, cornerRadius = radius, preview = { menu.preview(color) }) { menu.items(this, source.clickHandler(onClick)) }
+        PreviewMenu(preview, cornerRadius = radius, sourceColor = effectiveBg, preview = { menu.preview(color) }) { menu.items(this, source.clickHandler(onClick)) }
     }
     // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(

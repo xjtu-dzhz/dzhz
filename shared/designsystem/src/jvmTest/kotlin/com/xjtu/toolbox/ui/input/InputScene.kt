@@ -54,6 +54,15 @@ internal class InputScene private constructor(
         return scene.render(now * 1_000_000).use { androidx.compose.ui.graphics.Color(org.jetbrains.skia.Bitmap.makeFromImage(it).getColor(x, y)).luminance() }
     }
 
+    /** 走一帧，取回整张画面的像素（BGRA）。 */
+    fun framePixels(): ByteArray {
+        clock.scheduler.advanceTimeBy(16)
+        now += 16
+        val pixels = scene.render(now * 1_000_000).use { image -> org.jetbrains.skia.Bitmap.makeFromImage(image).use { checkNotNull(it.readPixels()) } }
+        clock.scheduler.runCurrent()
+        return pixels
+    }
+
     fun advance(ms: Long) = repeat((ms / 16).toInt() + 1) { frame() }
 
     fun hover(at: Offset) {

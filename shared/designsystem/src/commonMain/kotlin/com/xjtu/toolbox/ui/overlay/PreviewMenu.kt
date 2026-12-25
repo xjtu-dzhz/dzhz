@@ -31,7 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -48,7 +51,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,7 +61,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.LocalPageVisible
@@ -81,6 +82,7 @@ import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -99,14 +101,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class PreviewMenuState internal constructor(private val context: GraphicsContext) {
     var isOpen by mutableStateOf(false)
         private set
-    internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+    internal var coordinates: LayoutCoordinates? = null
 
-    /** 浮起来的那份画的就是它。列表里每条都有一个菜单，所以打开时才建。 */
+    /** 位置，以及浮层替它画着时把它藏起来（见 [ElementAnchor.CoverWhile]）。 */
+    internal val anchor = ElementAnchor()
+
+    /** 浮起来的那份画的就是它。列表里每条都有一个菜单，所以第一次打开才建，一直留到这一条离开界面。 */
     internal var layer: GraphicsLayer? by mutableStateOf(null)
         private set
 
-    /** 浮层已经替它画着，原处变透明。 */
-    internal var covered by mutableStateOf(false)
+    /** 浮层开着，原处每画一次都录进 [layer]。 */
+    internal var recording by mutableStateOf(false)
     internal val slide = CouiMenuSlide()
     internal var fingerDown = false
 
@@ -115,6 +120,8 @@ class PreviewMenuState internal constructor(private val context: GraphicsContext
 
     fun open() {
         sliding = fingerDown
+        // 这一刻就开始录，不等组合：下一帧浮层接手时那一层已经是画好的
+        record(true)
         isOpen = true
     }
 
@@ -122,13 +129,14 @@ class PreviewMenuState internal constructor(private val context: GraphicsContext
         isOpen = false
     }
 
-    internal fun lift(up: Boolean) {
-        val current = layer
-        if (up && current == null) layer = context.createGraphicsLayer()
-        else if (!up && current != null) {
-            layer = null
-            context.releaseGraphicsLayer(current)
-        }
+    internal fun record(on: Boolean) {
+        if (on && layer == null) layer = context.createGraphicsLayer()
+        recording = on
+    }
+
+    internal fun release() {
+        layer?.let(context::releaseGraphicsLayer)
+        layer = null
     }
 }
 
@@ -136,7 +144,7 @@ class PreviewMenuState internal constructor(private val context: GraphicsContext
 fun rememberPreviewMenu(): PreviewMenuState {
     val context = LocalGraphicsContext.current
     val state = remember(context) { PreviewMenuState(context) }
-    DisposableEffect(state) { onDispose { state.lift(false) } }
+    DisposableEffect(state) { onDispose { state.release() } }
     return state
 }
 
@@ -160,21 +168,19 @@ fun Modifier.previewMenuAnchor(state: PreviewMenuState): Modifier = this
             }
         }
     }
-    // 浮起来以后原处只是透明，照样画着：安卓上有一帧没画到的图层，里面的内容会被系统清掉，浮层就只剩一块白底
-    .graphicsLayer { alpha = if (state.covered) 0f else 1f }
+    // 藏起来只是透明，照样画着：安卓上有一帧没画到的图层，里面的内容会被系统清掉，浮层就只剩一块白底
+    .elementAnchor(state.anchor)
     .drawWithContent {
-        val layer = state.layer
-        if (layer == null) drawContent()
-        else {
-            layer.record { this@drawWithContent.drawContent() }
-            drawLayer(layer)
-        }
+        // 自己总是直接画，不经过录下来的那一层：收起后那一层停录、释放，都不影响原处
+        drawContent()
+        if (state.recording) state.layer?.record { this@drawWithContent.drawContent() }
     }
 
 /**
  * 菜单和浮起来的那一条，写在挂了 [previewMenuAnchor] 的那一条旁边。
  *
- * @param cornerRadius 浮起来时的圆角；[containerColor] 是它的底，列表里的行本身没有底色，要给所在卡片的颜色。
+ * @param cornerRadius 那一条自己的圆角；[containerColor] 是浮起来的底，列表里的行本身没有底色，要给所在卡片的颜色。
+ * @param sourceColor 那一条自己的底色（课程的颜色），变成 [preview] 时外框从这个颜色过渡到 [containerColor]；没有就不给。
  * @param header 菜单最上面的说明，例如这条消息属于哪一类。
  * @param accessory 浮在上面的一条，例如评论的表情回应；能点，点完自己调 [PreviewMenuState.close]。
  * @param preview 比那一条更大的预览（文件首页、全文）；不给就只把那一条抬起来。里面不接触摸。
@@ -184,6 +190,7 @@ fun PreviewMenu(
     state: PreviewMenuState,
     cornerRadius: Dp = 16.dp,
     containerColor: Color = Color.Unspecified,
+    sourceColor: Color = Color.Unspecified,
     header: String? = null,
     accessory: (@Composable () -> Unit)? = null,
     preview: (@Composable () -> Unit)? = null,
@@ -197,12 +204,16 @@ fun PreviewMenu(
         if (!pageVisible) { state.close(); progress.snapTo(0f) }
         else progress.animateTo(
             if (open) 1f else 0f,
-            if (open) spring(0.754f, 400f, visibilityThreshold = 0.001f) else spring(1f, 300f, visibilityThreshold = 0.002f),
+            if (open) spring(0.754f, 400f, visibilityThreshold = 0.001f) else spring(1f, 340f, visibilityThreshold = 0.0005f),
         )
     }
     val shown = open || (pageVisible && progress.value > 0f)
-    SideEffect { state.lift(shown) }
+    SideEffect { if (!shown) state.record(false) }
     if (!shown) return
+    // 浮层画不画、原处藏不藏，读的都是这一个：同一帧换手，头尾都不会空一帧或叠两份。
+    // 进度为 0 时浮起来的那份和原处一模一样，换过去看不出来
+    val lifted = { progress.value > 0f && state.layer != null }
+    state.anchor.CoverWhile(lifted)
     val entries = rememberCouiMenuEntries(items)
     val haptics = rememberHaptics()
     LaunchedEffect(Unit) { haptics.click() }
@@ -218,22 +229,23 @@ fun PreviewMenu(
     val dark = LocalIsDarkTheme.current
     val drawn = OverlayLayer(interactive = open, onOutsideTap = { state.close() }, onBack = state::close) {
         val origin = host?.originInWindow ?: Offset.Zero
-        val anchor = state.coordinates?.takeIf { it.isAttached }
-            ?.let { Rect(it.positionInWindow() - origin, it.size.toSize()) } ?: Rect.Zero
+        val anchor = state.anchor.boundsInWindow?.translate(-origin) ?: Rect.Zero
         var target by remember { mutableStateOf(anchor) }
         var box by remember { mutableStateOf(Size.Zero) }
         PreviewVeil(LocalCouiMenuBackdrop.current.takeIf { couiEffectsSupported }, dark) { progress.value.coerceIn(0f, 1f) }
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
-                LiftedCard(state, anchor.size, cornerRadius, fill, { progress.value }, { anchor }, { target }, rich = preview != null)
-                if (preview != null) PreviewTray(cornerRadius, fill, { progress.value }, { anchor }, { target }, preview) else Spacer(Modifier)
-                if (accessory != null) AccessoryBar({ progress.value }, fill, accessory)
+                val motion = PreviewMotion({ progress.value }, lifted, { anchor }, { target }, rich = preview != null)
+                PreviewFrame(motion, cornerRadius, fill, sourceColor.takeOrElse { fill })
+                Box(Modifier.previewContent(motion, cornerRadius)) { preview?.invoke() }
+                Spacer(Modifier.previewFace(motion, state, cornerRadius))
+                if (accessory != null) AccessoryBar({ if (lifted()) progress.value else 0f }, fill, accessory)
             },
         ) { measurables, constraints ->
             box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
             val margin = 16.dp.toPx()
-            val bar = measurables.getOrNull(2)?.measure(Constraints(maxWidth = (box.width - margin * 2f).toInt().coerceAtLeast(1)))
+            val bar = measurables.getOrNull(3)?.measure(Constraints(maxWidth = (box.width - margin * 2f).toInt().coerceAtLeast(1)))
             val barRoom = bar?.let { it.height + AccessoryGap.roundToPx() } ?: 0
             val top = safe.getTop(this) + margin + barRoom
             // COUI 菜单自己要离屏幕下沿 48dp 才肯往下弹
@@ -244,10 +256,12 @@ fun PreviewMenu(
             ).takeIf { preview != null }
             val size = tray?.let { Size(it.width.toFloat(), it.height.toFloat()) } ?: anchor.size
             target = liftedRect(anchor, size, box, top, bottom, margin, MenuGap.toPx() + menuHeight, room)
-            val card = measurables[0].measure(Constraints.fixed(anchor.width.toInt().coerceAtLeast(1), anchor.height.toInt().coerceAtLeast(1)))
+            val frame = measurables[0].measure(constraints)
+            val face = measurables[2].measure(Constraints.fixed(anchor.width.roundToInt().coerceAtLeast(1), anchor.height.roundToInt().coerceAtLeast(1)))
             layout(constraints.maxWidth, constraints.maxHeight) {
+                frame.place(0, 0)
                 tray?.place(0, 0)
-                card.place(0, 0)
+                face.place(0, 0)
                 bar?.place(
                     (target.center.x - bar.width / 2f).coerceIn(margin, max(margin, box.width - margin - bar.width)).toInt(),
                     (target.top - barRoom).toInt(),
@@ -286,6 +300,9 @@ private val MenuGap = 10.dp
 private val AccessoryGap = 8.dp
 private const val LiftScale = 1.02f
 
+/** 预览浮起来以后的圆角。 */
+private val PreviewRadius = 20.dp
+
 /** 背景模糊加一层压暗；没有采样源时只压暗，压得重一点。 */
 @Composable
 private fun PreviewVeil(backdrop: CouiBackdrop?, dark: Boolean, alpha: () -> Float) {
@@ -308,62 +325,76 @@ private fun PreviewVeil(backdrop: CouiBackdrop?, dark: Boolean, alpha: () -> Flo
 /** COUI 模糊的引擎等级，菜单是 160；这里背景还要认得出是哪一页，轻一些。 */
 private const val VeilBlurLevel = 80
 
-/** 抬起来的那一条：从原处走到 [target]，微微放大；有预览时变成预览的外框、很快淡掉。 */
-@Composable
-private fun LiftedCard(
-    state: PreviewMenuState, size: Size, radius: Dp, fill: Color,
-    progress: () -> Float, anchor: () -> Rect, target: () -> Rect, rich: Boolean,
+/**
+ * 浮起来的那一块此刻在哪、多大。外框一块、预览一层、那一条自己一层，都照它摆：
+ * 外框从原处连续长到停的地方，那一条先淡出、预览再淡入，收起时倒着走一遍，最后一帧就是原处的样子。
+ */
+private class PreviewMotion(
+    private val progress: () -> Float,
+    val shown: () -> Boolean,
+    private val from: () -> Rect,
+    private val to: () -> Rect,
+    /** 有单独的预览；没有就只把那一条抬起来。 */
+    val rich: Boolean,
 ) {
-    val shape = RoundedCornerShape(radius)
-    // 和浮层第一次画出来在同一帧里切换，不会有两份叠着或一份都没有的时候
-    DisposableEffect(state) {
-        state.covered = true
-        onDispose { state.covered = false }
-    }
-    Box(
-        Modifier.clearAndSetSemantics {}.graphicsLayer {
+    val rect: Rect
+        get() {
             val p = progress()
-            val from = anchor()
-            val to = target()
-            val rect = lerpRect(from, to, p)
-            val fit = if (rich) rect.width / size.width.coerceAtLeast(1f) else rect.width / size.width.coerceAtLeast(1f) * lerp(1f, LiftScale, p)
-            transformOrigin = TransformOrigin(0.5f, if (rich) 0f else 0.5f)
-            translationX = rect.center.x - size.width / 2f
-            translationY = if (rich) rect.top else rect.center.y - size.height / 2f
-            scaleX = fit
-            scaleY = fit
-            alpha = if (rich) 1f - smooth((p - 0.08f) / 0.28f) else 1f
-            shadowElevation = if (rich) 0f else 16.dp.toPx() * smooth(p / 0.32f)
-            this.shape = shape
+            val rect = lerpRect(from(), to(), p)
+            if (rich) return rect
+            val grow = lerp(1f, LiftScale, p)
+            return Rect(rect.center - Offset(rect.width, rect.height) * (grow / 2f), rect.size * grow)
+        }
+
+    /** 外框的底：刚离开原处就补满，原处透出来的东西不会跟着浮起来。 */
+    val fill: Float get() = smooth(progress() / 0.1f)
+    val tint: Float get() = if (rich) smooth((progress() - 0.12f) / 0.4f) else 1f
+    val face: Float get() = if (rich) 1f - smooth((progress() - 0.08f) / 0.3f) else 1f
+    val preview: Float get() = if (rich) smooth((progress() - 0.25f) / 0.4f) else 0f
+    val shadow: Float get() = smooth(progress() / 0.35f)
+    fun radius(own: Float, risen: Float): Float = if (rich) lerp(own, max(own, risen), progress().coerceIn(0f, 1f)) else own
+}
+
+/** 外框：底和投影。铺满整层、按此刻的位置裁一块画，圆角不跟着缩放变形。 */
+@Composable
+private fun PreviewFrame(motion: PreviewMotion, radius: Dp, fill: Color, source: Color) {
+    Spacer(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = if (motion.shown()) motion.fill else 0f
+            shadowElevation = 16.dp.toPx() * motion.shadow
+            shape = PlacedShape(motion.rect, motion.radius(radius.toPx(), PreviewRadius.toPx()))
             clip = true
-        }.background(if (rich) Color.Transparent else fill).drawBehind { state.layer?.let { drawLayer(it) } },
+        }.drawBehind { drawRect(lerp(source, fill, motion.tint)) },
     )
 }
 
-/** 预览的托盘：外框从原处长到 [target]，里面按宽度等比放大，高出的部分先被裁掉。 */
-@Composable
-private fun PreviewTray(
-    radius: Dp, fill: Color, progress: () -> Float, anchor: () -> Rect, target: () -> Rect, content: @Composable () -> Unit,
-) {
-    Box(
-        // 预览只看不念：内容和菜单里那一条说的是同一件事，读屏焦点直接落在菜单上
-        Modifier.clearAndSetSemantics {}.graphicsLayer {
-            val p = progress()
-            val rect = lerpRect(anchor(), target(), p)
-            val fit = (rect.width / size.width.coerceAtLeast(1f)).coerceAtLeast(0.01f)
-            transformOrigin = TransformOrigin(0f, 0f)
-            translationX = rect.left
-            translationY = rect.top
-            scaleX = fit
-            scaleY = fit
-            alpha = smooth(p / 0.08f)
-            shadowElevation = 16.dp.toPx() * smooth(p / 0.32f)
-            shape = CroppedShape(rect.height / fit, radius.toPx() / fit)
-            clip = true
-        }.background(fill),
-        contentAlignment = Alignment.TopStart,
-    ) { content() }
+/** 预览：按外框的宽度等比缩放，高出的部分裁掉。只看不念：它和菜单说的是同一件事，读屏焦点直接落在菜单上。 */
+private fun Modifier.previewContent(motion: PreviewMotion, radius: Dp): Modifier = clearAndSetSemantics {}.graphicsLayer {
+    val rect = motion.rect
+    val fit = (rect.width / size.width.coerceAtLeast(1f)).coerceAtLeast(0.01f)
+    transformOrigin = TransformOrigin(0f, 0f)
+    translationX = rect.left
+    translationY = rect.top
+    scaleX = fit
+    scaleY = fit
+    alpha = if (motion.shown()) motion.preview else 0f
+    shape = PlacedShape(Rect(Offset.Zero, rect.size / fit), motion.radius(radius.toPx(), PreviewRadius.toPx()) / fit)
+    clip = true
 }
+
+/** 那一条自己：居中、整个放得下，不跟着外框的宽度拉大，字不会糊成一团。 */
+private fun Modifier.previewFace(motion: PreviewMotion, state: PreviewMenuState, radius: Dp): Modifier = clearAndSetSemantics {}.graphicsLayer {
+    val rect = motion.rect
+    val fit = min(rect.width / size.width.coerceAtLeast(1f), rect.height / size.height.coerceAtLeast(1f))
+    translationX = rect.center.x - size.width / 2f
+    translationY = rect.center.y - size.height / 2f
+    scaleX = fit
+    scaleY = fit
+    alpha = if (motion.shown()) motion.face else 0f
+    // 行按着时的压暗是方的，浮起来跟着外框收圆
+    shape = PlacedShape(size.toRect(), motion.radius(radius.toPx(), radius.toPx()) * motion.fill)
+    clip = true
+}.drawBehind { state.layer?.takeIf { !it.isReleased }?.let { drawLayer(it) } }
 
 @Composable
 private fun AccessoryBar(progress: () -> Float, fill: Color, content: @Composable () -> Unit) {
@@ -381,11 +412,10 @@ private fun AccessoryBar(progress: () -> Float, fill: Color, content: @Composabl
     ) { content() }
 }
 
-private class CroppedShape(private val height: Float, private val radius: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val rect = Size(size.width, min(size.height, height)).toRect()
-        return Outline.Rounded(androidx.compose.ui.geometry.RoundRect(rect, androidx.compose.ui.geometry.CornerRadius(min(radius, rect.minDimension / 2f))))
-    }
+/** 画在 [rect] 那一块的圆角矩形。 */
+private class PlacedShape(private val rect: Rect, private val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(rect, CornerRadius(min(radius, rect.minDimension / 2f))))
 }
 
 /**

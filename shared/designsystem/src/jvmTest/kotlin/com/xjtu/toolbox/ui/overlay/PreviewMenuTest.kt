@@ -80,6 +80,39 @@ class PreviewMenuTest {
         assertNotNull(find("下载"))
     }
 
+    /** 打开、收起都逐帧连着：任何一帧和前一帧都差得不多，最后一帧就是没打开过的样子。 */
+    @Test fun everyFrameFollowsFromTheLast() = everyFrame(rich = false)
+
+    @Test fun aBiggerPreviewIsContinuousToo() = everyFrame(rich = true)
+
+    private fun everyFrame(rich: Boolean) = page(rich = rich) {
+        // 按下的反馈退掉以后再比
+        touchDown(row); advance(100); touchUp(row); advance(1500)
+        val idle = framePixels()
+        fun check(name: String, frames: Int) {
+            var last = framePixels()
+            val steps = (1..frames).map { framePixels().let { next -> difference(last, next).also { last = next } } }
+            for (i in 1 until steps.size - 1) {
+                // 单独一帧突然变、又变回来，就是闪
+                val around = maxOf(steps[i - 1], steps[i + 1])
+                assertTrue(steps[i] < around * 4f + 0.4f, "$name 第 $i 帧跳了：${steps[i - 1]} → ${steps[i]} → ${steps[i + 1]}")
+            }
+            if (name == "收起") assertTrue(difference(idle, last) < 0.01f, "收起后和原来不一样")
+        }
+        touchDown(row); advance(520)
+        check("打开", 40)
+        touchUp(row); advance(500)
+        touchDown(Offset(20f, 20f)); touchUp(Offset(20f, 20f))
+        check("收起", 70)
+    }
+
+    /** 两张画面平均每个分量差多少（0..255）。差一两级的不算：压暗退到最后是整屏一级一级地变，看不出来。 */
+    private fun difference(a: ByteArray, b: ByteArray): Float {
+        var sum = 0L
+        for (i in a.indices) sum += kotlin.math.abs((a[i].toInt() and 255) - (b[i].toInt() and 255)).let { if (it <= 2) 0 else it }
+        return sum.toFloat() / a.size
+    }
+
     @Test fun liftedCardLeavesRoomForTheMenu() {
         val box = Size(400f, 800f)
         fun lift(top: Float, size: Size) = liftedRect(Rect(Offset(16f, top), Size(368f, 60f)), size, box, 40f, 760f, 16f, 200f, 520f)
