@@ -23,4 +23,10 @@ class AgentXlsxTextTest {
         )
         assertEquals("姓名\t成绩\n张三 & 甲\t95\n李四\t88.5", AgentDocReader.xlsxText(bytes))
     }
+
+    @Test
+    fun `中间没写出来的空单元格留出空位，后面的列不往前挪`() {
+        val bytes = xlsx("xl/worksheets/sheet1.xml" to """<sheetData><row r="2"><c r="B2"><v>1</v></c><c r="D2"><v>95</v></c></row></sheetData>""")
+        assertEquals("\t1\t\t95", AgentDocReader.xlsxText(bytes))
+    }
 }

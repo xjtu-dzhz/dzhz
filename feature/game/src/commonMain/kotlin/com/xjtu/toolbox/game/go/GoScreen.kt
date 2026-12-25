@@ -473,8 +473,11 @@ private class GoOnlineMatch {
 
     val peerColor: Stone get() = if (myColor == Stone.BLACK) Stone.WHITE else Stone.BLACK
 
+    private val finished get() = result != null || resignedWinner != null
+
     fun recordIfFinished() {
         val winner = result?.winner ?: resignedWinner ?: return
+        pendingDrawFromPeer = false
         if (recorded) return
         recorded = true
         GameSound.play(if (winner == myColor) Sfx.TADA else Sfx.SAD_TROMBONE)
@@ -511,8 +514,9 @@ private class GoOnlineMatch {
                     }
                 }
                 OnlineGameEvent.Resigned -> resignedWinner = myColor
-                OnlineGameEvent.DrawRequested -> pendingDrawFromPeer = true
-                is OnlineGameEvent.DrawAnswered -> if (ev.accepted) result = GoScoring.score(board, emptySet())
+                // 已经分出胜负的不再数子，不然认输的一方会被改判
+                OnlineGameEvent.DrawRequested -> if (!finished) pendingDrawFromPeer = true
+                is OnlineGameEvent.DrawAnswered -> if (ev.accepted && !finished) result = GoScoring.score(board, emptySet())
                 else -> Unit
             }
             recordIfFinished()

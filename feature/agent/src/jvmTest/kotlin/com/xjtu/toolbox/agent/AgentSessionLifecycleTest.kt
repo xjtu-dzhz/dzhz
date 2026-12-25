@@ -94,6 +94,48 @@ class AgentSessionLifecycleTest {
         assertTrue("把周五实验加进日程" in saved.llmHistory)
     }
 
+    /** 工具执行中切走时取消当场就收完尾，那时当前会话还没换：已经做完的工具也要存进原对话。 */
+    @Test fun leavingDuringAToolBatchKeepsFinishedTools() {
+        val store = Sessions()
+        val waiting = object : AgentTools {
+            override val toolDefinitions = """[{"type":"function","function":{"name":"add_schedule_event","parameters":{"type":"object"}}},{"type":"function","function":{"name":"get_grades","parameters":{"type":"object"}}}]"""
+            override fun rateLimitKeyOf(toolName: String): String? = null
+            override suspend fun execute(name: String, argsJson: String): String =
+                if (name == "add_schedule_event") "ok: 已加好" else kotlinx.coroutines.awaitCancellation()
+        }
+        val transport = object : AgentTransport {
+            override suspend fun stream(
+                config: AgentConfig, reqBody: kotlinx.serialization.json.JsonObject,
+                onDelta: suspend (String) -> Unit, onReasoningDelta: suspend (String) -> Unit,
+            ) = AgentStreamResult("", "", listOf(AgentToolCall("c1", "add_schedule_event", "{}"), AgentToolCall("c2", "get_grades", "{}")), "tool_calls", null)
+        }
+        Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+        val vm = AgentViewModel(object : AgentHost {
+            override fun transport(): AgentTransport = transport
+            override fun tools(config: AgentConfig): AgentTools = waiting
+        })
+        vm.bind(store)
+        vm.sendMessage("把周五实验加进日程", AgentConfig(apiKey = "k"))
+        val id = vm.currentSessionId!!
+        awaitUntil { vm.messages.count { it.role == "tool_event" } >= 2 }
+        vm.newSession()
+        awaitUntil { "已加好" in store.load(id)?.llmHistory.orEmpty() }
+        assertTrue("已加好" in store.load(id)!!.llmHistory, store.load(id)!!.llmHistory)
+    }
+
+    /** 收尾那次存盘发生在切走之后：不能把新对话的「上下文已满」写进旧对话。 */
+    @Test fun leavingARunningChatDoesNotTakeTheNextChatsState() {
+        val store = Sessions()
+        store.save("full", StoredConversation(messages = listOf(StoredMessage("user", "长对话")), contextExhausted = true), "满了")
+        val vm = runningChat(store)
+        val id = vm.currentSessionId!!
+        vm.switchSession("full")
+        assertTrue(vm.contextExhausted)
+        awaitUntil { store.load(id)?.messages.orEmpty().any { it.role == "assistant" } }
+        Thread.sleep(100)
+        assertFalse(store.load(id)!!.contextExhausted)
+    }
+
     @Test fun deletingARunningChatDoesNotBringItBack() {
         val store = Sessions()
         val vm = runningChat(store)

@@ -312,6 +312,18 @@ class ServeAccountsWriteTest {
         }
     }
 
+    @Test
+    fun `登录页用新密码登的账号：切走再切回来用的是新密码`() {
+        withAccountsServer { serve ->
+            JvmCredentialStore().save(AccountsFixture.STUDENT_NO, AccountsFixture.PASSWORD)
+            serve.store.upsert(Account(accountId = AccountsFixture.STUDENT_NO, password = "old", accountType = AccountType.UNDERGRADUATE), setActive = false)
+            serve.store.upsert(Account(accountId = "2230000009", password = "pw", accountType = AccountType.UNDERGRADUATE), setActive = false)
+
+            assertEquals(200, serve.post(ACCOUNT_SWITCH, """{"id":"2230000009"}""").statusCode())
+            assertEquals(AccountsFixture.PASSWORD, serve.store.get(AccountsFixture.STUDENT_NO)?.password)
+        }
+    }
+
     /** 登录页登进来的账号只有单份凭据：切走之前要进账号表，删它也得真删掉。 */
     @Test
     fun `登录页登的账号：切到别的账号后还在表里，删掉时凭据一起清`() {

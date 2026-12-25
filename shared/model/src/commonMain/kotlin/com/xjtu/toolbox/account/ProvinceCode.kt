@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.util.todayOnCampus
+
 /**
  * 从学号推生源地省份。
  *
@@ -26,9 +28,9 @@ object ProvinceCode {
         return (2000 + studentId.substring(1, 3).toInt()).takeIf { it in thisYear - 8..thisYear }
     }
 
-    /** 学号不够长或省码不在表里时返回 null，不猜。 */
-    fun of(studentId: String): String? {
-        if (studentId.length < 5) return null
+    /** 不像本科学号（手机号、研究生学号，见 [enrollYear]）或省码不在表里时返回 null，不猜。 */
+    fun of(studentId: String, thisYear: Int = todayOnCampus().year): String? {
+        if (enrollYear(studentId, thisYear) == null) return null
         return MAP[studentId.substring(3, 5)]
     }
 }

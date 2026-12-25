@@ -593,7 +593,9 @@ private class XiangqiOnlineMatch {
 
     fun recordIfFinished() {
         val status = game.status()
-        if (status !is XiangqiStatus.Over || recorded) return
+        if (status !is XiangqiStatus.Over) return
+        pendingDrawFromPeer = false
+        if (recorded) return
         recorded = true
         val result = when (status.winner) {
             mySide -> GameResult.WIN
@@ -626,7 +628,7 @@ private class XiangqiOnlineMatch {
                     game.resign(peerSide)
                     version += 1
                 }
-                OnlineGameEvent.DrawRequested -> pendingDrawFromPeer = true
+                OnlineGameEvent.DrawRequested -> if (game.status() !is XiangqiStatus.Over) pendingDrawFromPeer = true
                 is OnlineGameEvent.DrawAnswered -> if (ev.accepted) {
                     game.agreeDraw()
                     version += 1

@@ -12,4 +12,11 @@ class ProvinceCodeTest {
         assertNull(ProvinceCode.enrollYear("3125151049", 2026), "研究生学号的年份不在这个位置")
         assertNull(ProvinceCode.enrollYear("22361151ab", 2026))
     }
+
+    @Test
+    fun `生源地不从手机号和研究生学号里猜`() {
+        assertEquals("陕西", ProvinceCode.of("2236115135", 2026))
+        assertNull(ProvinceCode.of("13951345678", 2026), "手机号")
+        assertNull(ProvinceCode.of("3125151049", 2026), "研究生学号")
+    }
 }

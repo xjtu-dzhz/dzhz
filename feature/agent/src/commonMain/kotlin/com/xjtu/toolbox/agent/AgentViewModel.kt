@@ -186,6 +186,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
     private var turnGeneration = 0
     /** 正在跑的那一轮，离开对话时用它收尾（见 [leaveTurn]）。 */
     private var currentTurn: ChatTurn? = null
+    /** 每段对话被重新打开或删掉过几次：离开它之后又动过，就不再拿离开时的那份去覆盖。 */
+    private val reads = mutableMapOf<String, Int>()
     private data class PendingInput(val text: String, val config: AgentConfig, val annex: String?, val images: List<String>, val contextLabel: String?, val pageTitle: String? = null)
     private val pendingInputs = ArrayDeque<PendingInput>()
 
@@ -198,10 +200,10 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         addedImages: List<String>,
     ) {
         val text = newText.trim()
-        if (text.isBlank()) return
         // 改的是文字，图片跟着这条消息一起重发：用户点"改上一条"是想换个问法，
         // 不是想把图撤回——丢掉图会让新问题突然没了上下文。
         val keptImages = messages.lastOrNull { it.role == "user" }?.images.orEmpty()
+        if (text.isBlank() && keptImages.isEmpty() && addedImages.isEmpty()) return
         currentJob?.cancel()
         applyLoading(false)
         dropLastUserTurn()
@@ -285,6 +287,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         // 还排在写盘队列里没落地的那份比盘上的新
         val convo = unwritten[id] ?: store.load(id) ?: return
         clearDraftImages()
+        reads[id] = (reads[id] ?: 0) + 1
         currentSessionId = id
         draftContext = null
         messages.clear()
@@ -351,6 +354,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         val store = store ?: return
         // 和写盘排在同一队：先删再被还没写完的那次存回来，会话就「删不掉」
         sessions.removeAll { it.id == id }
+        reads[id] = (reads[id] ?: 0) + 1
         onDisk(store) {
             unwritten = unwritten - id
             store.delete(id)
@@ -432,16 +436,20 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
      * 把当前会话写盘。保留 tool_event 工具调用记录（下次进入不丢）；标题已锁定时不自动覆盖。
      * 主线程只取快照，遮挡和写文件在写盘队列里做（见 [onDisk]）。
      */
-    private fun persist(id: String? = currentSessionId, shot: List<ChatMessage> = messages.toList(), rawHistory: List<JsonElement> = llmHistory) {
+    private fun persist(
+        id: String? = currentSessionId,
+        shot: List<ChatMessage> = messages.toList(),
+        rawHistory: List<JsonElement> = llmHistory,
+        tokens: Long? = lastTotalTokens,
+        exhausted: Boolean = contextExhausted,
+    ) {
         val store = store ?: return
         id ?: return
         val history = AgentAnthropicFormat.withoutNativeHistory(rawHistory)
         val lockedTitle = sessions.firstOrNull { it.id == id }?.takeIf { it.locked }?.title
-        val tokens = lastTotalTokens
-        val exhausted = contextExhausted
         var merged = false
         lateinit var convo: StoredConversation
-        onDisk(store, onWritten = { if (merged) reloadSession(id) }) {
+        onDisk(store, onWritten = { if (merged && currentSessionId == id) reloadSession(id) }) {
             val stored = shot.map {
                 // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
                 StoredMessage(
@@ -676,14 +684,18 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             turnGeneration++
             val shot = messages.toList()
             val history = llmHistory
+            // 收尾那次存盘时界面已经是别的对话了，这两样也得现在截下
+            val tokens = lastTotalTokens
+            val exhausted = contextExhausted
+            val read = reads[sid]
             // 还没有回答时补一个中断状态。只补在存盘的那份里：Runner 收尾时还要往原来的列表接着写
             fun settled() = history.toList().let {
                 if (it.lastOrNull() === turnUserMsg) it + buildJsonObject { put("role", "assistant"); put("content", marker) } else it
             }
-            persist(sid, shot, settled())
+            persist(sid, shot, settled(), tokens, exhausted)
             job.invokeOnCompletion {
-                // 已经回到这段对话，或换了账号：不再覆盖
-                if (currentSessionId != sid && AccountContext.switchEpoch == accountEpoch) persist(sid, shot, settled())
+                // 已经回到这段对话、删了它，或换了账号：不再覆盖。取消可能当场就收完尾，这时 currentSessionId 还没换，不能拿它判断
+                if (reads[sid] == read && AccountContext.switchEpoch == accountEpoch) persist(sid, shot, settled(), tokens, exhausted)
             }
         }
 

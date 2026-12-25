@@ -74,15 +74,22 @@ object PidaiTaskStore {
      * [now] 这一刻该跑的任务：最近一次该跑的时刻已过、那一次还没跑过。
      * 前一天的只在 [CATCH_UP_HOURS] 小时内补，隔得更久就算了，不在第二天白天补发昨晚的。
      */
-    fun due(now: LocalDateTime, tasks: List<PidaiTask> = all()): List<PidaiTask> = tasks.filter { t ->
+    fun due(now: LocalDateTime, tasks: List<PidaiTask> = all()): List<PidaiTask> = tasks.filter { dueDate(now, it) != null }
+
+    /** [t] 现在该跑的是哪一天的那次；不该跑为 null。零点后补跑的算前一天的。 */
+    fun dueDate(now: LocalDateTime, t: PidaiTask): LocalDate? {
         val nowMs = now.toInstant(CampusTimeZone).toEpochMilliseconds()
         fun missed(date: LocalDate, withinMs: Long): Boolean {
             if (t.days.isNotEmpty() && date.dayOfWeek.isoDayNumber !in t.days) return false
             val slot = LocalDateTime(date, LocalTime(t.hour, t.minute)).toInstant(CampusTimeZone).toEpochMilliseconds()
             return nowMs - slot in 0..withinMs && t.lastRun < slot
         }
-        missed(now.date, Long.MAX_VALUE) ||
-            missed(now.date.minus(1, DateTimeUnit.DAY), CATCH_UP_HOURS * 3_600_000L)
+        val yesterday = now.date.minus(1, DateTimeUnit.DAY)
+        return when {
+            missed(now.date, Long.MAX_VALUE) -> now.date
+            missed(yesterday, CATCH_UP_HOURS * 3_600_000L) -> yesterday
+            else -> null
+        }
     }
 }
 

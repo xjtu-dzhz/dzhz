@@ -508,7 +508,7 @@ class AgentRunner(
             // 这一批每个调用读到的图，按调用顺序收（各自的格子里取，不经共用缓冲）
             val roundImages = ArrayList<String>()
             val prefetched = if (displayBatch) emptyMap()
-                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages))
+                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages + assistantMsg))
             try {
             for ((callIndex, tc) in sr.toolCalls.withIndex()) {
                 activeCallIndex = callIndex
@@ -543,7 +543,7 @@ class AgentRunner(
                 com.xjtu.toolbox.auth.checkSessionGuard()
                 // 出网 / 持久写入先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
                 val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
-                    tools.approvalFor(name, args, callContext(messages + toolResults)) else null
+                    tools.approvalFor(name, args, callContext(messages + assistantMsg + toolResults)) else null
                 val refused = gate?.let { approval ->
                     when {
                         approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"

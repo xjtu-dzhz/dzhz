@@ -988,6 +988,11 @@ private object PostPublishedLog {
     private const val CANCELLED = "cancelled"
     private val store get() = com.xjtu.toolbox.platform.keyValueStore("agent_post_published" + com.xjtu.toolbox.account.AccountContext.safeSuffix())
     private fun keyOf(w: PostWidget) = (w.title + "\u0001" + w.body).hashCode().toString()
+    /** 这次打开期间的状态。卡片滑出屏幕会重建，发布中、失败原因得记在卡片外面，不然滑回来又能点一次「发布」。 */
+    private val live = androidx.compose.runtime.mutableStateMapOf<String, PostState>()
+    private fun liveKey(w: PostWidget) = com.xjtu.toolbox.account.AccountContext.safeSuffix() + keyOf(w)
+    fun setLive(w: PostWidget, state: PostState) { live[liveKey(w)] = state }
+    fun liveOf(w: PostWidget): PostState? = live[liveKey(w)]
     fun stateOf(w: PostWidget): PostState = when (val v = store.getString(keyOf(w))) {
         null -> PostState.Idle
         CANCELLED -> PostState.Cancelled
@@ -1004,6 +1009,11 @@ private object ActivityConfirmLog {
     private val store get() = com.xjtu.toolbox.platform.keyValueStore("agent_activity_confirm" + com.xjtu.toolbox.account.AccountContext.safeSuffix())
     private fun keyOf(w: ActivityConfirmWidget) = w.action + "|" + w.id + "|" + w.cardId
     fun done(w: ActivityConfirmWidget) = store.getString(keyOf(w)) != null
+    /** 正在提交的，值恒为 true：卡片滑出屏幕重建后也不能再点一次。 */
+    private val busy = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    private fun busyKey(w: ActivityConfirmWidget) = com.xjtu.toolbox.account.AccountContext.safeSuffix() + keyOf(w)
+    fun isBusy(w: ActivityConfirmWidget) = busyKey(w) in busy
+    fun setBusy(w: ActivityConfirmWidget, value: Boolean) { if (value) busy[busyKey(w)] = true else busy.remove(busyKey(w)) }
     fun put(w: ActivityConfirmWidget) = store.putString(keyOf(w), "1")
 }
 
@@ -1013,6 +1023,9 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
     val apply = w.action == "apply"
     var state by remember(w) { androidx.compose.runtime.mutableStateOf(if (ActivityConfirmLog.done(w)) PlanAddState.Added else PlanAddState.Idle) }
     var error by remember(w) { androidx.compose.runtime.mutableStateOf("") }
+    val submitting = ActivityConfirmLog.isBusy(w)
+    // 提交途中卡片重建过：结果出来后按记下的那份显示
+    androidx.compose.runtime.LaunchedEffect(submitting) { if (!submitting && ActivityConfirmLog.done(w)) state = PlanAddState.Added }
     val done = state == PlanAddState.Added
     WidgetCard(
         title = if (apply) "确认报名" else "确认取消报名", icon = Icons.Default.EventAvailable, accent = MiuixTheme.colorScheme.primary,
@@ -1031,18 +1044,21 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
                 com.xjtu.toolbox.ui.components.PidaiChip(
                     when {
                         done -> if (apply) "已报名" else "已取消"
-                        state == PlanAddState.Busy -> "提交中"
+                        submitting -> "提交中"
                         else -> if (apply) "确认报名" else "确认取消报名"
                     },
                     icon = if (done) Icons.Default.Check else Icons.Default.EventAvailable,
                     emphasized = !done,
-                    enabled = !done && state != PlanAddState.Busy && onTool != null,
+                    enabled = !done && !submitting && onTool != null,
                     onClick = {
                         val run = onTool ?: return@PidaiChip
                         scope.launch {
-                            state = PlanAddState.Busy
                             error = ""
-                            val failure = submitActivityConfirm(w, run)
+                            // 报名提交了收不回：卡片滑出屏幕也等到结果记下
+                            val failure = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                ActivityConfirmLog.setBusy(w, true)
+                                try { submitActivityConfirm(w, run) } finally { ActivityConfirmLog.setBusy(w, false) }
+                            }
                             state = if (failure == null) PlanAddState.Added else PlanAddState.Failed
                             if (failure != null) error = failure
                         }
@@ -1098,9 +1114,8 @@ private fun PostWidgetView(
     var body by androidx.compose.runtime.saveable.rememberSaveable(w) { androidx.compose.runtime.mutableStateOf(w.body) }
     var category by androidx.compose.runtime.saveable.rememberSaveable(w) { androidx.compose.runtime.mutableStateOf(w.category) }
     var editing by androidx.compose.runtime.saveable.rememberSaveable(w) { androidx.compose.runtime.mutableStateOf(false) }
-    var state by androidx.compose.runtime.remember(w) {
-        androidx.compose.runtime.mutableStateOf(PostPublishedLog.stateOf(w))
-    }
+    val saved = androidx.compose.runtime.remember(w) { PostPublishedLog.stateOf(w) }
+    val state = PostPublishedLog.liveOf(w) ?: saved
     val done = state as? PostState.Done
     val cancelled = state == PostState.Cancelled
     val canEdit = onTool != null && done == null && !cancelled
@@ -1144,16 +1159,16 @@ private fun PostWidgetView(
                         onCancel = {
                             editing = false
                             PostPublishedLog.cancel(w)
-                            state = PostState.Cancelled
+                            PostPublishedLog.setLive(w, PostState.Cancelled)
                         },
                         onToggleEdit = { editing = !editing },
                         onPublish = {
                             scope.launch {
-                                state = PostState.Busy
                                 editing = false
                                 // 发出去的帖子收不回：卡片滑出屏幕也要等到结果记下，不然回来看到的还是「发布」
-                                state = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                                    publishPost(w, onTool, title.trim(), body.trim(), category)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                    PostPublishedLog.setLive(w, PostState.Busy)
+                                    PostPublishedLog.setLive(w, publishPost(w, onTool, title.trim(), body.trim(), category))
                                 }
                             }
                         },

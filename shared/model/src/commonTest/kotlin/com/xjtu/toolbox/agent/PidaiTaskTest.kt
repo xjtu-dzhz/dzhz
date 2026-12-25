@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.CampusTimeZone
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toInstant
 import kotlin.test.Test
@@ -33,6 +34,8 @@ class PidaiTaskTest {
         val evening = PidaiTask("e", "晚上七点的", 19, 0)
         val tasks = listOf(lateDaily, mondayNight, sundayNight, ran, evening)
         assertEquals(listOf("a", "b"), PidaiTaskStore.due(justAfterMidnight, tasks).map { it.id })
+        // 补的算昨天那次，不和今晚正常那次撞同一条收纳
+        assertEquals(LocalDate(2026, 10, 19), PidaiTaskStore.dueDate(justAfterMidnight, lateDaily))
         // 到了白天就不补昨晚的了
         assertEquals(emptyList(), PidaiTaskStore.due(LocalDateTime(2026, 10, 20, 9, 0), listOf(mondayNight)).map { it.id })
     }
