@@ -10,6 +10,9 @@ import kotlinx.datetime.LocalDateTime
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
 
+    /** 是否支持端侧离线 OCR；默认 false，保持未接入端行为不变。 */
+    val supportsOfflineOcr: Boolean get() = false
+
     /** Capture ownership before launching work, not after the coroutine resumes. */
     fun memory(): AgentMemory = AgentMemory()
 
