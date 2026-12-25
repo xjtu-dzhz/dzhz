@@ -128,8 +128,8 @@ interface AgentTools {
 
     /**
      * 这次调用要不要先让用户点头（见 [ToolApproval]）；null = 直接跑。
-     * 持久写入（偏好、后台任务、应用设置）每次都问；出网（联网搜索、抓网页）在上下文混进外部内容后才问，
-     * 抓的是搜索结果里出现过的地址时不问。[context] 由循环给。
+     * 持久写入（偏好、后台任务、应用设置）每次都问；联网搜索不问；打开网页只在地址是模型自己拼的时候问，
+     * 见 [ToolCallContext.openPage]。[context] 由循环给。
      */
     fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? = null
 
@@ -161,23 +161,24 @@ interface AgentTools {
 
 /**
  * 一次调用发生时的上下文：[tainted] = 这段对话里已经有外部来源的内容（见 [AgentTools.isExternalSource]）；
- * [searchedUrls] = 联网搜索结果里出现过的、或用户自己写在消息里的地址。
+ * [knownUrls] = 这段对话里原样出现过的地址（搜索结果、网页和通知正文、用户自己写的）。
  */
 class ToolCallContext(
     val tainted: Boolean = false,
-    val searchedUrls: Set<String> = emptySet(),
+    val knownUrls: Set<String> = emptySet(),
 ) {
-    /** 出网调用的统一口径：没沾外部内容不问；沾了就问，除非目标地址来自搜索结果或用户自己写的。 */
-    fun outbound(title: String, detail: String, url: String? = null): ToolApproval? = when {
-        !tainted -> null
-        url != null && url.trim().trimEnd('/') in searchedUrls -> null
-        else -> ToolApproval(title, detail, ToolApproval.Kind.OUTBOUND)
-    }
+    /**
+     * 打开 [url] 要不要问用户。读过外部内容以后，它可能哄着模型把成绩、学号拼进网址里带出去，所以只拦模型自己拼的地址；
+     * 对话里原样出现过的地址带不走别的东西，直接打开。
+     */
+    fun openPage(url: String): ToolApproval? =
+        if (!tainted || url.trim().trimEnd('/') in knownUrls) null
+        else ToolApproval("允许小岱打开这个网页？", "网址：$url", ToolApproval.Kind.OUTBOUND)
 
     companion object {
         private val URL = Regex("""https?://[^\s<>"'）)\]]+""")
 
-        /** 从搜索结果文本里收地址（去掉结尾斜杠，比对时同样处理）。 */
+        /** 从一段文本里收地址（去掉结尾斜杠，比对时同样处理）。 */
         fun urlsIn(text: String): Set<String> = URL.findAll(text).mapTo(HashSet()) { it.value.trimEnd('/', '.', '，', '。') }
     }
 }

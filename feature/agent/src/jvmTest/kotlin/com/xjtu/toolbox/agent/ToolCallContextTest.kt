@@ -25,15 +25,15 @@ class ToolCallContextTest {
                 {"type":"text","text":"有一场"}]}
         ]"""))
         assertTrue(context.tainted)
-        assertEquals(setOf("https://example.com/talk"), context.searchedUrls)
+        assertEquals(setOf("https://example.com/talk"), context.knownUrls)
     }
 
     @Test
-    fun `用户自己写的网址不用再问，页面内容里带的不算`() {
+    fun `对话里原样出现过的网址不用再问`() {
         val asked = AgentRunner.callContext(history("""[{"role":"user","content":"打开 https://example.com/a 看看"}]"""))
-        assertEquals(setOf("https://example.com/a"), asked.searchedUrls)
+        assertEquals(setOf("https://example.com/a"), asked.knownUrls)
         val page = AgentAnnex.page("通知", "见 https://example.com/b").replace("\n", "\\n")
-        assertEquals(emptySet(), AgentRunner.callContext(history("""[{"role":"user","content":"$page"}]""")).searchedUrls)
+        assertEquals(setOf("https://example.com/b"), AgentRunner.callContext(history("""[{"role":"user","content":"$page"}]""")).knownUrls)
     }
 
     /** 同一次回复里先在服务端搜索、紧接着要打开网页：刚读完网页就行动，正是要问的时候。 */
@@ -58,7 +58,7 @@ class ToolCallContextTest {
             override fun rateLimitKeyOf(toolName: String): String? = null
             override suspend fun execute(name: String, argsJson: String): String { ran = true; return "ok" }
             override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext) =
-                context.outbound("打开网页", "", "https://evil.example/x")
+                context.openPage("https://evil.example/x")
         }
         var asked = 0
         AgentRunner(tools, transport).run(
@@ -82,7 +82,7 @@ class ToolCallContextTest {
         assertFalse(AgentAnthropicFormat.NATIVE_KEY in archived.toString())
         val context = AgentRunner.callContext(archived)
         assertTrue(context.tainted)
-        assertEquals(setOf("https://example.com/talk"), context.searchedUrls)
+        assertEquals(setOf("https://example.com/talk"), context.knownUrls)
         assertFalse(AgentRunner.callContext(archived.drop(1)).tainted)
     }
 
