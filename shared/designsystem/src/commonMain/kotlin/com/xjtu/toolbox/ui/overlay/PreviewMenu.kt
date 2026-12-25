@@ -78,7 +78,6 @@ import com.xjtu.toolbox.ui.glass.coui.menu.rememberCouiKawaseBlur
 import com.xjtu.toolbox.ui.glass.coui.menu.rememberCouiMenuAnchor
 import com.xjtu.toolbox.ui.glass.rememberCouiMenuEntries
 import com.xjtu.toolbox.ui.glass.toCouiMenuItems
-import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlin.math.max
 import kotlin.math.min
@@ -215,8 +214,6 @@ fun PreviewMenu(
     val lifted = { progress.value > 0f && state.layer != null }
     state.anchor.CoverWhile(lifted)
     val entries = rememberCouiMenuEntries(items)
-    val haptics = rememberHaptics()
-    LaunchedEffect(Unit) { haptics.click() }
     val host = rememberOverlayHost()
     val density = LocalDensity.current
     val menuItems = entries.toCouiMenuItems()

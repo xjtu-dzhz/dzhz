@@ -121,6 +121,7 @@
 | 一两句话出场 | `BlurRevealText` | 切页签回来不重演 |
 | 边生成边显示的长文 | `MarkdownText(reveal = 正在生成)` | 只动新来的字；代码块、公式、表格不加 |
 | 单行状态（「正在查课表…」） | `StreamingText` | 传目前的全部文字，不是新增部分；只有一行 |
+| 震动 | `rememberHaptics()`、`LocalHapticFeedback` | 都受「触感反馈」开关和静音控制，不直接调系统的；长按自带一次，回调里不再震 |
 | 长按出菜单 | `PreviewMenu` + `Modifier.previewMenuAnchor` | `previewMenuAnchor` 排在点击修饰符前面；长按已经用来多选、排序的页面不挂 |
 | 余额、成绩、证件号 | `PrivateContent`，一页很多个时外面包 `PrivacyGroup` | 余额和成绩用 `PrivacyKind.AMOUNTS`，手机号和证件号用 `IDENTITY`，设置里各有一个开关，默认都关；`color` 传中性色，别把分数档位的颜色漏出来 |
 

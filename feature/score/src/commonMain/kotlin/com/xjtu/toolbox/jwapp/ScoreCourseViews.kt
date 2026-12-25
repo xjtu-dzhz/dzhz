@@ -215,7 +215,6 @@ internal fun ScoreRow(
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
 ) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val primary = MiuixTheme.colorScheme.primary
     val color = scoreColor(scoreItem)
     val meta = scoreMeta(scoreItem)
@@ -238,12 +237,7 @@ internal fun ScoreRow(
                 indication = appSinkFeedback(),
                 enabled = onClick != null || onLongPress != null,
                 onClick = { onClick?.invoke() },
-                onLongClick = onLongPress?.let { enter ->
-                    {
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        enter()
-                    }
-                },
+                onLongClick = onLongPress,
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {

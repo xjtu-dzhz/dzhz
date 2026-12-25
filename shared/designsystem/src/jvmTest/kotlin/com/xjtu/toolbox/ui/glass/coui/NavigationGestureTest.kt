@@ -50,11 +50,10 @@ class NavigationGestureTest {
         assertEquals(0, preview, "高亮没退回当前页")
     }
 
-    @Test fun tapTicksOnlyWhenThePageChanges() = bar {
+    /** 切页那一下由外壳震，底栏再震就是两次。 */
+    @Test fun tapLeavesTheTickToTheShell() = bar {
         touchDown(cell(1)); touchUp(cell(1))
-        assertEquals(listOf(1), picked); assertEquals(1, ticks)
-        touchDown(cell(1)); touchUp(cell(1))
-        assertEquals(1, ticks)
+        assertEquals(listOf(1), picked); assertEquals(0, ticks)
     }
 
     /** 拇指划弧线，中途滑出胶囊上沿也照样换格、照样震。 */

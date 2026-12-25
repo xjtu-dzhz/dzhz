@@ -684,7 +684,6 @@ private fun LmsActivityCard(
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box {
         LmsActivityCardBody(
             activity = activity,
@@ -694,12 +693,7 @@ private fun LmsActivityCard(
             submitted = submitted,
             selected = selected,
             enabled = enabled,
-            onLongPress = onAskAgent?.let {
-                {
-                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    menuOpen = true
-                }
-            },
+            onLongPress = onAskAgent?.let { { menuOpen = true } },
             onClick = onClick,
         )
         if (onAskAgent != null) {

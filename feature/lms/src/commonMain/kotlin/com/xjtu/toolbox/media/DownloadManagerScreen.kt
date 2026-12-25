@@ -714,17 +714,11 @@ private fun DownloadedFileCard(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() -> Unit)?): Modifier {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return fillMaxWidth()
         .clip(RoundedCornerShape(16.dp))
         .appCombinedClickable(
             onClick = onClick,
-            onLongClick = onLongPress?.let {
-                {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    it()
-                }
-            },
+            onLongClick = onLongPress,
         )
 }
 

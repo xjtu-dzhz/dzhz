@@ -532,15 +532,11 @@ private fun NotificationCard(
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box {
         NotificationCardBody(
             notification = notification,
             showSource = showSource,
-            onLongPress = {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                menuOpen = true
-            },
+            onLongPress = { menuOpen = true },
             onClick = onClick,
         )
         com.xjtu.toolbox.ui.components.AppDropdownMenu(

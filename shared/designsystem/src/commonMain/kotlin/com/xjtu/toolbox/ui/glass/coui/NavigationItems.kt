@@ -106,16 +106,12 @@ internal fun NavigationItems(
                     val target = position?.let {
                         couiNavigationReleaseTarget(currentSelection, pending, downItem, hit(it))
                     }
-                    val slid = pending != null && hasLeftDownItem
                     active = null
                     pending = null
                     downItem = null
                     hasLeftDownItem = false
-                    if (target != null) {
-                        // 滑过来的每一格已经震过，点一下换格的在这里震
-                        if (!slid && target != currentSelection) haptics.click()
-                        onSelect(target)
-                    }
+                    // 切页那一下由外壳震（侧栏、经典底栏、滑标题切页都经过它），这里只管滑过每一格
+                    if (target != null) onSelect(target)
                 }
                 try {
                     awaitPointerEventScope {
