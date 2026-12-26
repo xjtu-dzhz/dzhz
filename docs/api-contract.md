@@ -23,7 +23,8 @@
 
 - 证书库密码：自签时随机生成并存为 `serve.p12.password`（`0600`）；自带证书库用环境变量 `XJTU_TOOLBOX_TLS_PASSWORD` 传，不要写在命令行上。
 - 证书缺失、密码不对、不是证书库、只给 `--cert` 不给 `--https`，一律报错退出（码 2），不回落成明文。
-- 想换自签证书：删掉 `tls/serve.p12` 与 `.password` 后重启。换访问令牌：删 `serve.properties`。
+- 更换自签证书时，删掉 `tls/serve.p12` 与 `.password` 后重启。更换访问令牌时，先停止 Serve，仅删除 `serve.properties` 再启动。保留数据根下的 `serve_schedule.properties`，它保存 Web 日程分区密钥，不参与同步或存档。
+- 如果旧版把日程密钥放在 `serve.properties` 里，先保留原文件，用新版在可写模式下启动一次。迁移成功后再更换令牌。密钥丢失后，浏览器将无法关联已分配到账号的自建日程。
 - 反馈后端地址在启动时从环境变量 `FEEDBACK_BASE_URL` 注入（见 `ServeFeedback`，默认 `https://api.dzhz.top/feedback`），显式置空时反馈端点回 `502` 并给出指引。
 
 ## 安全口径

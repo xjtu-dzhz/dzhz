@@ -235,16 +235,31 @@ private fun accountsSnapshot(session: ServeSession, store: AccountStore, httpsEn
     )
 }
 
+private const val SCHEDULE_STORE = "serve_schedule"
+private const val SCHEDULE_SECRET = "web_schedule_secret"
+
+/** 先把旧值持久化到独立文件，再从令牌文件移除。升级启动时就迁移，不等用户首次查看日程。 */
+@Synchronized
+internal fun migrateScheduleSecret() {
+    val legacy = secureKeyValueStore(AccessToken.STORE_NAME)
+    if (!legacy.contains(SCHEDULE_SECRET)) return
+    val store = secureKeyValueStore(SCHEDULE_STORE)
+    if (store.contains(SCHEDULE_SECRET)) return
+    val secret = checkNotNull(legacy.getString(SCHEDULE_SECRET)?.takeIf { it.isNotBlank() })
+    store.putStringDurably(SCHEDULE_SECRET, secret)
+    legacy.putStringDurably(SCHEDULE_SECRET, null)
+}
+
 /** 每个 Serve 数据目录一枚独立随机密钥，轮换访问令牌不影响日程。无法持久化时不发临时标识。 */
 @Synchronized
 internal fun scheduleKey(accountId: String): String? = runCatching {
-    val store = secureKeyValueStore(AccessToken.STORE_NAME)
-    val key = "web_schedule_secret"
+    val store = secureKeyValueStore(SCHEDULE_STORE)
+    if (!store.contains(SCHEDULE_SECRET)) migrateScheduleSecret()
     // 钥匙环暂时打不开旧值时保留它，避免重新发一批键后原有日程失联。
-    val secret = if (store.contains(key)) {
-        store.getString(key)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    val secret = if (store.contains(SCHEDULE_SECRET)) {
+        store.getString(SCHEDULE_SECRET)?.takeIf { it.isNotBlank() } ?: return@runCatching null
     } else {
-        AccessToken.newToken().also { store.putStringDurably(key, it) }
+        AccessToken.newToken().also { store.putStringDurably(SCHEDULE_SECRET, it) }
     }
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(secret.encodeToByteArray(), mac.algorithm))
