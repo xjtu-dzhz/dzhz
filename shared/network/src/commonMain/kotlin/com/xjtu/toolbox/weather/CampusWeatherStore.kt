@@ -24,6 +24,7 @@ object CampusWeatherStore {
     private val client by lazy { createToolboxClient() }
     private val mutex = Mutex()
     private var lastAttempt: Long? = null
+    private var cachedEntry: StoredWeather? = null
     private val updates = MutableStateFlow<CampusWeather?>(null)
     val snapshots = updates.asStateFlow()
 
@@ -40,8 +41,8 @@ object CampusWeatherStore {
 
     suspend fun refresh(): CampusWeather? = mutex.withLock {
         val now = Clock.System.now()
-        val stored = readStored()
-        val previous = (updates.value ?: stored?.snapshot)?.takeIf { it.isUsable(now) }
+        val stored = cachedEntry ?: readStored()?.also { cachedEntry = it }
+        val previous = stored?.snapshot?.takeIf { it.isUsable(now) }
         updates.value = previous
         if (previous != null && stored != null && now.epochSeconds - stored.checkedAt in 0 until FRESH_SECONDS) {
             return@withLock previous
@@ -62,8 +63,9 @@ object CampusWeatherStore {
         val weather = if (downloaded != null && downloaded.isUsable(finishedAt) &&
             (previous == null || downloaded.fetchedAt >= previous.fetchedAt)
         ) {
+            val entry = StoredWeather(finishedAt.epochSeconds, downloaded)
+            cachedEntry = entry
             runCatching {
-                val entry = StoredWeather(finishedAt.epochSeconds, downloaded)
                 prefs.putString("snapshot", AppJson.encodeToString(StoredWeather.serializer(), entry))
             }
             downloaded
