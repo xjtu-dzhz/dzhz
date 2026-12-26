@@ -147,18 +147,29 @@ internal class JwxtScheduleCore(
                 // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
                 var page = 1
                 var found: Double? = null
-                var exhausted = false
+                var matchedAny = false
+                var completed = false
                 while (true) {
-                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
-                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
-                    if (found != null) break
-                    if (page >= r.totalPages) { exhausted = true; break }
+                    val r = api.queryCourseRows(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    val matches = r.rows.mapNotNull { el ->
+                        (el as? JsonObject)?.takeIf { it["KCH"].safeString() == code }
+                    }
+                    if (matches.isNotEmpty()) matchedAny = true
+                    val parsed = matches.mapNotNull { parseCreditValue(it["XF"], it["XF_DISPLAY"]) }
+                    val positive = parsed.firstOrNull { it > 0.0 }
+                    if (positive != null) { found = positive; break }
+                    if (found == null) found = parsed.firstOrNull()
+                    if (page >= r.totalPages) { completed = true; break }
                     if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }
-                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
-                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
-                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」），但必须在翻完全部结果页后才能确认，
+                // 避免达到分页上限提前停止时漏掉后续页的正学分记录并写入缓存；非法/缺失 XF 保持未知，不当成 0 学分。
+                if (found != null && found > 0.0) {
+                    credits[code] = found
+                } else if (completed) {
+                    if (found == 0.0) credits[code] = 0.0 else if (!matchedAny) notFound += code
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AccountSwitchedException) {
