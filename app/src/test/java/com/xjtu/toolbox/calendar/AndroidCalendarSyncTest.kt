@@ -18,6 +18,7 @@ import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.schedule.CalendarReminderPolicy
+import com.xjtu.toolbox.schedule.CalendarSyncChange
 import com.xjtu.toolbox.schedule.CalendarSyncDestination
 import com.xjtu.toolbox.schedule.CalendarSyncFields
 import com.xjtu.toolbox.schedule.CalendarSyncIds
@@ -25,9 +26,18 @@ import com.xjtu.toolbox.schedule.CalendarSyncKey
 import com.xjtu.toolbox.schedule.CalendarSyncRecurrence
 import com.xjtu.toolbox.schedule.CalendarSyncRemoval
 import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
+import com.xjtu.toolbox.schedule.CalendarSyncStateStore
+import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.buildTermSyncPlan
+import com.xjtu.toolbox.schedule.requireIndependentLessons
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -249,6 +259,107 @@ class AndroidCalendarSyncTest {
         assertEquals(0x123456, provider.calendars.getValue(created.calendarId!!).color)
     }
 
+    private fun existingDestination(ns: String): CalendarSyncDestination {
+        val name = "岱宗盒子课表"
+        val label = app.applicationInfo.loadLabel(app.packageManager).toString()
+        val id = provider.insertCalendar(name, label, CalendarContract.ACCOUNT_TYPE_LOCAL, Calendars.CAL_ACCESS_OWNER,
+            owner = "${app.packageName}.schedule.v2.$ns")
+        return CalendarSyncDestination(name, id, label)
+    }
+
+    private fun twoLessons() = CalendarSyncIds.termTimetable(
+        listOf(CourseItem("高数", weekBits = "11", dayOfWeek = 1, startSection = 1, endSection = 2, courseCode = "MATH")),
+        accountId, "2026-2027-1", LocalDate(2026, 9, 7), totalWeeks = 2,
+    ) { true }
+
+    @Test fun waitingWeekRechecksSeriesUnderTheSharedWriteLock() = runBlocking {
+        val desired = twoLessons()
+        val second = desired.entries.last()
+        val dest = existingDestination(second.key.accountNamespace)
+        val week = headlessAndroidCalendarWriter(app)
+        val auto = headlessAndroidCalendarWriter(app)
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(), recurrenceAccountId = accountId)
+        assertEquals(1, plan.insertCount)
+        week.requireIndependentLessons(accountId, dest, listOf(second.key))
+        var checks = 0
+        val change = CalendarSyncChange(second.key, second.value, destination = dest, verifyIndependent = {
+            checks++
+            week.requireIndependentLessons(accountId, dest, listOf(second.key))
+        })
+
+        withContext(Dispatchers.IO) {
+            lateinit var waiting: Deferred<Throwable?>
+            auto.applyTermPlan(plan, { true }) { id, changes, removals ->
+                CalendarSyncStateStore.recordCommitted(accountId, id, changes, removals)
+                // 在整学期写锁仍持有时进入另一个 writer，不靠延时猜测调度顺序。
+                waiting = async(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching { week.write(listOf(change), { true }) }.exceptionOrNull()
+                }
+                assertEquals(0, checks)
+            }
+            assertTrue(waiting.await() is IllegalStateException)
+        }
+        assertEquals(1, checks)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(1, provider.events.size)
+    }
+
+    @Test fun termPlanRejectsALaterWeekWrittenAfterPreviewEvenIfProtected() = runBlocking {
+        val desired = twoLessons()
+        val second = desired.entries.last()
+        val dest = existingDestination(second.key.accountNamespace)
+        val writer = headlessAndroidCalendarWriter(app)
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(), recurrenceAccountId = accountId)
+        assertEquals(setOf(second.key), plan.seriesMembers)
+        val single = CalendarSyncChange(second.key, second.value, destination = dest)
+        writer.write(listOf(single), { true })
+        assertTrue(runCatching { writer.applyTermPlan(plan, { true }) }.isFailure)
+        provider.events.values.single().allDay = 1
+        assertTrue(runCatching { writer.applyTermPlan(plan, { true }) }.isFailure)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(1, provider.events.size)
+    }
+
+    @Test fun weeklyGuardRunsOnceForTheBatchAndFailedReadbackIsNotCommitted() = runBlocking {
+        val desired = twoLessons()
+        val dest = existingDestination(desired.keys.first().accountNamespace)
+        val writer = headlessAndroidCalendarWriter(app)
+        var checks = 0
+        val guard: suspend () -> Unit = { checks++ }
+        val changes = desired.map { (key, fields) ->
+            CalendarSyncChange(key, fields, destination = dest, verifyIndependent = guard)
+        }
+        provider.afterBatch = { provider.events.values.last().title = "写后被改" }
+        var commits = 0
+        val result = runCatching { writer.write(changes, { true }) { _, _, _ -> commits++ } }
+        assertTrue(result.isFailure)
+        assertEquals(1, checks)
+        assertEquals(1, provider.batchCalls)
+        assertEquals(0, commits)
+    }
+
+    @Test fun onlyVerifiedBatchesCommitWhenProviderDropsAReminder() = runBlocking {
+        val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
+        val dest = existingDestination(ns)
+        val writer = headlessAndroidCalendarWriter(app)
+        val desired = (0..50).associate { i ->
+            val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
+            val start = 1_700_000_000_000L + i * 60_000L
+            key to CalendarSyncFields("课程$i", "", "", start, start + 30_000L)
+        }
+        val plan = buildTermSyncPlan(dest, desired, emptyMap(), emptyMap(),
+            reminders = CalendarReminderPolicy(listOf(10), emptyMap()))
+        provider.afterBatch = { if (provider.batchCalls == 2) provider.reminders.removeAt(provider.reminders.lastIndex) }
+        val committed = mutableListOf<Int>()
+        val result = runCatching {
+            writer.applyTermPlan(plan, { true }) { _, changes, _ -> committed += changes.size }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(51, provider.events.size)
+        assertEquals(50, provider.reminders.size)
+        assertEquals(listOf(50), committed)
+    }
+
     @Test fun weeklySeriesRoundTripsWithRemindersAndSupportsUpdatesAndCleanup() = runBlocking {
         val ns = CalendarSyncIds.ensureNamespace(accountId) { true }
         val key = CalendarSyncKey(ns, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.TIMETABLE)
@@ -394,6 +505,7 @@ class AndroidCalendarSyncTest {
         val events = linkedMapOf<Long, Ev>()
         val reminders = mutableListOf<Rem>()
         var batchCalls = 0
+        var afterBatch: () -> Unit = {}
         val deleteUris = mutableListOf<Uri>()
 
         fun insertCalendar(name: String, accName: String, accType: String, access: Int, owner: String = accName): Long {
@@ -557,7 +669,7 @@ class AndroidCalendarSyncTest {
 
         override fun applyBatch(operations: ArrayList<ContentProviderOperation>): Array<ContentProviderResult> {
             batchCalls++
-            return super.applyBatch(operations)
+            return super.applyBatch(operations).also { afterBatch() }
         }
 
         private fun filterCalendars(selection: String?, args: Array<out String>?): List<Cal> {
@@ -594,6 +706,12 @@ class AndroidCalendarSyncTest {
                         clause == "${Events._ID} = ?" -> ev.id == a[idx++].toLong()
                         clause == "${Events.CALENDAR_ID} = ?" -> ev.calendarId == a[idx++].toLong()
                         clause == "${Events.UID_2445} = ?" -> ev.uid2445 == a[idx++]
+                        clause.startsWith("${Events.UID_2445} IN (") -> {
+                            val end = idx + clause.count { it == '?' }
+                            val included = ev.uid2445 in a.slice(idx until end)
+                            idx = end
+                            included
+                        }
                         clause == "${Events.UID_2445} LIKE ?" -> {
                             val prefix = a[idx++].removeSuffix("%")
                             ev.uid2445.startsWith(prefix)
