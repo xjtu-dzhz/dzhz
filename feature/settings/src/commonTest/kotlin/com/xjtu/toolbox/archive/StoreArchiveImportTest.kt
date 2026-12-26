@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.util.AppJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,6 +80,30 @@ class StoreArchiveImportTest {
         assertEquals("本机那份", target.file(suffix, "agent_sessions/index.json"))
         // 行族按行比对：档案里一行都没有，就什么都不写（不再把空表当一整份文件落下来）
         assertNull(target.file("", "courses/custom_courses.json"))
+    }
+
+    @Test
+    fun `同名同节次且创建时刻相同的预约按分钟区分 合并和镜像重复恢复均不重不漏`() {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val first = CustomCourse(
+            id = 7, accountId = ArchiveFixture.ACCOUNT_ID, courseName = "预约", termCode = "2025-2026-2",
+            weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, createdAt = now,
+            startMinuteOfDay = 480, endMinuteOfDay = 490,
+        )
+        val second = first.copy(id = 9, startMinuteOfDay = 495, endMinuteOfDay = 505)
+        // 除完整复现外，单独验证只有开始或结束分钟不同的情况。
+        for (other in listOf(second, second.copy(startMinuteOfDay = 480), first.copy(id = 9, startMinuteOfDay = 485))) {
+            val content = AppJson.encodeToString(listOf(first, other))
+            val source = sourceOfArchive(emptyList(), listOf(ArchiveFile("", family.relPath, content)))
+            for (mode in ArchiveImportMode.entries) {
+                val target = MemoryTarget()
+                fun restore() = assertIs<ImportResult.Ok>(StoreArchive.import(source, target, mode)).rows.single()
+                assertEquals(RowFamilyChange(family, 2, 0, 0, 0), restore())
+                assertEquals(RowFamilyChange(family, 0, 0, 2, 0), restore())
+                val saved = assertNotNull(target.file("", family.relPath))
+                assertEquals(listOf(first.copy(id = 1), other.copy(id = 2)), AppJson.decodeFromString<List<CustomCourse>>(saved))
+            }
+        }
     }
 
     @Test

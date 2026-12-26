@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive
 
+import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -63,16 +64,26 @@ object ArchiveRowFamilies {
     /**
      * 一行的**业务身份**：跨设备比对用它，不用本机自增的 `id`——两台设备各自建的第一条日程 id 都可能是 1。
      *
-     * - 自建日程：账号 + 学期 + 课名 + 星期 + 节次 + 周次 + 创建时刻（一门课的全部定义；全相同就是同一条）；
+     * - 自建日程：账号 + 学期 + 课名 + 星期 + 节次 + 周次 + 创建时刻，有效的分钟区间也参与比对；
      * - 下载队列：去掉签名的视频地址（和下载管理器认「同一个视频」同一个口径）；
      * - 教材书架：`ssno`。
      * 缺了构成身份的列 ⇒ null（这行不完整，跳过）。
      */
     fun businessKey(family: Family, row: JsonObject): String? = when (family) {
-        Family.CUSTOM_COURSES -> listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
-            .map { row.text(it) ?: return null }.joinToString("\u0001")
+        Family.CUSTOM_COURSES -> customCourseKey(row)
         Family.DOWNLOAD_TASKS -> row.text("videoUrl")?.takeIf { it.isNotBlank() }?.let { com.xjtu.toolbox.lms.replayDownloadKey(it) }
         Family.JIAOCAI_SHELF -> row.text("ssno")?.takeIf { it.isNotBlank() }
+    }
+
+    private fun customCourseKey(row: JsonObject): String? {
+        val key = listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
+            .map { row.text(it) ?: return null }.joinToString("\u0001")
+        // 与 CourseItem.clockMinutes 一致。旧档案缺分钟或未指定有效区间时仍用原来的节次键。
+        val start = row.text("startMinuteOfDay")?.toIntOrNull() ?: return key
+        val end = row.text("endMinuteOfDay")?.toIntOrNull() ?: return key
+        return if (start in 0 until CourseItem.MINUTES_PER_DAY && end in (start + 1)..CourseItem.MINUTES_PER_DAY) {
+            "$key\u0001$start\u0001$end"
+        } else key
     }
 
     /**

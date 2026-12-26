@@ -117,6 +117,14 @@ class ArchiveRowFamiliesTest {
     }
 
     @Test
+    fun `旧档案缺分钟与未指定分钟的日程使用相同业务键`() {
+        val row = courseRow(1, SUFFIX_ID, "课", day = 1, start = 1, end = 1, minute = -1, term = TERM)
+        val legacy = JsonObject(row - "startMinuteOfDay" - "endMinuteOfDay")
+        val family = Family.CUSTOM_COURSES
+        assertEquals(assertNotNull(ArchiveRowFamilies.businessKey(family, legacy)), ArchiveRowFamilies.businessKey(family, row))
+    }
+
+    @Test
     fun `同一门课只是本机 id 不同：默认档不动 镜像档内容一样也不动 内容不同才替换`() {
         val mine = courseRow(7, SUFFIX_ID, "同一门课", day = 1, start = 1, end = 2, minute = -1, term = TERM)
         val same = courseRow(3, SUFFIX_ID, "同一门课", day = 1, start = 1, end = 2, minute = -1, term = TERM)
