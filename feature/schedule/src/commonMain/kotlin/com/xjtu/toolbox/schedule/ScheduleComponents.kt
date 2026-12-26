@@ -766,7 +766,7 @@ internal fun ScheduleBannerSurface(
 
 /** 系统壁纸不能采样，只画柔光描边。无壁纸或主题自带背景时沿用各自的普通底色。 */
 @Composable
-private fun scheduleCardBacking(radius: Dp, systemFill: Color): Modifier? {
+internal fun scheduleCardBacking(radius: Dp, systemFill: Color): Modifier? {
     val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null } ?: return null
     val dark = LocalIsDarkTheme.current
     val reduced = LocalReducedEffects.current
