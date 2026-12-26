@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.surface.WallpaperPanel
+import io.github.dzhz.ui.schedule.WeekPreview
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.NumberGrid
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import androidx.compose.foundation.layout.Box
@@ -50,7 +54,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Place
@@ -77,7 +80,6 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -1049,13 +1051,7 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            ScheduleBannerSurface(
-                color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                radius = 16.dp,
-            ) {
+            WallpaperPanel(Modifier .fillMaxWidth() .padding(horizontal = 16.dp, vertical = 6.dp), color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1699,11 +1695,7 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    ScheduleBannerSurface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        radius = 8.dp,
-                        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                    ) {
+                    WallpaperPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
                         Text(
                             weekNote,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1829,20 +1821,10 @@ private fun dispatchSlotClick(
 
 /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
 @Composable
-private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (otherTerm) "$name 的课表不是这学期的"
-                else "叠加 $name：灰底他有课，虚线框都有课",
-                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSecondaryContainer,
-            )
-            io.github.dzhz.ui.controls.TextLink(text = "关闭", onClick = onClear)
-        }
-    }
-}
+private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) = NoticeBar(
+    if (otherTerm) "$name 的课表不是这学期的" else "叠加 $name：灰底他有课，描边是都有课",
+    Modifier.padding(horizontal = 12.dp, vertical = 2.dp), onClose = onClear,
+)
 
 /** 选周菜单：总览在上，周按六列排；选中的实心，本周浅底，没课的周变淡。 */
 @Composable
@@ -1854,70 +1836,12 @@ private fun WeekPickerMenu(
     onPickWeek: (Int) -> Unit,
     onOverview: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val overview = selectedWeek == null
-    Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
-        WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
-        Spacer(Modifier.height(8.dp))
-        for (row in (1..totalWeeks).chunked(6)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                row.forEach { week ->
-                    val selected = week == selectedWeek
-                    val current = week == thisWeek
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                when {
-                                    selected -> colors.primary
-                                    current -> colors.primary.copy(alpha = 0.12f)
-                                    else -> androidx.compose.ui.graphics.Color.Transparent
-                                },
-                            )
-                            .clickable { onPickWeek(week) }
-                            .alpha(if (selected || hasCourse(week)) 1f else com.xjtu.toolbox.ui.components.ExpiredStyle.CONTENT_ALPHA),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "$week",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = if (selected || current) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                selected -> colors.onPrimary
-                                current -> colors.primary
-                                else -> colors.onSurfaceContainer
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WeekPickerAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val fg = if (selected) colors.onPrimary else colors.primary
-    Row(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary else colors.primary.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, null, Modifier.size(16.dp), tint = fg)
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
+    Column(Modifier.width(268.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PillButton("全学期总览", onOverview, Modifier.fillMaxWidth(), small = true, primary = selectedWeek == null, tonal = selectedWeek != null, icon = Icons.Default.GridView)
+        NumberGrid(
+            List(totalWeeks) { "${it + 1}" }, { it + 1 == selectedWeek }, { onPickWeek(it + 1) }, columns = 6, single = true,
+            marked = (thisWeek ?: 0) - 1, faded = { !hasCourse(it + 1) }, cellHeight = 40.dp,
+        )
     }
 }
 
@@ -1928,41 +1852,15 @@ private fun WeekPickerAction(
 @Composable
 private fun AutoDndPromptCard(dnd: AutoDndAccess, onDismissed: () -> Unit) {
     var hidden by remember { mutableStateOf(false) }
-    if (hidden) return
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
-    val description = buildAnnotatedString {
-        val window = "课前 3 分钟到课后 3 分钟、图书馆签到入座期间自动切换"
-        append(if (dnd.granted) "$window。" else "$window，需要在系统里授权一次。")
-        withLink(
-            LinkAnnotation.Clickable(
-                tag = "auto_dnd",
-                styles = TextLinkStyles(SpanStyle(color = primary, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)),
-            ) {
-                if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings()
-                hidden = true
-            },
-        ) { append(if (dnd.granted) "开启" else "去授权") }
-    }
-    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), corner = Corners.Block) {
-        Box {
-            Column(Modifier.padding(start = 14.dp, end = 40.dp, top = 10.dp, bottom = 10.dp)) {
-                Text("上课时自动开启勿扰？", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurfaceContainer)
-                androidx.compose.foundation.text.BasicText(description, style = MiuixTheme.textStyles.footnote1.copy(color = summary))
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable { dnd.dismissPrompt(); hidden = true; onDismissed() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "不再提示", modifier = Modifier.size(16.dp), tint = summary)
-            }
-        }
-    }
+    val window = "课前 3 分钟到课后 3 分钟、图书馆签到入座期间自动切换"
+    NoticeBar(
+        if (dnd.granted) "$window。" else "$window，需要在系统里授权一次。",
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp), visible = !hidden, title = "上课时自动开启勿扰？",
+        onClose = { dnd.dismissPrompt(); hidden = true; onDismissed() },
+        trailing = {
+            PillButton(if (dnd.granted) "开启" else "去授权", { if (dnd.granted) dnd.setEnabled(true) else dnd.openAccessSettings(); hidden = true }, small = true, tonal = true)
+        },
+    )
 }
 
 /**
@@ -2141,25 +2039,22 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
 /** 长按课格浮起来的那一张：格子里放不下的课名全文、起止时间、地点、老师、周次。 */
 @Composable
 private fun SlotPreview(course: CourseItem, color: Color, occurrence: Occurrence?) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(Modifier.width(300.dp).height(IntrinsicSize.Min)) {
-        Spacer(Modifier.width(6.dp).fillMaxHeight().background(color))
-        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(course.courseName, style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.Bold)
-            // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
-            val isAgenda = course.courseType == "日程" || course.isSystemCalendar
-            val clock = occurrence?.takeIf { !isAgenda }?.let {
-                val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
-                " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
-            }.orEmpty()
-            listOf(
-                courseDetailTime(course, occurrence, isAgenda) + clock,
-                course.location,
-                course.teacher,
-                course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
-            ).filter { it.isNotBlank() }.forEach { Text(it, style = MiuixTheme.textStyles.body2, color = summary) }
-        }
-    }
+    // 自建日程和系统日历按钟点说；课按节次，知道是哪天时再补上那天作息的钟点
+    val isAgenda = course.courseType == "日程" || course.isSystemCalendar
+    val clock = occurrence?.takeIf { !isAgenda }?.let {
+        val (start, end) = course.clockMinutes(XjtuTime.isSummerTime(it.date.monthNumber))
+        " ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
+    }.orEmpty()
+    WeekPreview(
+        course.courseName, color,
+        listOf(
+            courseDetailTime(course, occurrence, isAgenda) + clock,
+            course.location,
+            course.teacher,
+            course.getWeeks().takeIf { it.isNotEmpty() }?.let { TermWeeks.formatRanges(it) + "周" }.orEmpty(),
+        ),
+        tag = if (course.isExam) "考试" else if (course.isSystemCalendar) "日历" else "",
+    )
 }
 
 private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean): String {
@@ -2257,7 +2152,7 @@ private fun UnscheduledBanner(
     modifier: Modifier = Modifier,
 ) {
     val accent = MiuixTheme.colorScheme.primary
-    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = accent.copy(alpha = 0.08f)) {
+    WallpaperPanel(modifier, color = accent.copy(alpha = 0.08f)) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
@@ -2304,11 +2199,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
     val ink = if (wallpaper == null) accent else semantic.foreground
     // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
     val needsBacking = wallpaper != null && !wallpaper.system && LocalWallpaperFrost.current == null
-    ScheduleBannerSurface(
-        modifier = modifier,
-        radius = 12.dp,
-        color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f),
-    ) {
+    WallpaperPanel(modifier, color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f)) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

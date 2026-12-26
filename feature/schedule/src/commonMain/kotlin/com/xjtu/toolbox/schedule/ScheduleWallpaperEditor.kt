@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.media.ScreenPreview
+import androidx.compose.ui.unit.DpSize
 import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.platform.AlbumHandoff
 import androidx.compose.foundation.Canvas
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fingerprint
@@ -33,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
@@ -150,25 +149,19 @@ fun ScheduleWallpaperEditor(
                 Text("课表壁纸", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Medium)
             }
 
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                val ratio = screenW.toFloat() / screenH
-                val frame = if (maxWidth / maxHeight > ratio) Modifier.fillMaxSize().aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                else Modifier.fillMaxWidth(0.9f).aspectRatio(ratio)
-                Box(
-                    frame
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(1.dp, MiuixTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-                        .pointerInput(Unit) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                ScreenPreview(Modifier.fillMaxWidth(0.9f), DpSize(screenW.dp, screenH.dp), shrink = false) {
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 top = (top + pan.y / size.height).coerceIn(0f, 0.9f)
                                 scale = (scale * zoom).coerceIn(0.7f, 1.3f)
                             }
                         },
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawSchedule(courses, week, options, accent, colors, measurer)
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) { drawSchedule(courses, week, options, accent, colors, measurer) }
+                        LockScreenHints(dark = theme != WallpaperTheme.LIGHT)
                     }
-                    LockScreenHints(dark = theme != WallpaperTheme.LIGHT)
                 }
             }
             Text(
