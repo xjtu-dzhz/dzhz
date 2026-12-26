@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.lists.ExpandRow
+import androidx.compose.ui.semantics.onClick
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -9,12 +13,8 @@ import io.github.dzhz.ui.overlay.elementAnchor
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.media.PictureViewer
 import io.github.dzhz.ui.lists.QuoteBlock
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.markdown.CodeBlock
 import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.markdown.MathBlock
@@ -25,8 +25,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -370,20 +368,14 @@ private fun appendImagePart(parts: MutableList<PostPart>, image: PostPart.Image,
 private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: TextStyle) {
     var expanded by remember(details) { mutableStateOf(details.open) }
     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        ExpandRow(
+            expanded, { expanded = !expanded },
+            header = {
+                // 标题也是 Markdown，能带链接和代码，不能当一行普通文字
+                GithubMarkdown(details.summary, Modifier.weight(1f).semantics { onClick(if (expanded) "收起" else "展开", null) }, color, textStyle)
+            },
         ) {
-            // 标题也是 Markdown，能带链接和代码，不能当一行普通文字
-            GithubMarkdown(details.summary, Modifier.weight(1f), color, textStyle)
-            Spacer(Modifier.width(6.dp))
-            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
-        }
-        ExpandBody(expanded && details.body.isNotBlank()) {
-            GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), color, textStyle)
+            if (details.body.isNotBlank()) GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), color, textStyle)
         }
     }
 }
@@ -465,7 +457,7 @@ private enum class ImageStatus { LOADING, FAILED, READY }
 
 /**
  * 正文里的一张图：知道比例就一次占好位，不知道先占一块，加载完平滑变到真实比例。
- * 加载中转圈；失败了（GitHub 图床在国内常连不上，桌面和 Web 端也没配网络取图）点一下重试，
+ * 加载中是一块呼吸的底色；失败了（GitHub 图床在国内常连不上，桌面和 Web 端也没配网络取图）点一下重试，
  * 或者去浏览器里打开；加载好了点开全屏缩放。
  */
 @Composable
@@ -481,7 +473,7 @@ private fun PostImage(image: PostPart.Image) {
     // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
-    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不转圈
+    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不再从底色变清
     var placeholder by remember(image.url) { mutableStateOf(false) }
     val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
     // 点开时从这张图长到满屏，关掉缩回来
@@ -495,18 +487,23 @@ private fun PostImage(image: PostPart.Image) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (supported) key(attempt) {
-            githubPictures.Render(
-                image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
-                onLoading = { placeholder = it },
-                onError = { status = ImageStatus.FAILED },
-                onReady = { size ->
-                    status = ImageStatus.READY
-                    if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                },
-            )
+        if (status == ImageStatus.FAILED) PostImageFailed(supported, image.url)
+        else key(attempt) {
+            PictureBox(
+                if (status == ImageStatus.READY || placeholder) PictureState.Ready else PictureState.Loading,
+                Modifier.fillMaxSize(), corner = 12.dp,
+            ) {
+                githubPictures.Render(
+                    image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
+                    onLoading = { placeholder = it },
+                    onError = { status = ImageStatus.FAILED },
+                    onReady = { size ->
+                        status = ImageStatus.READY
+                        if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
+                    },
+                )
+            }
         }
-        PostImageOverlay(status, supported, placeholder, image.url)
     }
     if (supported) ImageViewer(viewing, image.url, image.alt, decodeWidth, ratio, anchor, onDismiss = { viewing = false })
 }
@@ -532,20 +529,16 @@ private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier)
 }
 
 @Composable
-private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholder: Boolean, url: String) {
+private fun PostImageFailed(supported: Boolean, url: String) {
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val uriHandler = LocalUriHandler.current
-    when (status) {
-        ImageStatus.LOADING -> if (!placeholder) LoadingArc(size = 24.dp)
-        ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
-            Text(
-                if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
-                style = MiuixTheme.textStyles.footnote1, color = summary,
-            )
-            TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
-        }
-        ImageStatus.READY -> Unit
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
+        Text(
+            if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
+            style = MiuixTheme.textStyles.footnote1, color = summary,
+        )
+        TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
     }
 }
 

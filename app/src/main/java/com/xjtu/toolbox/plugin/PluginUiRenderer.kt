@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import coil3.compose.AsyncImagePainter
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -385,15 +391,7 @@ internal fun PluginUiTree(
             singleLine = true,
         )
 
-        is UiImageNode -> AsyncImage(
-            model = node.url,
-            contentDescription = null,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(node.heightDp.dp)
-                .clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop,
-        )
+        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
 
         is UiIconNode -> {
             val known = HomeIcons.semantic(node.name)
@@ -578,4 +576,25 @@ private fun UiTextStyle.toMiuixStyle(): TextStyle = when (this) {
     UiTextStyle.Section -> MiuixTheme.textStyles.title3
     UiTextStyle.Body -> MiuixTheme.textStyles.body2
     UiTextStyle.Caption -> MiuixTheme.textStyles.footnote2
+}
+
+/** 插件给的网络图：没来时是一块呼吸的底色，没拿到是一颗断图标。 */
+@Composable
+private fun PluginImage(url: String, modifier: Modifier) {
+    var state by remember(url) { mutableStateOf(PictureState.Loading) }
+    PictureBox(state, modifier) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onState = {
+                state = when (it) {
+                    is AsyncImagePainter.State.Success -> PictureState.Ready
+                    is AsyncImagePainter.State.Error -> PictureState.Failed
+                    else -> PictureState.Loading
+                }
+            },
+        )
+    }
 }

@@ -627,17 +627,17 @@ private fun localDateOf(epoch: Long): LocalDate =
 private fun categoryIcon(category: String): SoftIcon = when (category) {
     InboxCategories.SELF -> SoftIcons.Check
     InboxCategories.SCHOOL_TODO -> SoftIcons.Receipt
-    InboxCategories.BOOKING -> SoftIcons.Pin
-    InboxCategories.LIBRARY -> SoftIcons.Home
+    InboxCategories.BOOKING -> SoftIcons.Bus
+    InboxCategories.LIBRARY -> SoftIcons.Seat
     InboxCategories.LMS -> SoftIcons.Folder
-    InboxCategories.COUPON -> SoftIcons.Receipt
+    InboxCategories.COUPON -> SoftIcons.Ticket
     InboxCategories.JUDGE -> SoftIcons.Thumb
-    InboxCategories.GRADE -> SoftIcons.Star
+    InboxCategories.GRADE -> SoftIcons.Trophy
     InboxCategories.SCHEDULE -> SoftIcons.Calendar
     InboxCategories.ATTENDANCE -> SoftIcons.Error
     InboxCategories.NOTICE -> SoftIcons.Mail
     InboxCategories.BULLETIN -> SoftIcons.Bell
-    InboxCategories.CAMPUS_CARD -> SoftIcons.Receipt
+    InboxCategories.CAMPUS_CARD -> SoftIcons.Card
     InboxCategories.PIDAI -> SoftIcons.Spark
     else -> SoftIcons.Info
 }

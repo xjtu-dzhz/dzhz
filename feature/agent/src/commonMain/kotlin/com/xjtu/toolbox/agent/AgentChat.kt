@@ -4,7 +4,6 @@ package com.xjtu.toolbox.agent
 
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.lists.ExpandBody
@@ -17,10 +16,8 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.ClosableChip
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.LocalUiWords
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -49,10 +46,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -480,8 +475,7 @@ internal fun ChatPanel(
             NoticeBar(
                 // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
                 host.configHint,
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(ContinuousRoundedShape(Corners.Menu))
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpenConfig() },
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 tone = NoticeTone.Info, title = "先填一下模型", trailing = {
                 Icon(
                     Icons.Default.ChevronRight,
@@ -489,7 +483,7 @@ internal fun ChatPanel(
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(end = 8.dp).size(18.dp),
                 )
-            })
+            }, onClick = { onOpenConfig() })
         }
 
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话
@@ -592,13 +586,11 @@ private fun ContextChip(
     bare: Boolean = false,
 ) {
     // 叉的读屏文字说清楚叉掉的是什么
-    CompositionLocalProvider(LocalUiWords provides LocalUiWords.current.copy(close = closeDescription)) {
-        ClosableChip(
-            text, onClose,
-            Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp),
-            icon = icon, floating = !bare,
-        )
-    }
+    ClosableChip(
+        text, onClose,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp),
+        icon = icon, floating = !bare, closeLabel = closeDescription,
+    )
 }
 
 /**

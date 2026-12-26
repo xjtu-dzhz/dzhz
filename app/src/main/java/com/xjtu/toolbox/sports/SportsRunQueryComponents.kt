@@ -43,7 +43,7 @@ import io.github.dzhz.ui.overlay.rememberMorphSharedText
  */
 @Composable
 internal fun RunCardHeader(
-    title: String, action: String? = null, expanded: Boolean = false, anchor: ElementAnchor? = null, onAction: (() -> Unit)? = null,
+    title: String, action: String? = null, anchor: ElementAnchor? = null, onAction: (() -> Unit)? = null,
 ) {
     val sharedTitle = rememberMorphSharedText(anchor)
     Row(Modifier.then(if (anchor != null) Modifier.morphSource(anchor, cornerRadius = 12.dp) else Modifier)
@@ -53,7 +53,7 @@ internal fun RunCardHeader(
         Text(title, Modifier.weight(1f).then(sharedTitle.modifier), style = MiuixTheme.textStyles.body1,
             fontWeight = FontWeight.SemiBold, onTextLayout = sharedTitle.onTextLayout)
         if (action != null) Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (onAction != null) ExpandArrow(expanded)
+        if (onAction != null) ExpandArrow(false)
     }
 }
 

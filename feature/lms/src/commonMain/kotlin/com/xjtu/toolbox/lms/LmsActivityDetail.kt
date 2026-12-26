@@ -743,15 +743,9 @@ private fun UploadImagePreview(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // 关掉以后留一会儿，收起的动画演完再放掉
+    // 关掉以后先留着，收起的动画演完再放掉
     var shown by remember { mutableStateOf(bitmap) }
     if (bitmap != null) shown = bitmap
-    LaunchedEffect(bitmap) {
-        if (bitmap == null) {
-            kotlinx.coroutines.delay(1000)
-            shown = null
-        }
-    }
     val image = shown ?: return
     PictureViewer(
         open = bitmap != null,
@@ -760,6 +754,7 @@ private fun UploadImagePreview(
         ratio = { image.width.toFloat() / image.height },
         onSave = if (canSave) ({ onSave() }) else null,
         saving = saving,
+        onClosed = { shown = null },
     ) { _, zoom ->
         Image(bitmap = image, contentDescription = null, contentScale = ContentScale.Fit, modifier = zoom)
     }

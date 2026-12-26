@@ -2,10 +2,14 @@
 
 package com.xjtu.toolbox.agent
 
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
-import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -55,7 +59,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -243,47 +246,29 @@ private fun SessionRow(
     onLongClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
+    val scheme = MiuixTheme.colorScheme
+    val accent = scheme.primary
     val bg by animateColorAsState(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent, tween(200), label = "sessionRowBg")
     val swatch = if (icon != null) accent else SWATCHES[(session.id.hashCode() and Int.MAX_VALUE) % SWATCHES.size]
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .appCombinedClickable(onClick = onSelect, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(swatch, size = 34.dp) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
-            } else {
-                Text(
-                    session.title.trim().take(1).ifEmpty { "·" },
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    color = swatch,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                session.title,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isCurrent) accent else MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(formatSessionTime(session.updatedAt), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        if (isCurrent) {
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp))
-        }
+    CompositionLocalProvider(LocalContentColor provides if (isCurrent) accent else scheme.onSurface) {
+        ListRow(
+            session.title,
+            modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(bg),
+            note = formatSessionTime(session.updatedAt),
+            noteColor = scheme.onSurfaceVariantSummary,
+            leading = {
+                IconTile(swatch, size = 34.dp) {
+                    if (icon != null) Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
+                    else Text(session.title.trim().take(1).ifEmpty { "·" }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = swatch)
+                }
+            },
+            trailing = if (isCurrent) ({ Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp)) }) else null,
+            titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+            titleLines = 1,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            onClick = onSelect,
+            onLongClick = onLongClick,
+        )
     }
 }
 

@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.overlay.elementAnchor
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -7,18 +12,15 @@ import io.github.dzhz.ui.media.PictureViewer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -84,9 +86,6 @@ fun HtmlImage(
     var viewing by remember(resolved) { mutableStateOf(false) }
     val anchor = rememberElementAnchor()
 
-    // 占位底色始终跟随主题（图还没到时别闪一块纯白）
-    val placeholderColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f)
-
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // 按容器宽度解，最宽 1600px：正文里的图不需要比屏幕更细
         val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceIn(1, 1600)
@@ -104,32 +103,34 @@ fun HtmlImage(
             HtmlImageViewer(viewing, resolved, it.bitmap, alt, imageLoader, anchor, onDismiss = { viewing = false })
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 点开时从这张图长到满屏，关掉缩回来
-                .elementAnchor(anchor)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(placeholderColor)
-                // 只有真拿到位图才让点：加载中和失败状态点开是个空的全屏，等于许一个点了不会动的响应
-                .then(if (state is ImageState.Ready) Modifier.clickable { viewing = true } else Modifier)
-        ) {
-            when (val s = state) {
-                is ImageState.Ready -> Image(
-                    bitmap = s.bitmap,
-                    contentDescription = alt ?: "图片",
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ImageState.Loading -> Box(Modifier.fillMaxWidth().height(120.dp))
-                ImageState.Failed -> Text(
-                    text = "🖼 " + (alt ?: "图片加载失败"),
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+        when (val s = state) {
+            ImageState.Failed -> Text(
+                text = "🖼 " + (alt ?: "图片加载失败"),
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clip(ContinuousRoundedShape(cornerRadius))
+                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            else -> {
+                val bitmap = (s as? ImageState.Ready)?.bitmap
+                PictureBox(
+                    if (bitmap != null) PictureState.Ready else PictureState.Loading,
+                    // 点开时从这张图长到满屏，关掉缩回来
+                    Modifier.fillMaxWidth().elementAnchor(anchor)
+                        .then(if (bitmap != null) Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height) else Modifier.height(120.dp)),
+                    corner = cornerRadius,
+                ) {
+                    // 只有真拿到位图才让点：加载中点开是个空的全屏，等于许一个点了不会动的响应
+                    if (bitmap != null) Image(
+                        bitmap = bitmap,
+                        contentDescription = alt ?: "图片",
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier.fillMaxSize().clickable { viewing = true },
+                    )
+                }
             }
         }
     }

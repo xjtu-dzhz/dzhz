@@ -177,8 +177,6 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
     SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        color = MiuixTheme.colorScheme.surfaceVariant,
-        padding = PaddingValues(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
             BookCover(book.title, Modifier.width(52.dp).height(68.dp))

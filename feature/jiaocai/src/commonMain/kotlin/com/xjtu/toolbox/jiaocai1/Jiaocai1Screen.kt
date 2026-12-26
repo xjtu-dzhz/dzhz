@@ -7,7 +7,6 @@ import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.ClosableChip
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.LocalUiWords
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import io.github.dzhz.ui.controls.IconTile
@@ -473,14 +472,13 @@ private fun SearchTab(
                     val chain = clsPath.ifEmpty { listOf(clsName) }
                     val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
                     // 点叉取消限定；点文字回到分类树那一层
-                    CompositionLocalProvider(LocalUiWords provides LocalUiWords.current.copy(close = "取消分类限定")) {
-                        ClosableChip(
-                            "限定 " + parts.joinToString(" › "),
-                            onClose = onClearCls,
-                            modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
-                            onClick = onBrowseCls,
-                        )
-                    }
+                    ClosableChip(
+                        "限定 " + parts.joinToString(" › "),
+                        onClose = onClearCls,
+                        modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
+                        closeLabel = "取消分类限定",
+                        onClick = onBrowseCls,
+                    )
                 }
             }
         }

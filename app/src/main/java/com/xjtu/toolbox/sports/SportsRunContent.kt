@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.layout.*
@@ -42,9 +44,13 @@ private fun LazyListScope.sportsRunOverview(page: SportsPage.Run, target: Sports
         }
         if (score.fields.isNotEmpty()) item("run-school-score") {
             var expanded by rememberSaveable(page.term) { mutableStateOf(false) }
-            SportsCard {
-                RunCardHeader("学校统计", if (expanded) "收起" else "展开", expanded) { expanded = !expanded }
-                if (expanded) RunInformationFields(score.fields)
+            SolidCard(Modifier.fillMaxWidth()) {
+                ExpandRow(
+                    "学校统计", expanded, { expanded = !expanded },
+                    trailing = { Text(if (expanded) "收起" else "展开", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+                ) {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { RunInformationFields(score.fields) }
+                }
             }
         }
     }

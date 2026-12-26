@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.AppTile
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.FieldRow
@@ -8,8 +15,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appCombinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
@@ -52,8 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -389,30 +392,21 @@ private fun ServiceGrid(services: List<OfficialService>, onClick: (OfficialServi
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .appCombinedClickable(onClickLabel = "打开", onLongClickLabel = "服务详情", onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box {
-            ServiceIcon(s, 46.dp)
-            // 专区：右上角标出里面有几项
-            if (s.isZone) Tag("${s.children.size}", Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            s.name,
-            style = MiuixTheme.textStyles.footnote1,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            minLines = 2,
-            overflow = TextOverflow.Ellipsis,
+    Box(modifier) {
+        AppTile(
+            SoftIcons.Link.outline, s.name, onClick,
+            Modifier.fillMaxWidth().semantics {
+                this.onClick("打开", null)
+                this.onLongClick("服务详情", null)
+                if (s.isZone) stateDescription = "${s.children.size} 项"
+            },
+            onLongClick = onLongClick,
+            art = { ServiceIcon(s, 48.dp) },
         )
+        // 专区：图标右上角标出里面有几项。放在格子外层，不会被图标那一格裁掉
+        if (s.isZone) Tag("${s.children.size}", Modifier.align(Alignment.TopCenter).offset(x = 19.dp, y = 10.dp).clearAndSetSemantics { })
     }
 }
 

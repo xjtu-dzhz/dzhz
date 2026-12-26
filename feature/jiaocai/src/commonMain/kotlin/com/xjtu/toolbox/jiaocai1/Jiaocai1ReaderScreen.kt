@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.jiaocai1
 
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.floatingSurface
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.PenColor
 import io.github.dzhz.ui.controls.PenBar
 import io.github.dzhz.ui.controls.AppSlider
@@ -32,7 +35,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Edit
@@ -52,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -555,8 +556,7 @@ private fun ReaderBottomBar(
 ) {
     Column(
         modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(MiuixTheme.colorScheme.background.copy(alpha = 0.94f))
+            .floatingSurface(ContinuousRoundedShape(Corners.Card))
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

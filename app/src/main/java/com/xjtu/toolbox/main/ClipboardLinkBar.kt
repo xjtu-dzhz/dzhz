@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.floatingSurface
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.overlay.AboveOverlays
 import androidx.compose.animation.AnimatedVisibility
@@ -9,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -28,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -46,10 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -264,8 +262,6 @@ internal fun BottomActionPillBar(
                         IntOffset(0, -lift.roundToInt())
                     },
             ) {
-                val shape = RoundedCornerShape(18.dp)
-                val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
                 var dragX by remember(displayKey) { mutableFloatStateOf(0f) }
                 var barWidth by remember { mutableIntStateOf(0) }
                 val dragState = rememberDraggableState { delta ->
@@ -285,9 +281,7 @@ internal fun BottomActionPillBar(
                             val fraction = abs(dragX) / barWidth.coerceAtLeast(1).toFloat()
                             alpha = 1f - fraction.coerceIn(0f, 0.6f)
                         }
-                        .shadow(12.dp, shape)
-                        .clip(shape)
-                        .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .floatingSurface(ContinuousRoundedShape(Corners.Menu), elevation = 12.dp)
                         .draggable(
                             state = dragState,
                             orientation = Orientation.Horizontal,
