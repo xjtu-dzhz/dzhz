@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -17,6 +18,15 @@ class StudyReminderTest {
         assertNotNull(reminder.message(20_000))
         reminder.paused("video")
         assertNull(reminder.message(21_000))
+    }
+
+    @Test fun navigatingWithinOneAppKeepsTheOriginalDeadline() {
+        reminder.resumed("game")
+        val first = assertNotNull(reminder.message(0))
+        reminder.paused("game")
+        reminder.resumed("game")
+        assertEquals(first, reminder.message(1_000))
+        assertNull(reminder.message(5_000))
     }
 
     @Test fun briefAndRateLimitedAcrossApps() {
