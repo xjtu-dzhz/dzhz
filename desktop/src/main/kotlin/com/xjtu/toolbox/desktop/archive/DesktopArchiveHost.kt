@@ -255,8 +255,7 @@ object DesktopArchiveHost {
         return object : RemoteBackupHost {
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
-            override val platformNotice: String =
-                "桌面端默认要求公网地址使用 HTTPS；仅局域网/本机可信内网允许明文 HTTP。"
+            override val platformNotice: String? = null
             override val persistCredentialsSupported: Boolean = true
             override val syncEngine: UnifiedSyncEngine = engine
             override val formFactor: DeviceFormFactor = DeviceFormFactor.DESKTOP_WEB
