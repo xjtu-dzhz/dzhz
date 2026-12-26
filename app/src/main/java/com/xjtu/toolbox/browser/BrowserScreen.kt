@@ -322,9 +322,20 @@ fun BrowserScreen(
         return true
     }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-    // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
-    var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
-    val desktopState = rememberUpdatedState(desktop)
+    val desktopMode = remember { BrowserDesktopMode(WebVpnUtil) }
+    // 只对普通内置浏览器切换 UA，受控页面和插件保持自己的加载约定。
+    fun WebView.prepareUa(url: String): Boolean {
+        val ua = if (restrictToSchool) desktopMode.userAgent(url) else APP_UA
+        if (settings.userAgentString == ua) return false
+        // WebView 在加载中修改 UA 会自动重载上一页，必须先停下，尤其不能重放带票的回调。
+        stopLoading()
+        settings.userAgentString = ua
+        return true
+    }
+    fun WebView.loadPage(url: String) {
+        prepareUa(url)
+        loadUrl(url)
+    }
     val clipboard = LocalClipboard.current
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
@@ -536,7 +547,11 @@ fun BrowserScreen(
         { requested ->
             val web = webViewRef
             val steps = web?.let { if (requested <= 1) backStepsSkippingAuth(it) else backStepsOrNull(it, requested) }
-            if (web != null && steps != null) web.goBackOrForward(-steps) else onBackState.value()
+            if (web != null && steps != null) {
+                val history = web.copyBackForwardList()
+                history.getItemAtIndex(history.currentIndex - steps)?.url?.let { web.prepareUa(it) }
+                web.goBackOrForward(-steps)
+            } else onBackState.value()
         }
     }
     // 被带去统一认证登录页、正在等补新的那次导航（#1020、#1283）。
@@ -577,7 +592,7 @@ fun BrowserScreen(
             return
         }
         campusTarget = target
-        view.loadUrl(target)
+        view.loadPage(target)
     }
 
     /**
@@ -603,7 +618,7 @@ fun BrowserScreen(
             if (viaGateway && target != null) return loadCampusNow(view, target)
             val domains = listOfNotNull(hostOf(url))
             syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
-            if (syncExtraCookies(domains)) view.loadUrl(url)
+            if (syncExtraCookies(domains)) view.loadPage(url)
         }
         pendingCampusOpen = scope.launch {
             val finished = withTimeoutOrNull(SSO_WAIT_MS) { warmUp.join(); true } == true
@@ -645,7 +660,7 @@ fun BrowserScreen(
         }
         syncCookiesToWebView(site, cookieDomains, restrictToSchool, writtenCookies)
         syncExtraCookies(cookieDomains)
-        web.loadUrl(normalizeUrl(initialUrl))
+        web.loadPage(normalizeUrl(initialUrl))
     }
     // 受控站点正在进行中（如跑步）：先问页面能不能走，不能就弹确认，免得误触中断
     var confirmLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -747,14 +762,20 @@ fun BrowserScreen(
                                 val isWeb = currentUrl.startsWith("http", ignoreCase = true)
                                 // 点任一项都由菜单自己先收起，再走动作
                                 option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
-                                option(
+                                val desktop = desktopMode.choice(currentUrl)
+                                if (desktop != null) option(
                                     if (desktop) "切回手机版" else "桌面版",
                                     icon = Icons.Default.DesktopWindows,
                                 ) {
                                     guarded {
-                                        desktop = !desktop
-                                        // 关掉要重载才能拿回页面原来的 viewport
-                                        webViewRef?.let { if (desktop) it.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) else it.reload() }
+                                        webViewRef?.let { web ->
+                                            val page = web.url ?: currentUrl
+                                            if (desktopMode.toggle(page)) {
+                                                // UA 变化或恢复网页原来的 viewport 都需要重载。
+                                                if (web.prepareUa(page) || desktopMode.choice(page) != true) web.reload()
+                                                else web.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+                                            }
+                                        }
                                     }
                                 }
                                 // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
@@ -798,7 +819,7 @@ fun BrowserScreen(
                                             syncCookiesToWebView(site, domains, restrictToSchool, writtenCookies)
                                             if (!syncExtraCookies(domains)) return@option
                                             initialLoaded = true
-                                            web.loadUrl(target)
+                                            web.loadPage(target)
                                         }
                                     }
                                     // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
@@ -976,11 +997,11 @@ fun BrowserScreen(
                             }
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
-                            if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+                            if (url != null && desktopMode.choice(url) == true) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
                             if (thenPending && url != null && !isAuthHop(url)) {
                                 thenPending = false
                                 if (deferredInitialLoad && view != null) openCampus(view, normalizeUrl(thenUrl))
-                                else view?.loadUrl(normalizeUrl(thenUrl))
+                                else view?.loadPage(normalizeUrl(thenUrl))
                             }
                             if (policy != null && view != null && url != null) injectPage(view, url)
                         }
@@ -1002,7 +1023,7 @@ fun BrowserScreen(
                                 webVpnAutoLogins < 2
                             ) {
                                 webVpnAutoLogins++
-                                view?.loadUrl(WebVpnUtil.WEBVPN_LOGIN_URL)
+                                view?.loadPage(WebVpnUtil.WEBVPN_LOGIN_URL)
                                 return true
                             }
                             // 验证码一次性地址：拦在 WebView 发出 GET 之前，只由 App 请求一次。
@@ -1034,7 +1055,14 @@ fun BrowserScreen(
                                     return true
                                 }
                                 // 只有主框架导航才代表用户改了去处；子框架（iframe）的请求不该取消主页面上的等待
-                                if (request.isForMainFrame) onMainFrameNavigation(url)
+                                if (request.isForMainFrame) {
+                                    onMainFrameNavigation(url)
+                                    // 站内点击和 302 不经过 App 的 loadPage，只有切换 UA 的 GET 才需要接手。
+                                    if (request.method == "GET" && view != null && view.prepareUa(url)) {
+                                        view.loadUrl(url)
+                                        return true
+                                    }
+                                }
                                 return false
                             }
                             // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
@@ -1043,8 +1071,9 @@ fun BrowserScreen(
                                 userGesture = request.hasGesture(),
                                 allowedOrigins = allowedOrigins,
                                 allowSubdomains = allowSubdomains,
-                            ) {
+                            ) { target, fallback ->
                                 cancelPendingCampusOpen()
+                                target.loadPage(fallback)
                             }
                             return true
                         }
@@ -1105,7 +1134,7 @@ fun BrowserScreen(
                                                 openCampus(parent, u)
                                             } else {
                                                 cancelPendingCampusOpen()
-                                                if (!isUserGesture || !holdForWebSso(parent, u)) parent.loadUrl(u)
+                                                if (!isUserGesture || !holdForWebSso(parent, u)) parent.loadPage(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
                                         else -> openExternalScheme(
@@ -1113,7 +1142,10 @@ fun BrowserScreen(
                                             userGesture = isUserGesture || req.hasGesture(),
                                             allowedOrigins = allowedOrigins,
                                             allowSubdomains = allowSubdomains,
-                                        ) { cancelPendingCampusOpen() }
+                                        ) { target, fallback ->
+                                            cancelPendingCampusOpen()
+                                            target.loadPage(fallback)
+                                        }
                                     }
                                     tmp.destroy()
                                     return true
@@ -1188,7 +1220,7 @@ fun BrowserScreen(
                         syncCookiesToWebView(site, cookieDomains, restrictToSchool, writtenCookies)
                         syncExtraCookies(cookieDomains)
                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
-                        loadUrl(normalizedInitialUrl)
+                        loadPage(normalizedInitialUrl)
                     }
                 }
             },
@@ -1237,7 +1269,7 @@ fun BrowserScreen(
                             // 才走 reload()（保留原始请求 / POST 语义），否则明确 loadUrl 失败地址。
                             val current = runCatching { web.url }.getOrNull().orEmpty().trim()
                             if (!failed.isNullOrEmpty() && current != failed) {
-                                web.loadUrl(failed)
+                                web.loadPage(failed)
                             } else {
                                 web.reload()
                             }
@@ -1325,9 +1357,6 @@ fun BrowserScreen(
     }
 }
 
-/** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
-private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
-
 /**
  * `onReceivedError` 里判断这次主框架失败是不是「旧页面被新导航顶掉」留下的过期回调，该忽略（#1056 审查）。
  *
@@ -1360,7 +1389,7 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started: 
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
 if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-m.content='width=1280';})()"""
+m.content='width=${BrowserPreferences.DESKTOP_WIDTH}';})()"""
 
 /**
  * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带
@@ -1482,20 +1511,14 @@ private fun openExternalScheme(
     userGesture: Boolean,
     allowedOrigins: List<String> = emptyList(),
     allowSubdomains: Boolean = false,
-    /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
-    onLoadFallback: () -> Unit = {},
+    /** 接手加载回退地址。拉起外部 App 成功时不调。 */
+    onLoadFallback: (WebView, String) -> Unit,
 ) {
     dispatchExternalScheme(
         url = url,
         userGesture = userGesture,
         startActivity = { context.startActivity(it) },
-        loadFallback = web?.let { target ->
-            { fallback ->
-                // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
-                onLoadFallback()
-                target.loadUrl(fallback)
-            }
-        },
+        loadFallback = web?.let { target -> { fallback -> onLoadFallback(target, fallback) } },
         isFallbackAllowed = { isOriginAllowed(it, allowedOrigins, allowSubdomains) },
         onNoApp = { com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用") },
     )
