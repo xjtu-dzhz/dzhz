@@ -16,6 +16,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -62,7 +63,13 @@ class LaunchBulletins(
 
     /** 取一次最新的并和收纳对账，返回这次该用的那份（取不到就是上次存下来的）。首页公告条还没换，见 [present]。 */
     suspend fun refresh(): List<Bulletin> {
-        val fetched = runCatching { store.refreshFeed(versionName, versionCode) { fetch() } }.getOrNull()
+        val fetched = try {
+            store.refreshFeed(versionName, versionCode) { fetch() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         val items = fetched?.items ?: store.peekCached()
         syncInbox(items)
         return items
@@ -99,6 +106,13 @@ class LaunchBulletins(
     fun onInboxChanged() {
         val active = activeForInbox(store.peekCached())
         if (BulletinFeed.absorbInboxClears(store, active, includeForced = true)) refreshHero()
+    }
+
+    /** 账号创建或切换后，用已缓存的公告列表对当前账号的消息收纳重新对账并刷新首页公告条，不重发网络请求也不重复弹框。 */
+    fun reconcileInboxForAccount() {
+        val cached = store.peekCached()
+        syncInbox(cached)
+        applyHero(cached)
     }
 
     @Composable

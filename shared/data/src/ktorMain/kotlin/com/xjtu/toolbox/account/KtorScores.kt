@@ -51,6 +51,41 @@ internal class KtorScores(
     }
 }
 
+/** 绑定账号代次的成绩数据源工厂（供鸿蒙端与跨账号测试复用）。 */
+internal class KtorAccountScores(
+    private val accounts: KtorAccounts,
+    private val epoch: Long,
+    private val interactive: Boolean = true,
+    private val preciseInteractive: Boolean = true,
+) : JwappScoreSource, JwxtScoreSupplement {
+    override suspend fun getGrade(termCode: String?) = accounts.withAccount(epoch) {
+        KtorScores(it, interactive, preciseInteractive).getGrade(termCode)
+    }
+
+    override suspend fun getScoreDetail(courseId: String) = accounts.withAccount(epoch) {
+        KtorScores(it, interactive, preciseInteractive).getScoreDetail(courseId)
+    }
+
+    override suspend fun preciseScores() = accounts.withAccount(epoch) {
+        KtorScores(it, interactive, preciseInteractive).preciseScores()
+    }
+
+    override suspend fun reportedGrades() = accounts.withAccount(epoch) {
+        KtorScores(it, interactive, preciseInteractive).reportedGrades()
+    }
+
+    override suspend fun reAuthenticate() = accounts.withAccount(epoch) {
+        KtorScores(it, interactive, preciseInteractive).reAuthenticate()
+    }
+}
+
+internal fun KtorScores(
+    accounts: KtorAccounts,
+    epoch: Long,
+    interactive: Boolean = true,
+    preciseInteractive: Boolean = true,
+): KtorAccountScores = KtorAccountScores(accounts, epoch, interactive, preciseInteractive)
+
 /** 基于当前 [CampusSession] 构建培养方案数据源。 */
 internal fun CampusSession.degree(
     source: JwxtScheduleSource,

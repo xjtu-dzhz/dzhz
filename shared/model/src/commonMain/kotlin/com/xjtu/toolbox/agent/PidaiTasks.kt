@@ -15,6 +15,8 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,11 +41,13 @@ object PidaiTaskStore {
     const val MAX_TASKS = 5
     private const val KEY = "tasks"
 
-    private val store get() = keyValueStore("pidai_tasks" + AccountContext.safeSuffix())
+    private fun storeFor(accountId: String?) = keyValueStore("pidai_tasks" + AccountContext.suffixFor(accountId))
     private val serializer = ListSerializer(PidaiTask.serializer())
 
-    fun all(): List<PidaiTask> =
-        store.getString(KEY)?.let { runCatching { AppJson.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
+    fun all(): List<PidaiTask> = all(AccountContext.activeAccountId)
+
+    fun all(accountId: String?): List<PidaiTask> =
+        storeFor(accountId).getString(KEY)?.let { runCatching { AppJson.decodeFromString(serializer, it) }.getOrNull() }.orEmpty()
 
     private val lock = Any()
 
@@ -51,20 +55,27 @@ object PidaiTaskStore {
      * 读出、改、写回在同一把锁里做完：后台到点跑任务时会写 lastRun，同时用户可能让小岱加或取消任务。
      * 分开读写的话，后写的一方拿旧列表整份覆盖，刚取消的任务会被写回来接着跑，刚加的会丢。
      */
-    private fun update(transform: (List<PidaiTask>) -> List<PidaiTask>?): Boolean = synchronizedBlock(lock) {
-        val next = transform(all()) ?: return@synchronizedBlock false
-        store.putString(KEY, AppJson.encodeToString(serializer, next))
+    private fun update(accountId: String?, transform: (List<PidaiTask>) -> List<PidaiTask>?): Boolean = synchronizedBlock(lock) {
+        val next = transform(all(accountId)) ?: return@synchronizedBlock false
+        storeFor(accountId).putString(KEY, AppJson.encodeToString(serializer, next))
         true
     }
 
-    fun add(task: PidaiTask): Boolean = update { tasks -> if (tasks.size >= MAX_TASKS) null else tasks + task }
+    fun add(task: PidaiTask): Boolean = add(AccountContext.activeAccountId, task)
 
-    fun remove(id: String) {
-        update { tasks -> tasks.filterNot { it.id == id } }
+    fun add(accountId: String?, task: PidaiTask): Boolean =
+        update(accountId) { tasks -> if (tasks.size >= MAX_TASKS) null else tasks + task }
+
+    fun remove(id: String) = remove(AccountContext.activeAccountId, id)
+
+    fun remove(accountId: String?, id: String) {
+        update(accountId) { tasks -> tasks.filterNot { it.id == id } }
     }
 
-    fun markRun(id: String, at: Long) {
-        update { tasks -> tasks.map { if (it.id == id) it.copy(lastRun = at) else it } }
+    fun markRun(id: String, at: Long) = markRun(AccountContext.activeAccountId, id, at)
+
+    fun markRun(accountId: String?, id: String, at: Long) {
+        update(accountId) { tasks -> tasks.map { if (it.id == id) it.copy(lastRun = at) else it } }
     }
 
     /** 后台约一小时看一次：跨过零点的那一次，前一天深夜该跑的还补得上。 */
@@ -93,10 +104,46 @@ object PidaiTaskStore {
     }
 }
 
+/** 后台定时任务的每日调用预算（按账号、按天隔离，单键原子写入避免跨天部分失败）。 */
+object PidaiTaskBudget {
+    const val DAILY_BUDGET = 6
+    private const val KEY_RECORD = "record"
+    private const val MAX_RETAINED_DAYS = 7
+    private val mapSerializer = MapSerializer(String.serializer(), Int.serializer())
+    private val lock = Any()
+
+    private fun storeFor(accountId: String) = keyValueStore("pidai_budget" + AccountContext.scheduleSuffix(accountId))
+
+    private fun decodeCounts(raw: String?): Map<String, Int> =
+        raw?.let { runCatching { AppJson.decodeFromString(mapSerializer, it) }.getOrNull() }.orEmpty()
+
+    fun take(accountId: String, today: String, maxPerDay: Int = DAILY_BUDGET): Boolean = synchronizedBlock(lock) {
+        if (accountId.isBlank() || today.isBlank() || maxPerDay <= 0) return@synchronizedBlock false
+        val store = storeFor(accountId)
+        val counts = decodeCounts(store.getString(KEY_RECORD))
+        val count = counts[today] ?: 0
+        if (count >= maxPerDay) return@synchronizedBlock false
+        val updated = LinkedHashMap<String, Int>(counts.size + 1)
+        counts.entries
+            .filter { it.key != today && it.value > 0 }
+            .sortedByDescending { it.key }
+            .take(MAX_RETAINED_DAYS - 1)
+            .forEach { (day, used) -> updated[day] = used }
+        updated[today] = count + 1
+        store.putString(KEY_RECORD, AppJson.encodeToString(mapSerializer, updated))
+        true
+    }
+
+    fun used(accountId: String, today: String): Int = synchronizedBlock(lock) {
+        if (accountId.isBlank() || today.isBlank()) return@synchronizedBlock 0
+        decodeCounts(storeFor(accountId).getString(KEY_RECORD))[today] ?: 0
+    }
+}
+
 /** 小岱管定时任务的工具 `task`（add / list / cancel）；合并前的三个旧名仍可执行。 */
 object PidaiTaskAgentTools : AgentTools {
 
-    private val DAY_CODES = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+    internal val DAY_CODES = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
     override val legacyNames = setOf("schedule_task", "list_tasks", "cancel_task")
 
@@ -155,7 +202,15 @@ object PidaiTaskAgentTools : AgentTools {
         }
     }
 
-    override suspend fun execute(name: String, argsJson: String): String {
+    override suspend fun execute(name: String, argsJson: String): String =
+        executeForAccount(AccountContext.activeAccountId, name, argsJson)
+
+    internal fun executeForAccount(
+        accountId: String?,
+        name: String,
+        argsJson: String,
+        onChanged: (() -> Unit)? = null,
+    ): String {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         fun arg(k: String) = args[k].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val action = if (name == "task") arg("action") ?: return ToolReply.missing("action") else name
@@ -174,23 +229,49 @@ object PidaiTaskAgentTools : AgentTools {
                     // 今天已经过点的不补跑，从下一次开始
                     lastRun = Clock.System.now().toEpochMilliseconds(),
                 )
-                if (!PidaiTaskStore.add(task)) return "error: limit_reached; max: ${PidaiTaskStore.MAX_TASKS}"
+                if (!PidaiTaskStore.add(accountId, task)) return "error: limit_reached; max: ${PidaiTaskStore.MAX_TASKS}"
+                onChanged?.invoke()
                 "ok: scheduled; time: $time; days: ${arg("days") ?: "every_day"}; prompt: $prompt"
             }
-            "list", "list_tasks" -> PidaiTaskStore.all().takeIf { it.isNotEmpty() }?.joinToString("\n") { t ->
+            "list", "list_tasks" -> PidaiTaskStore.all(accountId).takeIf { it.isNotEmpty() }?.joinToString("\n") { t ->
                 val days = if (t.days.isEmpty()) "每天" else t.days.joinToString(",") { DAY_CODES[it - 1] }
                 "- ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')} $days｜${t.prompt}"
             } ?: ToolReply.empty("tasks")
             "cancel", "cancel_task" -> {
                 val kw = arg("keyword") ?: return ToolReply.missing("keyword")
-                val hits = PidaiTaskStore.all().filter { it.prompt.contains(kw) }
+                val tasks = PidaiTaskStore.all(accountId)
+                val hits = tasks.filter { it.prompt.contains(kw) }
                 when {
-                    hits.isEmpty() -> ToolReply.notFound("task", kw, PidaiTaskStore.all().map { it.prompt })
+                    hits.isEmpty() -> ToolReply.notFound("task", kw, tasks.map { it.prompt })
                     hits.size > 1 -> "error: ambiguous_match; param: keyword; candidates: ${hits.joinToString("；") { it.prompt }}"
-                    else -> { PidaiTaskStore.remove(hits.single().id); "ok: cancelled; prompt: ${hits.single().prompt}" }
+                    else -> {
+                        PidaiTaskStore.remove(accountId, hits.single().id)
+                        onChanged?.invoke()
+                        "ok: cancelled; prompt: ${hits.single().prompt}"
+                    }
                 }
             }
             else -> if (name == "task") ToolReply.badValue("action", "add/list/cancel") else ToolReply.notFound("tool", name)
+        }
+    }
+}
+
+/** 绑定账号与切号校验的定时任务工具，防止异步执行期间跨账号写入。 */
+class ScopedPidaiTaskAgentTools(
+    private val accountId: String,
+    private val isCurrent: () -> Boolean,
+    private val onChanged: () -> Unit = {},
+) : AgentTools {
+    override val legacyNames: Set<String> get() = PidaiTaskAgentTools.legacyNames
+    override val toolDefinitions: String get() = PidaiTaskAgentTools.toolDefinitions
+    override fun rateLimitKeyOf(toolName: String): String? = PidaiTaskAgentTools.rateLimitKeyOf(toolName)
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+        if (!isCurrent()) null else PidaiTaskAgentTools.approvalFor(toolName, argsJson, context)
+
+    override suspend fun execute(name: String, argsJson: String): String {
+        if (accountId.isBlank() || !isCurrent()) return "error: account_switched"
+        return PidaiTaskAgentTools.executeForAccount(accountId, name, argsJson) {
+            if (isCurrent()) onChanged()
         }
     }
 }

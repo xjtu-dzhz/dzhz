@@ -33,6 +33,7 @@ import com.xjtu.toolbox.update.UpdateDownloads
 import com.xjtu.toolbox.update.UpdateNoticeDialog
 import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -72,6 +73,21 @@ class LaunchNotices(
         private set
 
     private var pendingUpdate: AppUpdateInfo? = null
+    private var checkStarted = false
+    private var bulletinPresented = false
+
+    suspend fun checkOnce() = checkOnce(::check)
+
+    internal suspend fun checkOnce(action: suspend () -> Unit) {
+        if (checkStarted) return
+        checkStarted = true
+        try {
+            action()
+        } catch (e: CancellationException) {
+            checkStarted = false
+            throw e
+        }
+    }
 
     suspend fun check() {
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
@@ -92,6 +108,8 @@ class LaunchNotices(
                     track = credentialStore.updateTrack,
                 )
                 credentialStore.lastAutoUpdateCheckAt = System.currentTimeMillis()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("AppUpdater", "startup update check failed", e)
             }
@@ -100,7 +118,7 @@ class LaunchNotices(
             pendingUpdate = update
             if (credentialStore.prefetchUpdateOnWifi) UpdateDownloads.prefetch(context, update)
         }
-        if (bulletins.present(items)) {
+        if (presentBulletinsOnce(items)) {
             // 公告弹框优先，更新等下次
         } else if (update != null && (update.prNumber > 0 || !credentialStore.isUpdateNoticeSeen(autoSeenKey(update)))) {
             // PR 测试包推迟后下次启动仍提示：测试时需要尽快换到最新构建
@@ -109,6 +127,12 @@ class LaunchNotices(
             autoUpdate = trackedPrUpdate()
         }
         checkFinished = true
+    }
+
+    private fun presentBulletinsOnce(items: List<Bulletin>): Boolean {
+        if (bulletinPresented || !bulletins.present(items)) return false
+        bulletinPresented = true
+        return true
     }
 
     /** Dev 应用正在追踪的 PR 有没有新包；同一个包只提示一次。PR 合并或关闭后说一声，不再追踪。 */
@@ -197,17 +221,27 @@ internal fun shouldAutoCheckUpdate(isPrBuild: Boolean, lastCheckAt: Long, now: L
     isPrBuild || now - lastCheckAt >= AppUpdater.AUTO_CHECK_INTERVAL_MS
 
 @Composable
-fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices {
+fun rememberLaunchNoticesState(credentialStore: CredentialStore): LaunchNotices {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val notices = remember { LaunchNotices(context, credentialStore, scope) }
+    return remember { LaunchNotices(context, credentialStore, scope) }
+}
+
+@Composable
+fun LaunchNoticesEffect(notices: LaunchNotices, accountId: String? = null) {
     LaunchedEffect(notices) {
-        notices.check()
+        notices.checkOnce()
         // 冷启动对完账之后才开始跟：收纳里清除一条公告，首页公告条立刻撤下
         snapshotFlow { InboxStore.version }.collect { notices.bulletins.onInboxChanged() }
     }
-    return notices
+    LaunchedEffect(notices, accountId) {
+        if (notices.checkFinished) notices.bulletins.reconcileInboxForAccount()
+    }
 }
+
+@Composable
+fun rememberLaunchNotices(credentialStore: CredentialStore): LaunchNotices =
+    rememberLaunchNoticesState(credentialStore).also { LaunchNoticesEffect(it) }
 
 /** 启动弹框，同一刻只弹优先级最高的一个（WindowBottomSheet 叠两层会互相顶掉）。 */
 @Composable

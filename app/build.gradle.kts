@@ -220,6 +220,7 @@ android {
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                rootProject.file("gradle/proguard-common.pro"),
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")

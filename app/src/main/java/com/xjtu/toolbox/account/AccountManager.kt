@@ -70,6 +70,14 @@ class AccountManager(
     private val transactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal var identityChanging by mutableStateOf(false)
         private set
+    internal var reopenAccountsAfterFailedAdd by mutableStateOf(false)
+        private set
+
+    internal fun consumeReopenAccountsAfterFailedAdd(): Boolean {
+        if (!reopenAccountsAfterFailedAdd) return false
+        reopenAccountsAfterFailedAdd = false
+        return true
+    }
 
     // 账号页随会话重建，事务及清理必须由进程级账号管理器持有。
     private suspend fun <T> changeIdentity(
@@ -205,8 +213,9 @@ class AccountManager(
             val result = AccountContext.verifying(username.trim()) {
                 withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
             }
-            // 原发起页已卸载，失败结果由宿主显示。
+            // 原发起页已卸载，失败结果由宿主显示，并提示外壳回到账号管理页。
             result.exceptionOrNull()?.let {
+                reopenAccountsAfterFailedAdd = true
                 com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
             }
             result
@@ -247,10 +256,10 @@ class AccountManager(
         runCatching { holder.ensureCampusDetected() }
             .onFailure { Log.w(TAG, "addAccount campus detect failed: ${it.message}") }
 
-        // 探活：尝试 JWXT 登录。MFA 由 SessionManager 状态机驱动 UI 弹窗。
+        // 探活：教务登录作为账号凭据校验；一网通办作为预热（非凭据类站点异常不阻断添加，与 loginFromProfile 一致）。
         val loginResult = runCatching {
             sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, userInitiated = true)
-            sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.YWTB, userInitiated = true)
+            warmUpYwtbForAdd()
         }
 
         if (loginResult.isFailure) {
@@ -292,6 +301,23 @@ class AccountManager(
             holder.switchNotice = "已添加并切换到「${nickname ?: user}」"
         }
         return Result.success(persisted)
+    }
+
+    /** 一网通办预热：凭据被拒、取消或切号仍阻断添加，其余站点异常仅记录日志不回滚已验证的账号。 */
+    private suspend fun warmUpYwtbForAdd() {
+        try {
+            sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.YWTB, userInitiated = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.PasswordInvalidatedException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.MfaCancelledException) {
+            throw e
+        } catch (e: com.xjtu.toolbox.auth.AccountSwitchedException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "addAccount YWTB warm-up failed, continuing with JWXT: ${e.message}")
+        }
     }
 
     /**

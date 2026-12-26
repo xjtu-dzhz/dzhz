@@ -47,8 +47,8 @@ internal class SecureAgentConfig(
     fun save(accountId: String, config: AgentConfig) = synchronizedBlock(lock) {
         require(config.provider in AgentConfig.PROVIDERS)
         val key = storageKey(accountId)
-        // 语音偏好使用独立账号存储，保留其余全部非默认字段。
-        if (config.copy(voiceInputEnabled = true, offlineVoice = false) == AgentConfig(searchEngine = AgentConfig.SEARCH_OFF)) {
+        // 语音偏好使用独立账号存储；offlineOcr 随模型配置一并持久化。
+        if (config.copy(voiceInputEnabled = true, offlineVoice = false) == AgentConfig()) {
             open().remove(key)
             return@synchronizedBlock
         }
