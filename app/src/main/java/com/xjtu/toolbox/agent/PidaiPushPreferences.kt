@@ -43,6 +43,7 @@ fun PidaiPushPreferences() {
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+            StudyPreferences()
     }
 }
 

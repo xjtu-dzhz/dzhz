@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 仅用户主动开启小岱督学后查看前台应用并短暂显示气泡。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- 实时乐跑：锁屏后 CPU 不睡，学校跑步页才能接着记轨迹 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 动态课程/日程通知、上课自动勿扰在开始、结束时切换；可选授权，未授权时使用非精确闹钟。 -->
@@ -354,6 +358,15 @@
             android:name=".agent.AgentGenerationService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".agent.StudyReminderService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started study session with local foreground app reminders and a stop notification" />
+        </service>
 
         <service
             android:name=".update.UpdateDownloadService"
