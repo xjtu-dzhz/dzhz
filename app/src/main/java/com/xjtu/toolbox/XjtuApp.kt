@@ -1,7 +1,13 @@
 package com.xjtu.toolbox
 
 import android.app.Application
+import android.app.LocaleManager
 import android.content.Context
+import android.os.Build
+import android.os.LocaleList
+import com.xjtu.toolbox.l10n.AndroidLocaleBridge
+import com.xjtu.toolbox.l10n.AppLanguage
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.init
@@ -89,6 +95,20 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+        AndroidLocaleBridge.onLanguageChanged = { lang ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val lm = getSystemService(LocaleManager::class.java)
+                val target = when (lang) {
+                    AppLanguage.SYSTEM -> LocaleList.getEmptyLocaleList()
+                    AppLanguage.ZH_CN -> LocaleList.forLanguageTags("zh-CN")
+                    AppLanguage.EN -> LocaleList.forLanguageTags("en")
+                }
+                if (lm != null && lm.applicationLocales != target) {
+                    lm.applicationLocales = target
+                }
+            }
+        }
+        AppLocale.reloadFromStore()
         com.xjtu.toolbox.cache.SavedPagesHost.open = { com.xjtu.toolbox.data.DataCache(this, it) }
         // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
         com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)

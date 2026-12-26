@@ -52,6 +52,7 @@ import com.xjtu.toolbox.ui.theme.ThemeReveal
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
+import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -119,6 +120,9 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.l10n.AppLanguage
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
@@ -286,6 +290,28 @@ fun SettingsScreen(
                         store.dynamicColor = dynamicColor
                         HomeLayoutRevision.bump()
                         host.onAppearanceChanged()
+                    }
+                },
+            )
+            val commonStrings = CommonStrings.current
+            val languageValues = listOf(
+                AppLanguage.SYSTEM,
+                AppLanguage.ZH_CN,
+                AppLanguage.EN,
+            )
+            val languageOptions = listOf(
+                commonStrings.languageSystem,
+                commonStrings.languageZhCn,
+                commonStrings.languageEn,
+            )
+            AppDropdownPreference(
+                title = commonStrings.language,
+                items = languageOptions,
+                selectedIndex = languageValues.indexOf(AppLocale.preference).coerceAtLeast(0),
+                startAction = { SettingsIcon(Icons.Default.Language, cBlue) },
+                onSelectedIndexChange = { idx ->
+                    if (!AppLocale.setPreference(languageValues[idx])) {
+                        showBriefMessage(commonStrings.saveFailed)
                     }
                 },
             )
