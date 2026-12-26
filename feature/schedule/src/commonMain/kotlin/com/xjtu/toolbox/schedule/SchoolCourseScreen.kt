@@ -1,13 +1,18 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.motion.SegmentedBar
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.NumberGrid
+import io.github.dzhz.ui.controls.ButtonPhase
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
-import io.github.dzhz.ui.feedback.LoadingArc
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
@@ -28,7 +33,6 @@ import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -236,21 +240,7 @@ fun SchoolCourseScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (filterCount > 0) {
-                                    Text(
-                                        "清空筛选",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .padding(start = 4.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = appSinkFeedback()
-                                            ) { clearFilters() }
-                                            .padding(horizontal = 4.dp, vertical = 6.dp)
-                                    )
+                                    TextLink("清空筛选", { clearFilters() }, style = MiuixTheme.textStyles.footnote1)
                                 }
                             }
                             Row(
@@ -268,21 +258,12 @@ fun SchoolCourseScreen(
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.primary
                                 )
-                                Icon(
-                                    if (showAdvancedFilter) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                ExpandArrow(showAdvancedFilter, color = MiuixTheme.colorScheme.primary)
                             }
                         }
 
                         // ── 高级筛选内容 ──
-                        AnimatedVisibility(
-                            visible = showAdvancedFilter,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
+                        ExpandBody(showAdvancedFilter) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
                                 SectionDivider(0.dp, 0.dp)
@@ -431,18 +412,14 @@ fun SchoolCourseScreen(
 
                         // 搜索按钮
                         PillButton(
+                            "搜索",
                             onClick = { doSearch() },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !vm.isSearching && selectedTermCode.isNotBlank(),
+                            enabled = selectedTermCode.isNotBlank(),
                             primary = true,
-                        ) {
-                            if (vm.isSearching) {
-                                // 尺寸要用组件自己的 size 参数：只给 Modifier.size 时圈还是默认大小，会溢出按钮盖到字上
-                                LoadingArc(size = 18.dp, strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(if (vm.isSearching) "搜索中…" else "搜索", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            phase = if (vm.isSearching) ButtonPhase.Busy else ButtonPhase.Idle,
+                            busyText = "搜索中…",
+                        )
                     }
                 }
             }
@@ -535,13 +512,7 @@ fun SchoolCourseScreen(
 
 @Composable
 private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .clip(ContinuousRoundedShape(Corners.Card))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback()
-            ) { onClick() }) {
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Column(Modifier.padding(16.dp)) {
             // 标题行
             Row(
@@ -622,10 +593,10 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 // 校区 + 类型标签
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (course.campus.isNotBlank()) {
-                        SmallTag(course.campus, MiuixTheme.colorScheme.primary)
+                        Tag(course.campus)
                     }
                     if (course.isPublicElective && course.electiveCategory.isNotBlank()) {
-                        SmallTag(course.electiveCategory, Color(0xFF00796B))
+                        Tag(course.electiveCategory)
                     }
                 }
 
@@ -648,31 +619,16 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                         )
                         Spacer(Modifier.width(4.dp))
                         // 容量条
-                        Box(
-                            Modifier
-                                .width(40.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MiuixTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(fillRatio)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(fillColor)
-                            )
-                        }
+                        SegmentedBar(
+                            listOf(fillRatio to fillColor, (1f - fillRatio).coerceAtLeast(0f) to Color.Transparent),
+                            Modifier.width(40.dp),
+                            height = 4.dp,
+                        )
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun SmallTag(text: String, color: Color) {
-    Tag(text, color = color)
 }
 
 // ── 分页控件 ────────────────────────────────
@@ -684,58 +640,25 @@ private fun PaginationBar(
     isSearching: Boolean,
     onPageChange: (Int) -> Unit
 ) {
-    SolidCard(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 上一页
-            io.github.dzhz.ui.controls.TextLink(
-                text = "上一页",
-                onClick = { if (currentPage > 1) onPageChange(currentPage - 1) },
-                enabled = currentPage > 1 && !isSearching,
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+        // -1 是省略号，点了不做事
+        val visiblePages = getVisiblePages(currentPage, totalPages)
+        NumberGrid(
+            visiblePages.map { if (it == -1) "..." else "$it" },
+            isSelected = { visiblePages[it] == currentPage },
+            onClick = { visiblePages[it].let { page -> if (page != -1 && page != currentPage && !isSearching) onPageChange(page) } },
+            columns = visiblePages.size,
+            single = true,
+            faded = { visiblePages[it] == -1 },
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+            PillButton(
+                "上一页", { if (currentPage > 1) onPageChange(currentPage - 1) }, Modifier.weight(1f),
+                small = true, enabled = currentPage > 1 && !isSearching,
             )
-
-            Spacer(Modifier.width(8.dp))
-
-            // 页码
-            val visiblePages = getVisiblePages(currentPage, totalPages)
-            visiblePages.forEach { page ->
-                if (page == -1) {
-                    Text(
-                        "...",
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                } else {
-                    val isCurrentPage = page == currentPage
-                    Box(Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !isSearching && !isCurrentPage) { onPageChange(page) }.clip(CircleShape).background(if (isCurrentPage) MiuixTheme.colorScheme.primary else Color.Transparent), propagateMinConstraints = true) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "$page",
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = if (isCurrentPage) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isCurrentPage) Color.White else MiuixTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            // 下一页
-            io.github.dzhz.ui.controls.TextLink(
-                text = "下一页",
-                onClick = { if (currentPage < totalPages) onPageChange(currentPage + 1) },
-                enabled = currentPage < totalPages && !isSearching,
-                chevron = true,
+            PillButton(
+                "下一页", { if (currentPage < totalPages) onPageChange(currentPage + 1) }, Modifier.weight(1f),
+                small = true, enabled = currentPage < totalPages && !isSearching,
             )
         }
     }
@@ -856,7 +779,7 @@ private fun CourseDetailSheet(
                     Modifier.fillMaxWidth().padding(top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) { tags.forEach { SmallTag(it, MiuixTheme.colorScheme.primary) } }
+                ) { tags.forEach { Tag(it) } }
             }
             if (course.teachingClassId.isNotBlank()) {
                 Text(
@@ -905,25 +828,14 @@ private fun SegmentBar(title: String, trailing: String, segments: List<Triple<St
             Text(trailing, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                .background(cs.onBackground.copy(alpha = 0.08f)),
-        ) {
-            segments.filter { it.second > 0f }.forEach { (_, value, color) ->
-                Box(Modifier.fillMaxHeight().weight(value.coerceAtLeast(0.0001f)).background(color))
-            }
-            val rest = total - segments.sumOf { it.second.toDouble() }.toFloat()
-            if (rest > 0f) Spacer(Modifier.weight(rest))
-        }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            segments.filter { it.second > 0f }.forEach { (label, value, color) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-                    Spacer(Modifier.width(4.dp))
-                    Text("$label ${value.toInt()}", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
-                }
-            }
-        }
+        SegmentedBar(
+            segments.map { (_, value, color) -> value to color } + ((total - segments.sumOf { it.second.toDouble() }.toFloat()).coerceAtLeast(0f) to Color.Transparent),
+            height = 8.dp,
+        )
+        Legend(
+            segments.filter { it.second > 0f }.map { (label, value, color) -> LegendItem("$label ${value.toInt()}", color) },
+            Modifier.padding(top = 6.dp),
+        )
     }
 }
 
@@ -967,9 +879,6 @@ private fun HoursBar(course: SchoolCourse) {
 }
 
 @Composable
-private fun DetailCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), content = content)
-    }
-}
+private fun DetailCard(content: @Composable ColumnScope.() -> Unit) =
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), content = content)
 

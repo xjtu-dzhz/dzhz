@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.surface.SolidCard
@@ -21,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DateRange
@@ -54,10 +56,7 @@ import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.glassBarColor
-import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
-import io.github.dzhz.ui.glass.withoutTop
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.weekdayXingqiZh
@@ -427,72 +426,15 @@ private fun StatsRow(
     currentWeek: Int,
     isBeforeTerm: Boolean,
     isAfterTerm: Boolean
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        StatChip(
-            value = "${totalWeeks}周",
-            label = "共",
-            modifier = Modifier.weight(1f)
-        )
-        StatChip(
-            value = "${workDays}天",
-            label = "工作日",
-            modifier = Modifier.weight(1f)
-        )
-        if (!isAfterTerm && !isBeforeTerm && currentWeek > 0) {
-            StatChip(
-                value = "第${currentWeek}周",
-                label = "当前",
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            StatChip(
-                value = if (daysRemaining > 0) "${daysRemaining}天" else "已结束",
-                label = "还剩",
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatChip(value: String, label: String, modifier: Modifier = Modifier) {
-    SolidCard(modifier) {
-        Column(
-            Modifier.padding(vertical = 10.dp, horizontal = 4.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // 纯数字的统计滚动出来，「—」这类占位照原样
-            val n = value.toIntOrNull()
-            if (n != null) {
-                RollingNumberText(
-                    value = n.toDouble(),
-                    format = ::int0,
-                    style = MiuixTheme.textStyles.subtitle,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            } else {
-                Text(
-                    value,
-                    style = MiuixTheme.textStyles.subtitle,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary
-                )
-            }
-            Text(
-                label,
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-            )
-        }
-    }
-}
+) = StatTiles(
+    listOf(
+        StatItem("共", "${totalWeeks}周"),
+        StatItem("工作日", "${workDays}天"),
+        if (!isAfterTerm && !isBeforeTerm && currentWeek > 0) StatItem("当前", "第${currentWeek}周")
+        else StatItem("还剩", if (daysRemaining > 0) "${daysRemaining}天" else "已结束"),
+    ),
+    Modifier.padding(horizontal = 16.dp),
+)
 
 /**
  * 日程表的一行，整列连成一张卡（首行圆上角、末行圆下角，行间细线）：
@@ -513,17 +455,12 @@ private fun EventTimelineItem(
         CourseColors.parseHex(event.colorHex) ?: fallbackColor
     }
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val radius = 20.dp
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) radius else 0.dp, topEnd = if (isFirst) radius else 0.dp,
-        bottomStart = if (isLast) radius else 0.dp, bottomEnd = if (isLast) radius else 0.dp,
-    )
 
     Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(shape)
+            .clip(GroupRowShape(isFirst, isLast))
             .background(AppCardColor)
     ) {
         val ink = if (isPast) muted else MiuixTheme.colorScheme.onSurface
@@ -604,8 +541,6 @@ private fun monthDayCn(date: LocalDate): String = "${date.month.ordinal + 1}月$
 
 private fun monthDaySlash(date: LocalDate): String =
     "${formatTwoDigits(date.month.ordinal + 1)}/${formatTwoDigits(date.day)}"
-
-private fun int0(value: Float): String = value.roundToInt().toString()
 
 private fun percent0(value: Float): String = "${value.roundToInt()}%"
 

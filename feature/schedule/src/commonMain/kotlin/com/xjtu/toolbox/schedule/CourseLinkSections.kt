@@ -1,30 +1,19 @@
 package com.xjtu.toolbox.schedule
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.selection.SelectionContainer
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.School
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,21 +21,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.nav.AppRoute
@@ -220,58 +203,25 @@ private fun bookKey(book: TextbookItem): String =
 @Composable
 private fun TextbookRow(book: TextbookItem) {
     var expanded by remember(bookKey(book)) { mutableStateOf(false) }
-    val arrow by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "bookArrow")
-
     // 标题行和展开的详情同在一块里：展开的内容属于这本书，不该漂在块外面。
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(courseDetailTileColor()),
-    ) {
-        LinkRowContent(
-            icon = Icons.AutoMirrored.Filled.MenuBook,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            title = book.textbookName.ifBlank { "未命名教材" },
-            subtitle = textbookSummary(book),
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+        ListRow(
+            book.textbookName.ifBlank { "未命名教材" },
+            note = textbookSummary(book).orEmpty(),
+            titleLines = 1,
+            noteLines = 3,
+            leading = { Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+            trailing = { ExpandArrow(expanded) },
+            onClickLabel = if (expanded) "收起" else "展开",
             onClick = { expanded = !expanded },
-            trailing = {
-                Icon(
-                    Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "收起" else "展开",
-                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = arrow },
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            },
         )
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(tween(220)) + fadeIn(tween(180, delayMillis = 40)),
-            exit = shrinkVertically(tween(200)) + fadeOut(tween(120)),
-        ) {
+        ExpandBody(expanded) {
+            // 详情逐项列，不再挤进一行副标题：买书时要抄的就是这几项。左边和书名对齐
             Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 40.dp, end = 12.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 48.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // 详情逐项列，不再挤进一行副标题：买书时要抄的就是这几项。
-                textbookFields(book).forEach { (label, value) ->
-                    Row(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
-                        Text(
-                            label,
-                            Modifier.width(52.dp),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        SelectionContainer {
-                            Text(
-                                value,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
+                textbookFields(book).forEach { (label, value) -> FieldRow(label, value, selectable = true) }
             }
         }
     }
@@ -304,76 +254,15 @@ private fun LinkRow(
     subtitle: String?,
     /** null = 这一行只是陈述事实，点不动（比如「本次考勤：正常」）。 */
     onClick: (() -> Unit)?,
-) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(courseDetailTileColor()),
-    ) {
-        LinkRowContent(
-            icon = icon,
-            tint = tint,
-            title = title,
-            subtitle = subtitle,
-            onClick = onClick,
-            trailing = if (onClick != null) {
-                {
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            } else null,
-        )
-    }
+) = SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+    ListRow(
+        title,
+        note = subtitle.orEmpty(),
+        titleLines = 1,
+        noteLines = 3,
+        leading = { Icon(icon, null, Modifier.size(18.dp), tint = tint) },
+        chevron = onClick != null,
+        onClick = onClick,
+    )
 }
 
-/** 一行的内容，不含底色：独立的行包一层底色，教材行把它和展开的详情放进同一块。 */
-@Composable
-private fun LinkRowContent(
-    icon: ImageVector,
-    tint: Color,
-    title: String,
-    subtitle: String?,
-    onClick: (() -> Unit)?,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = tint)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            subtitle?.let {
-                Text(
-                    it,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    // 教材那一行要放下「作者·出版社·版次·定价」和 ISBN 两行，
-                    // 钉死单行会把 ISBN 直接截掉——正是买书时要抄的那串。
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            trailing()
-        }
-    }
-}

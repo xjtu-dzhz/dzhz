@@ -1,10 +1,14 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.NumberGrid
-import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.AppWheelPicker
-import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -12,15 +16,9 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
 import io.github.dzhz.ui.feedback.overScrollVertical
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
@@ -28,7 +26,6 @@ import io.github.dzhz.ui.fields.TextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -245,20 +242,10 @@ fun CustomCourseDialog(
             summary = "确定要删除「${existing.courseName}」吗？此操作不可恢复。",
             onDismissRequest = { showDeleteConfirm.value = false }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { showDeleteConfirm.value = false },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "删除",
-                    onClick = { onDelete?.invoke(existing); onDismiss() },
-                    modifier = Modifier.weight(1f),
-                    danger = true,
-                )
-            }
+            DialogButtons(
+                "删除", { onDelete?.invoke(existing); onDismiss() },
+                cancel = "取消", onCancel = { showDeleteConfirm.value = false }, danger = true,
+            )
         }
     }
 
@@ -296,38 +283,27 @@ fun CustomCourseDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 // 当前生效的颜色；没单独设过时是按名称哈希出来的默认色。点开选色面板（与课程颜色同一个）
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(LayerColors.card)
-                        .clickable {
-                            if (useSavedColors) showColorPicker = true
-                            else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
-                        },
-                    contentAlignment = Alignment.Center,
+                AppIconButton(
+                    {
+                        if (useSavedColors) showColorPicker = true
+                        else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
+                    },
+                    Modifier.size(48.dp).semantics { contentDescription = "日程颜色" },
                 ) {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(color ?: defaultCourseColor(courseName)))
+                    Dot(color ?: defaultCourseColor(courseName), size = 22.dp)
                 }
             }
             if (!isEdit) {
                 if (slots.size > 1) {
                     val selected = activeSlotIndex
                     SectionHeader("时段 ${selected + 1} / ${slots.size}")
-                    // 三个平分一行，宽度由 weight 给，左右内边距收窄免得「移除这段」折行
-                    val slotActionPadding = PaddingValues(
-                        horizontal = 4.dp,
-                        vertical = TextLinkDefaults.TouchPadding.calculateTopPadding(),
-                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextLink("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
-                            enabled = selected > 0, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
-                        TextLink("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
-                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
-                        TextLink("移除这段", onClick = {
+                        PillButton("上一段", { slots = allSlots(); openSlot(selected - 1) }, Modifier.weight(1f), small = true, enabled = selected > 0)
+                        PillButton("下一段", { slots = allSlots(); openSlot(selected + 1) }, Modifier.weight(1f), small = true, enabled = selected < slots.lastIndex)
+                        PillButton("移除这段", {
                             slots = allSlots().filterIndexed { index, _ -> index != selected }
                             openSlot(selected.coerceAtMost(slots.lastIndex))
-                        }, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.error, contentPadding = slotActionPadding)
+                        }, Modifier.weight(1f), danger = true, tonal = true, small = true)
                     }
                 }
                 TextLink(
@@ -436,6 +412,8 @@ fun CustomCourseDialog(
                 WeekPresetChip("全部", !customWeeks && selectedWeeks == all, Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = all }
                 WeekPresetChip("单周", !customWeeks && selectedWeeks == odd && odd.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = odd }
                 WeekPresetChip("双周", !customWeeks && selectedWeeks == even && even.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = even }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 WeekPresetChip("自选", customWeeks && !singleWeek, Modifier.weight(1f)) {
                     customWeeks = true
                     singleWeek = false
@@ -568,14 +546,8 @@ private fun SectionHeader(
  * 分组块。块里的格子再用 secondaryContainer，深浅两套主题都分得出三层。
  */
 @Composable
-private fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(Modifier.fillMaxWidth(), color = LayerColors.card) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            content = content
-        )
-    }
-}
+private fun GroupCard(content: @Composable ColumnScope.() -> Unit) =
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp), content = content)
 
 private const val TIME_START = 0
 private const val TIME_END = 1
@@ -589,27 +561,16 @@ private fun TimeChip(
     modifier: Modifier = Modifier,
     error: Boolean = false,
     onClick: () -> Unit,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) primary.copy(alpha = 0.12f) else LayerColors.card)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(
-            time,
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.SemiBold,
-            color = when {
-                error -> MiuixTheme.colorScheme.error
-                selected -> primary
-                else -> MiuixTheme.colorScheme.onSurface
-            },
-        )
-    }
+) = PillButton(onClick, modifier, tonal = selected, small = true) {
+    Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Spacer(Modifier.width(8.dp))
+    Text(
+        time,
+        style = MiuixTheme.textStyles.body1,
+        fontWeight = FontWeight.SemiBold,
+        color = if (error) MiuixTheme.colorScheme.error else Color.Unspecified,
+        maxLines = 1,
+    )
 }
 
 /** 时、分两个滚轮。 */
@@ -651,19 +612,8 @@ private fun TimeWheels(
 }
 
 @Composable
-private fun WeekPresetChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() }.clip(RoundedCornerShape(12.dp)).background(if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text,
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
+private fun WeekPresetChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    PillButton(text, onClick, modifier, tonal = selected, small = true)
 
 @Composable
 private fun WeekdaySelectorRow(dayOfWeek: Int, onDaySelect: (Int) -> Unit) =

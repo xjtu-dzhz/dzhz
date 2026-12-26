@@ -1,9 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.Corners
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +78,7 @@ internal fun ExamCard(
             .fillMaxWidth()
             .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f),
         color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
-        corner = if (inGroup) 0.dp else 14.dp) {
+        corner = if (inGroup) 0.dp else Corners.Card) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,11 +113,8 @@ internal fun ExamCard(
             // 已结束的场次不用再找座位了，隐藏角标。
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = 0.16f)), propagateMinConstraints = true) {
-                    Column(
-                        Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                SolidCard(color = accent.copy(alpha = 0.16f), corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("座位", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
                         Text(
                             exam.seatNumber,

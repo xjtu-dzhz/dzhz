@@ -1,26 +1,16 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -95,14 +85,11 @@ private fun ExamEndedGroup(
     onToggle: () -> Unit,
     now: LocalDateTime,
 ) {
-    SolidCard(Modifier.fillMaxWidth().animateContentSize()) {
-        Column {
-            EndedToggleRow("已考完的考试 · ${exams.size} 场", expanded = expanded, onToggle = onToggle)
-            if (expanded) {
-                exams.forEach { exam ->
-                    SectionDivider(16.dp, 16.dp)
-                    ExamCard(exam, now, inGroup = true)
-                }
+    SolidCard(Modifier.fillMaxWidth()) {
+        EndedToggleRow("已考完的考试 · ${exams.size} 场", expanded = expanded, onToggle = onToggle) {
+            exams.forEach { exam ->
+                SectionDivider(16.dp, 16.dp)
+                ExamCard(exam, now, inGroup = true)
             }
         }
     }
@@ -113,39 +100,16 @@ private fun ExamEndedGroup(
  * 右侧给出能做的动作（查看 / 收起）；展开的条目接在它下面同一张卡里。
  */
 @Composable
-internal fun EndedToggleRow(label: String, expanded: Boolean, onToggle: () -> Unit) {
-    // 卡头本身不是一张卡，外面由 ExamEndedGroup 包住
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Default.TaskAlt,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            label,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            if (expanded) "收起" else "查看",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.primary,
-        )
-        Icon(
-            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
+internal fun EndedToggleRow(label: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    // 卡头本身不是一张卡，外面由调用方的 SolidCard 包住
+    ExpandRow(
+        label, expanded, onToggle,
+        leading = {
+            Icon(Icons.Default.TaskAlt, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))
+        },
+        trailing = {
+            Text(if (expanded) "收起" else "查看", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+        },
+        content = content,
+    )
 }

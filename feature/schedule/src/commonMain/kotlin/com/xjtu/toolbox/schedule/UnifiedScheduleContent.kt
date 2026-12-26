@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.Tag
@@ -16,7 +17,6 @@ import io.github.dzhz.ui.lists.stableLazyListKeys
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import com.xjtu.toolbox.inbox.SelfTodo
@@ -37,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -52,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -438,31 +435,14 @@ private data class TimelineEntry(
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
 private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
-    SolidCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        color = SystemCalendarAccent.copy(alpha = 0.12f),
-        padding = PaddingValues(),
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AllDayBadge()
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    e.title,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val sub = listOfNotNull(e.place.takeIf { it.isNotBlank() }, e.detail.takeIf { it.isNotBlank() }).joinToString("  ·  ")
-                if (sub.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-        }
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick, color = SystemCalendarAccent.copy(alpha = 0.12f)) {
+        ListRow(
+            e.title,
+            note = listOfNotNull(e.place.takeIf { it.isNotBlank() }, e.detail.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+            noteLines = Int.MAX_VALUE,
+            titleWeight = FontWeight.Bold,
+            leading = { AllDayBadge() },
+        )
     }
 }
 
@@ -598,14 +578,7 @@ private fun TimelineCardBody(
                 EntryKind.COURSE -> null
             }
             if (badge != null) {
-                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = 0.9f)), propagateMinConstraints = true) {
-                    Text(
-                        badge,
-                        Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = Color.White,
-                    )
-                }
+                Tag(badge, color = accent, solid = true)
                 Spacer(Modifier.width(6.dp))
             }
             // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
@@ -662,30 +635,14 @@ private fun TodoCheck(title: String, onCheck: () -> Unit) =
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
 private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
-    SolidCard(
-        modifier = Modifier.fillMaxWidth(),
-        color = TodoAccent.copy(alpha = 0.12f),
-        onClick = onClick,
-        padding = PaddingValues(),
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TodoCheck(stripDatePrefix(todo.title), onCheck)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stripDatePrefix(todo.title),
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val sub = todo.course ?: todo.content.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }
-                if (!sub.isNullOrBlank()) {
-                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick, color = TodoAccent.copy(alpha = 0.12f)) {
+        ListRow(
+            stripDatePrefix(todo.title),
+            note = (todo.course ?: todo.content.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }).orEmpty(),
+            noteLines = 1,
+            titleWeight = FontWeight.Bold,
+            leading = { TodoCheck(stripDatePrefix(todo.title), onCheck) },
+        )
     }
 }
 
@@ -953,10 +910,9 @@ fun SemesterCourseList(
             if (activeSchedules.isNotEmpty()) item(key = "semester_schedules_label") { SectionLabel("日程 · ${activeSchedules.size} 项") }
             items(activeSchedules, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
             if (ended.isNotEmpty()) item(key = "semester_ended_group") {
-                SolidCard(Modifier.fillMaxWidth().animateContentSize(), corner = Corners.Block) {
-                    Column {
-                        EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded })
-                        if (coursesEndedExpanded) ended.forEach { row ->
+                SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+                    EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded }) {
+                        ended.forEach { row ->
                             SectionDivider(14.dp, 14.dp)
                             EndedSemesterRow(row, textbooks, onCourseClick)
                         }
