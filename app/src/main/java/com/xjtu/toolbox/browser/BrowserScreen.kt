@@ -323,6 +323,7 @@ fun BrowserScreen(
     }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     val desktopMode = remember { BrowserDesktopMode(WebVpnUtil) }
+    val desktopReload = remember { DesktopReloadState() }
     // 只对普通内置浏览器切换 UA，受控页面和插件保持自己的加载约定。
     fun WebView.prepareUa(url: String): Boolean {
         val ua = if (restrictToSchool) desktopMode.userAgent(url) else APP_UA
@@ -335,6 +336,23 @@ fun BrowserScreen(
     fun WebView.loadPage(url: String) {
         prepareUa(url)
         loadUrl(url)
+    }
+    fun WebView.toggleDesktop() {
+        val page = url ?: currentUrl
+        val previous = desktopMode.choice(page) ?: return
+        // POST 被拒后再点同一个菜单项，不能把下次查询要用的模式反向切回去。
+        if (desktopReload.pending) {
+            desktopReload.queryHint?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
+            return
+        }
+        if (!desktopMode.toggle(page)) return
+        // UA 变化或恢复网页原来的 viewport 都需要重载。
+        if (prepareUa(page) || previous) {
+            desktopReload.begin(previous)
+            reload()
+        } else {
+            evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+        }
     }
     val clipboard = LocalClipboard.current
     val isDark = LocalIsDarkTheme.current
@@ -762,21 +780,12 @@ fun BrowserScreen(
                                 val isWeb = currentUrl.startsWith("http", ignoreCase = true)
                                 // 点任一项都由菜单自己先收起，再走动作
                                 option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
-                                val desktop = desktopMode.choice(currentUrl)
+                                val desktop = desktopReload.displayed(desktopMode.choice(currentUrl))
                                 if (desktop != null) option(
                                     if (desktop) "切回手机版" else "桌面版",
                                     icon = Icons.Default.DesktopWindows,
                                 ) {
-                                    guarded {
-                                        webViewRef?.let { web ->
-                                            val page = web.url ?: currentUrl
-                                            if (desktopMode.toggle(page)) {
-                                                // UA 变化或恢复网页原来的 viewport 都需要重载。
-                                                if (web.prepareUa(page) || desktopMode.choice(page) != true) web.reload()
-                                                else web.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
-                                            }
-                                        }
-                                    }
+                                    guarded { webViewRef?.toggleDesktop() }
                                 }
                                 // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
                                 if (isWeb && isDark && !WebViewNightMode.shouldSkip(currentUrl)) {
@@ -928,6 +937,7 @@ fun BrowserScreen(
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
+                            desktopReload.onPageStarted()
                             isLoading = true
                             loadError = null
                             retryPending = false
@@ -982,6 +992,7 @@ fun BrowserScreen(
                             retryPending = false
                             isLoading = false
                             dontResend?.sendToTarget()
+                            desktopReload.onFormResubmission()?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -997,7 +1008,9 @@ fun BrowserScreen(
                             }
                             url?.let { currentUrl = it }
                             view?.let { WebViewNightMode.apply(it, darkState.value) }
-                            if (url != null && desktopMode.choice(url) == true) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+                            if (url != null && desktopReload.displayed(desktopMode.choice(url)) == true) {
+                                view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
+                            }
                             if (thenPending && url != null && !isAuthHop(url)) {
                                 thenPending = false
                                 if (deferredInitialLoad && view != null) openCampus(view, normalizeUrl(thenUrl))
@@ -1384,6 +1397,34 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started: 
     }
     val c = current.trim()
     return c.isNotEmpty() && c != "about:blank" && f != c
+}
+
+/**
+ * reload() 遇到 POST 结果页会先询问要不要重发。拒绝后仍显示旧文档，菜单和 viewport 也按旧模式处理；
+ * 保留选好的 UA 和站点偏好，用户重新查询（即便地址相同）后才按新模式显示。
+ */
+internal class DesktopReloadState {
+    private var previous by mutableStateOf<Boolean?>(null)
+
+    val pending: Boolean get() = previous != null
+    var queryHint: String? = null
+        private set
+
+    fun begin(desktop: Boolean) { previous = desktop }
+
+    fun displayed(choice: Boolean?): Boolean? = choice?.let { previous ?: it }
+
+    fun onFormResubmission(): String? {
+        val desktop = previous ?: return null
+        val target = if (desktop) "手机版" else "桌面版"
+        queryHint = "未重复提交表单，请重新查询以切换到$target"
+        return queryHint
+    }
+
+    fun onPageStarted() {
+        previous = null
+        queryHint = null
+    }
 }
 
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
