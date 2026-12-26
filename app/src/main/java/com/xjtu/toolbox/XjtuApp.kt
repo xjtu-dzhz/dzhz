@@ -98,10 +98,13 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         AndroidLocaleBridge.onLanguageChanged = { lang ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val lm = getSystemService(LocaleManager::class.java)
-                lm?.applicationLocales = when (lang) {
+                val target = when (lang) {
                     AppLanguage.SYSTEM -> LocaleList.getEmptyLocaleList()
                     AppLanguage.ZH_CN -> LocaleList.forLanguageTags("zh-CN")
                     AppLanguage.EN -> LocaleList.forLanguageTags("en")
+                }
+                if (lm != null && lm.applicationLocales != target) {
+                    lm.applicationLocales = target
                 }
             }
         }

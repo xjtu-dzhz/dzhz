@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.l10n
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.settings.SettingsStore
@@ -50,6 +51,7 @@ expect fun syncPlatformLanguage(language: AppLanguage)
 object AppLocale {
     private var loaded by singletonState { mutableStateOf(false) }
     private var storedPreference by singletonState { mutableStateOf(AppLanguage.SYSTEM) }
+    private var systemLocaleVersion by singletonState { mutableIntStateOf(0) }
     private var testOverride by singletonState { mutableStateOf<ResolvedLanguage?>(null) }
 
     val preference: AppLanguage
@@ -62,7 +64,11 @@ object AppLocale {
         get() {
             testOverride?.let { return it }
             return when (preference) {
-                AppLanguage.SYSTEM -> systemLanguage()
+                AppLanguage.SYSTEM -> {
+                    // 订阅系统语言变更信号，使 onConfigurationChanged 后 Compose 能原地重组
+                    systemLocaleVersion
+                    systemLanguage()
+                }
                 AppLanguage.ZH_CN -> ResolvedLanguage.ZH_CN
                 AppLanguage.EN -> ResolvedLanguage.EN
             }
@@ -99,6 +105,11 @@ object AppLocale {
         if (syncPlatform) {
             syncPlatformLanguage(resolved)
         }
+    }
+
+    /** 宿主收到系统配置（locale）变化时调用，驱动「跟随系统」模式下原地重组。 */
+    fun notifySystemLocaleChanged() {
+        systemLocaleVersion++
     }
 
     /** 仅用于单测：固定生效语言；传 null 清除覆盖。 */
