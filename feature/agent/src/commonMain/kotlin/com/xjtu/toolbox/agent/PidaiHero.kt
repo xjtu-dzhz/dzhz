@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.feedback.Bubble
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,8 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -141,28 +139,9 @@ fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
             )
         }
         Spacer(Modifier.width(12.dp))
-        // 对话气泡：左边一个小尖角指向屁岱
-        Column(
-            Modifier
-                .weight(1f)
-                .drawBehind {
-                    val r = 7.dp.toPx()
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, size.height / 2f - r)
-                        lineTo(-r, size.height / 2f)
-                        lineTo(0f, size.height / 2f + r)
-                        close()
-                    }
-                    drawPath(path, primary.copy(alpha = 0.12f))
-                }
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(primary.copy(alpha = 0.12f), TintViolet.copy(alpha = 0.08f)),
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
+        // 对话气泡：朝着屁岱那个角收小
+        Bubble(Modifier.weight(1f), BubbleTail.BottomStart) {
+Column {
             Text(
                 title,
                 fontSize = 18.sp,
@@ -181,5 +160,6 @@ fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
                 )
             }
         }
+}
     }
 }

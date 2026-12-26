@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.overlay.DockDetent
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -41,7 +42,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentScreen
-import com.xjtu.toolbox.agent.PidaiDetent
 import com.xjtu.toolbox.agent.PidaiInputPanel
 import com.xjtu.toolbox.agent.PidaiPanelState
 import com.xjtu.toolbox.agent.PidaiPanelSheet
@@ -209,7 +209,7 @@ class ClipboardLinkBarDockUiTest {
                             figureOrigin = { null },
                             figure = {},
                             still = true,
-                            floor = PidaiDetent.SHEET,
+                            floor = DockDetent.Half,
                             onDismiss = {},
                         ) {
                             PidaiPanelSheet(panel = panel, onClose = {}, onChat = { chatted += it })
