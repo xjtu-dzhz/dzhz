@@ -33,6 +33,10 @@ class ShellNavState(
 
     val target: ShellTarget get() = targetOf()
 
+    internal fun withVisibleTabs(ids: List<String>): ShellNavState = ShellNavState(
+        ShellTabs(tabs.tabs.filter { it.id in ids }), targetOf, onSelect, accountBadge, returningOf, highlightOf,
+    )
+
     /** 这次选中变化是返回键退回来的：切页时当前页缩回自己的按钮（见 `ShellTabZoom`）。 */
     val returning: Boolean get() = returningOf()
 

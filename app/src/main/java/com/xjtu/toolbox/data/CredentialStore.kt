@@ -115,6 +115,10 @@ class CredentialStore(context: Context) {
         get() = settings.navBarStyle
         set(value) { settings.navBarStyle = value }
 
+    var wideNavigationOnRight: Boolean
+        get() = settings.wideNavigationOnRight
+        set(value) { settings.wideNavigationOnRight = value }
+
     /** 简化光效，见 [SettingsStore.reducedEffects]。 */
     var reducedEffects: Boolean
         get() = settings.reducedEffects

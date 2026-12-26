@@ -82,6 +82,7 @@ internal class IosLook {
     val darkMode = iosSettings.darkMode
     val dynamicColor = iosSettings.dynamicColor
     val navBarStyle = iosSettings.navBarStyle
+    val wideNavigationOnRight = iosSettings.wideNavigationOnRight
     val reducedEffects = iosSettings.reducedEffects
     val colorHex = iosSettings.themeSeedHex(dark = false)
     val darkColorHex = iosSettings.themeSeedHex(dark = true)

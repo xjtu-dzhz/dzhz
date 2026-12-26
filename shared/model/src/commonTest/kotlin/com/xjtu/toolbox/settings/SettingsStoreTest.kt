@@ -131,6 +131,7 @@ class SettingsStoreTest {
         assertEquals("system", settings.darkMode, "深色模式默认跟随系统")
         assertTrue(!settings.dynamicColor, "取色默认关")
         assertEquals("floating", settings.navBarStyle, "界面风格默认玻璃")
+        assertFalse(settings.wideNavigationOnRight)
         assertEquals("schedule", SettingsStore.normalizeDefaultTab(settings.defaultTab), "默认启动 Tab 是日程（规范化之后）")
         assertEquals("auto", settings.networkMode, "连接模式默认自动检测")
         assertTrue(settings.showQuickActions, "常用功能默认显示")
@@ -141,11 +142,13 @@ class SettingsStoreTest {
         // 写一遍：字面键名一个字符都不能漂（Android 那份是同一个 SharedPreferences 文件）
         settings.darkMode = "dark"
         settings.navBarStyle = "classic"
+        settings.wideNavigationOnRight = true
         settings.scheduleAttendanceBadge = false
         settings.scheduleSource = "attendance"
 
         assertEquals("dark", raw.getString("dark_mode"))
         assertEquals("classic", raw.getString("nav_bar_style"))
+        assertTrue(SettingsStore(raw).wideNavigationOnRight)
         assertEquals("false", raw.getBoolean("schedule_attendance_badge", true).toString())
         assertEquals("attendance", raw.getString("schedule_source"))
     }

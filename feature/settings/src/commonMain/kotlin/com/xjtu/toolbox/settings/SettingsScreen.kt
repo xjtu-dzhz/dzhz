@@ -143,6 +143,7 @@ fun SettingsScreen(
     val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
     val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
     val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
+    val showWideNavigation = SettingsRow.WIDE_NAVIGATION in host.honoredRows
     val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
     val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
     val showBottomTabs = SettingsRow.BOTTOM_TABS in host.honoredRows
@@ -155,6 +156,7 @@ fun SettingsScreen(
     val transitionPreference = host.transitionPreference
 
     var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
+    var wideNavigationOnRight by remember { mutableStateOf(store.wideNavigationOnRight) }
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
@@ -259,7 +261,8 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
+        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showWideNavigation ||
+            showChannelBanner || transitionPreference != null
         if (themeRows) SmallTitle("主题")
         if (themeRows) SettingsCard {
             AppDropdownPreference(
@@ -432,6 +435,20 @@ fun SettingsScreen(
                         }
                     )
                 }
+            }
+            if (showWideNavigation) {
+                AppDropdownPreference(
+                    title = "导航位置",
+                    summary = "在平板和折叠屏使用宽屏布局时生效",
+                    items = listOf("左", "右"),
+                    selectedIndex = if (wideNavigationOnRight) 1 else 0,
+                    startAction = { SettingsIcon(Icons.Default.Layers, cBlue) },
+                    onSelectedIndexChange = { index ->
+                        wideNavigationOnRight = index == 1
+                        store.wideNavigationOnRight = wideNavigationOnRight
+                        host.onAppearanceChanged()
+                    },
+                )
             }
             transitionPreference?.invoke()
             if (showChannelBanner) {
@@ -666,7 +683,9 @@ fun SettingsScreen(
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
-        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
+        if (showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showHomeHero ||
+            showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner
+        ) {
             add(SettingsGroup(GROUP_APPEARANCE, "外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
         // 「默认打开周视图」三端都有日程页，「通用」这一组总要画

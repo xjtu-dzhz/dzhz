@@ -36,7 +36,7 @@ interface ShellTabArt {
 }
 
 /** 底栏 / 侧栏上的附件（Android 是小岱）在哪种栏上：三种底栏都是站在栏的上沿，侧栏是放在最底下。 */
-enum class ShellBarAccessoryForm { CLASSIC, GLASS, FLOATING, RAIL }
+enum class ShellBarAccessoryForm { CLASSIC, GLASS, FLOATING, RAIL, WIDE_CORNER }
 
 /** 自绘那一格要跟着底栏变的几样。 */
 class ShellTabVariant(

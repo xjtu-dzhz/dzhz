@@ -153,7 +153,7 @@ private fun IosMainTabs(
     MobileMainScreen(
         router = router,
         tabs = tabs,
-        bar = bar,
+        configuredBar = bar,
         host = host,
         pages = MobileTabPages(
             home = { frame -> IosHomeScreen(context, frame) { tabs.select(BottomTab.PROFILE) } },
@@ -181,6 +181,7 @@ private fun IosMainTabs(
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
         glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
+        wideNavigationOnRight = look.wideNavigationOnRight,
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",

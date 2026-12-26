@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.shell
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.WindowSize
 import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
@@ -166,7 +169,7 @@ class ShellModelTest {
 
     @Test
     fun `形态判据`() {
-        // 宽屏一律侧栏（界面风格是不是玻璃都一样）
+        // 未启用右下悬浮的宿主继续用左侧栏。
         assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Compact, glass = true))
         assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Expanded, glass = false))
         // 手机竖屏 + 玻璃 = 玻璃胶囊；平板竖屏 + 玻璃 = miuix 悬浮胶囊
@@ -175,6 +178,48 @@ class ShellModelTest {
         // 经典风格：任何竖屏都是 miuix 经典底栏
         assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = false))
         assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Expanded, glass = false))
+        assertEquals(ShellForm.GLASS_RAIL, shellForm(true, WindowSize.Medium, true, wideGlassRail = true))
+        assertEquals(ShellForm.GLASS_RAIL, shellForm(true, WindowSize.Expanded, false, wideGlassRail = true))
+        assertEquals(ShellForm.GLASS_BAR, shellForm(false, WindowSize.Compact, true, wideGlassRail = true))
+        assertEquals(ShellForm.FLOATING_PILL, shellForm(false, WindowSize.Medium, true, wideGlassRail = true))
+    }
+
+    @Test
+    fun `悬浮栏与气泡在同一块安全区域`() {
+        val safe = Rect(16f, 24f, 784f, 576f)
+        fun pane(fold: Rect?) = floatingRailPane(safe, fold, minWidth = 228f, minHeight = 92f)
+        assertEquals(safe, pane(null))
+        assertEquals(safe.copy(left = 408f), pane(Rect(392f, 0f, 408f, 600f)))
+        assertEquals(
+            safe.copy(right = 392f),
+            floatingRailPane(safe, Rect(392f, 0f, 408f, 600f), 228f, 92f, onRight = false),
+        )
+        assertEquals(safe.copy(right = 652f), pane(Rect(652f, 0f, 666f, 600f)))
+        assertEquals(safe.copy(top = 310f), pane(Rect(0f, 290f, 800f, 310f)))
+        assertEquals(safe.copy(bottom = 520f), pane(Rect(0f, 520f, 800f, 540f)))
+        assertEquals(safe.copy(bottom = 560f), pane(Rect(0f, 560f, 800f, 590f)))
+    }
+
+    @Test
+    fun `滑块松手吸附最近的格子`() {
+        assertEquals(0, railIndex(-20f, 60f, 4))
+        assertEquals(1, railIndex(70f, 60f, 4))
+        assertEquals(2, railIndex(170f, 60f, 4))
+        assertEquals(3, railIndex(280f, 60f, 4))
+    }
+
+    @Test
+    fun `正文避开胶囊和完全探出的小岱`() {
+        val direction = LayoutDirection.Ltr
+        val safe = PaddingValues.Absolute(left = 7.dp, right = 10.dp, bottom = 24.dp)
+        val right = wideRailForegroundPadding(safe, direction, 28.dp, 36.dp, onRight = true, hasAccessory = true)
+        assertEquals(7.dp, right.calculateLeftPadding(direction))
+        assertEquals(184.dp, right.calculateRightPadding(direction))
+        assertEquals(24.dp, right.calculateBottomPadding())
+
+        val left = wideRailForegroundPadding(safe, direction, 28.dp, 36.dp, onRight = false, hasAccessory = true)
+        assertEquals(176.dp, left.calculateLeftPadding(direction))
+        assertEquals(10.dp, left.calculateRightPadding(direction))
     }
 
     @Test
@@ -201,6 +246,9 @@ class ShellModelTest {
         // 经典底栏由 Scaffold 的 bottomBar 让位、侧栏不吃浮空占位 ⇒ 都是 0
         assertEquals(0.dp, ShellLayout(ShellForm.CLASSIC_BAR, false, 24.dp).bottomBarReserve)
         assertEquals(0.dp, ShellLayout(ShellForm.RAIL, true, 24.dp).bottomBarReserve)
+        val wideRail = ShellLayout(ShellForm.GLASS_RAIL, true, 24.dp)
+        assertEquals(72.dp, wideRail.bottomBarReserve)
+        assertFalse(wideRail.glassBarPresent)
     }
 
     // ── 冷启动弹层的优先级 ──

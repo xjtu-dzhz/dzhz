@@ -148,6 +148,7 @@ fun HomeClassicScreen(
     com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     // 模糊带两种导航风格都画：首页顶栏是页面自己的，跟底栏用不用玻璃无关
     val glass = collapsible
+    val foregroundPadding = com.xjtu.toolbox.ui.components.LocalHomeForegroundPadding.current
 
     Box(modifier.fillMaxSize().then(head.stage.rootModifier)) {
         // 壁纸和滚动内容一起录进顶栏的采样层，模糊带里也有壁纸
@@ -159,6 +160,7 @@ fun HomeClassicScreen(
             opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
         HeadPicture(head)
+        Box(Modifier.matchParentSize().padding(foregroundPadding)) {
         // 下拉刷新（#950）：圈出在顶栏下面
         HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BAR_HEIGHT else 0.dp) {
         Column(
@@ -219,6 +221,7 @@ fun HomeClassicScreen(
         }
         }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
+        }
         }
         if (topActions != null) {
             val scope = rememberCoroutineScope()

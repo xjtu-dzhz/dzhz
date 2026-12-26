@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -7,9 +8,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.auth.AccountType
@@ -32,6 +36,7 @@ import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
 import com.xjtu.toolbox.qrlogin.QrLoginScreen
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
+import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
@@ -39,6 +44,7 @@ import com.xjtu.toolbox.zyxf.ZyxfTopBarSearch
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
 import com.xjtu.toolbox.zyxf.androidZyxfHost
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -68,6 +74,8 @@ internal fun MainScreen(
     }
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
+    val wideNavigationOnRight by appearance.wideNavigationOnRight.collectAsStateWithLifecycle()
+    val separatingFold = if (isWideLayout()) rememberSeparatingFold() else null
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
@@ -85,7 +93,7 @@ internal fun MainScreen(
     MobileMainScreen(
         router = router,
         tabs = tabs,
-        bar = bar,
+        configuredBar = bar,
         host = pageDeps,
         pages = MobileTabPages(
             home = { frame ->
@@ -143,6 +151,8 @@ internal fun MainScreen(
         accountCount = accountCount,
         // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
         glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING,
+        wideNavigationOnRight = wideNavigationOnRight,
+        separatingFold = separatingFold,
         screenCornerPx = rememberScreenCornerPx(),
         isRestoring = isRestoring,
         restoreStep = restoreStep,
@@ -189,6 +199,19 @@ private fun rememberStudyTab(demo: Boolean, onLocateDownload: (String) -> Unit):
             )
         },
     )
+}
+
+@Composable
+private fun rememberSeparatingFold(): Rect? {
+    val activity = LocalActivity.current ?: return null
+    val folds = remember(activity) {
+        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
+            info.displayFeatures.filterIsInstance<FoldingFeature>()
+                .firstOrNull { it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL }
+                ?.bounds?.let { Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
+        }
+    }
+    return folds.collectAsStateWithLifecycle(initialValue = null).value
 }
 
 @Composable

@@ -205,6 +205,16 @@ class PidaiStage(
         shoot(isCurrent, open)
     }
 
+    private var skipNextPagePanel = false
+
+    fun openConversation() {
+        skipNextPagePanel = true
+        hover = true
+    }
+
+    internal fun consumeDirectConversation(): Boolean =
+        skipNextPagePanel.also { skipNextPagePanel = false }
+
     /** 点了页面气泡里的提议：带着这一页把这句直接问出去。 */
     fun ask(text: String, open: () -> Unit) {
         val isCurrent = env.captureSession()
@@ -458,7 +468,8 @@ fun PidaiStageHost(
     val session = remember { PanelSession() }
     if (stage.hover && !session.open) {
         session.open = true
-        session.panel = if (AgentPendingPrompt.waiting) null else PidaiPageContext.panel()
+        val direct = stage.consumeDirectConversation()
+        session.panel = if (direct || AgentPendingPrompt.waiting) null else PidaiPageContext.panel()
         session.id++
     } else if (!stage.hover) {
         session.open = false

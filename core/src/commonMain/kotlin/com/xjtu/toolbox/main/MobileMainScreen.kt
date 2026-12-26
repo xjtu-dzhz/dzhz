@@ -1,12 +1,14 @@
 package com.xjtu.toolbox.main
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -18,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,14 +29,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
@@ -45,6 +45,7 @@ import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.agent.VoicePhase
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.nav.AppRoute
@@ -56,7 +57,6 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.BarBubbleSlot
-import com.xjtu.toolbox.shell.RailProactiveBubble
 import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import com.xjtu.toolbox.shell.ShellHandles
@@ -64,6 +64,7 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.shell.ShellProactiveBubble
 import com.xjtu.toolbox.shell.ShellTab
+import com.xjtu.toolbox.shell.WIDE_PIDAI_PEEK_MS
 import com.xjtu.toolbox.ui.HapticsController
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.ui.components.LocalTitleSwipeStep
@@ -74,6 +75,9 @@ import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import com.xjtu.toolbox.ui.rememberHaptics
 import kotlin.time.Clock
+import kotlinx.coroutines.delay
+
+private val wideNavigationTabs = listOf(BottomTab.HOME, BottomTab.COURSES, BottomTab.TOOLS, BottomTab.PROFILE)
 
 /** 首页那一格要画进自己内容里的几样：首页没有主顶栏，搜索框和右上角的圆钮都在页面里。 */
 class HomeTabFrame(
@@ -122,7 +126,7 @@ fun MobileMainScreen(
     router: AppRouter,
     tabs: MainTabState,
     /** 底栏从左到右的格子。 */
-    bar: List<BarTab>,
+    configuredBar: List<BarTab>,
     /** 放到底栏上的子页套登录门禁用。 */
     host: MobilePageHost,
     pages: MobileTabPages,
@@ -131,6 +135,7 @@ fun MobileMainScreen(
     isLoggedIn: Boolean,
     accountCount: Int,
     glassStyle: Boolean,
+    wideNavigationOnRight: Boolean,
     screenCornerPx: Float,
     isRestoring: Boolean,
     restoreStep: String,
@@ -138,9 +143,20 @@ fun MobileMainScreen(
     onExit: (() -> Unit)?,
     /** 壳级弹层（反馈邀请、密码失效提示）。 */
     sheets: @Composable () -> Unit,
+    separatingFold: Rect? = null,
 ) {
     val demo = host.isDemo
     val density = LocalDensity.current
+    val isWide = isWideLayout()
+    val wideOnly = remember(configuredBar) {
+        wideNavigationTabs.filter { item -> configuredBar.none { it.core == item } }.map { BarTab.of(it) }
+    }
+    val retained by remember(tabs, wideOnly) {
+        derivedStateOf { wideOnly.firstOrNull { it.id == tabs.selectedId } }
+    }
+    val bar = remember(configuredBar, wideOnly, isWide, retained) {
+        if (isWide) configuredBar + wideOnly else configuredBar + listOfNotNull(retained)
+    }
     val shellTabs = remember(bar) { mobileShellTabs(bar) }
     LaunchedEffect(bar) { tabs.bar = bar }
 
@@ -179,7 +195,6 @@ fun MobileMainScreen(
     val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val agentScrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
-    val isWide = isWideLayout()
 
     // COURSES / PIDAI tab 的标题与顶栏按钮，由各自的页面反向送上来
     val agentHeader = remember { AgentPageHeader() }
@@ -187,6 +202,18 @@ fun MobileMainScreen(
 
     // 小岱球的大半屏和语音是全局一份（子页悬浮球也用，见 PidaiStage）；切 tab 时收起大半屏
     val pidaiStage = LocalPidaiStage.current
+    var widePidaiPressed by remember { mutableStateOf(false) }
+    var widePidaiOpeningTab by remember { mutableStateOf<String?>(null) }
+    val mainPageVisible = LocalPageVisible.current
+    LaunchedEffect(widePidaiOpeningTab, isWide) {
+        val tab = widePidaiOpeningTab ?: return@LaunchedEffect
+        if (isWide) {
+            // Finish the peek animation before the dialog takes over the same figure.
+            delay(WIDE_PIDAI_PEEK_MS.toLong())
+            if (mainPageVisible.value && tabs.selectedId == tab) pidaiStage.openConversation()
+        }
+        widePidaiOpeningTab = null
+    }
     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
 
     // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
@@ -240,7 +267,6 @@ fun MobileMainScreen(
         }
 
     // 宽屏气泡定位用：侧栏小岱的根坐标，减去覆盖层自己的根坐标（转场平移时两者会不同）
-    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
 
     // 学辅 tab 顶栏里的搜索槽。搜索框和排序胶囊绑在一起，都在 COUI 顶栏表面里；
     // 上滑后标题收起，搜索 + 排序一起悬浮在页面顶部。
@@ -250,16 +276,12 @@ fun MobileMainScreen(
     CompositionLocalProvider(LocalTitleSwipeStep provides titleSwipeStep) {
     AppShell(
         nav = navState,
-        rootModifier = Modifier
-            .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         glassStyle = glassStyle,
         // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
         bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
         // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
         contentWindowInsets = if (isWide) {
-            WindowInsets.systemBars.union(
-                WindowInsets.displayCutout.exclude(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
-            )
+            WindowInsets.systemBars.union(WindowInsets.displayCutout)
         } else {
             // 手机：内容铺到屏幕底边，从小白条和玻璃底栏下面滚过；末尾净空由各 tab 自己补
             WindowInsets.systemBars
@@ -267,22 +289,42 @@ fun MobileMainScreen(
                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱：站在底栏上沿靠右，宽屏放在侧栏最底下（#557）
+        // 小岱在底栏上沿、左侧栏底下，或从右下角的胶囊旁探头。
         barAccessory = { form ->
             // 搜索打开时收起
             val shown = animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
+            val floatingRail = form == ShellBarAccessoryForm.WIDE_CORNER
+            if (floatingRail) LaunchedEffect(pidaiStage) { pidaiStage.barMotion.resetWalk() }
+            val pressTracking = if (floatingRail) Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    widePidaiPressed = true
+                    try {
+                        waitForUpOrCancellation(PointerEventPass.Initial)
+                    } finally {
+                        widePidaiPressed = false
+                    }
+                }
+            } else Modifier
             PidaiOrb(
                 modifier = if (search.expanded) Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-                } else Modifier,
+                } else pressTracking,
                 shown = { shown.value },
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
                 inRail = form == ShellBarAccessoryForm.RAIL,
                 motion = pidaiStage.barMotion,
-                strolls = form != ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
+                strolls = form != ShellBarAccessoryForm.RAIL && !floatingRail && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
-                onTap = pidai.onTap,
+                onTap = if (floatingRail && !demo) {
+                    {
+                        if (widePidaiOpeningTab == null && router.canOpen(AppRoute.Agent)) {
+                            val tab = tabs.selectedId
+                            pidaiStage.tap { widePidaiOpeningTab = tab }
+                        }
+                    }
+                } else pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
                 onHoldEnd = pidaiStage::holdEnd,
                 onBoundsChange = { pidaiAnchor = it },
@@ -319,13 +361,20 @@ fun MobileMainScreen(
                 }
             }
         },
-        // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
-        railOverlay = { handles ->
-            if (!demo) RailProactiveBubble(
-                anchor = { pidaiAnchor },
-                overlayOrigin = { overlayOrigin },
-                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
-            )
+        wideRailTabs = wideNavigationTabs.map { it.name },
+        bottomTabIds = remember(configuredBar) { configuredBar.map { it.id } },
+        wideNavigationOnRight = wideNavigationOnRight,
+        wideAccessoryExpanded = isWide && (
+            widePidaiPressed || widePidaiOpeningTab != null || pidaiStage.hoverShown ||
+                pidaiStage.voice?.phase?.let { it != VoicePhase.IDLE } == true ||
+                (!demo && ProactiveBubbleHost.message != null)
+        ),
+        separatingFold = separatingFold,
+        floatingRailBubble = { handles, maxWidth, opensLeft ->
+            val msg = ProactiveBubbleHost.message
+            if (msg != null && !demo && !search.expanded && selectedTab() != BottomTab.PIDAI) {
+                bubbleView(handles, msg, maxWidth, TransformOrigin(if (opensLeft) 1f else 0f, 0.5f))
+            }
         },
         // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
         overlays = { handles ->

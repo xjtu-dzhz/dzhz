@@ -263,8 +263,10 @@ fun HomeCardGroupScreen(
             CardGroupBackground(look)
             // 头图在滚动内容后面跟着走。编辑态只压暗，不随正文收拢：它是背景，缩了四周会露出一圈页面底色
             HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
-            CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
-            HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
+            Box(Modifier.matchParentSize().padding(com.xjtu.toolbox.ui.components.LocalHomeForegroundPadding.current)) {
+                CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
+                HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
+            }
         }
 
         // 编辑态顶栏（取消 / 设置 / 保存）不需要宿主给按钮，所以这一端没有 topActions 也要画，

@@ -69,7 +69,7 @@ class DesktopPidaiJvmTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private class Window(private val width: Int, private val height: Int, glass: Boolean) {
+    private class Window(private val width: Int, private val height: Int, glass: Boolean, wideRail: Boolean) {
         private val clock = StandardTestDispatcher()
         private var nanos = 0L
         private var last: Image? = null
@@ -97,6 +97,9 @@ class DesktopPidaiJvmTest {
                             glassStyle = glass,
                             bottomInset = 0.dp,
                             contentWindowInsets = WindowInsets(0),
+                            wideRailTabs = nav.tabs.ids.takeIf { wideRail },
+                            wideNavigationOnRight = true,
+                            wideAccessoryExpanded = stage.hoverShown,
                             barAccessory = { ShellPidaiAccessory(stage, nav, it, demo = false) {} },
                             barAnchor = stage.dockAnchor,
                             barBubble = { ShellPidaiBarBubble(stage, nav, it) { route -> opened = route } },
@@ -161,7 +164,7 @@ class DesktopPidaiJvmTest {
         fun close() = scene.close()
     }
 
-    private fun inWindow(width: Int, height: Int, glass: Boolean = false, block: Window.() -> Unit) {
+    private fun inWindow(width: Int, height: Int, glass: Boolean = false, wideRail: Boolean = false, block: Window.() -> Unit) {
         val previous = dataRootOverride
         val previousStore = keyValueStoreRootOverride
         dataRootOverride = temp.root
@@ -170,7 +173,7 @@ class DesktopPidaiJvmTest {
         DesktopGraphics.accelerated = glass
         try {
             SwingUtilities.invokeAndWait {
-                val window = Window(width, height, glass)
+                val window = Window(width, height, glass, wideRail)
                 try {
                     window.run(600)
                     window.block()
@@ -187,6 +190,24 @@ class DesktopPidaiJvmTest {
 
     private fun bar(stage: PidaiStage): Rect = checkNotNull(stage.barAnchor.boundsInWindow) { "栏上没有小岱" }
     private fun edge(stage: PidaiStage): Rect = checkNotNull(stage.edgeAnchor.boundsInWindow) { "屏幕边上没有小岱" }
+
+    @Test
+    fun `宽屏胶囊旁的小岱在飞入对话时交给对话绘制，关闭后交还`() =
+        inWindow(1100, 800, wideRail = true) {
+            val origin = bar(stage)
+            assertTrue(origin.center.x > 900f)
+            assertFalse(stage.barAnchor.hidden)
+            stage.tap(stage::openConversation)
+            run(112)
+            assertTrue(stage.barAnchor.hidden)
+            assertTrue(stage.panel.fly.value in 0.01f..0.99f)
+            assertEquals(origin, bar(stage))
+            run(800)
+            assertTrue(stage.barAnchor.hidden)
+            stage.hover = false
+            run(800)
+            assertFalse(stage.barAnchor.hidden)
+        }
 
     @Test
     fun `窄窗口站在底栏右边，点一下踩出输入框，点外面收回`() = inWindow(420, 860) {
