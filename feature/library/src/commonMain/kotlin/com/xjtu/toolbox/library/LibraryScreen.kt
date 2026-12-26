@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
@@ -726,8 +726,8 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
 private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
     DockedContent(s, aside) { dockHeight ->
-        AppPullToRefresh(
-            isRefreshing = s.pullRefreshing,
+        DropRefresh(
+            refreshing = s.pullRefreshing,
             onRefresh = {
                 s.pullRefreshing = true
                 s.refreshAll()

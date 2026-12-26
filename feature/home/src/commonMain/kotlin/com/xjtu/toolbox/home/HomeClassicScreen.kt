@@ -143,6 +143,7 @@ fun HomeClassicScreen(
     val collapsible = topActions != null
     val refraction = remember(HomeLayoutRevision.current) { layoutStore.liquidRefraction }
     val head = rememberHomeHead(host, scroll, refraction = refraction)
+    val refresh = rememberHomeRefresh(host)
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberGlassPageBackdrop()
     io.github.dzhz.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, io.github.dzhz.ui.page.LocalPageVisible.current.value)
@@ -157,7 +158,7 @@ fun HomeClassicScreen(
         // 打开别的页时只有内容往后退，壁纸和头图铺满不动（见 PageRecede）
         RecedingContent(Modifier.matchParentSize()) {
             // 下拉刷新（#950）：圈出在顶栏下面
-            HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
+            HomePullRefresh(refresh, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
             Column(
                 head.head.pulledModifier
                     .fillMaxSize()
@@ -220,7 +221,7 @@ fun HomeClassicScreen(
         }
         if (topActions != null) {
             RecedingContent(Modifier.padding(sideInsets)) {
-                HomeBar(host, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
+                HomeBar(host, refresh, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
             }
         }
         HomeHeadAppearance(host, head)

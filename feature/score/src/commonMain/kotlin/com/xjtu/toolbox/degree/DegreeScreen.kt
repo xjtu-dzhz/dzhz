@@ -75,7 +75,7 @@ import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.overlay.MenuMorph
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
@@ -172,10 +172,10 @@ fun DegreeScreen(
                     onRetry = vm::load,
                     modifier = Modifier.fillMaxSize().padding(top = page.top),
                 )
-                else -> AppPullToRefresh(
-                    isRefreshing = vm.isLoading,
+                else -> DropRefresh(
+                    refreshing = vm.isLoading,
                     // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
-                    indicateBackgroundLoad = vm.savedAt == null,
+                    showLoading = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

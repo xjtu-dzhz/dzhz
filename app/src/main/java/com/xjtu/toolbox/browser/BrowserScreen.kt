@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -20,8 +21,6 @@ import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -837,12 +836,7 @@ fun BrowserScreen(
                     // 进度条贴着顶栏下沿；不加载时留一条同高的空白，网页不会跟着上下跳
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (isLoading) {
-                            LinearProgressIndicator(
-                                progress = progress / 100f,
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 2.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(backgroundColor = Color.Transparent)
-                            )
+                            ProgressLine(progress / 100f, Modifier.fillMaxWidth(), height = 2.dp, trackColor = Color.Transparent)
                         }
                     }
                 }

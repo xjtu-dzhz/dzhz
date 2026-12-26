@@ -482,15 +482,14 @@ internal fun ChatPanel(
                 host.configHint,
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(ContinuousRoundedShape(Corners.Menu))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpenConfig() },
-                tone = NoticeTone.Info, title = "先填一下模型",
-            ) {
+                tone = NoticeTone.Info, title = "先填一下模型", trailing = {
                 Icon(
                     Icons.Default.ChevronRight,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(end = 8.dp).size(18.dp),
                 )
-            }
+            })
         }
 
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话

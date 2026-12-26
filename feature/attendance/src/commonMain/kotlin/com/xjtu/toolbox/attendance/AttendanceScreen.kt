@@ -10,7 +10,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import io.github.dzhz.ui.motion.enterOnce
@@ -150,8 +150,8 @@ fun AttendanceScreen(
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
             else -> Box(Modifier.fillMaxSize()) {
-                AppPullToRefresh(
-                    isRefreshing = state.refreshing,
+                DropRefresh(
+                    refreshing = state.refreshing,
                     onRefresh = { vm.load(fromPull = true) },
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

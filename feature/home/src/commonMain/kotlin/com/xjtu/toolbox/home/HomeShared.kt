@@ -3,6 +3,9 @@
 // 头部（头图、问好、大卡）在 HomeHead.kt，更底层的外观与常量在 HomeEditorial.kt。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.overlay.SmoothRoundedShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -22,8 +25,6 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // ── 功能目录、配色与点击 ──
@@ -112,7 +113,7 @@ internal fun Modifier.editorialPaper(
     val border = MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.09f else 0.065f)
     return this
         .then(if (dark) Modifier else Modifier.appCardShadow(shape = RoundedCornerShape(radius)))
-        .squircleClip(radius)
+        .clip(SmoothRoundedShape(radius))
         .background(fill)
-        .squircleBorder(0.6.dp, border, radius)
+        .border(0.6.dp, border, SmoothRoundedShape(radius))
 }

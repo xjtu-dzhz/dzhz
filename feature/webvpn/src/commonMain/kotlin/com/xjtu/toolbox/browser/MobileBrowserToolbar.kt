@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Box
@@ -31,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -132,12 +131,7 @@ fun MobileBrowserToolbar(
             // Reserve the same height when loading finishes to avoid shifting the webpage.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
                 if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 2.dp,
-                        colors = ProgressIndicatorDefaults.progressIndicatorColors(backgroundColor = Color.Transparent),
-                    )
+                    ProgressLine(progress.coerceIn(0f, 1f), Modifier.fillMaxWidth(), height = 2.dp, trackColor = Color.Transparent)
                 }
             }
         }

@@ -23,7 +23,7 @@ import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dzhz.ui.platform.BackHandler
@@ -281,8 +281,8 @@ fun DiscussionDetailScreen(
             }
         },
     ) { top ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = { refreshing = true; vm.reloadAll() },
             scrollBehavior = LocalCommunityBarScroll.current,
             topPadding = top,

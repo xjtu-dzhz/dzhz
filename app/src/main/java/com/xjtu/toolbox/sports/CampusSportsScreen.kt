@@ -6,7 +6,7 @@ import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -210,8 +210,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
         } else null,
     ) { page ->
         val top = page.top
-        AppPullToRefresh(
-            isRefreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
+        DropRefresh(
+            refreshing = state.loading && !state.loadingMore && state.data != null && state.savedAt == null,
             onRefresh = { vm.load(refresh = true) },
             scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize(),

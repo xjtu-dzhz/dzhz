@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.overlay.SmoothRoundedShape
+import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Avatar
@@ -60,7 +62,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -212,7 +213,7 @@ private fun InfoCard(
     Column(
         modifier
             .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
+            .clip(SmoothRoundedShape(PROFILE_RADIUS))
             .background(AppCardColor)
             .animateContentSize()
             .padding(horizontal = 16.dp, vertical = 14.dp),

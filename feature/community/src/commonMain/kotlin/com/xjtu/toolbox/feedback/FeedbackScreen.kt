@@ -93,7 +93,7 @@ import com.xjtu.toolbox.community.LocalCommunityDiagnostics
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.surface.AppCardColor
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
@@ -275,8 +275,8 @@ fun FeedbackScreen(
             )
         },
     ) { page ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = {
                 refreshing = true
                 pollTick++

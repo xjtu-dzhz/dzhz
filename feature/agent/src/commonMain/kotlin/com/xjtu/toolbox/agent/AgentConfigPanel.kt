@@ -318,13 +318,12 @@ internal fun ConfigPanel(
                         )
                         NoticeBar(
                             "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
-                            visible = !relayWarningDismissed, tone = NoticeTone.Warning,
-                        ) {
+                            visible = !relayWarningDismissed, tone = NoticeTone.Warning, trailing = {
                             TextLink("不再提示", {
                                 relayWarningDismissed = true
                                 uiPrefs.putBoolean("relay_warning_dismissed", true)
                             })
-                        }
+                        })
                     }
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK) {
                         Text("思考", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)

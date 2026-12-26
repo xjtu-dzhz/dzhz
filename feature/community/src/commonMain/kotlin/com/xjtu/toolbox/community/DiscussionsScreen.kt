@@ -20,7 +20,7 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -199,8 +199,8 @@ fun DiscussionsScreen(
                     )
                     VerticalSectionDivider(Modifier.fillMaxHeight().padding(top = top))
                 }
-                AppPullToRefresh(
-                    isRefreshing = pulling && state.loading,
+                DropRefresh(
+                    refreshing = pulling && state.loading,
                     onRefresh = { pulling = true; onRefresh() },
                     scrollBehavior = LocalCommunityBarScroll.current,
                     topPadding = top,

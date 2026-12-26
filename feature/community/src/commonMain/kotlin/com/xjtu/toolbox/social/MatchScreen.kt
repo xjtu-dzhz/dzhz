@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.theme.Corners
@@ -83,7 +84,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
@@ -416,7 +416,7 @@ private fun MyCodeCard(
         when (val s = state) {
             is QrState.Loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 Box(Modifier.size(232.dp), Alignment.Center) {
-                    LinearProgressIndicator(Modifier.width(80.dp))
+                    ProgressLine(null, Modifier.width(80.dp))
                 }
             }
 

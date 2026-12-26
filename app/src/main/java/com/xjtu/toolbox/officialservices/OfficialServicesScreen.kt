@@ -69,7 +69,7 @@ import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import io.github.dzhz.ui.controls.AppChipTabRow
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -206,8 +206,8 @@ fun OfficialServicesScreen(
         val glassTop = page.top
         // 两个 Overlay 都放在这一层 Box 里
         Box(Modifier.fillMaxSize()) {
-            AppPullToRefresh(
-                isRefreshing = vm.refreshing,
+            DropRefresh(
+                refreshing = vm.refreshing,
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 topPadding = glassTop,

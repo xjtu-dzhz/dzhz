@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.feedback.RefreshState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun HomeBar(
     host: HomeHost,
+    refresh: RefreshState?,
     head: HomeHeadState,
     scroll: ScrollState,
     page: GlassPageBackdrop?,
@@ -39,8 +41,7 @@ internal fun HomeBar(
         onSaveEdit = onSaveEdit,
         greeting = if (HomeCard.GREETING in host.honoredCards) { { HomeGreeting(host, head, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
         avatar = { JiaoxiaoxiAvatar(it) },
-        refreshing = host.pullRefreshing,
-        onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
+        refresh = refresh,
     )
 }
 

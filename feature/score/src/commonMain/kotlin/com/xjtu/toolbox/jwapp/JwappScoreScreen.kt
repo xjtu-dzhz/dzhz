@@ -22,7 +22,7 @@ import io.github.dzhz.ui.glass.PageScaffold
 
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.adaptive.AdaptiveRowGrid
@@ -306,8 +306,8 @@ fun JwappScoreScreen(
             }
 
             else -> {
-                AppPullToRefresh(
-                    isRefreshing = vm.isRefreshing,
+                DropRefresh(
+                    refreshing = vm.isRefreshing,
                     onRefresh = { if (vm.canRefresh) vm.load(silent = true) },
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

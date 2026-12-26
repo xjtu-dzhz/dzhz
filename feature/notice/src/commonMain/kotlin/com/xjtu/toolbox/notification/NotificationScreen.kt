@@ -17,7 +17,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.onSecondaryClick
 import io.github.xjtudzhz.pinyin.matchesSearch
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.fullLineItem
@@ -286,8 +286,8 @@ private fun NoticeListBody(
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
-    AppPullToRefresh(
-        isRefreshing = isPullRefreshing,
+    DropRefresh(
+        refreshing = isPullRefreshing,
         onRefresh = {
             isPullRefreshing = true
             vm.refresh()

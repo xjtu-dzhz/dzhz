@@ -11,7 +11,7 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
@@ -98,8 +98,8 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                 }
             }
 
-            AppPullToRefresh(
-                isRefreshing = vm.isRefreshing,
+            DropRefresh(
+                refreshing = vm.isRefreshing,
                 onRefresh = { vm.load(silent = true) },
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来

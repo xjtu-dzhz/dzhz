@@ -64,7 +64,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
 import io.github.dzhz.ui.lists.SwipeActionRow
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.page.AppTabPager
@@ -327,8 +327,8 @@ fun InboxScreen(
     ) { page ->
         // 待办 / 消息
         Box(Modifier.fillMaxSize()) {
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = { refresh() },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,

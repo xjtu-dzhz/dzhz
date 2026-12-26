@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.AppDropdownMenu
@@ -94,9 +95,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -768,8 +767,8 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("$status  $finished/${steps.size}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (skipping || finished == steps.size) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = finished.toFloat() / steps.size.coerceAtLeast(1), modifier = Modifier.fillMaxWidth())
+            if (skipping || finished == steps.size) ProgressLine(null, Modifier.fillMaxWidth())
+            else ProgressLine(finished.toFloat() / steps.size.coerceAtLeast(1), Modifier.fillMaxWidth())
             Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -813,12 +812,7 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
 
 @Composable
 private fun ReportProgress(modifier: Modifier = Modifier) {
-    LinearProgressIndicator(
-        modifier = modifier.fillMaxWidth(), height = 2.dp,
-        colors = ProgressIndicatorDefaults.progressIndicatorColors(
-            foregroundColor = Color(0xFFC7D2FE), backgroundColor = Color.White.copy(alpha = 0.12f),
-        ),
-    )
+    ProgressLine(null, modifier.fillMaxWidth(), height = 2.dp, color = Color(0xFFC7D2FE), trackColor = Color.White.copy(alpha = 0.12f))
 }
 
 /**
