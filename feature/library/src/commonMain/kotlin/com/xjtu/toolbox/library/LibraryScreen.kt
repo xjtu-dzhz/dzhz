@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.controls.SeatState
+import io.github.dzhz.ui.controls.SeatCell
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.LoadingArc
 import com.xjtu.toolbox.platform.showFailure
@@ -11,8 +13,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.input.appSinkFeedback
-import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.dzhz.ui.glass.PageScaffold
 
 
@@ -21,26 +21,18 @@ import androidx.compose.foundation.layout.Row
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.feedback.AppPullToRefresh
-import io.github.dzhz.ui.motion.pressScale
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -49,23 +41,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.LoadingState
@@ -785,16 +771,18 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                     // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
                         Box(Modifier.animateItem()) {
-                        SeatChip(
-                            seat = seat,
-                            isBooking = vm.isBooking,
-                            isFavorite = seat.seatId in vm.favorites,
-                            selected = seat.seatId == s.selectedSeat,
-                            isMine = seat.seatId == s.mySeatId,
-                            myStatusText = vm.myBooking?.statusText,
+                        SeatCell(
+                            seat.seatId,
+                            when {
+                                seat.seatId != s.mySeatId -> if (seat.available) SeatState.Free else SeatState.Taken
+                                vm.myBooking?.statusText == "暂离" -> SeatState.Away
+                                vm.myBooking?.statusText == "已预约" -> SeatState.Booked
+                                else -> SeatState.Mine
+                            },
                             onClick = {
                                 if (seat.available) s.selectedSeat = if (s.selectedSeat == seat.seatId) null else seat.seatId
                             },
+                            selected = seat.seatId == s.selectedSeat, favorite = seat.seatId in vm.favorites, enabled = !vm.isBooking,
                             onLongClick = { vm.toggleFavorite(seat.seatId) },
                         )
                         }
@@ -1031,81 +1019,4 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
     )
 }
 
-// ══════ SeatChip ══════
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SeatChip(
-    seat: SeatInfo, isBooking: Boolean, isFavorite: Boolean,
-    /** 选中的座位：描一圈主色，预约看底部的按钮。 */
-    selected: Boolean,
-    isMine: Boolean = false,
-    myStatusText: String? = null,
-    onClick: () -> Unit, onLongClick: () -> Unit,
-) {
-    val palette = rememberPlanPalette()
-    val mineActive = isMine && !selected
-    val bgColor = when {
-        mineActive -> palette.mineFill
-        isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.15f)
-        seat.available -> MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.08f)
-    }
-    val textColor = when {
-        mineActive -> palette.mineText
-        isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant
-        seat.available -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
-    }
-    val borderMod = when {
-        selected -> Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp))
-        mineActive && myStatusText == "暂离" -> Modifier.drawBehind {
-            val strokePx = 1.5.dp.toPx()
-            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
-            drawRoundRect(
-                color = palette.booked,
-                cornerRadius = CornerRadius(10.dp.toPx()),
-                style = Stroke(width = strokePx, pathEffect = dash),
-            )
-        }
-        mineActive && myStatusText == "已预约" -> Modifier.border(1.5.dp, palette.booked, RoundedCornerShape(10.dp))
-        else -> Modifier
-    }
-
-    val press = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .pressScale(press, pressed = 0.9f)   // 按下缩一点再弹回，座位格摸起来是软的
-            .squircleSurface(color = bgColor, cornerRadius = 10.dp)
-            .then(borderMod)
-            .then(
-                if (!isBooking)
-                    Modifier.appCombinedClickable(
-                        interactionSource = press,
-                        indication = appSinkFeedback(),
-                        onClick = onClick,
-                        onLongClick = onLongClick
-                    )
-                else Modifier
-            )
-            .padding(horizontal = 6.dp, vertical = 8.dp)
-            .animateContentSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (isFavorite) {
-                Icon(Icons.Default.Star, null, Modifier.size(10.dp),
-                    tint = MiuixTheme.colorScheme.primaryVariant)
-            }
-            Text(
-                seat.seatId,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (seat.available) FontWeight.Bold else FontWeight.Normal,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}

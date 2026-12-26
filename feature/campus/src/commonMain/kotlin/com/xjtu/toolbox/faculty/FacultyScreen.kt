@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.Tag
@@ -91,7 +92,6 @@ import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -642,7 +642,7 @@ private fun FacultyDetailBody(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             meta.forEachIndexed { i, text ->
-                                MetaChip(text, emphasized = i == 0)
+                                Tag(text)
                             }
                         }
                         if (shown.collegeName.isNotBlank()) {
@@ -669,7 +669,7 @@ private fun FacultyDetailBody(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                shown.researchDirections.forEach { TagPill(it, onTonal = true) }
+                                shown.researchDirections.forEach { Tag(it) }
                             }
                         }
                     }
@@ -848,16 +848,6 @@ private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui
 
 // ==================== 细粒度组件 ====================
 
-@Composable
-private fun TagPill(text: String, onTonal: Boolean = false) {
-    Tag(text)
-}
-
-@Composable
-private fun MetaChip(text: String, emphasized: Boolean = false) {
-    Tag(text)
-}
-
 /**
  * 详情页的分区容器。
  *
@@ -894,24 +884,9 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(76.dp).alignByBaseline(),
-        )
-        // 邮箱、电话、地址常要复制
-        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f).alignByBaseline()) {
-            Text(
-                value,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
+private fun InfoRow(label: String, value: String) =
+    // 邮箱、电话、地址常要复制，能选字
+    FieldRow(label, value, Modifier.padding(vertical = 7.dp), selectable = true)
 
 /** 名片上已经展示的主页字段，基本信息卡里不再重复 */
 private val HEADER_LABELS = setOf("性别", "职称", "所在单位", "博士生导师", "硕士生导师", "个人主页")
@@ -966,19 +941,13 @@ private fun ContentSection(
                 Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TextAction(if (expanded) "收起" else "展开全文") { expanded = !expanded }
+                TextLink(if (expanded) "收起" else "展开全文") { expanded = !expanded }
                 if (expanded && truncated && url != null) {
-                    TextAction("余下内容在原页面") { onOpenUrl(url) }
+                    TextLink("余下内容在原页面") { onOpenUrl(url) }
                 }
             }
         }
     }
-}
-
-/** 正文卡片底部的小号文字按钮。 */
-@Composable
-private fun TextAction(text: String, onClick: () -> Unit) {
-    TextLink(text, onClick)
 }
 
 /** 没内嵌正文的栏目排成一排胶囊，点了去学校页面；系统列表带上条数；太多时先露 8 个。 */

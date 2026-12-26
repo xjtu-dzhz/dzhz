@@ -1,16 +1,16 @@
 package com.xjtu.toolbox.fitness
 
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.lists.ListRow
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.lists.Dot
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,9 +45,6 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
-import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.adaptive.isWideLayout
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
@@ -276,12 +273,11 @@ fun FitnessScreen(
                                             }
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
-                                                SectionDivider(16.dp, 16.dp)
-                                                Box(Modifier.enterOnce().then(
-                                                    if (onItemClick != null && selectedYear != null)
-                                                        Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
-                                                    else Modifier,
-                                                )) { FitnessItemRow(item) }
+                                                FitnessItemRow(
+                                        item,
+                                        // 加载中点不动，样子不变
+                                        if (onItemClick != null && selectedYear != null && !loading && !isRefreshing) ({ selectedYear?.let { onItemClick(it, i + 1) }; Unit }) else null,
+                                    )
                                             }
                                         }
                                     }
@@ -356,7 +352,7 @@ private fun ScoreHero(score: FitnessScore) {
     }
 }
 @Composable
-private fun FitnessItemRow(item: FitnessItem) {
+private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
     // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
     val untested = item.value == "未测"
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -366,35 +362,25 @@ private fun FitnessItemRow(item: FitnessItem) {
         item.tone.lowercase() == "red" -> MiuixTheme.colorScheme.error
         else -> MiuixTheme.colorScheme.primary
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Dot(accent, size = 9.dp)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            item.name,
-            modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = if (untested) muted else MiuixTheme.colorScheme.onSurface,
-        )
-        Column(horizontalAlignment = Alignment.End) {
-            if (untested) {
-                Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
-            } else {
-                Text(
-                    item.value,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    item.grade,
-                    color = accent,
-                    style = MiuixTheme.textStyles.footnote1
-                )
-            }
-        }
+    CompositionLocalProvider(LocalContentColor provides if (untested) muted else MiuixTheme.colorScheme.onSurface) {
+        ListRow(item.name, Modifier.enterOnce(), leading = { Dot(accent, size = 9.dp) }, trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                    if (untested) {
+                        Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
+                    } else {
+                        Text(
+                            item.value,
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            item.grade,
+                            color = accent,
+                            style = MiuixTheme.textStyles.footnote1
+                        )
+                    }
+                }
+        }, onClick = onClick)
     }
 }
 

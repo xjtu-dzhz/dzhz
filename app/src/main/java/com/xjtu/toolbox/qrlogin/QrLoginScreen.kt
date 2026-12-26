@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.qrlogin
 
-import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.enterOnce
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -248,15 +247,7 @@ private fun QrLoginContent(
                         // "将用当前账号登录"——多账号的人根本无从判断当前是哪个。
                         accountLabel?.let { label ->
                             Spacer(Modifier.height(12.dp))
-                            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
-                                Text(
-                                    label,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.primary,
-                                )
-                            }
+                            NamePlate(label)
                         }
                         Spacer(Modifier.height(20.dp))
                         PillButton("确认登录", 

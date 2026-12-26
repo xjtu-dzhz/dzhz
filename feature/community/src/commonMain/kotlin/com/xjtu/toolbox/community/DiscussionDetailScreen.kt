@@ -4,6 +4,7 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.fields.SendKey
 import io.github.dzhz.ui.fields.MessageField
@@ -391,37 +392,21 @@ private fun OriginalPost(
     SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
         // 作者行在上、标题在下，和列表卡片同一个顺序：点开时各自原地长大，不再交叉换位
         Column(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            discussion.author ?: "已注销用户",
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        CommunityTag("楼主")
-                        if (discussion.authorIsAdmin) {
-                            Spacer(Modifier.width(4.dp))
-                            AdminTag()
-                        }
+            Byline(
+                discussion.author ?: "已注销用户", meta = "${communityTime(discussion.createdAt)} · #${discussion.number}",
+                avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
+                tags = {
+                    CommunityTag("楼主")
+                    if (discussion.authorIsAdmin) AdminTag()
+                },
+                trailing = {
+                    Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                        CommunityTag(discussion.category.name, tagColor)
                     }
-                    Text(
-                        "${communityTime(discussion.createdAt)} · #${discussion.number}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.sharedText(PostShared.meta(discussion.id)),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                    CommunityTag(discussion.category.name, tagColor)
-                }
-            }
+                },
+                nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+                metaModifier = Modifier.sharedText(PostShared.meta(discussion.id)),
+            )
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth()) {
                 Text(

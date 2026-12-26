@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.lists.RankRow
 import io.github.dzhz.ui.lists.PodiumPlace
 import io.github.dzhz.ui.lists.Podium
@@ -11,16 +12,13 @@ import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.drawBehind
@@ -116,26 +114,16 @@ Box {
 @Composable
 private fun PersonaChip(emoji: String, text: String, index: Int, tint: Color) {
     val pop = rememberRevealProgress(text, 250L + index * 110L, tween(420, easing = FastOutSlowInEasing))
-    Row(
-        Modifier
-            .graphicsLayer {
-                val v = pop.value
-                alpha = v.coerceIn(0f, 1f)
-                scaleX = 0.6f + 0.4f * v
-                scaleY = 0.6f + 0.4f * v
-            }
-            .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = 0.13f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(emoji, fontSize = 15.sp)
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium,
-            color = tint, maxLines = 1,
-        )
-    }
+    NamePlate(
+        text,
+        Modifier.graphicsLayer {
+            val v = pop.value
+            alpha = v.coerceIn(0f, 1f)
+            scaleX = 0.6f + 0.4f * v
+            scaleY = 0.6f + 0.4f * v
+        },
+        color = tint, leading = { Text(emoji, fontSize = 15.sp) },
+    )
 }
 
 /**

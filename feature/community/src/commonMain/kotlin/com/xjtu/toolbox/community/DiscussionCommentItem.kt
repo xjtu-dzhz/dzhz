@@ -1,14 +1,13 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.controls.AppSegmentedTabs
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.previewMenuAnchor
 import io.github.dzhz.ui.overlay.rememberPreviewMenu
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -86,19 +85,15 @@ fun CommentItem(
             CommunityAvatar(comment.authorAvatar, comment.author, avatar)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(comment.author ?: "已注销用户", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-                    if (op != null && comment.author == op) CommunityTag("楼主")
-                    if (comment.authorIsAdmin) AdminTag()
-                    if (comment.isAnswer) CommunityTag("已采纳", COMMUNITY_GREEN)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(meta, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-                    if (canReply) {
-                        Text(" · ", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-                        TextLink("回复", onReply, color = colors.onSurface)
-                    }
-                }
+                Byline(
+                    comment.author ?: "已注销用户", meta = meta,
+                    tags = {
+                        if (op != null && comment.author == op) CommunityTag("楼主")
+                        if (comment.authorIsAdmin) AdminTag()
+                        if (comment.isAnswer) CommunityTag("已采纳", COMMUNITY_GREEN)
+                    },
+                    action = if (canReply) "回复" else "", onAction = if (canReply) onReply else null,
+                )
                 Spacer(Modifier.height(6.dp))
                 val reason = comment.minimizedReason
                 if (reason != null && !expanded) {

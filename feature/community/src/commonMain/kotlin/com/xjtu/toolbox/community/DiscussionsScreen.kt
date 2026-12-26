@@ -3,6 +3,8 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.LikeButton
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -316,34 +318,14 @@ private fun PinnedDiscussionSection(
     val visible = if (expanded) posts else posts.take(PINNED_PREVIEW_COUNT)
     val hasMore = posts.size > PINNED_PREVIEW_COUNT
     SolidCard(modifier.fillMaxWidth()) {
-        visible.forEachIndexed { index, discussion ->
-            if (index > 0) {
-                SectionDivider(14.dp, 14.dp)
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
-                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter)
-                    .clickable(role = Role.Button) { onOpen(discussion) }
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CommunityTag("置顶", COMMUNITY_ORANGE)
-                // 标题按缩放飞（途中不重新排版）。外面套一层占位的 Box：标题自己只有字那么宽，
-                // 两端都按字宽缩放才对得上（直接 weight 会把右边空白也算进去）
-                Box(Modifier.weight(1f)) {
-                    Text(
-                        discussion.title,
-                        modifier = Modifier.sharedText(PostShared.title(discussion.id)),
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+        visible.forEach { discussion ->
+            ListRow(
+                discussion.title,
+                // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
+                Modifier.sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
+                leading = { CommunityTag("置顶") }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
+                onClick = { onOpen(discussion) },
+            )
         }
         if (hasMore) {
             SectionDivider(14.dp, 14.dp)
@@ -395,43 +377,18 @@ private fun DiscussionCard(
         onClick = onClick,
     ) {
         // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CommunityAvatar(
-                discussion.authorAvatar,
-                discussion.author,
-                32.dp,
-                Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        discussion.author ?: "已注销用户",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
-                    )
-                    if (discussion.authorIsAdmin) {
-                        Spacer(Modifier.width(6.dp))
-                        AdminTag()
-                    }
+        Byline(
+            discussion.author ?: "已注销用户", meta = metaText,
+            avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 32.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
+            tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
+            trailing = {
+                Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                    CommunityTag(discussion.category.name, tagColor)
                 }
-                Text(
-                    metaText,
-                    modifier = Modifier.sharedText(PostShared.meta(discussion.id)),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                CommunityTag(discussion.category.name, tagColor)
-            }
-        }
+            },
+            nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+            metaModifier = Modifier.sharedText(PostShared.meta(discussion.id)),
+        )
         Spacer(Modifier.height(10.dp))
         // 外层占位 Box 保持标题按字宽参与 sharedText 缩放，不把右侧空白算进缩放框
         Box(Modifier.fillMaxWidth()) {

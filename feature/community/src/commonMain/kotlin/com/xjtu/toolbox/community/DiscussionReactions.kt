@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.overlay.AppDropdownMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** GitHub 支持的 8 种表情回应，顺序同网页。 */

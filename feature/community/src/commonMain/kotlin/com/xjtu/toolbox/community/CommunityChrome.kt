@@ -50,8 +50,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.LocalTabRoot
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon

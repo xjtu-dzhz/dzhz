@@ -11,7 +11,6 @@ import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.media.CodePlate
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
@@ -90,7 +89,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
-import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 匹配交友。

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.media.ScreenPreview
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.foundation.layout.heightIn
 import io.github.dzhz.ui.head.headInk
 import io.github.dzhz.ui.head.HeadPainting
 import io.github.dzhz.ui.head.HeadImage
@@ -15,7 +18,6 @@ import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.head.LiquidMood
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -62,7 +62,6 @@ import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.skin.AppSkins
-import io.github.dzhz.ui.skin.SkinHero
 import io.github.dzhz.ui.skin.skinHeroSubject
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.singletonState
@@ -404,31 +403,29 @@ private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
     val frame = HeroFrames.current
     val dark = LocalIsDarkTheme.current
     val ink = headInk(image)
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, 200.dp * frame.aspect)
-        val full = LocalDensity.current
-        // 主题的图案和主体按固定大小画，跟着预览一起缩才是首页上的样子
-        val small = remember(full, width, frame.width) { Density(full.density * (width / frame.width), full.fontScale) }
-        Box(Modifier.width(width).aspectRatio(frame.aspect).clip(RoundedCornerShape(20.dp)).background(MiuixTheme.colorScheme.surface)) {
-            CompositionLocalProvider(LocalDensity provides if (skin != null) small else full) {
-                HeadPainting(
-                    image,
-                    Modifier
-                        .matchParentSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
-                        },
-                )
-                // 缩小后的密度下，首页上的 dp 原样能用：主体站在和首页同一个位置的大卡上
-                if (skin != null && !frame.card.isEmpty) Spacer(
-                    Modifier
-                        .offset(frame.width * frame.card.left, frame.width / frame.aspect * frame.card.top)
-                        .width(frame.width * frame.card.width)
-                        .skinHeroSubject(skin, dark),
-                )
-            }
+    val full = LocalDensity.current
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        // 主题的图案和主体按固定大小画，跟着预览一起缩才是首页上的样子；别的头图不缩
+        ScreenPreview(Modifier.heightIn(max = 200.dp), DpSize(frame.width, frame.width / frame.aspect), shrink = skin != null) {
+            HeadPainting(
+                image,
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(heroFadeMask(size.height * frame.fadeStart, size.height), blendMode = BlendMode.DstIn)
+                    },
+            )
+            // 缩小后的密度下，首页上的 dp 原样能用：主体站在和首页同一个位置的大卡上
+            if (skin != null && !frame.card.isEmpty) Spacer(
+                Modifier
+                    .offset(frame.width * frame.card.left, frame.width / frame.aspect * frame.card.top)
+                    .width(frame.width * frame.card.width)
+                    .skinHeroSubject(skin, dark),
+            )
+        
+            CompositionLocalProvider(LocalDensity provides full) {
             Spacer(Modifier.matchParentSize().drawBehind { drawHeroCard(frame, ink) })
             val note = when {
                 draft.style == "none" -> "不显示头图，露出整页背景"
@@ -436,6 +433,7 @@ private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
                 else -> null
             }
             if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = MiuixTheme.textStyles.footnote1)
+            }
         }
     }
 }
