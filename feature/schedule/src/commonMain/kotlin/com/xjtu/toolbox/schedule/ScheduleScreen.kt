@@ -1051,12 +1051,12 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            Surface(
+            ScheduleBannerSurface(
                 color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                radius = 16.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1701,9 +1701,9 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    Surface(
+                    ScheduleBannerSurface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        shape = RoundedCornerShape(8.dp),
+                        radius = 8.dp,
                         color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                     ) {
                         Text(
@@ -2280,7 +2280,7 @@ private fun UnscheduledBanner(
     modifier: Modifier = Modifier,
 ) {
     val accent = MiuixTheme.colorScheme.primary
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.08f)) {
+    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = accent.copy(alpha = 0.08f)) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
@@ -2322,9 +2322,9 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    Surface(
+    ScheduleBannerSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        radius = 12.dp,
         color = accent.copy(alpha = 0.12f),
     ) {
         Row(
