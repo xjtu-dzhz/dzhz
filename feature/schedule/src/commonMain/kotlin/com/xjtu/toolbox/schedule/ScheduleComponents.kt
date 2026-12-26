@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.frostedCardFinish
 import androidx.compose.ui.graphics.lerp
@@ -752,7 +753,10 @@ internal fun ScheduleBannerSurface(
     color: Color,
     content: @Composable () -> Unit,
 ) {
-    val backing = scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
+    // 「经典」只用原来的横幅底色，不叠加壁纸玻璃或系统壁纸的柔光描边。
+    val backing = if (LocalGlassStyle.current) {
+        scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
+    } else null
     Surface(
         modifier = modifier.then(backing ?: Modifier),
         shape = RoundedCornerShape(radius),

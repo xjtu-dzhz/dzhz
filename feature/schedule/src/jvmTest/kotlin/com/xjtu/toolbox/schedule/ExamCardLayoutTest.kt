@@ -15,7 +15,10 @@ import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.skin.SkinWallpaper
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.ui.theme.contrast
@@ -43,7 +46,7 @@ class ExamCardLayoutTest {
                         XJTUToolBoxTheme(darkModeOverride = mode) {
                             val colors = SemanticColors.current
                             ink = if (days <= 3) colors.danger.foreground else colors.info.foreground
-                            CompositionLocalProvider(LocalPageWallpaper provides custom) {
+                            CompositionLocalProvider(LocalGlassStyle provides true, LocalPageWallpaper provides custom) {
                                 ExamCountdownBanner(next, Modifier.fillMaxSize().background(background))
                             }
                         }
@@ -65,17 +68,21 @@ class ExamCardLayoutTest {
     }
 
     @Test
-    fun countdownSamplesCustomWallpaperEvenBeforeRefractionIsReady() {
+    fun countdownSamplesOnlyCustomWallpaperInGlassMode() {
         val next = ExamCountdown.Next(ExamItem(courseName = "高等数学"), LocalDate(2026, 12, 20), 2)
         val custom = PageWallpaper(image = "test", blur = 0, cardRefraction = true)
         SwingUtilities.invokeAndWait {
             for (mode in listOf("light", "dark")) {
-                for (wallpaper in listOf(custom, custom.copy(system = true), null)) {
+                val skin = custom.copy(skin = SkinWallpaper(listOf(Color.White, Color.Black)))
+                val backgrounds = listOf(custom, custom.copy(cardRefraction = false), custom.copy(system = true), skin, null)
+                for (glass in listOf(false, true)) for (reduced in listOf(false, true)) for (wallpaper in backgrounds) {
                     var sampled = false
                     val scene = ImageComposeScene(360, 72, Density(1f)) {
                         XJTUToolBoxTheme(darkModeOverride = mode) {
                             val frost = rememberCanvasBackdrop { sampled = true }
                             CompositionLocalProvider(
+                                LocalGlassStyle provides glass,
+                                LocalReducedEffects provides reduced,
                                 LocalPageWallpaper provides wallpaper,
                                 LocalFrostedWallpaper provides frost,
                             ) { ExamCountdownBanner(next) }
@@ -83,11 +90,42 @@ class ExamCardLayoutTest {
                     }
                     try {
                         scene.render(0L).close()
-                        assertEquals(wallpaper == custom, sampled, "mode=$mode wallpaper=$wallpaper")
+                        assertEquals(
+                            glass && wallpaper != null && !wallpaper.system && wallpaper.skin == null,
+                            sampled,
+                            "mode=$mode glass=$glass reduced=$reduced wallpaper=$wallpaper",
+                        )
                     } finally {
                         scene.close()
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun classicCountdownKeepsItsOriginalColorsEvenWithWallpaper() {
+        val custom = PageWallpaper(image = "test", blur = 0, cardRefraction = true)
+        SwingUtilities.invokeAndWait {
+            for (days in listOf(2, 5)) {
+                val next = ExamCountdown.Next(ExamItem(courseName = "高等数学"), LocalDate(2026, 12, 20), days)
+                fun render(wallpaper: PageWallpaper?): ByteArray {
+                    val scene = ImageComposeScene(360, 72, Density(1f)) {
+                        XJTUToolBoxTheme(darkModeOverride = "light") {
+                            CompositionLocalProvider(LocalGlassStyle provides false, LocalPageWallpaper provides wallpaper) {
+                                ExamCountdownBanner(next, Modifier.fillMaxSize().background(Color.White))
+                            }
+                        }
+                    }
+                    return try {
+                        scene.render(0L).use { image -> requireNotNull(image.encodeToData()).use { it.bytes } }
+                    } finally {
+                        scene.close()
+                    }
+                }
+                val plain = render(null)
+                assertTrue(plain.contentEquals(render(custom)))
+                assertTrue(plain.contentEquals(render(custom.copy(system = true))))
             }
         }
     }

@@ -93,6 +93,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
@@ -2323,7 +2324,7 @@ private fun UnscheduledBanner(
 fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
-    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
+    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
     val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
     val ink = if (wallpaper == null) accent else semantic.foreground
