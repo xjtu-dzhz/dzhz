@@ -264,6 +264,8 @@ private class FlatJsonScanner(
         skipWs()
         if (peek() == '}') {
             i++
+            skipWs()
+            if (i != n) fail("unexpected trailing content")
             return result
         }
         while (true) {
@@ -273,6 +275,8 @@ private class FlatJsonScanner(
                 ',' -> i++
                 '}' -> {
                     i++
+                    skipWs()
+                    if (i != n) fail("unexpected trailing content")
                     return result
                 }
                 else -> fail("expected ',' or '}'")

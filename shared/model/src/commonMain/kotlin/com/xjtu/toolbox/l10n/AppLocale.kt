@@ -75,7 +75,11 @@ object AppLocale {
     fun setPreference(language: AppLanguage, persist: Boolean = true): Boolean {
         if (persist) {
             val saved = runCatching { SettingsStore().appLanguage = language.storageKey }.isSuccess
-            if (!saved) return false
+            if (!saved) {
+                // 部分平台（如 Web 存储接近配额）可能在主值已写入后才在元信息写入处抛异常；回读核对避免内存与存储分裂
+                val actual = runCatching { AppLanguage.fromStorageKey(SettingsStore().appLanguage) }.getOrNull()
+                if (actual != language) return false
+            }
         }
         loaded = true
         storedPreference = language

@@ -55,6 +55,7 @@ class L10nGuardTest {
             fun demo(ok: Boolean) {
                 val bad = "未迁移的文案"
                 val nested = "${'$'}{if (ok) "正常" else "缺勤"}"
+                val `can't` = "反引号后的文案"
                 val ignored = "上游爬虫字段" // l10n-ignore
                 val okText = "English only"
             }
@@ -62,9 +63,9 @@ class L10nGuardTest {
 
         val hits = findHardcodedCjk(sample)
         assertEquals(
-            listOf("未迁移的文案", "正常", "缺勤"),
+            listOf("未迁移的文案", "正常", "缺勤", "反引号后的文案"),
             hits.map { it.second },
-            "应命中未豁免文案及插值内嵌套中文字符串，实际：$hits",
+            "应命中未豁免文案、插值内嵌套中文字符串及反引号标识符后的文案，实际：$hits",
         )
 
         val ignoredFile = """
@@ -117,6 +118,7 @@ private class KotlinCjkStringScanner(private val source: String) {
                 startsWith("/*") -> skipBlockComment()
                 startsWith("\"\"\"") -> readTripleString()
                 c == '"' -> readDoubleString()
+                c == '`' -> skipBacktickIdentifier()
                 c == '\'' -> skipCharLiteral()
                 stopAtClosingBrace && c == '{' -> { braceDepth++; i++ }
                 stopAtClosingBrace && c == '}' -> {
@@ -145,6 +147,12 @@ private class KotlinCjkStringScanner(private val source: String) {
                 else -> i++
             }
         }
+    }
+
+    private fun skipBacktickIdentifier() {
+        i++
+        while (i < n && source[i] != '`' && source[i] != '\n') i++
+        if (i < n && source[i] == '`') i++
     }
 
     private fun skipCharLiteral() {

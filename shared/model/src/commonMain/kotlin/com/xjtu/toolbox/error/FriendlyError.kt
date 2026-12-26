@@ -73,6 +73,13 @@ object FriendlyError {
         else -> null
     }
 
+    /** 结构化判断是否为登录态失效 / 无权限（不依赖本地化后的错误文案）。 */
+    fun isAuthFailure(e: Throwable): Boolean {
+        if (e is SessionExpiredFailure) return true
+        val status = HTTP_STATUS.find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+        return status == 401 || status == 403
+    }
+
     private fun networkMessage(failure: NetworkFailure?, language: ResolvedLanguage): String? = when (failure) {
         NetworkFailure.NO_HOST -> if (language == ResolvedLanguage.EN) "Unable to connect to the server. Please check your network." else "无法连接到服务器，请检查网络"
         NetworkFailure.TIMEOUT -> if (language == ResolvedLanguage.EN) "Request timed out. Please try again later." else "请求超时，请稍后重试"
