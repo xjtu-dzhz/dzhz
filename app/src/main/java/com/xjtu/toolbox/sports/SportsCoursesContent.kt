@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ListRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
@@ -34,7 +35,6 @@ internal fun LazyListScope.sportsCourses(page: SportsCourses, target: SportsDest
             row.name.ifBlank { "体育课程" },
             listOf(row.teacher, row.time, row.address, row.quota).filter { it.isNotBlank() }.joinToString("\n"),
             { vm.open(SportsDestination.Course(row.id, page.termId)) }, enabled = row.id.isNotBlank() && !vm.busy,
-            icon = Icons.AutoMirrored.Outlined.MenuBook,
         )
     }
 }
@@ -58,10 +58,8 @@ internal fun LazyListScope.sportsCourse(page: SportsCourseDetail, vm: CampusSpor
             if (page.canFavorite) PillButton(
                 if (page.favorite) "取消收藏" else "收藏课程", { vm.confirmCourse(page, SportsCourseAction.FAVORITE) },
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
-                primary = true, tonal = true,
             )
-            PillButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
-                modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
+            ListRow("课程成绩", chevron = true, enabled = !vm.busy, contentPadding = PaddingValues(0.dp)) { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }
         }
     }
 }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
+import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.Brights
@@ -72,7 +75,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
@@ -440,37 +442,22 @@ private fun SearchTab(
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
     val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
-        SolidCard(modifier = Modifier
-                .readableWidth()
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                SearchField(
-                    query = keyword,
-                    onQueryChange = onKeywordChange,
-                    label = "按${field.label}检索",
-                    onSearch = { onSearch() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                io.github.dzhz.ui.controls.AppSegmentedTabs(
-                    tabs = Jiaocai1SearchField.entries.map { it.label },
-                    selectedTabIndex = field.ordinal,
-                    onTabSelected = { onFieldChange(Jiaocai1SearchField.entries[it]) },
-                    compact = true,
-                )
+        Column(Modifier.readableWidth().fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SearchField(keyword, onKeywordChange, Modifier.fillMaxWidth(), label = "按${field.label}检索", onSearch = { onSearch() })
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                var choosing by remember { mutableStateOf(false) }
+                Box {
+                    AppFilterChip(choosing, { choosing = true }, "按${field.label}", opensMenu = true)
+                    AppDropdownMenu(choosing, { choosing = false }) { Jiaocai1SearchField.entries.forEach { one -> option(one.label, selected = one == field) { onFieldChange(one) } } }
+                }
                 if (clsName.isNotBlank()) {
-                    Spacer(Modifier.height(10.dp))
                     // 整条链路，太长时中间折成「…」
                     val chain = clsPath.ifEmpty { listOf(clsName) }
                     val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
                     // 点叉取消限定；点文字回到分类树那一层
                     ClosableChip(
-                        "限定 " + parts.joinToString(" › "),
-                        onClose = onClearCls,
-                        modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
-                        closeLabel = "取消分类限定",
-                        onClick = onBrowseCls,
+                        parts.joinToString(" › "), onClose = onClearCls, modifier = Modifier.semantics { onClick("回到分类树里这一层", null) },
+                        closeLabel = "取消分类限定", onClick = onBrowseCls,
                     )
                 }
             }

@@ -1934,7 +1934,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         if (course.location.isNotEmpty()) Icons.Default.Place else Icons.Default.Person,
-                        null, Modifier.size(17.dp), tint = DzhzTheme.colors.accent,
+                        null, Modifier.size(17.dp), tint = DzhzTheme.colors.muted,
                     )
                     Spacer(Modifier.width(8.dp))
                     SelectionContainer {
@@ -1955,7 +1955,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.CalendarMonth, null, Modifier.size(17.dp),
-                    tint = DzhzTheme.colors.accent,
+                    tint = DzhzTheme.colors.muted,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -2082,19 +2082,18 @@ private fun UnscheduledBanner(
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = DzhzTheme.colors.accent
-    WallpaperPanel(modifier, color = accent.copy(alpha = 0.08f)) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
+    WallpaperPanel(modifier) {
+        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
             Text(
-                "${courses.size} 门课没排时间地点",
+                "${courses.size} 门课没有时间地点",
                 style = DzhzTheme.type.small,
-                fontWeight = FontWeight.Bold,
-                color = accent,
+                fontWeight = FontWeight.Medium,
+                color = DzhzTheme.colors.muted,
             )
             courses.forEach { u ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(u.name, style = DzhzTheme.type.small, maxLines = 1)
+                        Text(u.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val detail = listOfNotNull(
                             u.teacher.takeIf { it.isNotEmpty() },
                             u.weeksText.takeIf { it.isNotEmpty() },
@@ -2104,13 +2103,12 @@ private fun UnscheduledBanner(
                             Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
                         }
                     }
-                    // 文字链接而不是按钮：横幅本身已经是一块色底，再叠按钮底太重（#564）
                     io.github.dzhz.ui.controls.TextLink(
                         text = "忽略",
                         onClick = { onDismiss(u) },
                         color = DzhzTheme.colors.muted,
                     )
-                    io.github.dzhz.ui.controls.TextLink(text = "填时间", onClick = { onFill(u) })
+                    PillButton("填时间", { onFill(u) }, small = true)
                 }
             }
         }

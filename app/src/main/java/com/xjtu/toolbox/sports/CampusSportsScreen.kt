@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -8,9 +11,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.controls.AppCheckbox
-import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DateRange
@@ -57,8 +56,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
-import io.github.dzhz.ui.overlay.morphSource
-import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 private data class SportsNavigationFrame(
     val destination: SportsDestination,
@@ -158,7 +155,6 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
     // 「解除本地限制」确认框从点它的那个按钮长出来、关掉时缩回去
-    val releaseAnchor = rememberElementAnchor()
     val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
@@ -219,20 +215,12 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (vm.writeUncertain) item("pending-write") {
-                    SportsCard {
-                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
-                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-                            style = DzhzTheme.type.small,
-                        )
-                        if (vm.writeReleaseCandidate != null) TextLink(
-                            if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
-                            { releaseCandidate = vm.writeReleaseCandidate },
-                            modifier = Modifier.fillMaxWidth().morphSource(releaseAnchor, cornerRadius = TextLinkDefaults.CornerRadius),
-                            contentPadding = TextLinkDefaults.TouchPadding,
-                        )
-                    }
+                    NoticeBar(
+                        if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
+                        else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+                        title = "上次操作结果尚未确认", tone = NoticeTone.Warning,
+                        trailing = vm.writeReleaseCandidate?.let { candidate -> { PillButton(if (vm.unknownWrite) "恢复日志" else "解除限制", { releaseCandidate = candidate }, small = true) } },
+                    )
                 }
                 if (target == SportsDestination.Home) {
                     item("live-run") { SportsStartRunButton(onStartRun) { vm.busy } }
@@ -266,23 +254,15 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
+        RoundDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程与收藏记录，必要时联系学校。"
                     else "请先核对学校记录，必要时联系学校确认。")
                 Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it })
-                    Text("我已在学校平台核对相关记录，或联系学校核实",
-                        modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it })
-                    Text("我理解学校仍可能处理中，再次办理可能重复",
-                        modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
-                }
+                ChoiceTile("已在学校平台核对相关记录，或联系学校核实", schoolRecordsChecked, multiple = true, onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+                ChoiceTile("已了解学校可能仍在处理，再次办理可能重复", releaseRiskAccepted, multiple = true, onClick = { releaseRiskAccepted = !releaseRiskAccepted })
                 DialogButtons(
                     "解除本机限制",
                     {

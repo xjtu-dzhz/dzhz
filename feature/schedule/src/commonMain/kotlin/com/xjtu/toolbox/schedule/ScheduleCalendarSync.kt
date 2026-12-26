@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -819,22 +825,19 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     Text("仅将「${target.displayName}」改名为「$proposed」，不更改日程。")
                 } else {
                     val s = review.summary
-                    Text("学期范围：${review.termLabel}（第 ${s.startWeek}–${s.endWeek} 周）")
-                    Text("课程数量：${s.courseCount} 门课程 · 共 ${s.sessionCount} 节日程")
                     val accountSuffix = target.accountName.takeIf { !target.isAppOwned && it.isNotBlank() }?.let { "（$it）" }.orEmpty()
-                    Text("目标日历：$destinationName$accountSuffix")
+                    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        FieldRow("学期范围", "${review.termLabel}，第 ${s.startWeek}–${s.endWeek} 周")
+                        FieldRow("课程数量", "${s.courseCount} 门，共 ${s.sessionCount} 节")
+                        FieldRow("目标日历", "$destinationName$accountSuffix")
+                        StatTiles(
+                            listOf(StatItem("新增", "${plan.insertCount}"), StatItem("更新", "${plan.updateCount}"), StatItem("清理", "${plan.removeCount}"), StatItem("未变", "${plan.unchangedCount}")),
+                            Modifier.padding(top = 8.dp), plain = true,
+                        )
+                    }
                     Text(
-                        buildString {
-                            append("新增 ${plan.insertCount} 条，更新 ${plan.updateCount} 条，清理 ${plan.removeCount} 条，未变 ${plan.unchangedCount} 条")
-                            if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
-                        },
-                        color = DzhzTheme.colors.muted,
-                        fontSize = TextSizes.Note,
-                    )
-                    Text(
-                        "仅更新和清理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。",
-                        color = SemanticColors.current.info.foreground,
-                        fontSize = TextSizes.Note,
+                        (if (plan.protectedCount > 0) "跳过手动修改过的 ${plan.protectedCount} 条。" else "") + "只更新和清理本应用创建的课表日程，不会修改手动创建或编辑的日程。",
+                        Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note,
                     )
                     TermPlanDetails(plan, scroll)
                 }
@@ -850,11 +853,10 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
             } else if (plan.hasMutations || review.enableAutoSyncOnConfirm) {
                 PillButton(
                     text = when {
-                        sync.busy -> "同步中…"
                         review.enableAutoSyncOnConfirm -> "确认开启并同步"
                         else -> "确认同步"
                     },
-                    enabled = !sync.busy,
+                    phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
                     onClick = { sync.confirmTermSync(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
                     primary = true,
@@ -897,9 +899,11 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 if (renaming) {
                     Text("仅将「$destination」改名为「$proposed」，不更改日程。")
                 } else {
-                    Text("目标日历：$destination")
-                    Text("新增 ${changes.size - updating} 条，更新 $updating 条，未变 ${review.unchanged.size} 条")
-                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需自行移除。")
+                    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
+                        FieldRow("目标日历", destination)
+                        StatTiles(listOf(StatItem("新增", "${changes.size - updating}"), StatItem("更新", "$updating"), StatItem("未变", "${review.unchanged.size}")), Modifier.padding(top = 8.dp), plain = true)
+                    }
+                    if (review.course == null) Text("调课后新时段会新增日程，旧日程需要自行移除。", Modifier.padding(top = 8.dp), color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
                     changes.forEach { change ->
                         change.previous?.let { Text("原日程\n${calendarSyncSummary(it.fields)}") }
                         val action = if (change.previous == null) "新增" else "更新为"
@@ -913,8 +917,8 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,
             ) else if (changes.isNotEmpty()) PillButton(
-                text = if (sync.busy) "处理中…" else "确认同步",
-                enabled = !sync.busy,
+                text = "确认同步",
+                phase = if (sync.busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在同步",
                 onClick = { sync.confirm(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
                 primary = true,

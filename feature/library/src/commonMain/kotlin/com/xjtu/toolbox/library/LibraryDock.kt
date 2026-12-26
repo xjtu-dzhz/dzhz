@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.ButtonPhase
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -289,43 +289,18 @@ private fun BookingRow(
             delay(1000L)
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.EventSeat, null, tint = if (active) DzhzTheme.colors.accent else muted, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("我的预约 ", style = DzhzTheme.type.note, color = muted, maxLines = 1)
-        Text(booking.seatId ?: "", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(
-            listOfNotNull(booking.area, booking.statusText).joinToString(" · ", prefix = "  "),
-            style = DzhzTheme.type.note,
-            color = muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (matchingTimer != null) {
-            Spacer(Modifier.width(8.dp))
-            val overdue = deadline != null && nowMs >= deadline
-            val badgeText = when {
-                deadline == null -> "上次查到 ${campusClockText(matchingTimer.observedAtEpochMs)}"
-                overdue -> "可能已超时，请刷新确认"
-                else -> "剩余 ${LibraryCountdownRules.formatRemainingClock(deadline - nowMs)}"
-            }
-            Text(
-                badgeText,
-                style = DzhzTheme.type.note,
-                fontWeight = if (deadline != null) FontWeight.SemiBold else FontWeight.Normal,
-                color = when {
-                    overdue -> DzhzTheme.colors.danger
-                    deadline != null -> DzhzTheme.colors.accent
-                    else -> muted
-                },
-                maxLines = 1,
-            )
-        }
+    val overdue = deadline != null && nowMs >= deadline
+    ListRow(
+        listOfNotNull(booking.seatId, booking.statusText).joinToString(" · ").ifEmpty { "我的预约" },
+        note = listOfNotNull(booking.area, matchingTimer?.takeIf { deadline == null }?.let { "上次查到 ${campusClockText(it.observedAtEpochMs)}" }, "可能已超时，请刷新".takeIf { overdue }).joinToString(" · "),
+        noteColor = if (overdue) DzhzTheme.colors.danger else Color.Unspecified, titleLines = 1, noteLines = 1, contentPadding = PaddingValues(vertical = 6.dp),
+        leading = { Icon(Icons.Default.EventSeat, null, tint = if (active) DzhzTheme.colors.accent else muted, modifier = Modifier.size(22.dp)) },
+        trailing = {
+        if (deadline != null && !overdue) Text(LibraryCountdownRules.formatRemainingClock(deadline - nowMs), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         if (extraActions.isNotEmpty()) {
             var open by remember { mutableStateOf(false) }
             Box {
-                AppIconButton(onClick = { open = true }, modifier = Modifier.size(36.dp), enabled = !busy) {
+                AppIconButton(onClick = { open = true }, enabled = !busy) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "预约的其他操作", tint = muted)
                 }
                 AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -335,7 +310,8 @@ private fun BookingRow(
                 }
             }
         }
-    }
+        },
+    )
 }
 
 /** 已选座位：座号、状态与设施，收藏和取消选中。 */

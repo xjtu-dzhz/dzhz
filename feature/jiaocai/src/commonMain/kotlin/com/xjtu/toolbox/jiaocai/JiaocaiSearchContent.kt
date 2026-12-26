@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -146,8 +148,7 @@ internal fun JiaocaiSearchContent(
                             fullLineItem {
                                 Text(
                                     "${books.size} 本",
-                                    style = DzhzTheme.type.small.strong,
-                                    fontWeight = FontWeight.Bold,
+                                    style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
                             }
@@ -180,12 +181,12 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            BookCover(book.title, Modifier.width(52.dp).height(68.dp))
+            BookCover(book.title, Modifier.width(56.dp).height(76.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     book.title,
-                    style = DzhzTheme.type.small,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -288,16 +289,10 @@ private fun JiaocaiBookSheet(
             if (book.hasFullText && reader != null) {
                 Spacer(Modifier.height(16.dp))
                 val ready = ssno
-                PillButton(
-                    text = when {
-                        ready != null -> "阅读全文"
-                        resolving -> "正在获取全文地址…"
-                        else -> "该书暂无法在线阅读"
-                    },
-                    onClick = { if (ready != null) reader(ready) },
-                    enabled = ready != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    primary = true
+                if (ready == null && !resolving) NoticeBar("这本书暂时不能在线阅读")
+                else PillButton(
+                    "阅读全文", { ready?.let(reader) }, Modifier.fillMaxWidth(), primary = true,
+                    phase = if (ready == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在获取全文地址",
                 )
             }
         }

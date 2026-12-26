@@ -209,7 +209,7 @@ fun BulletinLaunchDialog(
         if (pending == null) pending = action
     }
     val isForceUpdate = bulletin.level == BulletinLevel.FORCE_UPDATE
-    val title = when {
+    val kind = when {
         bulletin.isPoll -> "小调查"
         bulletin.level == BulletinLevel.UPDATE -> "发现新版本"
         bulletin.level == BulletinLevel.CRITICAL -> "重要通知"
@@ -227,16 +227,12 @@ fun BulletinLaunchDialog(
             action?.invoke()
         },
         anchor = null,
-        title = title,
+        title = bulletin.title,
         allowDismiss = !forceAnswer,
         // 桌面端没有同窗口宿主、公告又挂在壳上（没有 Scaffold）：退回自带窗口的底部弹窗，和原来一样
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                bulletin.title,
-                style = DzhzTheme.type.title,
-                fontWeight = FontWeight.Bold,
-            )
+            Tag(kind, color = bulletinAccent(bulletin.level))
             if (bulletin.isPoll) {
                 Spacer(Modifier.height(8.dp))
                 PollMeta(bulletin)
@@ -245,8 +241,6 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(10.dp))
                 GithubMarkdown(
                     bulletin.body,
-                    color = DzhzTheme.colors.muted,
-                    textStyle = DzhzTheme.type.small,
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -256,8 +250,8 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(20.dp))
                 PillButton(
                     text = when {
-                            choice.otherMissing -> "填一下「其他」再提交"
-                            answers.isEmpty() -> "选一项再提交"
+                            choice.otherMissing -> "请填写「其他」"
+                            answers.isEmpty() -> "请选择一项"
                             else -> "提交"
                         },
                     onClick = { closeThen { onSubmitPoll(answers) } },
@@ -277,7 +271,6 @@ fun BulletinLaunchDialog(
                     text = "稍后",
                     onClick = { closeThen(onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
-                    primary = true, tonal = true,
                 )
             } else {
                 // 「知道了」是确认（记账后不再弹）；划走、点外面才是「稍后」

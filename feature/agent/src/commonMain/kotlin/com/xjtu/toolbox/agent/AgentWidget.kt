@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.Glyphs
 import androidx.compose.material.icons.filled.Add
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -319,12 +320,13 @@ private fun ExamWidgetView(w: ExamWidget, modifier: Modifier) {
                 secondary = listOf(e.examTime.takeIf { w.display.shows("time") }, e.location.takeIf { w.display.shows("location") }, e.seatNumber.takeIf { w.display.shows("seat") && it.isNotBlank() }?.let { "座位 $it" })
                     .filter { !it.isNullOrBlank() }.joinToString(" · "),
                 leading = { DateBlock(date, accent) },
-                trailing = when {
-                    days == null -> null
-                    days < 0 -> ({ Tag("已结束", color = DzhzTheme.colors.muted) })
-                    days == 0 -> ({ Tag("今天", color = DzhzTheme.colors.danger) })
-                    days <= 7 -> ({ Tag("${days} 天", color = DzhzTheme.colors.danger) })
-                    else -> ({ Tag("${days} 天", color = accent) })
+                trailing = days?.let { left ->
+                    {
+                        Text(
+                            when { left < 0 -> "已结束"; left == 0 -> "今天"; left == 1 -> "明天"; else -> "$left 天" }, style = DzhzTheme.type.small,
+                            color = if (left in 0..1) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+                        )
+                    }
                 },
             )
         }
@@ -648,12 +650,12 @@ private fun ZyxfItemRow(w: ZyxfWidget, item: ZyxfEntryRef, state: String?, canSa
         },
         trailing = if (!item.isFolder && !canSave) null else {
             {
-                Tag(when {
-                        item.isFolder -> "打开"
-                        busy -> "…"
-                        state == "已保存到下载" -> "已下载"
-                        else -> "下载"
-                    })
+                when {
+                    item.isFolder -> Icon(Glyphs.ArrowRight, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
+                    busy -> LoadingArc(size = 20.dp)
+                    state == "已保存到下载" -> Icon(Glyphs.Check, "已下载", Modifier.size(20.dp), tint = SemanticColors.current.success.foreground)
+                    else -> Icon(Icons.Default.Download, "下载", Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
+                }
             }
         },
     )
@@ -672,7 +674,7 @@ private fun LibraryWidgetView(w: LibraryWidget, host: AgentHost, modifier: Modif
         value = host.readPlanImage(w.imageName)
     }
     val free = w.seats.count { it.available }
-    val accent = Color(0xFF2FA36B)
+    val accent = DzhzTheme.colors.accent
     WidgetCard(
         title = w.areaName,
         icon = Icons.Default.EventSeat,
@@ -684,7 +686,7 @@ private fun LibraryWidgetView(w: LibraryWidget, host: AgentHost, modifier: Modif
                 fontWeight = FontWeight.Bold, color = accent)
           }
         },
-        modifier = modifier.clickable {
+        modifier = modifier.clip(ContinuousRoundedShape(Corners.Card)).clickable {
             com.xjtu.toolbox.library.LibraryFocus.request(
                 com.xjtu.toolbox.library.LibraryFocus.Target(w.campusId, w.areaCode)
             )

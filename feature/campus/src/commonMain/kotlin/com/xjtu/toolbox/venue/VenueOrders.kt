@@ -105,7 +105,7 @@ fun VenueOrdersContent(
             ) {
                 if (error != null) {
                     fullLineItem(key = "refresh-error") {
-                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { TextLink(text = "重试", onClick = onRetry) })
+                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { PillButton("重试", onRetry, small = true) })
                     }
                 }
 

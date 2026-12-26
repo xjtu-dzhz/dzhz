@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.graphics.Brush
 import io.github.dzhz.ui.lists.PageList
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.dzhz.ui.theme.strong
@@ -559,7 +560,9 @@ private fun TimelineCardBody(
             .fillMaxWidth()
             .drawBehind {
                 if (ongoing) {
-                    drawRect(accent.copy(alpha = 0.14f), size = size.copy(width = size.width * grown()))
+                    // 前沿淡出去，不留一条直边
+                    val edge = size.width * grown()
+                    drawRect(Brush.horizontalGradient(0f to accent.copy(alpha = 0.10f), 0.82f to accent.copy(alpha = 0.18f), 1f to Color.Transparent, endX = edge.coerceAtLeast(1f)), size = size.copy(width = edge))
                 }
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)

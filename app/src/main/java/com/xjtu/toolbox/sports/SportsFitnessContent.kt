@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.AttachFile
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
@@ -23,15 +25,13 @@ import com.xjtu.toolbox.util.QrBitmap
 internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>, target: SportsDestination.Notices, vm: CampusSportsViewModel) {
     if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
     else item { SportsSectionTitle("学校公告") }
-    itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }, icon = Icons.Outlined.Campaign) }
+    itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }) }
     val hasPrevious = target.page > 1
     val hasNext = rows.size >= 10
     if (hasPrevious || hasNext) item {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hasPrevious) TextLink("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) },
-                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
-            if (hasNext) TextLink("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) },
-                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
+            if (hasPrevious) PillButton("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) }, Modifier.weight(1f), small = true)
+            if (hasNext) PillButton("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) }, Modifier.weight(1f), small = true)
         }
     }
 }
@@ -53,11 +53,11 @@ internal fun SportsDocument(document: SportsFitnessDocument, onOpenWeb: (String)
 @Composable
 internal fun SportsQrCode(value: String) {
     val bitmap = remember(value) { QrBitmap.generate(value, 640)?.asImageBitmap() }
-    SportsCard {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (bitmap != null) Image(bitmap, "体测二维码", Modifier.sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).fillMaxWidth().aspectRatio(1f))
-            else Text("二维码生成失败，请刷新后重试。")
-            Text("学号：$value", style = DzhzTheme.type.small)
+    if (bitmap == null) return ErrorState("二维码生成失败，请刷新后重试", compact = true)
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        CodePlate(value) {
+            Image(bitmap, "体测二维码", Modifier.size(240.dp))
+            Text("学号 $value", style = DzhzTheme.type.small)
         }
     }
 }

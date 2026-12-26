@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.overlay.AppDropdownMenu
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -9,10 +11,8 @@ import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.controls.AppCheckRow
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.clickable
@@ -98,23 +98,16 @@ internal fun RunOptionPicker(
     onSelect: (String) -> Unit, modifier: Modifier = Modifier, leadingCalendar: Boolean = false,
 ) {
     var show by remember { mutableStateOf(false) }
-    // 选项框从这个下拉行长出来、选完缩回去
-    val anchor = rememberElementAnchor()
-    PillButton({ show = true }, modifier.morphSource(anchor, cornerRadius = 18.dp), small = true, enabled = options.isNotEmpty()) {
-        if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(17.dp))
-        if (leadingCalendar) Spacer(Modifier.width(6.dp))
-        Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(4.dp))
-        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
-    }
-    RoundDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                options.forEach { (value, name) ->
-                    AppCheckRow(name, value == selected) { show = false; if (selected != value) onSelect(value) }
-                }
-            }
-            PillButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+    Box(modifier) {
+        PillButton({ show = true }, small = true, enabled = options.isNotEmpty(), onClickLabel = title) {
+            if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(17.dp))
+            if (leadingCalendar) Spacer(Modifier.width(6.dp))
+            Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
+        }
+        AppDropdownMenu(show, { show = false }) {
+            options.forEach { (value, name) -> option(name, selected = value == selected) { if (selected != value) onSelect(value) } }
         }
     }
 }
@@ -167,11 +160,9 @@ internal fun RunInformationFields(fields: List<SportsField>, title: String = "")
         if (short(field) && last != null && last.size == 1 && short(last[0])) last += field else acc += mutableListOf(field)
         acc
     }
-    Column(Modifier.fillMaxWidth()) {
-        if (title.isNotBlank()) Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp),
-            style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
+    SportsCard {
+        if (title.isNotBlank()) Text(title, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         rows.forEachIndexed { index, row ->
-            if (index > 0) SectionDivider(0.dp, 0.dp)
             val field = row.first()
             if (row.size == 2 || short(field)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -206,8 +197,8 @@ internal fun RunInformation(information: SportsInformation, rules: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         RunInformationFields(data, if (rules) "计次与进度" else "本次运动")
         notes.forEach { field ->
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(field.label, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
+            SportsCard {
+                Text(field.label, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 Text(field.value, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
             }
         }

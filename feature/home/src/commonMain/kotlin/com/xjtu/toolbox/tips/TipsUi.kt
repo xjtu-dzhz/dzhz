@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.surface.bleed
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -88,7 +89,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
             Text(tip.body, style = DzhzTheme.type.note, color = muted)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                tip.route?.let { route -> TipAction("去试试 →") { tip.open(route, onRoute) } }
+                tip.route?.let { route -> TipAction("去试试") { tip.open(route, onRoute) } }
                 Spacer(Modifier.weight(1f))
                 TipAction("更多小贴士", primary = false) { onRoute(AppRoute.Tips) }
             }
@@ -98,7 +99,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
 
 @Composable
 private fun TipAction(text: String, primary: Boolean = true, tone: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
-    TextLink(text, onClick, color = tone ?: if (primary) DzhzTheme.colors.accent else DzhzTheme.colors.muted)
+    TextLink(text, onClick, Modifier.bleed(10.dp), chevron = primary, color = tone ?: if (primary) DzhzTheme.colors.accent else DzhzTheme.colors.muted)
 }
 
 /** 「小贴士与常见问题」：全部小贴士按类分组，顶上是首页开关。 */
@@ -151,14 +152,14 @@ fun TipsScreen(
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
                 SettingsCard {
-                    items.forEach { tip ->
-                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(tip.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(4.dp))
-                            Text(tip.body, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-                            tip.route?.let { route ->
-                                Spacer(Modifier.height(8.dp))
-                                TipAction("去试试 →") { tip.open(route, onRoute) }
+                    Column {
+                        items.forEach { tip ->
+                            var open by rememberSaveable(tip.title) { mutableStateOf(false) }
+                            ExpandRow(tip.title, open, { open = !open }) {
+                                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                                    Text(tip.body, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+                                    tip.route?.let { route -> TipAction("去试试") { tip.open(route, onRoute) } }
+                                }
                             }
                         }
                     }

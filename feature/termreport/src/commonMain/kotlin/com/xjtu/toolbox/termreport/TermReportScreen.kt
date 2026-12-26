@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.termreport
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import io.github.dzhz.ui.surface.solidSurface
+import io.github.dzhz.ui.surface.touchable
+import io.github.dzhz.ui.surface.rememberTouch
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -721,23 +725,9 @@ private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
     }
 }
 
-/** 学期进行中的周柱：过了的周亮起，没到的是一道淡线。 */
+/** 学期走到第几周。 */
 @Composable
-private fun WeekProgress(week: Int, total: Int) {
-    Row(
-        Modifier.fillMaxWidth().height(28.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        repeat(total.coerceAtLeast(1)) { i ->
-            val passed = i + 1 <= week
-            Box(
-                Modifier.weight(1f).height(if (passed) 28.dp else 3.dp).clip(RoundedCornerShape(3.dp))
-                    .background(if (passed) Color(0xFFA5B4FC).copy(alpha = if (i + 1 == week) 1f else 0.6f) else Color.White.copy(alpha = 0.18f)),
-            )
-        }
-    }
-}
+private fun WeekProgress(week: Int, total: Int) = ProgressLine(week / total.coerceAtLeast(1).toFloat(), Modifier.fillMaxWidth(), color = Color(0xFFA5B4FC))
 
 private val MONTH_DOT_COLORS = listOf(
     0xFFD9534F, 0xFFE07B39, 0xFFD9A21B, 0xFF7FA83A, 0xFF2F9E6E, 0xFF1F9A94,
@@ -1034,6 +1024,7 @@ private fun Small(text: String) = Text(text, color = Color.White.copy(alpha = 0.
 
 @Composable
 private fun Pill(text: String, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
+    val touch = rememberTouch(enabled)
     Text(
         text,
         color = when {
@@ -1043,9 +1034,8 @@ private fun Pill(text: String, filled: Boolean = true, enabled: Boolean = true, 
         },
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(CircleShape)
-            .background(if (enabled && filled) Color.White else Color.White.copy(alpha = if (enabled) 0.15f else 0.08f))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        modifier = Modifier.touchable(touch).solidSurface(touch, CircleShape, if (enabled && filled) Color.White else Color.White.copy(alpha = if (enabled) 0.15f else 0.08f))
+            .clickable(remember { MutableInteractionSource() }, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
     )
 }

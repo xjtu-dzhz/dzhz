@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
+import androidx.compose.foundation.layout.padding
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
@@ -21,7 +25,6 @@ import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.page.LocalPageVisible
-import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
@@ -102,17 +105,9 @@ internal fun BulletinHistoryScreen(source: BulletinHistorySource, onBack: () -> 
             Spacer(Modifier.height(page.top))
             when {
                 notices.isEmpty() && loading -> LoadingState("正在更新通知…")
-                notices.isEmpty() && failed -> ErrorState("通知没更新成功，检查网络后重试", onRetry = { attempt++ })
+                notices.isEmpty() && failed -> ErrorState("通知更新失败，请检查网络后重试", onRetry = { attempt++ })
                 notices.isEmpty() -> EmptyState("暂无可回看的通知")
-                loading -> SmallTitle("正在更新通知…")
-                failed -> SettingsCard {
-                    ArrowPreference(
-                        title = "更新失败，点击重试",
-                        summary = "当前显示本地缓存",
-                        onClick = { attempt++ },
-                    )
-                }
-                else -> SmallTitle("本机收到的站内公告，含历史版本和已关闭的通知")
+                failed -> NoticeBar("更新失败，显示的是上次的内容", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", { attempt++ }, small = true) })
             }
             if (notices.isNotEmpty()) SettingsCard {
                 notices.forEach { notice ->

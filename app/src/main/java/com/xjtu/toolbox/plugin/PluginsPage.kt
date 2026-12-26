@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.controls.Glyphs
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -115,9 +117,6 @@ private val WebBadgeColor = Color(0xFF3B82F6)
 /** dex 插件徽章色（要压过橙色的对比度，深色下也看得清）。 */
 private val DexBadgeColor = Color(0xFFF97316)
 
-/** 徽章固定宽度：两个徽章左边对齐、右边也齐，说明文字才不会跳。 */
-private val BadgeWidth = 44.dp
-
 /** 类型徽章、市场图标块共用的颜色：web 蓝、dex 橙、网页界面扩展绿。 */
 private fun typeColor(isWeb: Boolean, isWebUi: Boolean): Color =
     if (isWebUi) Color(0xFF15803D) else if (isWeb) WebBadgeColor else DexBadgeColor
@@ -211,17 +210,12 @@ internal fun PluginsPage(
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState(
-                                title = "还没有装插件",
-                                subtitle = "由同学开发的功能扩展，可按需安装",
-                            )
-                            Row {
-                                TextLink(text = "去在线市场", onClick = { tab = 1 })
-                                TextLink(
-                                    text = "从文件安装",
-                                    onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                                )
-                            }
+                            EmptyState("还没有安装插件", "由同学开发的功能扩展，可按需安装", action = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PillButton("从文件安装", { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
+                                    PillButton("去在线市场", { tab = 1 }, small = true, primary = true)
+                                }
+                            })
                         }
                     }
                 } else {
@@ -566,8 +560,7 @@ private fun TypeLegend() {
 /** 类型徽章：web 蓝、dex 橙，宽度固定，两个徽章左右都对齐。 */
 @Composable
 private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
-    val color = typeColor(isWeb, isWebUi)
-    Tag(if (isWebUi) "UI" else if (isWeb) "web" else "dex", Modifier.width(BadgeWidth))
+    Tag(if (isWebUi) "网页扩展" else if (isWeb) "网页" else "原生")
 }
 
 /** 列表里的一项：名字 + 版本 / 徽章 + 状态 / 三行简介。 */
@@ -904,11 +897,10 @@ private fun PressCard(
     zoomTo: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val origin = rememberZoomOrigin(PressCardCorner)
+    val origin = rememberZoomOrigin(Corners.Card)
     SolidCard(
         // 挂在外边距之后：起点就是卡片本身的矩形
         modifier = if (zoomTo != null) modifier.then(origin.modifier) else modifier,
-        corner = PressCardCorner,
         padding = insideMargin,
         color = AppCardColor,
         onClick = {
@@ -917,8 +909,6 @@ private fun PressCard(
         },
     ) { content() }
 }
-
-private val PressCardCorner = 16.dp
 
 /** 市场里的分区标题：左边名字，右边可选一句补充（数量）。 */
 @Composable
@@ -954,12 +944,12 @@ private fun PluginTile(name: String, iconName: String, isWeb: Boolean, isWebUi: 
     }
 }
 
-/** 右侧「获取 / 更新 / 已安装」：点整张卡都是打开安装流程，这里告诉你点了会发生什么。 */
+/** 右侧的状态：能更新才给颜色，没安装的只画箭头，点整张卡进详情。 */
 @Composable
 private fun MarketAction(status: MarketStatus) = when (status) {
-    MarketStatus.NotInstalled -> Tag("获取")
-    MarketStatus.Updatable -> Tag("更新", solid = true)
-    MarketStatus.Installed -> Tag("已安装")
+    MarketStatus.NotInstalled -> Icon(Glyphs.ArrowRight, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
+    MarketStatus.Updatable -> Tag("可更新", color = DzhzTheme.colors.accent)
+    MarketStatus.Installed -> Text("已安装", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 private fun MarketEntry.downloadCountLabel(): String? =
@@ -1122,16 +1112,14 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "在线市场从这个地址读插件列表；留空就用默认市场。",
+                        text = "在线市场从这个地址读取插件列表，留空使用默认市场。",
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted,
                     )
                 }
-                ArrowPreference(
-                    title = "恢复默认市场",
-                    onClick = { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) },
-                    enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL,
-                )
+                PreferenceItem("恢复默认市场", trailing = {
+                    PillButton("恢复", { setIndexUrl(PluginCatalogSettings.DEFAULT_INDEX_URL) }, small = true, enabled = indexUrl != PluginCatalogSettings.DEFAULT_INDEX_URL)
+                })
             }
             SmallTitle("安装与清理")
             SettingsCard {
@@ -1140,15 +1128,13 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                     summary = "选一个 .zip 插件包",
                     onClick = onInstallFromFile,
                 )
-                ArrowPreference(
-                    title = "清空插件缓存",
-                    summary = "只删临时文件，不动已装的插件和它们的数据",
-                    onClick = {
+                PreferenceItem("清空插件缓存", summary = "只删除临时文件，不影响已安装的插件", trailing = {
+                    PillButton("清空", {
                         val removed = context.cacheDir.listFiles { f -> f.name.startsWith("plugin_import_") }
                             ?.count { runCatching { it.delete() }.getOrDefault(false) } ?: 0
                         showBriefMessage(if (removed > 0) "已清理 $removed 个临时文件" else "没有可清理的缓存")
-                    },
-                )
+                    }, small = true)
+                })
             }
             SmallTitle("插件类型")
             SettingsCard { TypeLegend() }
@@ -1522,7 +1508,7 @@ internal fun DetailPage(
                         Text(
                             text = tags.joinToString("  ") { "#$it" },
                             style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.accent,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -1530,15 +1516,15 @@ internal fun DetailPage(
 
             // ② 安装 / 更新：就在详情页里装，不用回市场找
             if (offer != null) {
-                SettingsCard {
-                    ArrowPreference(
-                        title = if (record == null) "安装" else "更新到 ${offer.version}",
-                        summary = when {
-                            offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE -> "需要先更新岱宗盒子"
-                            else -> "先下载并校验签名，确认后才装" + if (offer.size > 0) "（${formatByteSize(offer.size)}）" else ""
-                        },
-                        onClick = { onInstall(offer) },
-                        enabled = !uninstalling,
+                val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PillButton(
+                        if (record == null) "安装" else "更新到 ${offer.version}", { onInstall(offer) }, Modifier.fillMaxWidth(), primary = true,
+                        enabled = !uninstalling && !tooOld,
+                    )
+                    Text(
+                        if (tooOld) "需要先更新岱宗盒子" else "下载后校验签名，确认后安装" + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
+                        Modifier.padding(top = 6.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note,
                     )
                 }
             }

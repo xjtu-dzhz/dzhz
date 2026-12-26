@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -48,7 +46,6 @@ internal fun AgentShareSheet(
     onSend: (AgentSharedMaterial) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     var entries by remember(store) { mutableStateOf(store.all()) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -61,15 +58,8 @@ internal fun AgentShareSheet(
     val summary = DzhzTheme.colors.muted
     RoundSheet(show = true, title = "分享材料", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sendHint ?: "仅存本机，7 天后自动清理", style = DzhzTheme.type.note, color = summary,
-                    modifier = Modifier.weight(1f))
-                AppIconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(32.dp)) {
-                    Icon(if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                        if (expanded) "收起预览" else "展开预览", modifier = Modifier.size(18.dp), tint = summary)
-                }
-            }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * if (expanded) .75f else .5f), state = listState,
+            Text(sendHint ?: "仅存本机，7 天后自动清理", style = DzhzTheme.type.note, color = summary)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * .7f), state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (entries.isEmpty()) item {
                     Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = DzhzTheme.type.small, color = summary,
@@ -77,7 +67,7 @@ internal fun AgentShareSheet(
                 }
                 items(entries, key = { it.id }) { item ->
                     MaterialCard(
-                        item = item, host = host, expanded = expanded, canSend = canSend, supportsImages = supportsImages,
+                        item = item, host = host, canSend = canSend, supportsImages = supportsImages,
                         onRemove = { store.remove(item.id); entries = store.all() },
                         onCopy = { text ->
                             copy(text); store.touch(item.id, text); entries = store.all()
@@ -95,7 +85,6 @@ internal fun AgentShareSheet(
 private fun MaterialCard(
     item: AgentSharedMaterial,
     host: AgentHost,
-    expanded: Boolean,
     canSend: Boolean,
     supportsImages: Boolean,
     onRemove: () -> Unit,
@@ -121,11 +110,11 @@ private fun MaterialCard(
             Text(shareTimeLabel(item.updatedAt), style = DzhzTheme.type.note, color = summary)
         }
         if (editing) {
-            TextField(value = text, onValueChange = { text = it.take(30_000) }, maxLines = if (expanded) 14 else 8,
+            TextField(value = text, onValueChange = { text = it.take(30_000) }, maxLines = 10,
                 textStyle = DzhzTheme.type.small, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
         } else if (lines.size > 1) {
             Text(lines.drop(1).joinToString("\n"), style = DzhzTheme.type.note, color = summary,
-                maxLines = if (expanded) 14 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp))
+                maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp))
         }
         if (item.images.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item.images.forEach { AttachmentThumb(it, host, 52.dp) }
@@ -144,7 +133,7 @@ private fun MaterialCard(
                 editing = !editing
             }
             Spacer(Modifier.weight(1f))
-            PillButton("发给小岱", { onSend(text) }, primary = true, small = true, enabled = allowed)
+            PillButton("发给小岱", { onSend(text) }, primary = true, tonal = true, small = true, enabled = allowed)
         }
     }
 }
@@ -152,7 +141,7 @@ private fun MaterialCard(
 
 @Composable
 private fun CardIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    AppIconButton(onClick = onClick, modifier = Modifier.size(36.dp), enabled = enabled) {
+    AppIconButton(onClick = onClick, enabled = enabled) {
         Icon(icon, label, modifier = Modifier.size(18.dp),
             tint = DzhzTheme.colors.muted.copy(alpha = if (enabled) 1f else .35f))
     }

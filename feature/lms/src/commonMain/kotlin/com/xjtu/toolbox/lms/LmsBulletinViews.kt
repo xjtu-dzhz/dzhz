@@ -1,14 +1,12 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.PageList
-import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.IconTile
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.theme.Corners
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
@@ -23,11 +21,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.html.HtmlContent
 import io.github.dzhz.ui.adaptive.readableWidth
@@ -61,57 +57,14 @@ internal fun LmsBulletinCard(
             .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card)),
         color = io.github.dzhz.ui.surface.AppCardColor,
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconTile(Icons.Default.Campaign, LmsBulletinColor, Modifier.semantics { contentDescription = "公告" }, size = 46.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = bulletin.title.ifBlank { "未命名公告" },
-                    fontSize = TextSizes.Small,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "公告",
-                        fontSize = TextSizes.Note,
-                        color = LmsBulletinColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (bulletin.createdBy.name.isNotBlank()) {
-                        Text(
-                            text = bulletin.createdBy.name,
-                            fontSize = TextSizes.Note,
-                            color = DzhzTheme.colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (bulletin.createdAt.isNotBlank()) {
-                        Text(
-                            text = formatLmsTime(bulletin.createdAt),
-                            fontSize = TextSizes.Note,
-                            color = DzhzTheme.colors.muted
-                        )
-                    }
-                    if (bulletin.uploads.isNotEmpty()) {
-                        Text(
-                            text = "📎 ${bulletin.uploads.size} 个附件",
-                            fontSize = TextSizes.Note,
-                            color = DzhzTheme.colors.accent
-                        )
-                    }
-                }
-            }
-        }
+        ListRow(
+            bulletin.title.ifBlank { "未命名公告" },
+            note = listOfNotNull(
+                "公告", bulletin.createdBy.name.takeIf { it.isNotBlank() }, bulletin.createdAt.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) },
+                "${bulletin.uploads.size} 个附件".takeIf { bulletin.uploads.isNotEmpty() },
+            ).joinToString(" · "),
+            leading = { IconTile(Icons.Default.Campaign, LmsBulletinColor, size = 40.dp) },
+        )
     }
 }
 

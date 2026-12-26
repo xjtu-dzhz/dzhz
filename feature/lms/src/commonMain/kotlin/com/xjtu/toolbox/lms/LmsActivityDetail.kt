@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.QuoteBlock
 import io.github.dzhz.ui.theme.SemanticColors
@@ -1066,27 +1067,12 @@ private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         padding = PaddingValues(),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (stream.isInstructor) Icons.Default.Videocam else Icons.AutoMirrored.Filled.ScreenShare,
-                null, tint = Color(0xFFC62828), modifier = Modifier.size(32.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stream.readableLabel, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("HLS 直播", fontSize = TextSizes.Note, color = Color(0xFFC62828))
-                    // 同上：直播流的 mute 也是多路同放时的静音提示
-                    if (!stream.mute) {
-                        Text("含音频", fontSize = TextSizes.Note, color = DzhzTheme.colors.accent)
-                    }
-                }
-            }
-            Icon(Icons.Default.PlayArrow, null, tint = Color(0xFFC62828))
-        }
+        ListRow(
+            // 直播流的 mute 是多路同放时的静音提示，单独放这一路有声音
+            stream.readableLabel, note = if (stream.mute) "" else "含音频",
+            leading = { IconTile(if (stream.isInstructor) Icons.Default.Videocam else Icons.AutoMirrored.Filled.ScreenShare, DzhzTheme.colors.accent, size = 40.dp) },
+            trailing = { Icon(Icons.Default.PlayArrow, null, tint = DzhzTheme.colors.accent) },
+        )
     }
 }
 /** 还没结束的直播状态：这时不找录播。 */
@@ -1117,15 +1103,5 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 
 /** 直播没有录播时，指向课件里同一节课的课堂录播。 */
 @Composable
-private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
-    SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), padding = PaddingValues()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = DzhzTheme.colors.accent)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("看这节课的录播", fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
-                Text(lesson.title, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
-            }
-        }
-    }
-}
+private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) =
+    EntryCard("看这节课的录播", lesson.title, Icons.Default.PlayCircle, onClick, Modifier.padding(vertical = 4.dp))
