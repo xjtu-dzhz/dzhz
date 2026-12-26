@@ -341,6 +341,35 @@ class PluginRuntimeContractTest {
         assertEquals("no_selection", errorOf(handoff.info(owner, "u1", 10L, startMs + PluginReaderHandoff.SELECTION_MS)))
     }
 
+    @Test
+    fun readerHandoffUsesInjectedSha256AndPreservesNewerSelectionOnStaleAuthorize() {
+        var digestCalls = 0
+        val syntheticDigest = ByteArray(32) { it.toByte() }
+        val handoff = PluginReaderHandoff(sha256 = {
+            digestCalls++
+            syntheticDigest
+        })
+        val book = "local:0123456789abcdef"
+        val owner = "test.reader"
+        assertTrue(handoff.select(owner, book, "旧书", 0, "u1", 1L, 10_000L))
+        val infoA = Json.parseToJsonElement(handoff.info(owner, "u1", 1L, 10_000L)).jsonObject
+        assertEquals(1, digestCalls)
+        assertEquals(syntheticDigest.toHex(), infoA["noteKey"]!!.jsonPrimitive.content)
+        val tokenA = infoA["selection"]!!.jsonPrimitive.content
+
+        val authResult = handoff.authorize(owner, """{"selection":"$tokenA"}""", "u1", 1L, 10_000L) { _, _ ->
+            // 授权读取期间新选区 B（selectedAtMs = 10_001）覆盖 A；A 必须返回 selection_changed 且不得清掉 B
+            assertTrue(handoff.select(owner, book, "新书", 1, "u1", 1L, 10_001L))
+            "page A text"
+        }
+        assertEquals("selection_changed", errorOf(authResult))
+
+        val infoB = Json.parseToJsonElement(handoff.info(owner, "u1", 1L, 10_001L)).jsonObject
+        assertEquals(true, infoB["ok"]!!.jsonPrimitive.boolean)
+        assertEquals("新书", infoB["title"]!!.jsonPrimitive.content)
+        assertEquals(2, infoB["page"]!!.jsonPrimitive.int)
+    }
+
     private fun errorOf(rawJson: String): String {
         val obj = Json.parseToJsonElement(rawJson).jsonObject
         assertEquals(false, obj["ok"]!!.jsonPrimitive.boolean)

@@ -209,6 +209,7 @@ internal class PluginArchiveStore(
         val checked = inspect(archiveBytes)
         if (checked.runtime != record.manifest || checked.signerSha256 != record.signerSha256) return null
         if (unsupported(checked.runtime) != null) return null
+        if (checked.runtime.hostVersionError(hostVersion) != null) return null
 
         val scriptBytes = readFile(archiveBytes, declared.path)
         if (scriptBytes.size.toLong() != declared.size) return null

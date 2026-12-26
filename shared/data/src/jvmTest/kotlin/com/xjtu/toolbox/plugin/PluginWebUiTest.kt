@@ -107,10 +107,12 @@ class PluginWebUiTest {
         scriptPath: String = "ui/theme.js",
         script: String = sampleScript,
         version: Int = 1,
+        minAppVersionCode: Int? = null,
     ): ByteArray {
         val scriptBytes = script.encodeToByteArray()
+        val minHostField = minAppVersionCode?.let { ""","minAppVersionCode":$it""" }.orEmpty()
         val manifest = """
-            {"id":"$id","name":"外观扩展","versionCode":$version,"type":"web-ui","pubkey":"$pubkey",
+            {"id":"$id","name":"外观扩展","versionCode":$version,"type":"web-ui","pubkey":"$pubkey"$minHostField,
              "webUi":{"target":"$WEB_UI_SPORTS_RUN","script":"$scriptPath"},
              "files":[{"path":"$scriptPath","size":${scriptBytes.size},"sha256":"${sha256(scriptBytes)}"}]}
         """.trimIndent().encodeToByteArray()
@@ -156,9 +158,9 @@ class PluginWebUiTest {
         override fun names(): List<String> = values.keys.toList()
     }
 
-    private fun store(files: MemoryFiles): PluginArchiveStore = PluginArchiveStore(
+    private fun store(files: MemoryFiles, hostVersion: Int = 109): PluginArchiveStore = PluginArchiveStore(
         files = files,
-        hostVersion = 109,
+        hostVersion = hostVersion,
         inspect = ::inspectArchive,
         unsupported = { if (it.isWeb || it.isWebUi) null else "unsupported" },
     )
@@ -391,5 +393,29 @@ class PluginWebUiTest {
 
         val validRegistry = Json.parseToJsonElement(disk.values.getValue("registry.json").decodeToString()) as JsonObject
         assertTrue("plugins" in validRegistry)
+    }
+
+    @Test
+    fun persistedWebUiRejectsIncompatibleHostVersionAndJsGuardBlocksEncodedPaths() = runTest {
+        val script = VerifiedWebUiScript("test.webui.a", WEB_UI_SPORTS_RUN, sampleScript)
+        val invocation = script.buildInvocation(
+            "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/index.html",
+            0x112233,
+            0x445566,
+            0x778899,
+            dark = false,
+        )
+        assertTrue(invocation!!.contains("/%(?:2e|2f|5c|00|25)/i.test(location.pathname)"))
+
+        val disk = MemoryFiles()
+        val archive = webUiArchive("test.webui.minhost", minAppVersionCode = 110)
+        val manager110 = store(disk, hostVersion = 110)
+        manager110.commit(manager110.prepare(archive))
+        manager110.setEnabled("test.webui.minhost", true)
+        assertEquals(
+            VerifiedWebUiScript("test.webui.minhost", WEB_UI_SPORTS_RUN, sampleScript),
+            manager110.readVerifiedWebUi(WEB_UI_SPORTS_RUN, ::readZipEntry),
+        )
+        assertNull(store(disk, hostVersion = 109).readVerifiedWebUi(WEB_UI_SPORTS_RUN, ::readZipEntry))
     }
 }

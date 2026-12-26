@@ -75,7 +75,8 @@ data class VerifiedWebUiScript(
             (function(){
               if(location.protocol!=='https:'||location.hostname!=='tyxylp.xjtu.edu.cn'||
                 (location.port&&location.port!=='443')||
-                !location.pathname.startsWith('/bdlp_h5_fitness_test/view/h5xajt/'))return false;
+                !location.pathname.startsWith('/bdlp_h5_fitness_test/view/h5xajt/')||
+                /%(?:2e|2f|5c|00|25)/i.test(location.pathname))return false;
               try{return (($source)($theme))===true;}catch(e){return false;}
             })();
         """.trimIndent()

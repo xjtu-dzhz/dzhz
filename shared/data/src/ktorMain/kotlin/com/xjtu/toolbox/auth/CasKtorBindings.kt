@@ -158,9 +158,32 @@ private class CasCookies(
     private val storage: CookiesStorage,
     private val officialCookieName: (String) -> String?,
 ) : CookiesStorage {
-    private data class CookieKey(val name: String, val domain: String, val hostOnly: Boolean, val path: String)
+    private data class CookieKey(val name: String, val domain: String, val path: String)
 
-    private val byKey = MutableStateFlow<Map<CookieKey, Cookie>?>(emptyMap())
+    // 普通 class 而非 data class：每次写入生成唯一实例，供过期清理按引用身份（===）防误删并发刷新。
+    private class IndexedCookie(val cookie: Cookie, val maxAgeDeadlineMs: Long?) {
+        fun isExpiredAt(nowMs: Long): Boolean {
+            val age = cookie.maxAge
+            if (age != null) {
+                return age <= 0 || maxAgeDeadlineMs != null && maxAgeDeadlineMs <= nowMs
+            }
+            return cookie.expires != null && cookie.expires!!.timestamp <= nowMs
+        }
+
+        fun forExportAt(nowMs: Long): Cookie? {
+            if (isExpiredAt(nowMs)) return null
+            val deadline = maxAgeDeadlineMs ?: return cookie
+            val diffMs = deadline - nowMs
+            val rem = if (diffMs >= Long.MAX_VALUE - 999L) {
+                Int.MAX_VALUE
+            } else {
+                ((diffMs + 999L) / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            }
+            return if (rem > 0) cookie.copy(maxAge = rem) else null
+        }
+    }
+
+    private val byKey = MutableStateFlow<Map<CookieKey, IndexedCookie>?>(emptyMap())
 
     override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
         val host = requestUrl.host.lowercase()
@@ -178,17 +201,23 @@ private class CasCookies(
         if (isSchoolCookieHost(host)) {
             val effectiveDomain = if (hostOnly) host else domain!!
             val path = stored.path?.takeIf { it.isNotEmpty() } ?: defaultCookiePath(requestUrl.encodedPath)
-            val key = CookieKey(stored.name, effectiveDomain, hostOnly, path)
+            val key = CookieKey(stored.name, effectiveDomain, path)
             val nowMs = Clock.System.now().toEpochMilliseconds()
-            val expired = stored.isExpiredAt(nowMs)
             val normalized = if (stored.path.isNullOrEmpty()) stored.copy(path = path) else stored
+            val entry = IndexedCookie(normalized, maxAgeDeadline(stored.maxAge, nowMs))
+            val expired = entry.isExpiredAt(nowMs)
             byKey.update { current ->
                 if (current == null) null
                 else if (expired) current - key
-                else current + (key to normalized)
+                else current + (key to entry)
             }
         }
         storage.addCookie(requestUrl, stored)
+    }
+
+    private fun maxAgeDeadline(maxAgeSec: Int?, nowMs: Long): Long? {
+        val sec = maxAgeSec?.takeIf { it > 0 }?.toLong() ?: return null
+        return if (sec > (Long.MAX_VALUE - nowMs) / 1000L) Long.MAX_VALUE else nowMs + sec * 1000L
     }
 
     override suspend fun get(requestUrl: Url): List<Cookie> = storage.get(requestUrl).filter {
@@ -215,16 +244,17 @@ private class CasCookies(
         local: MutableMap<CookieKey, Pair<String, Cookie>>,
     ): Boolean {
         val snapshot = byKey.value ?: return false
-        val expiredKeys = ArrayList<CookieKey>()
-        for ((key, cookie) in snapshot) {
-            if (cookie.isExpiredAt(nowMs)) {
-                expiredKeys += key
+        val expiredEntries = HashMap<CookieKey, IndexedCookie>()
+        for ((key, entry) in snapshot) {
+            val exportCookie = entry.forExportAt(nowMs)
+            if (exportCookie == null) {
+                expiredEntries[key] = entry
             } else if (!isCasAuthHost(key.domain) && hostMatchesAllowed(key.domain, allowed, allowSubdomains)) {
-                local[key] = key.domain to cookie
+                local[key] = key.domain to exportCookie
             }
         }
-        if (expiredKeys.isNotEmpty()) {
-            byKey.update { current -> current?.minus(expiredKeys.toSet()) }
+        if (expiredEntries.isNotEmpty()) {
+            byKey.update { current -> current?.filterNot { (k, v) -> expiredEntries[k] === v } }
         }
         return true
     }
@@ -258,7 +288,7 @@ private class CasCookies(
             return null
         }
         val path = cookie.path?.takeIf { it.isNotEmpty() } ?: "/"
-        val key = CookieKey(cookie.name, effectiveDomain, hostOnly, path)
+        val key = CookieKey(cookie.name, effectiveDomain, path)
         val normalized = if (cookie.path.isNullOrEmpty()) cookie.copy(path = path) else cookie
         val entry = effectiveDomain to normalized
         return key to entry
@@ -286,7 +316,7 @@ internal fun isSchoolCookieSubdomain(raw: String): Boolean {
 }
 
 private fun Cookie.isExpiredAt(nowMs: Long): Boolean =
-    (maxAge != null && maxAge!! <= 0) || (expires != null && expires!!.timestamp <= nowMs)
+    maxAge != null && maxAge!! <= 0 || expires != null && expires!!.timestamp <= nowMs
 
 private fun defaultCookiePath(encodedPath: String): String {
     if (!encodedPath.startsWith('/')) return "/"
