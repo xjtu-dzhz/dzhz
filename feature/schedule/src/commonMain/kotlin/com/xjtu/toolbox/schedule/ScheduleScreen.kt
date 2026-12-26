@@ -964,7 +964,9 @@ private fun ScheduleMainContent(
         LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.loadUnscheduled() }
         // 学分跟着课程列表走：切到没缓存的学期时课表是后到的，后台刷新也可能多出新课
         // 加载状态也算进去：先显示缓存课表时教务数据源可能还没就绪，联网刷完（课表没变也一样）再补查一次
-        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.isLoading) { if (!vm.isLoading && vm.courses.isNotEmpty()) vm.loadCredits() }
+        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.pendingUnscheduled, vm.isLoading) {
+            if (!vm.isLoading && (vm.courses.isNotEmpty() || vm.pendingUnscheduled.isNotEmpty())) vm.loadCredits()
+        }
         // 每一栏内容最上面的那一段；什么都没有时不占位
         val pageHeader: (@Composable () -> Unit)? = if (timeHint == null && dndPrompt == null && !showStale &&
             examBanner == null && unscheduled == null
@@ -1100,6 +1102,7 @@ private fun SchedulePageHeader(
                 pending,
                 onDismiss = { vm.dismissUnscheduled(it.id) },
                 onFill = { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true },
+                credits = vm.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -2042,7 +2045,7 @@ private fun CourseDetailContent(
 private fun courseDetailSubtitle(course: CourseItem, credits: Map<String, Double>, isAgenda: Boolean): String? {
     val credit = credits[course.courseCode]?.takeIf { !isAgenda }
     return listOfNotNull(
-        credit?.let { c -> "${if (c % 1.0 == 0.0) c.toInt().toString() else c.toString()} 学分" },
+        credit?.takeIf { it.isFinite() }?.let { c -> "${formatCreditValue(c)} 学分" },
         course.courseType.takeIf { it.isNotBlank() && !isAgenda },
     ).joinToString(" · ").takeIf { it.isNotEmpty() }
 }
@@ -2254,12 +2257,26 @@ private fun CourseDetailDialog(
     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
 }
 
+/** 未排课学分展示文案：优先使用补查到的正学分，否则解析自身字段并隐藏 <= 0 的兜底值。 */
+internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<String, Double>): String? {
+    val resolved = course.courseCode.takeIf { it.isNotBlank() }?.let { credits[it] }
+    if (resolved != null && resolved.isFinite() && resolved > 0.0) {
+        return "${formatCreditValue(resolved)} 学分"
+    }
+    val raw = course.credit.trim()
+    if (raw.isEmpty()) return null
+    val parsed = raw.toDoubleOrNull() ?: return "$raw 学分"
+    if (!parsed.isFinite() || parsed <= 0.0) return null
+    return "${formatCreditValue(parsed)} 学分"
+}
+
 /** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
 @Composable
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
     onDismiss: (UnscheduledCourse) -> Unit,
     onFill: (UnscheduledCourse) -> Unit,
+    credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val accent = MiuixTheme.colorScheme.primary
@@ -2278,7 +2295,7 @@ private fun UnscheduledBanner(
                         val detail = listOfNotNull(
                             u.teacher.takeIf { it.isNotEmpty() },
                             u.weeksText.takeIf { it.isNotEmpty() },
-                            u.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+                            unscheduledCreditLabel(u, credits),
                         ).joinToString(" · ")
                         if (detail.isNotEmpty()) {
                             Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)

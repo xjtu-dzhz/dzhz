@@ -150,9 +150,11 @@ internal class JwxtScheduleCore(
                 var exhausted = false
                 while (true) {
                     val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
-                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
-                    if (found != null) break
-                    if (page >= r.totalPages) { exhausted = true; break }
+                    val matches = r.courses.filter { it.courseCode == code }
+                    val positive = matches.firstOrNull { it.credit > 0.0 }?.credit
+                    if (positive != null) { found = positive; break }
+                    if (found == null) found = matches.firstOrNull()?.credit
+                    if (page >= r.totalPages) { exhausted = found == null; break }
                     if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }

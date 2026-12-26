@@ -247,7 +247,7 @@ class SchoolCourseApiCore internal constructor(
                 sectionNumber = obj.get("KXH").safeString(),
                 teacher = obj.get("SKJS").safeString(),
                 department = obj.get("KKDWDM_DISPLAY").safeString(),
-                credit = obj.get("XF").safeDouble(),
+                credit = parseCreditValue(obj["XF"], obj["XF_DISPLAY"]) ?: 0.0,
                 totalHours = obj.get("XS").safeDouble(),
                 lectureHours = obj.get("SKXS").safeDouble(),
                 labHours = obj.get("SYXS").safeDouble(),
