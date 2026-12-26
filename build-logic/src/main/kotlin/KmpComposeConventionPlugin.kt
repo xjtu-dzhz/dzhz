@@ -30,7 +30,6 @@ class KmpComposeConventionPlugin : Plugin<Project> {
             api(catalog.lib("jb-lifecycle-viewmodel"))
             api(catalog.lib("jb-lifecycle-viewmodel-compose"))
             api(catalog.lib("jb-lifecycle-runtime-compose"))
-            api(catalog.lib("kyant-backdrop"))
             api(catalog.lib("compose-material-icons-core"))
             // 跨端图标：CMP 多平台版停在 1.7.3。
             api(catalog.lib("compose-material-icons-extended"))

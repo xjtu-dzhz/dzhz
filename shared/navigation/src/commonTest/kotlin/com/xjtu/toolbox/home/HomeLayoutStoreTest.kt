@@ -56,7 +56,7 @@ class HomeLayoutStoreTest {
         map[KEY_SEEN] = (AppServices.home.map { it.route.id } - transcript).joinToString(",")
     }
 
-    private fun BoardLayout.count(routeId: String) = groups.sumOf { g -> g.tiles.count { it.routeId == routeId } }
+    private fun BoardLayout.count(routeId: String) = groups.sumOf { g -> g.tiles.count { it.faceKey == routeId } }
 
     @Test
     fun `改过首页、删光过某些功能的人，读出来每个看得到的功能都至少一张卡`() {
@@ -71,7 +71,7 @@ class HomeLayoutStoreTest {
         val kv = oldCustomizedStore()
         val store = HomeLayoutStore(kv)
         val first = store.load(AccountType.UNDERGRADUATE)
-        val removed = BoardLayout(first.groups.map { g -> g.copy(tiles = g.tiles.filter { it.routeId != degree }) })
+        val removed = BoardLayout(first.groups.map { g -> g.copy(tiles = g.tiles.filter { it.faceKey != degree }) })
         store.save(removed)
         val second = store.load(AccountType.UNDERGRADUATE)
         assertEquals(1, second.count(degree))
@@ -94,7 +94,7 @@ class HomeLayoutStoreTest {
         )
         val layout = HomeLayoutDefaults.of(AccountType.UNDERGRADUATE, openableRouteIds = desktopToolRoutes)
         val tool = layout.group(ServiceCategory.TOOL.name)!!
-        val agent = tool.tiles.first { it.routeId == AppRoute.Agent.id }
+        val agent = tool.tiles.first { it.faceKey == AppRoute.Agent.id }
         // OfficialServices 与 SchoolLinks 不在可打开清单里，小岱直接紧贴着排进第 0 行右半，不留空洞
         assertEquals(0f, agent.y)
         assertEquals(2f, agent.x)

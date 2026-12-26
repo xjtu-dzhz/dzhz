@@ -80,7 +80,7 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
  * 而且只录不画（sampleOnly）——画上屏的话有壁纸时会盖住壁纸，没壁纸时也只是一条和页面同色的实底。
  */
 @Composable
-fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
+fun ZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
     val backdrop = rememberGlassBackdrop(parent = LocalWallpaperBackdrop.current.liveSource(), sampleOnly = true)
     val state = rememberGlassSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {

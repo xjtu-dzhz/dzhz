@@ -150,8 +150,6 @@ fun MobileMainScreen(
     }
 
     // ── 各 Tab 独立的滚动折叠状态 ──
-    // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
-    // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
     val coursesScrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
     // 行为照样走统一的位置上报。

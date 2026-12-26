@@ -74,7 +74,7 @@ fun MergeGameScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             // 游戏画面是 WebView，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
-            // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩，见 CouiToolbarActionButton）。
+            // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩，见 GlassToolbarActionButton）。
             MergeGameTopBar(flow, androidx.compose.ui.graphics.Color(if (dark) MERGE_BG_TOP_DARK else MERGE_BG_TOP_LIGHT))
         }
     ) { padding ->

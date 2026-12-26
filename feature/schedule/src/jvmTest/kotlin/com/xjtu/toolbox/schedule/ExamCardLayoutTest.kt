@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.glass.base.recordGlass
+import io.github.dzhz.ui.glass.base.rememberGlassLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.background.LocalWallpaperFrost
 import io.github.dzhz.ui.background.LocalPageWallpaper
@@ -76,10 +80,12 @@ class ExamCardLayoutTest {
                 val skin = custom.copy(skin = SkinWallpaper(listOf(Color.White, Color.Black)))
                 val backgrounds = listOf(custom, custom.copy(cardRefraction = false), custom.copy(system = true), skin, null)
                 for (glass in listOf(false, true)) for (reduced in listOf(false, true)) for (wallpaper in backgrounds) {
-                    var sampled = false
                     val scene = ImageComposeScene(360, 72, Density(1f)) {
                         XJTUToolBoxTheme(darkModeOverride = mode) {
-                            val frost = rememberCanvasBackdrop { sampled = true }
+                            // 壁纸层录成纯绿、再用白底盖住：横幅里看得见绿就是从它取了样
+                            val frost = rememberGlassLayer()
+                            Box(Modifier.fillMaxSize().recordGlass(frost).background(Color.Green))
+                            Box(Modifier.fillMaxSize().background(Color.White))
                             CompositionLocalProvider(
                                 LocalGlassStyle provides glass,
                                 LocalReducedEffects provides reduced,
@@ -90,6 +96,7 @@ class ExamCardLayoutTest {
                     }
                     try {
                         scene.render(0L).close()
+                        val sampled = scene.render(16_000_000L).toComposeImageBitmap().toPixelMap()[180, 8].let { it.green > it.red + 0.05f && it.green > it.blue + 0.05f }
                         assertEquals(
                             glass && wallpaper != null && !wallpaper.system && wallpaper.skin == null,
                             sampled,

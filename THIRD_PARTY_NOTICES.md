@@ -330,13 +330,15 @@ SOFTWARE.
 
 ## 玻璃底栏
 
+> 控件、玻璃和转场现在在组件库 [compose-dzhz-ui](https://github.com/yeliqin666/compose-dzhz-ui)（子模块 `thirdparty/compose-dzhz-ui`），
+> 下面几节说的源码都随它搬了过去、文件名也改过；逐个文件的来源和改动以那边的 `THIRD_PARTY_NOTICES.md` 为准。这里留着许可证与版权声明，因为安装包里仍然带着它们。
+
 手机竖屏的玻璃底栏（`shared/designsystem/src/*/kotlin/com/xjtu/toolbox/ui/glass/`）和其他几处玻璃效果，用到
 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（`kmp` 分支）的两部分内容，
 许可证均为 **Apache License 2.0**（Copyright 2025 Kyant）：
 
-1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：源码 vendored 到
-   `thirdparty/backdrop/` 并**有修改**（去掉折射色散、加 `sampling` 开关、内容单遍绘制、模糊滤镜缓存等，
-   逐条见 `thirdparty/backdrop/README.md`），根构建脚本用它顶替 Maven 坐标。提供 `layerBackdrop` / `drawBackdrop` / `blur` / `lens` / `vibrancy` 等玻璃效果 API。
+1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：源码改写后并入
+   组件库的 `ui/glass/base/`。
 2. **示例 App 里的 5 个源文件**，改写后搬进了本项目：
 
    | Kyant 原路径（`app/src/commonMain/kotlin/com/kyant/backdrop/catalog/...`） | 本项目路径 |

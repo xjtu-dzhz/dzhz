@@ -29,14 +29,12 @@ class PageStateGuardTest {
         Rule(
             "自己定义了状态组件，用 StateComponents.kt 里的",
             Regex("""\bfun\s+(?:\w+\.)?(?:Empty|Error|Loading|Closed|Failed|NoData)(?:State|View|Block|Page|Placeholder|Indicator|Retry)\s*\("""),
-            mapOf("ui/components/StateComponents.kt" to "就是那一套"),
+            mapOf(),
         ),
         Rule(
             "整块加载用 LoadingState，放不进去的用 ThemedLoader",
             Regex("""\b(?:InfiniteProgressIndicator|MorphingLoader)\s*\("""),
             mapOf(
-                "ui/components/StateComponents.kt" to "默认加载动画",
-                "ui/components/MorphingLoader.kt" to "定义",
                 "plugin/PluginsPage.kt" to "安装弹窗里和一行进度文字并排的小圈",
             ),
         ),
@@ -51,7 +49,6 @@ class PageStateGuardTest {
             Regex("""\bToast\.makeText\s*\(|\bshowSnackbar\s*\("""),
             mapOf(
                 "platform/Toast.android.kt" to "App 不在前台时的兜底",
-                "ui/components/AppSnackbar.kt" to "showReplacing 自己",
             ),
         ),
         Rule(

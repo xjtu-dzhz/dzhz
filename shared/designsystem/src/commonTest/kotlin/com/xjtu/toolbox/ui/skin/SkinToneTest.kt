@@ -2,7 +2,7 @@ package com.xjtu.toolbox.ui.skin
 
 import io.github.dzhz.ui.skin.SkinTone
 import io.github.dzhz.ui.skin.deriveSkinTone
-import io.github.dzhz.ui.skin.toHsv
+import io.github.dzhz.ui.controls.hsvComponents
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.theme.contrast
@@ -41,8 +41,8 @@ class SkinToneTest {
     fun `作者的主色原样保留，色相不跑`() {
         val tone = AppSkins.all.first { it.id == "cat" }.look.tone(dark = false)
         assertEquals(Color(0xFFF3A85C), tone.accent)
-        val (from, _, _) = tone.accent.toHsv()
-        val (to, _, _) = tone.primary.toHsv()
+        val (from, _, _) = tone.accent.hsvComponents()
+        val (to, _, _) = tone.primary.hsvComponents()
         assertTrue(kotlin.math.abs(from - to) < 3f, "当字用的主色只变深浅：$from → $to")
     }
 

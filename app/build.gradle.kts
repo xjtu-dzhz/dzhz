@@ -406,8 +406,6 @@ dependencies {
     // 导航运行时（连续栈、跟手侧滑返回、预测式返回）
     implementation(libs.miuix.nav)
     implementation(libs.kotlinx.serialization.json)
-    // 液态玻璃（Kyant0/AndroidLiquidGlass，Apache-2.0）
-    implementation(libs.kyant.backdrop)
     // Ktor 的 OkHttp 引擎预置现有 OkHttpClient：cookie jar、UA 拦截器、超时、TLS、连接池全部沿用。
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)

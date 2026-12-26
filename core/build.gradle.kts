@@ -78,7 +78,6 @@ kotlin {
             api(libs.jb.lifecycle.viewmodel)
             api(libs.jb.lifecycle.viewmodel.compose)
             api(libs.jb.lifecycle.runtime.compose)
-            api(libs.kyant.backdrop)
             api(libs.compose.material.icons.core)
             // 跨端图标：CMP 多平台版停在 1.7.3。
             api(libs.compose.material.icons.extended)
