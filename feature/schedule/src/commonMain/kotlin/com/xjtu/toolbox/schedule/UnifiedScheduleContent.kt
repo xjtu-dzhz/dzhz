@@ -1209,7 +1209,7 @@ private val DOW_NAMES = listOf("", "一", "二", "三", "四", "五", "六", "�
 /** 直接画在壁纸上的文字用遮罩计算时的正文色。实体卡片和弹窗保留原有层次。 */
 @Composable
 internal fun schedulePageInk(plain: Color): Color =
-    if (hasUserWallpaper) MiuixTheme.colorScheme.onSurface else plain
+    if (hasUserWallpaper) pageSummaryColor else plain
 
 /** 分组标题。列表里没有分隔时，考试和课程会糊成一片。 */
 @Composable

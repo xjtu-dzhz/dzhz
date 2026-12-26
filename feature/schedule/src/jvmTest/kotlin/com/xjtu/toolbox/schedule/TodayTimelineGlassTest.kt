@@ -80,7 +80,7 @@ class TodayTimelineGlassTest {
                                 // 经典风格卡片不变，但左侧时刻直接画在壁纸上，也需要用正文色。
                                 val faded = Color.Gray.copy(alpha = 0.45f)
                                 val userWallpaper = wallpaper != null && wallpaper.skin == null
-                                assertEquals(if (userWallpaper) MiuixTheme.colorScheme.onSurface else faded, schedulePageInk(faded))
+                                assertEquals(if (userWallpaper) Color.Black else faded, schedulePageInk(faded))
                             }
                             TodayTimeline(
                                 listOf(course), emptyList(), today, listOf(course.courseName), {},
@@ -125,7 +125,7 @@ class TodayTimelineGlassTest {
                                 val accent = Color(0xFF00695C)
                                 for (past in listOf(false, true)) for (plain in listOf(accent, colors.onSurfaceVariantSummary)) {
                                     val time = schedulePageInk(plain.copy(alpha = if (past) 0.45f else 1f))
-                                    assertEquals(colors.onSurface, time)
+                                    assertEquals(if (mode == "dark") Color.White else Color.Black, time)
                                     assertTrue(contrast(time.compositeOver(wall), wall) >= 4.5f, "mode=$mode past=$past time=$time")
                                 }
                                 @Composable

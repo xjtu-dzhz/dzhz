@@ -88,7 +88,8 @@ class ScheduleForegroundTest {
                                     LocalFrostedWallpaper provides null,
                                 ) {
                                     val userWallpaper = wallpaper == custom || wallpaper == system
-                                    assertEquals(if (userWallpaper) colors.onSurface else summary, schedulePageInk(summary))
+                                    val ink = if (mode == "dark") Color.White else Color.Black
+                                    assertEquals(if (userWallpaper) ink else summary, schedulePageInk(summary))
                                     if (glass && userWallpaper) {
                                         val shown = scheduleBannerTint(tint).compositeOver(background)
                                         assertTrue(contrast(colors.onSurface, shown) >= 4.5f)
