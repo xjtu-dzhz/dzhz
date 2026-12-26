@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -66,8 +67,6 @@ import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.motion.pressHighlight
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「我的」页各卡的圆角与间距，和首页同一档。 */
@@ -119,30 +118,23 @@ fun ProfileHeroCard(
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                     .size(76.dp)
             ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
+                Avatar(
+                    name = if (isLoggedIn) name else "",
+                    modifier = Modifier
                         .clip(CircleShape)
-                        .background(primary)
                         .border(3.dp, AppCardColor, CircleShape)
                         .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                    contentAlignment = Alignment.Center,
+                    size = 76.dp,
+                    color = primary,
+                    loaded = !isLoggedIn || avatar != null,
                 ) {
-                    when {
-                        isLoggedIn && avatar != null -> Image(
-                            bitmap = avatar,
-                            contentDescription = "头像",
-                            modifier = Modifier.fillMaxSize().clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                        isLoggedIn -> Text(
-                            name.take(1),
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            style = MiuixTheme.textStyles.title2,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        else -> Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    if (!isLoggedIn) Icon(Icons.Default.Person, null, Modifier.size(38.dp), tint = Color.White)
+                    else if (avatar != null) Image(
+                        bitmap = avatar,
+                        contentDescription = "头像",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
                 }
                 if (isLoggedIn && onAvatarClick != null) {
                     // 右下角的小相机：告诉人「头像可以点」

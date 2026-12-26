@@ -1,19 +1,13 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,8 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
@@ -31,7 +23,6 @@ import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -67,51 +58,20 @@ internal fun WebDavAutoSyncSection(
         if (defaultExpanded || state.pausedAuth || state.pendingConfirmReason.isNotBlank()) expanded = true
     }
 
-    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "自动同步",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = autoSyncHeaderSummary(state),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
+    SolidCard(Modifier.fillMaxWidth()) {
+        ExpandRow("自动同步", expanded, { expanded = !expanded }, summary = autoSyncHeaderSummary(state)) {
+            AutoSyncOptionsBlock(
+                options = state.options,
+                destinationTested = destinationTested,
+                formFactor = formFactor,
+                supportsWifiOnly = supportsWifiOnly,
+                supportsSessionSync = supportsSessionSync,
+                canOperate = canOperate,
+                isBusy = isBusy,
+                onOptionsChange = onOptionsChange,
+                onTestConnection = onTestConnection,
             )
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AutoSyncOptionsBlock(
-                    options = state.options,
-                    destinationTested = destinationTested,
-                    formFactor = formFactor,
-                    supportsWifiOnly = supportsWifiOnly,
-                    supportsSessionSync = supportsSessionSync,
-                    canOperate = canOperate,
-                    isBusy = isBusy,
-                    onOptionsChange = onOptionsChange,
-                    onTestConnection = onTestConnection,
-                )
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AutoSyncStatusBanner(state)
                 AutoSyncActionBlock(
                     formFactor = formFactor,
@@ -125,7 +85,6 @@ internal fun WebDavAutoSyncSection(
             }
         }
     }
-}
 }
 
 @Composable
@@ -141,8 +100,8 @@ private fun AutoSyncOptionsBlock(
     onTestConnection: () -> Unit,
 ) {
     val masterEnabled = !isBusy && (destinationTested || options.enabled)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AutoSyncSwitchRow(
+    Column {
+        SwitchPreference(
             title = "自动同步（默认关闭）",
             checked = options.enabled,
             enabled = masterEnabled,
@@ -150,7 +109,7 @@ private fun AutoSyncOptionsBlock(
         )
         if (!destinationTested && !options.enabled) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -171,8 +130,9 @@ private fun AutoSyncOptionsBlock(
             text = "同步频率",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SYNC_INTERVAL_CHOICES.forEach { (minutes, label) ->
                 val selected = options.intervalMinutes == minutes
                 PillButton(
@@ -185,7 +145,7 @@ private fun AutoSyncOptionsBlock(
             }
         }
         if (supportsWifiOnly) {
-            AutoSyncSwitchRow(
+            SwitchPreference(
                 title = "仅 Wi-Fi 同步",
                 checked = options.wifiOnly,
                 enabled = !isBusy,
@@ -193,20 +153,20 @@ private fun AutoSyncOptionsBlock(
             )
         }
         if (supportsSessionSync) {
-            AutoSyncSwitchRow(
+            SwitchPreference(
                 title = "小岱对话记录",
                 checked = options.syncSessions,
                 enabled = !isBusy,
                 onCheckedChange = { onOptionsChange(options.copy(syncSessions = it)) },
             )
         }
-        AutoSyncSwitchRow(
+        SwitchPreference(
             title = "头像与壁纸",
             checked = options.syncMedia,
             enabled = !isBusy,
             onCheckedChange = { onOptionsChange(options.copy(syncMedia = it)) },
         )
-        AutoSyncSwitchRow(
+        SwitchPreference(
             title = "同形态首页布局（${formFactorLabel(formFactor)}）",
             checked = options.syncProfile,
             enabled = !isBusy,

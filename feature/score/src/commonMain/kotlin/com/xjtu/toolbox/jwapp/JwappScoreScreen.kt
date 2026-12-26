@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.ui.PrivateThings
@@ -28,30 +34,19 @@ import androidx.compose.material.icons.filled.Description
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.runtime.*
@@ -68,8 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.controls.AppChipTabRow
@@ -552,50 +545,45 @@ private fun GpaSelectionBar(
         exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
     ) {
         val accent = gpaSelectAccent()
-        val shape = RoundedCornerShape(22.dp)
         val textColor = MiuixTheme.colorScheme.onSurface
-        Row(
+        SolidCard(
             Modifier
                 .navigationBarsPadding()
                 .padding(start = 16.dp, end = 16.dp, bottom = 12.dp + LocalTabBottomPadding.current)
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .appCardShadow(shape, strong = true)
-                .clip(shape)
-                .background(androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surfaceVariant, accent, 0.18f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = appSinkFeedback(),
-                    onClick = onPrecisionToggle,
-                )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .appCardShadow(ContinuousRoundedShape(Corners.Card), strong = true),
+            onClick = onPrecisionToggle,
+            color = androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surfaceVariant, accent, 0.18f),
+            padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("已选 $courses 门", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, color = textColor)
-                Text(
-                    "${formatFixed(credits.toFloat(), 1)} 学分",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("已选 $courses 门", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, color = textColor)
+                    Text(
+                        "${formatFixed(credits.toFloat(), 1)} 学分",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                GpaStatColumn(
+                    value = gpaInfo?.averageScore?.takeIf { it > 0 },
+                    format = { formatFixed(it, precision) },
+                    label = "均分",
+                    private = true,
+                    textColor = textColor,
+                    modifier = Modifier.widthIn(min = 64.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                GpaStatColumn(
+                    value = gpaInfo?.gpa,
+                    format = { formatFixed(it, precision) },
+                    label = "GPA",
+                    private = true,
+                    textColor = textColor,
+                    modifier = Modifier.widthIn(min = 64.dp),
                 )
             }
-            GpaStatColumn(
-                value = gpaInfo?.averageScore?.takeIf { it > 0 },
-                format = { formatFixed(it, precision) },
-                label = "均分",
-                private = true,
-                textColor = textColor,
-                modifier = Modifier.widthIn(min = 64.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            GpaStatColumn(
-                value = gpaInfo?.gpa,
-                format = { formatFixed(it, precision) },
-                label = "GPA",
-                private = true,
-                textColor = textColor,
-                modifier = Modifier.widthIn(min = 64.dp),
-            )
         }
     }
 }
@@ -765,11 +753,6 @@ private fun shortTermName(name: String): String {
 }
 
 @Composable
-internal fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, container: androidx.compose.ui.graphics.Color) {
-    Tag(text, color = color)
-}
-
-@Composable
 fun GpaMappingDialog(show: MutableState<Boolean>) {
     BackHandler(enabled = show.value) { show.value = false }
     RoundSheet(
@@ -880,20 +863,11 @@ fun GpaModeBreakdown(
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
-                    Icon(
-                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+                    ExpandArrow(expanded)
                 }
             }
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
+            ExpandBody(expanded) {
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         Text("统计范围", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -970,30 +944,27 @@ private fun ReportSheet(
                 ) {
                     grades.forEach { g ->
                         val used = g in filled
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.045f))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(g.courseName, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                                Row {
-                                    Text("${g.coursePoint} 学分", style = MiuixTheme.textStyles.footnote2, color = summary)
-                                    g.gpa?.let {
-                                        Text("  ·  ", style = MiuixTheme.textStyles.footnote2, color = summary)
-                                        PrivateContent(PrivateThings.Amounts, "GPA", color = summary) {
-                                            Text("GPA ${formatFixed(it, 1)}", style = MiuixTheme.textStyles.footnote2, color = summary)
+                        SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(g.courseName, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                                    Row {
+                                        Text("${g.coursePoint} 学分", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                        g.gpa?.let {
+                                            Text("  ·  ", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                            PrivateContent(PrivateThings.Amounts, "GPA", color = summary) {
+                                                Text("GPA ${formatFixed(it, 1)}", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            if (used) {
-                                ScoreTag("已补全", MiuixTheme.colorScheme.primary, MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
-                                Text(g.score, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                                if (used) {
+                                    Tag("已补全", color = MiuixTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
+                                    Text(g.score, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }

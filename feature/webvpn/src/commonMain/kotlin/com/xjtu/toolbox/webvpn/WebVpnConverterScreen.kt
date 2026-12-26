@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.webvpn
 
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.rememberReportedScrollState
@@ -10,7 +9,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,7 +21,6 @@ import kotlinx.coroutines.launch
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
@@ -115,7 +112,7 @@ fun WebVpnConverterScreen(
         scrollBehavior = scrollBehavior,
     ) { page ->
         val introCard: @Composable () -> Unit = {
-            SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -161,7 +158,7 @@ fun WebVpnConverterScreen(
                 firstWeight = 1.2f,
                 first = {
             // 转换卡
-            SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -230,16 +227,14 @@ fun WebVpnConverterScreen(
                         // 仅在「原始→WebVPN」方向显示访问按钮（结果是 webvpn URL，可以直接在浏览器打开）
                         if (!isReversed && convertedUrl.startsWith("http")) {
                             Spacer(Modifier.height(12.dp))
+                            // 没连上会自动登录再打开，用户不用先去别处登录
                             PillButton(
+                                "用 WebVPN 打开",
                                 onClick = { onOpenWithWebVpn(convertedUrl) },
+                                modifier = Modifier.fillMaxWidth(),
                                 primary = true,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                                Spacer(Modifier.width(8.dp))
-                                // 没连上会自动登录再打开，用户不用先去别处登录
-                                Text("用 WebVPN 打开", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                                icon = Icons.Default.OpenInBrowser,
+                            )
                         }
                     }
                 }
@@ -265,7 +260,7 @@ fun WebVpnConverterScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("常用站点", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
             listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->

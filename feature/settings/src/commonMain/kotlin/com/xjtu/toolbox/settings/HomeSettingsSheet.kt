@@ -7,30 +7,22 @@ import com.xjtu.toolbox.settings.SettingsColors.Orange as cOrange
 import com.xjtu.toolbox.settings.SettingsColors.Pink as cPink
 import com.xjtu.toolbox.settings.SettingsColors.Purple as cPurple
 import com.xjtu.toolbox.settings.SettingsColors.Teal as cTeal
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lightbulb
 import com.xjtu.toolbox.tips.TipsStore
@@ -50,14 +42,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.board.BoardLayout
 import io.github.dzhz.ui.board.BoardCodec
 import com.xjtu.toolbox.home.HomeLayoutStore
@@ -175,7 +163,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
 
         // ── 卡片：首页长什么样、卡片的形状与质感 ──
         SmallTitle("卡片")
-        HomeSettingsCard {
+        SettingsCard {
             AppDropdownPreference(
                 title = "首页样式",
                 items = HOME_LAYOUT_LABELS,
@@ -218,7 +206,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
 
         // ── 背景：三套布局共用 ──
         SmallTitle("背景")
-        HomeSettingsCard {
+        SettingsCard {
             HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
             if (wallpaper) {
                 // 上限按这张壁纸量：再高正文就看不清了（见 WallpaperCover）。存的值不动，只是显示和生效时顶到上限
@@ -254,7 +242,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         // ── 内容与数据：小贴士、布局的导出导入，破坏性的「恢复默认」压在最底 ──
         if (showTips || cards) {
             SmallTitle("内容与数据")
-            HomeSettingsCard {
+            SettingsCard {
                 if (showTips) {
                     SwitchPreference(
                         title = "首页小贴士",
@@ -265,13 +253,12 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     )
                 }
                 if (cards) {
-                    SimpleRow(
+                    PreferenceItem(
                         title = "导出布局",
                         summary = savedLayout
                             ?.let { "当前 ${it.groups.size} 组 · ${it.groups.sumOf { g -> g.tiles.size }} 个组件，存成文件" }
                             ?: "当前是默认布局，没有可导出的",
-                        icon = Icons.Default.FileUpload,
-                        color = cTeal,
+                        icon = { SettingsIcon(Icons.Default.FileUpload, cTeal) },
                         onClick = {
                             val saved = store.saved
                             if (saved == null) {
@@ -281,18 +268,16 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             }
                         },
                     )
-                    SimpleRow(
+                    PreferenceItem(
                         title = "导入布局",
                         summary = "从文件读回，覆盖当前的分组与摆放",
-                        icon = Icons.Default.FolderOpen,
-                        color = cBlue,
+                        icon = { SettingsIcon(Icons.Default.FolderOpen, cBlue) },
                         onClick = { pickLayoutFile() },
                     )
-                    SimpleRow(
+                    PreferenceItem(
                         title = "恢复默认布局",
                         summary = "分组、顺序、大小回到刚安装时",
-                        icon = Icons.Default.RestartAlt,
-                        color = cPink,
+                        icon = { SettingsIcon(Icons.Default.RestartAlt, cPink) },
                         onClick = { confirmReset = true },
                     )
                 }
@@ -448,38 +433,6 @@ private val CARD_CORNER_PRESETS = listOf(
     HomeLayoutStore.CARD_CORNER_MAX to "圆形",
 )
 
-/** 只有标题与说明的一行（重置这类动作），整行可点。 */
-@Composable
-private fun SimpleRow(
-    title: String,
-    summary: String,
-    icon: ImageVector,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SettingsIcon(icon, color)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Text(
-                summary,
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
-
 /**
  * 「首页功能区」二选一：经典分类卡（回落）/ 卡片组。
  *
@@ -490,9 +443,4 @@ private val HOME_LAYOUT_VALUES = listOf(
     SettingsStore.HOME_LAYOUT_CARDS,
 )
 private val HOME_LAYOUT_LABELS = listOf("分类卡片", "自定义卡片")
-
-@Composable
-private fun HomeSettingsCard(content: @Composable () -> Unit) {
-    SettingsCard(content = content)
-}
 

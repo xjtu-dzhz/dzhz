@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.account
 
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.Avatar
+import androidx.compose.ui.graphics.takeOrElse
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -18,7 +24,6 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,10 +34,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -46,11 +47,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
@@ -367,7 +365,6 @@ private fun ActiveAccountPanel(
                     account = account,
                     isActive = true,
                     size = 64,
-                    textSize = MiuixTheme.textStyles.title1,
                     accountPhoto = accountPhoto
                 )
                 Spacer(Modifier.width(14.dp))
@@ -410,10 +407,10 @@ private fun ActiveAccountPanel(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccountInfoChip("已保存 $accountCount", MiuixTheme.colorScheme.primary)
+                Tag("已保存 $accountCount")
                 account?.let {
-                    AccountInfoChip(it.accountType.displayName, accountAccent(it, true))
-                    AccountInfoChip(lastUsedText(it.lastUsedAt), MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Tag(it.accountType.displayName)
+                    Tag(lastUsedText(it.lastUsedAt))
                 }
             }
         }
@@ -437,7 +434,6 @@ private fun EmptyAccountsPanel(
                 account = null,
                 isActive = false,
                 size = 56,
-                textSize = MiuixTheme.textStyles.title2,
                 accountPhoto = accountPhoto,
             )
             Spacer(Modifier.height(12.dp))
@@ -520,7 +516,6 @@ private fun AccountRow(
             account = account,
             isActive = isActive,
             size = 50,
-            textSize = MiuixTheme.textStyles.title3,
             accountPhoto = accountPhoto
         )
         Spacer(Modifier.width(14.dp))
@@ -537,11 +532,11 @@ private fun AccountRow(
                 )
                 if (account.isDemoAccount) {
                     Spacer(Modifier.width(8.dp))
-                    AccountInfoChip("演示", io.github.dzhz.ui.theme.SemanticColors.current.warning.foreground)
+                    Tag("演示")
                 }
                 if (isActive) {
                     Spacer(Modifier.width(8.dp))
-                    AccountInfoChip("当前", MiuixTheme.colorScheme.primary)
+                    Tag("当前", color = MiuixTheme.colorScheme.primary)
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -581,14 +576,13 @@ private fun AccountRow(
                 if (canManage && !account.isDemoAccount) AccountIconAction(
                     icon = Icons.Default.Edit,
                     contentDescription = "修改密码",
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     enabled = rowEnabled,
                     onClick = onEditPassword
                 )
                 if (canManage) AccountIconAction(
                     icon = Icons.Default.Delete,
                     contentDescription = "删除账号",
-                    tint = MiuixTheme.colorScheme.error,
+                    danger = true,
                     enabled = rowEnabled,
                     onClick = onDelete
                 )
@@ -602,98 +596,51 @@ private fun AccountAvatar(
     account: Account?,
     isActive: Boolean,
     size: Int,
-    textSize: androidx.compose.ui.text.TextStyle,
     accountPhoto: AccountPhotoSource?,
 ) {
-    val accent = account?.let { accountAccent(it, isActive) } ?: MiuixTheme.colorScheme.primary
-    val gradient = Brush.verticalGradient(
-        colors = if (isActive) {
-            listOf(MiuixTheme.colorScheme.primary, MiuixTheme.colorScheme.primaryVariant)
-        } else {
-            listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.10f))
-        }
-    )
-    val label = account?.let { accountTitle(it).take(1).uppercase() }
-
-    // 证件照走宿主缝 [AccountPhotoSource]；没有就落到首字母/图标那一档。
+    // 证件照走宿主缝 [AccountPhotoSource]；没有就落到字或图标那一档。
     val photo = if (accountPhoto != null && account != null && !account.isDemoAccount) accountPhoto.photo(account.accountId) else null
-
-    Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(gradient),
-        contentAlignment = Alignment.Center
+    Avatar(
+        name = account?.let(::accountTitle).orEmpty(),
+        size = size.dp,
+        color = account?.let { accountAccent(it, isActive) } ?: MiuixTheme.colorScheme.primary,
+        loaded = account == null || photo != null,
     ) {
-        when {
-            photo != null -> androidx.compose.foundation.Image(
-                bitmap = photo,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-            label == null -> Icon(
-                Icons.Default.Person,
-                contentDescription = null,
-                tint = if (isActive) MiuixTheme.colorScheme.onPrimary else accent,
-                modifier = Modifier.size((size * 0.46f).dp)
-            )
-            else -> Text(
-                label,
-                color = if (isActive) MiuixTheme.colorScheme.onPrimary else accent,
-                style = textSize,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        if (account == null) Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size((size * 0.46f).dp))
+        else if (photo != null) androidx.compose.foundation.Image(
+            bitmap = photo,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
     }
-}
-
-@Composable
-private fun AccountInfoChip(text: String, color: Color) {
-    Tag(text, color = color)
 }
 
 @Composable
 private fun AccountIconAction(
     icon: ImageVector,
     contentDescription: String,
-    tint: Color,
     enabled: Boolean,
     onClick: () -> Unit,
+    /** 不给就用图标按钮自己的灰（删除按下才变红）。 */
+    tint: Color = Color.Unspecified,
+    danger: Boolean = false,
 ) {
-    val iconColor = if (enabled) tint else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.42f)
-    TooltipBox(
-        text = contentDescription,
-        enabled = enabled
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(iconColor.copy(alpha = if (enabled) 0.10f else 0.05f))
-                .clickable(enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = contentDescription, tint = iconColor, modifier = Modifier.size(20.dp))
+    TooltipBox(text = contentDescription, enabled = enabled) {
+        AppIconButton(onClick, enabled = enabled, danger = danger) {
+            Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
 private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
-        onRetry?.let { TextLink(text = "重试", onClick = it, modifier = Modifier.align(Alignment.End), contentPadding = TextLinkDefaults.TouchPadding) }
-    }
+    NoticeBar(
+        text,
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        tone = NoticeTone.Info,
+        trailing = onRetry?.let { retry -> { TextLink("重试", retry, contentPadding = TextLinkDefaults.TouchPadding) } },
+    )
 }
 
 @Composable
@@ -851,24 +798,7 @@ private fun DeleteConfirmDialog(
         onDismissRequest = onDismiss
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!target.isDemoAccount) Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onCacheToggle(!deleteCache) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(if (deleteCache) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
-                    if (deleteCache) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                        }
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Text("同时删除本地缓存", style = MiuixTheme.textStyles.body2)
-            }
+            if (!target.isDemoAccount) ChoiceTile("同时删除本地缓存", deleteCache, multiple = true, onClick = { onCacheToggle(!deleteCache) })
             Row(Modifier.fillMaxWidth()) {
                 PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))

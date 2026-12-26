@@ -168,7 +168,7 @@ fun MobileBrowserError(
     io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
         secondaryAction = if (openOriginal == null) null else {
-            { PillButton(openOriginal) { Text(OPEN_ORIGINAL) } }
+            { PillButton(OPEN_ORIGINAL, openOriginal) }
         },
     )
 }
