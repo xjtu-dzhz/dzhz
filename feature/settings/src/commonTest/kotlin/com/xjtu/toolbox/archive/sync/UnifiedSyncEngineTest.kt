@@ -3,6 +3,8 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
 import com.xjtu.toolbox.archive.ArchiveBinaryPaths
+import com.xjtu.toolbox.archive.ArchiveCodec
+import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveInspection
@@ -18,6 +20,7 @@ import com.xjtu.toolbox.core.net.webdav.WebDavNotFoundException
 import com.xjtu.toolbox.core.net.webdav.WebDavObjectResult
 import com.xjtu.toolbox.core.net.webdav.WebDavPreconditionFailedException
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.Sha256
 import io.ktor.http.ContentType
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -85,6 +88,52 @@ class UnifiedSyncEngineTest {
         val second = assertIs<SyncOutcome.UpToDate>(engine.syncNow(SyncTrigger.AUTO_APP_START))
         assertEquals(1L, second.rev)
         assertEquals(listOf(SyncPaths.STATE_FILE), transport.getPaths)
+    }
+
+    @Test
+    fun `默认培养方案跨端更新和清除只影响对应账号 抵扣确认和其他账号保持独立`() = runTest {
+        val other = ArchiveAccount("other", "_other", "UNDERGRADUATE", 1_000L)
+        val accounts = listOf(account, other)
+        fun key(id: String) = "default_plan_" + Sha256.hex(id)
+        fun plan(name: String) = StoreValue.S("""{"code":"$name","name":"方案$name","college":"学院","grade":"2026"}""")
+        val first = StoreSnapshot(
+            "degree" + account.suffix,
+            mapOf(key(account.accountId) to plan("A"), "confirmed" to StoreValue.S("抵扣")),
+        )
+        val second = StoreSnapshot("degree" + other.suffix, mapOf(key(other.accountId) to plan("B")))
+        // 未登记的后缀不会被 ArchiveNames.split 拆开，分类必须仍按核心同步处理。
+        val fallback = StoreSnapshot("degree_extra", mapOf(key("extra") to plan("C")))
+        val transport = FakeSyncTransport()
+        val phone = FakeHost(accounts).apply {
+            seed(first)
+            seed(second)
+            seed(fallback)
+        }
+        val desktop = FakeHost(accounts)
+        val phoneEngine = engineFor(transport, phone, DeviceFormFactor.MOBILE_COMPACT, "phone")
+        val desktopEngine = engineFor(transport, desktop, DeviceFormFactor.DESKTOP_WEB, "desktop")
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val entries = fakeZip.decode(transport.objects.entries.single { it.key.startsWith("shared/") }.value.bytes)
+        val published = entries.getValue(ArchivePaths.storePath("degree", account.suffix))
+        assertEquals(first, ArchiveCodec.decodeStore(published.decodeToString()).snapshot)
+        assertIs<SyncOutcome.Synced>(desktopEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        for (store in listOf(first, second, fallback)) assertEquals(store, desktop.store(store.rawName))
+
+        val changed = first.copy(keys = first.keys + (key(account.accountId) to plan("D")))
+        desktop.seed(changed)
+        assertIs<SyncOutcome.Synced>(desktopEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(changed, phone.store(first.rawName))
+        val cleared = first.copy(keys = first.keys - key(account.accountId))
+        phone.seed(cleared)
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(desktopEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(cleared, desktop.store(first.rawName))
+        for (host in listOf(phone, desktop)) {
+            assertEquals(second, host.store(second.rawName))
+            assertEquals(fallback, host.store(fallback.rawName))
+        }
+        assertIs<SyncOutcome.UpToDate>(desktopEngine.syncNow(SyncTrigger.AUTO_APP_START))
     }
 
     @Test
