@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
@@ -183,6 +184,7 @@ private class CasCookies(
         }
     }
 
+    private val writeLock = Mutex()
     private val byKey = MutableStateFlow<Map<CookieKey, IndexedCookie>?>(emptyMap())
 
     override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
@@ -198,21 +200,33 @@ private class CasCookies(
             cookie.path?.isBrowserCookiePath() == true && officialCookieName(host) == cookie.name
         ) extensions += BROWSER_ISSUER to host
         val stored = cookie.copy(extensions = extensions)
-        if (isSchoolCookieHost(host)) {
-            val effectiveDomain = if (hostOnly) host else domain!!
-            val path = stored.path?.takeIf { it.isNotEmpty() } ?: defaultCookiePath(requestUrl.encodedPath)
-            val key = CookieKey(stored.name, effectiveDomain, path)
-            val nowMs = Clock.System.now().toEpochMilliseconds()
-            val normalized = if (stored.path.isNullOrEmpty()) stored.copy(path = path) else stored
-            val entry = IndexedCookie(normalized, maxAgeDeadline(stored.maxAge, nowMs))
-            val expired = entry.isExpiredAt(nowMs)
-            byKey.update { current ->
-                if (current == null) null
-                else if (expired) current - key
-                else current + (key to entry)
+        writeLock.withLock {
+            storage.addCookie(requestUrl, stored)
+            if (isSchoolCookieHost(host)) {
+                recordSchoolCookie(requestUrl, host, domain, hostOnly, stored)
             }
         }
-        storage.addCookie(requestUrl, stored)
+    }
+
+    private fun recordSchoolCookie(
+        requestUrl: Url,
+        host: String,
+        domain: String?,
+        hostOnly: Boolean,
+        stored: Cookie,
+    ) {
+        val effectiveDomain = if (hostOnly) host else domain!!
+        val path = stored.path?.takeIf { it.isNotEmpty() } ?: defaultCookiePath(requestUrl.encodedPath)
+        val key = CookieKey(stored.name, effectiveDomain, path)
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val normalized = if (stored.path.isNullOrEmpty()) stored.copy(path = path) else stored
+        val entry = IndexedCookie(normalized, maxAgeDeadline(stored.maxAge, nowMs))
+        val expired = entry.isExpiredAt(nowMs)
+        byKey.update { current ->
+            if (current == null) null
+            else if (expired) current - key
+            else current + (key to entry)
+        }
     }
 
     private fun maxAgeDeadline(maxAgeSec: Int?, nowMs: Long): Long? {
