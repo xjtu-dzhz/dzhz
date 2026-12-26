@@ -161,6 +161,13 @@ internal class DegreeViewModel(private val source: DegreeSource, pages: SavedPag
         if (persist(null) && browsing) backToMine()
     }
 
+    /** 桌面端换页会复用账号下的 ViewModel。重进时结束临时预览，首次进入避免重复请求。 */
+    fun onPageEntered() {
+        val saved = defaultPlan
+        if (viewingPlan == saved) return
+        if (saved != null) browse(saved) else backToMine()
+    }
+
     fun openDefault() {
         defaultPlan?.let(::browse)
     }

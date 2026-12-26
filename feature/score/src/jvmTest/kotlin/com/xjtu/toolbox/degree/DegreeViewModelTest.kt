@@ -79,6 +79,32 @@ class DegreeViewModelTest {
     }
 
     @Test
+    fun 复用同一模型重进页面恢复默认且首次进入不重复请求() {
+        val vm = DegreeViewModel(source)
+        vm.onPageEntered()
+        assertEquals(listOf("mine"), source.calls)
+        vm.browse(second)
+        vm.onPageEntered()
+        assertEquals("mine", vm.progress?.planCode)
+
+        vm.browse(first)
+        vm.saveAsDefault()
+        vm.browse(second)
+        vm.onPageEntered()
+        assertEquals(first.code, vm.progress?.planCode)
+        vm.backToMine()
+        assertFalse(vm.browsing)
+        vm.onPageEntered()
+        assertTrue(vm.isDefaultPlan)
+        assertEquals(first.code, vm.progress?.planCode)
+
+        source.calls.clear()
+        val restored = DegreeViewModel(source)
+        restored.onPageEntered()
+        assertEquals(listOf(first.code), source.calls)
+    }
+
+    @Test
     fun 换号与演示互不继承且旧页面不能跨账号保存() {
         val old = DegreeViewModel(source)
         old.browse(first)

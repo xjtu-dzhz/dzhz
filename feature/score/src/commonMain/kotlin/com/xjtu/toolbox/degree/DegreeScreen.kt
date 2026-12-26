@@ -115,6 +115,7 @@ fun DegreeScreen(
     val vm: DegreeViewModel = viewModel(key = degreeViewModelKey(source)) {
         DegreeViewModel(source, com.xjtu.toolbox.cache.savedPages(source))
     }
+    LaunchedEffect(vm) { vm.onPageEntered() }
     // 切号后，旧方案的选择弹窗、课程抵扣目标和展开状态也要一起退出。
     key(vm) { DegreeContent(vm, onBack, onAskAgent) }
 }
