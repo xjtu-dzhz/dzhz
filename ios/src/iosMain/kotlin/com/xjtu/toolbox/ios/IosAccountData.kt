@@ -26,6 +26,7 @@ internal suspend fun deleteIosAccountData(accountId: String) {
     for (name in listOf(IOS_SCHEDULE_CACHE_STORE, IOS_LIBRARY_STORE, IOS_OFFICIAL_SERVICES_STORE, "score_report")) {
         cleanup.step { iosAccountStore(name, accountId).clear() }
     }
+    cleanup.step { com.xjtu.toolbox.venue.VenueOrderCache.invalidate(accountId) }
     cleanup.step { deleteIosAgentFiles(accountId) }
     // 回滚记录里有改动前的对话和课表原文；基线留着的话，下次同步会把「这台删了」当成要从云端删
     cleanup.step { IosSync.forgetHistory() }

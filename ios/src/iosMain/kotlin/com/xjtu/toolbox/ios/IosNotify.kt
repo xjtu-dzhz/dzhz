@@ -151,12 +151,19 @@ internal object IosNotify {
     }
 
     /** 整份换掉排好的提醒：[planned] 里没有的撤掉，其余重排。过了点的、超出系统上限的不排。 */
-    fun replacePlan(previous: Set<String>, planned: List<IosNotice>) {
+    fun replacePlan(previous: Set<String>, planned: IosScheduledNotices) {
         val soonest = Clock.System.now().toEpochMilliseconds() + 1_000L
-        val next = planned.filter { (it.at ?: 0L) > soonest }
+        val eligible = planned.notices.filter { (it.at ?: 0L) > soonest }
             .sortedBy { it.at }
             .take(MAX_PLANNED)
-            .map { it.copy(id = PLAN_PREFIX + it.id) }
+        val rain = planned.reservationRain
+        val recipient = if (rain != null) eligible.indexOfFirst {
+            it.thread == "class" && (it.at ?: Long.MAX_VALUE) < rain.validUntil.toEpochMilliseconds()
+        } else -1
+        val next = eligible.mapIndexed { index, notice ->
+            val body = if (index == recipient && rain != null) "${notice.body} · ${rain.text}" else notice.body
+            notice.copy(id = PLAN_PREFIX + notice.id, body = body)
+        }
         val gone = previous - next.map { it.id }.toSet()
         if (gone.isNotEmpty()) center.removePendingNotificationRequestsWithIdentifiers(gone.toList())
         next.forEach { add(it) }

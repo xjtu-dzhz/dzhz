@@ -206,6 +206,7 @@ internal class DesktopAccounts(
         for (name in listOf(DesktopDownloadTaskStore.STORE_NAME, DesktopJiaocai1ShelfStore.STORE_NAME, DesktopScheduleHost.SCHEDULE_CACHE_STORE)) {
             cleanup.step { secureKeyValueStore(accountScopedStoreName(name, accountId)).clear() }
         }
+        cleanup.step { com.xjtu.toolbox.venue.VenueOrderCache.invalidate(accountId) }
         val suffix = AccountContext.suffixFor(accountId)
         // 校园卡流水、待办、小岱的任务与分享、考勤记录等：各端共用同一份名单
         cleanup.step {

@@ -624,6 +624,12 @@ fun SettingsScreen(
                 onClick = { page = CREDITS_PAGE }
             )
             ArrowPreference(
+                title = "天气数据来源",
+                summary = "Open-Meteo · CC BY 4.0 · 经格式转换",
+                startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
+                onClick = { host.onOpenUrl("https://open-meteo.com/") },
+            )
+            ArrowPreference(
                 title = "用户协议与隐私政策",
                 startAction = { SettingsIcon(Icons.Default.Description, cPurple) },
                 onClick = { page = EULA_PAGE }

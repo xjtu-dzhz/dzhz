@@ -5,15 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -33,6 +36,7 @@ internal class VenueViewModel(
     /** 本端的取数 + 收藏实现（Android = `AppVenueSource`，Web = `CampusVenueApi`）。 */
     private val source: VenueSource,
     private val pages: com.xjtu.toolbox.cache.SavedPages? = null,
+    private val orderOwner: String? = AccountContext.activeAccountId,
 ) : ViewModel() {
     private val eventChannel = Channel<VenueEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -332,7 +336,7 @@ internal class VenueViewModel(
         ordersError = null
         viewModelScope.launch {
             try {
-                if (orders == null) pages?.read<List<OrderInfo>>(ORDERS_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                if (orders == null) pages?.let { VenueOrderCache.read(it) }?.takeIf { it.value.isNotEmpty() }?.let { last ->
                     orders = last.value
                     ordersSavedAt = last.at
                 }
@@ -341,7 +345,7 @@ internal class VenueViewModel(
                 orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
-                if (reset) pages?.write(ORDERS_PAGE, result.orders)
+                if (reset) pages?.let { VenueOrderCache.save(it, orderOwner, result.orders) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -372,8 +376,12 @@ internal class VenueViewModel(
         viewModelScope.launch {
             try {
                 val result = source.cancelOrder(order.orderId)
+                if (result.success) {
+                    pages?.let { withContext(NonCancellable) { VenueOrderCache.cancel(it, orderOwner, order.orderId) } }
+                    orders = orders?.map { if (it.orderId == order.orderId) it.copy(status = 2) else it }
+                    loadOrders(reset = true)
+                }
                 send(VenueEvent.Message(result.message))
-                if (result.success) loadOrders(reset = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -387,4 +395,3 @@ internal class VenueViewModel(
 }
 
 private const val VENUES_PAGE = "venues"
-private const val ORDERS_PAGE = "venue_orders"
