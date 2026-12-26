@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportDialog
+import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.components.overScrollVertical
@@ -48,7 +49,15 @@ fun WebDavBackupScreen(
     val proxyRevision = controller.proxy?.configRevision ?: 0
     val autoSyncState = controller.autoSyncState
     val destinationTested = controller.destinationTested
+    val closeScreen = {
+        controller.dispose()
+        onBack()
+    }
 
+    BackHandler(
+        enabled = !controller.confirmClear && controller.mergePlan == null && controller.importNote == null,
+        onBack = closeScreen,
+    )
     DisposableEffect(controller) { onDispose { controller.dispose() } }
     LaunchedEffect(controller) { controller.initialize(proxyRevision) }
     LaunchedEffect(controller, proxyRevision) { controller.onProxyRevisionChanged(proxyRevision) }
@@ -62,10 +71,7 @@ fun WebDavBackupScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     PageScaffold(
         title = "WebDAV 云端备份",
-        onBack = {
-            controller.dispose()
-            onBack()
-        },
+        onBack = closeScreen,
         scrollBehavior = scrollBehavior,
         actions = {
             if (isConfigured || canClear) {
@@ -129,7 +135,7 @@ private fun WebDavConfiguredContent(controller: WebDavBackupController) {
     WebDavCoreActionsSection(
         isProxy = controller.proxy != null,
         hasSyncEngine = controller.host.syncEngine != null,
-        hasPendingConfirm = autoSyncState.pendingConfirmReason.isNotBlank(),
+        pendingConfirmReason = autoSyncState.pendingConfirmReason,
         canOperate = controller.canOperate,
         onUpload = controller::upload,
         onSyncNow = controller::syncNow,

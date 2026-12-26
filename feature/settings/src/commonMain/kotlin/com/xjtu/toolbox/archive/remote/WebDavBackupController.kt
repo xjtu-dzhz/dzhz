@@ -372,7 +372,7 @@ internal class WebDavBackupController(
 
     fun dispose() {
         activeJob?.cancel()
-        clearPreview()
+        if (!importBusy) clearPreview()
     }
 
     private fun clearLocalDraft() {

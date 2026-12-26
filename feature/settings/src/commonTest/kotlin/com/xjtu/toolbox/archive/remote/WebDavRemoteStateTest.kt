@@ -126,4 +126,59 @@ class WebDavRemoteStateTest {
         assertEquals(WebDavScreenMode.CONFIGURED, resolveWebDavScreenMode(isConfigured = true, editingConfig = false))
         assertEquals(WebDavScreenMode.EDITING, resolveWebDavScreenMode(isConfigured = true, editingConfig = true))
     }
+
+    @Test
+    fun `dispose keeps import preview while restore is in flight`() {
+        var discarded = 0
+        val host = object : RemoteBackupHost {
+            override val store = WebDavSyncStore(EmptyKv(), EmptyKv())
+            override val platformNotice: String? = null
+            override val persistCredentialsSupported: Boolean = true
+            override suspend fun exportArchiveZip(): Result<ByteArray> = Result.success(byteArrayOf())
+            override suspend fun planRemoteZip(
+                zipBytes: ByteArray,
+                mode: com.xjtu.toolbox.archive.ArchiveImportMode,
+            ): com.xjtu.toolbox.archive.ArchivePlanOutcome =
+                com.xjtu.toolbox.archive.ArchivePlanOutcome.Failed("unused")
+            override suspend fun applyRemotePlan(
+                plan: com.xjtu.toolbox.archive.ArchiveImportPlan,
+            ): com.xjtu.toolbox.archive.ImportResult =
+                com.xjtu.toolbox.archive.ImportResult.Failed("unused")
+            override fun discardRemotePreview() {
+                discarded++
+            }
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
+        val controller = WebDavBackupController(host, scope, onConfigChanged = {}, onRestored = {})
+        controller.pendingZipBytes = byteArrayOf(1, 2, 3)
+        controller.importBusy = true
+
+        controller.dispose()
+        assertEquals(0, discarded)
+        assertEquals(3, controller.pendingZipBytes?.size)
+
+        controller.importBusy = false
+        controller.dispose()
+        assertEquals(1, discarded)
+        assertNull(controller.pendingZipBytes)
+    }
+}
+
+private class EmptyKv : com.xjtu.toolbox.platform.KeyValueStore {
+    private val map = mutableMapOf<String, Any>()
+    override fun getString(key: String): String? = map[key] as? String
+    override fun putString(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+    }
+    override fun getBoolean(key: String, default: Boolean): Boolean = map[key] as? Boolean ?: default
+    override fun putBoolean(key: String, value: Boolean) { map[key] = value }
+    override fun getInt(key: String, default: Int): Int = map[key] as? Int ?: default
+    override fun putInt(key: String, value: Int) { map[key] = value }
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String): Set<String>? = (map[key] as? Set<String>)?.toSet()
+    override fun putStringSet(key: String, value: Set<String>) { map[key] = value.toSet() }
+    override fun remove(key: String) { map.remove(key) }
+    override fun contains(key: String): Boolean = key in map
+    override fun keys(): Set<String> = map.keys.toSet()
+    override fun clear() { map.clear() }
 }

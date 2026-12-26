@@ -243,7 +243,7 @@ private fun SummaryDetailRow(label: String, value: String) {
 internal fun WebDavCoreActionsSection(
     isProxy: Boolean,
     hasSyncEngine: Boolean,
-    hasPendingConfirm: Boolean,
+    pendingConfirmReason: String,
     canOperate: Boolean,
     onUpload: () -> Unit,
     onSyncNow: (Boolean) -> Unit,
@@ -297,7 +297,8 @@ internal fun WebDavCoreActionsSection(
                 )
             }
         }
-        if ((isProxy || hasSyncEngine) && hasPendingConfirm) {
+        if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
+            NoticeBanner(pendingConfirmReason, SemanticColors.current.warning)
             TextButton(
                 text = "确认并继续同步",
                 onClick = { onSyncNow(true) },

@@ -205,7 +205,9 @@ class WebDavBackupPageJvmTest {
                         }
                         sawWebDavPage && !clickedBack -> clickedBack = click(scene, "返回")
                         clickedBack && frame >= 24 -> {
-                            returnedToSettings = !hasText(scene, "保存并测试连接") && hasText(scene, "数据与隐私")
+                            returnedToSettings = !hasText(scene, "保存并测试连接") &&
+                                hasText(scene, "数据与隐私") &&
+                                hasText(scene, "WebDAV 云端备份")
                         }
                     }
                 },
