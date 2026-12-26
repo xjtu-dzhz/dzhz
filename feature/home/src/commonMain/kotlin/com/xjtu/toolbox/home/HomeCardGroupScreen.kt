@@ -224,7 +224,11 @@ fun HomeCardGroupScreen(
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
-    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, remember(head.look.ink, head.look.hero.none) { if (head.look.hero.none) null else HeadOverlap(head.look.ink) })
+    val overlap = if (head.look.hero.none) null else {
+        val backdrop = if (look.recordTileLayer) rememberLayerBackdrop() else null
+        remember(head.look.ink, backdrop, head.stage) { HeadOverlap(head.look.ink, backdrop, head.stage) }
+    }
+    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, overlap)
 
     anchor.noteGroups(editShown, visibleGroups)
     LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics) }
@@ -260,9 +264,9 @@ fun HomeCardGroupScreen(
                 .matchParentSize()
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
-            CardGroupBackground(look)
-            // 头图在滚动内容后面跟着走。编辑态只压暗，不随正文收拢：它是背景，缩了四周会露出一圈页面底色
-            HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
+            CardGroupBackdrop(head, overlap, alpha = { 1f - 0.6f * motion.editProgress() }) {
+                CardGroupBackground(look)
+            }
             CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
@@ -583,6 +587,24 @@ private fun CardGroupGhost(env: CardGroupEnv) {
             settlePath = board.ghostPath,
             editProgress = board.motion.editProgress,
         )
+    }
+}
+
+/**
+ * 壁纸快照仍是静态的。另把头图的滚动、下拉、编辑态透明度和渐隐一起录进实时背景。
+ * 只录到这里为止，不能把将要采样它的卡片也录进去。
+ */
+@Composable
+internal fun BoxScope.CardGroupBackdrop(
+    head: HomeHeadState,
+    overlap: HeadOverlap?,
+    alpha: () -> Float,
+    wallpaper: @Composable BoxScope.() -> Unit,
+) {
+    val layer = overlap?.backdrop
+    Box(Modifier.matchParentSize().then(if (layer != null) Modifier.layerBackdrop(layer) else Modifier)) {
+        wallpaper()
+        HeadPicture(head, alpha)
     }
 }
 

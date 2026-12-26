@@ -73,10 +73,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.xjtu.toolbox.bulletin.BulletinNoticePanel
@@ -135,8 +137,13 @@ private val HEAD_SOLID = 62.dp
 /** 大卡离问好多远。 */
 private val HEAD_GAP = 14.dp
 
-/** 压在头图上的那一组（每列的第一组）：标题用 [ink]，卡片底铺成不透明的，不让头图从卡片里透出来。 */
-internal class HeadOverlap(val ink: Color)
+/** 每列第一组：标题用头图的字色。只有与头图重叠的玻璃卡才需要实时采样合成背景。 */
+internal class HeadOverlap(val ink: Color, val backdrop: LayerBackdrop?, private val stage: HeadStage) {
+    fun covers(topPx: Float, density: Density): Boolean {
+        val bottom = stage.heightPx + with(density) { HEAD_REACH.toPx() } + stage.pullPx - stage.scroll.value
+        return bottom > 0f && topPx < bottom
+    }
+}
 
 internal val LocalHeadOverlap = staticCompositionLocalOf<HeadOverlap?> { null }
 
