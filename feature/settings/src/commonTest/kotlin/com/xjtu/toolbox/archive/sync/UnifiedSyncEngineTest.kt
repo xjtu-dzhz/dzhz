@@ -137,6 +137,30 @@ class UnifiedSyncEngineTest {
     }
 
     @Test
+    fun `没有抵扣记录时清除唯一的默认方案 整个存储消失也能同步删除`() = runTest {
+        val name = "degree" + account.suffix
+        val key = "default_plan_" + Sha256.hex(account.accountId)
+        val onlyPlan = StoreSnapshot(name, mapOf(key to StoreValue.S("""{"code":"A","name":"方案甲"}""")))
+        val transport = FakeSyncTransport()
+        val phone = FakeHost(listOf(account)).apply { seed(onlyPlan) }
+        val desktop = FakeHost(listOf(account))
+        val phoneEngine = engineFor(transport, phone, DeviceFormFactor.MOBILE_COMPACT, "phone")
+        val desktopEngine = engineFor(transport, desktop, DeviceFormFactor.DESKTOP_WEB, "desktop")
+        assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(desktopEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertEquals(onlyPlan, desktop.store(name))
+
+        phone.removeStoreDirect(name)
+        assertTrue(phone.readStores().isEmpty())
+        assertTrue(assertIs<SyncOutcome.Synced>(phoneEngine.syncNow(SyncTrigger.MANUAL_SYNC)).uploaded)
+        assertIs<SyncOutcome.Synced>(desktopEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(desktop.store(name)?.keys.isNullOrEmpty())
+        assertIs<SyncOutcome.UpToDate>(desktopEngine.syncNow(SyncTrigger.AUTO_APP_START))
+        assertIs<SyncOutcome.UpToDate>(phoneEngine.syncNow(SyncTrigger.AUTO_APP_START))
+        assertTrue(phone.readStores().isEmpty())
+    }
+
+    @Test
     fun `Pull-Before-Push 合并两端修改并递增 rev`() = runTest {
         val transport = FakeSyncTransport()
         val phone = FakeHost(listOf(account)).apply {
@@ -929,6 +953,7 @@ class UnifiedSyncEngineTest {
         override fun importTarget(): ArchiveImportTarget = target
 
         fun seed(snapshot: StoreSnapshot) { stores[snapshot.rawName] = snapshot }
+        fun removeStoreDirect(rawName: String) { stores.remove(rawName) }
         fun seedFile(suffix: String, relPath: String, content: String) { files[suffix to relPath] = content }
         fun removeFileDirect(suffix: String, relPath: String) { files.remove(suffix to relPath) }
         fun seedBinary(suffix: String, relPath: String, bytes: ByteArray) { binaries[suffix to relPath] = bytes.copyOf() }
