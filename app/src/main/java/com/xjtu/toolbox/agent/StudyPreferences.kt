@@ -1,0 +1,104 @@
+package com.xjtu.toolbox.agent
+
+import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Process
+import android.provider.Settings
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.xjtu.toolbox.notification.AppNotificationChannels
+import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val TARGETS = "targets"
+private val Context.studyPrefs get() = getSharedPreferences("pidai_study", Context.MODE_PRIVATE)
+
+internal fun Context.studyTargets(): Set<String> = studyPrefs.getStringSet(TARGETS, null).orEmpty()
+
+internal fun Context.studyAccess(experimental: Boolean): StudyAccess {
+    val notifications = getSystemService(NotificationManager::class.java)
+    if (notifications?.areNotificationsEnabled() != true ||
+        notifications.getNotificationChannel(AppNotificationChannels.CHANNEL_STUDY)?.importance == NotificationManager.IMPORTANCE_NONE
+    ) return StudyAccess.NOTIFICATIONS
+    if (experimental) {
+        if (!StudyAccessibilityService.connected) return StudyAccess.ACCESSIBILITY
+    } else {
+        val mode = getSystemService(AppOpsManager::class.java)?.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName,
+        )
+        if (mode != AppOpsManager.MODE_ALLOWED) return StudyAccess.USAGE
+    }
+    if (!Settings.canDrawOverlays(this)) return StudyAccess.OVERLAY
+    return StudyAccess.READY
+}
+
+@Composable
+internal fun StudyPreferences() {
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf(context.studyTargets()) }
+    val running = StudyReminderService.running
+    // 仅本次设置页内选择。恢复名单、重启进程或系统服务已连接都不能替用户开启实验模式。
+    var experimental by remember(running) { mutableStateOf(running && StudyReminderService.usingAccessibility) }
+    var revision by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        selected = context.studyTargets()
+        revision++
+    }
+    val access = remember(revision, selected, experimental, StudyAccessibilityService.connected) {
+        if (selected.isEmpty()) StudyAccess.READY else context.studyAccess(experimental)
+    }
+    StudyReminderPanel(
+        running, access, selected,
+        loadApps = {
+            withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val apps = runCatching {
+                    pm.queryIntentActivities(intent, 0).mapNotNull {
+                        val id = it.activityInfo.packageName
+                        if (id == context.packageName) null else StudyApp(id, it.loadLabel(pm).toString())
+                    }
+                }.getOrDefault(emptyList())
+                // 卸载后仍可从选择里移除。
+                (apps + selected.map { StudyApp(it, it) }).distinctBy { it.id }
+                    .sortedWith(compareBy({ it.id !in selected }, { it.name }))
+            }
+        },
+        saveSelection = {
+            context.studyPrefs.edit().putStringSet(TARGETS, it).apply()
+            selected = it
+        },
+        onAction = {
+            val service = Intent(context, StudyReminderService::class.java)
+            runCatching {
+                if (running) context.stopService(service)
+                else when (context.studyAccess(experimental)) {
+                    StudyAccess.NOTIFICATIONS -> {
+                        val manager = context.getSystemService(NotificationManager::class.java)
+                        val settings = if (manager?.areNotificationsEnabled() == true) {
+                            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, AppNotificationChannels.CHANNEL_STUDY)
+                        } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        context.startActivity(settings.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                    StudyAccess.ACCESSIBILITY -> context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    StudyAccess.USAGE -> context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    StudyAccess.OVERLAY -> context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                    )
+                    StudyAccess.READY -> context.startService(
+                        service.putExtra(StudyReminderService.EXTRA_ACCESSIBILITY, experimental),
+                    )
+                }
+            }.onFailure { showBriefMessage("操作失败，请检查系统权限设置") }
+        },
+        experimental = experimental,
+        onExperimentalChange = { if (!StudyReminderService.running) experimental = it },
+    )
+}
