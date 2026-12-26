@@ -266,7 +266,7 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
 
 /** 站内封面（要带会话 cookie）：有地址就先占位，文字不会在图到了以后再被挤开；图到了淡入，缓存过的直接显示。 */
 @Composable
-private fun Cover(url: String?, vm: SsActivityViewModel, modifier: Modifier) {
+private fun Cover(url: String?, vm: IosSsActivityViewModel, modifier: Modifier) {
     if (url == null) return
     val image by produceState(vm.cachedCover(url), url) { if (value == null) value = vm.cover(url) }
     PictureBox(if (image != null) PictureState.Ready else PictureState.Loading, modifier) {

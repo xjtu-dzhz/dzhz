@@ -10,9 +10,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.xjtu.toolbox.platform.Brief
+import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +32,8 @@ import org.robolectric.annotation.LooperMode
 class NoticeQuickBlockTest {
     @get:Rule val compose = createComposeRule()
 
+    @After fun release() { BriefMessages.sink = null }
+
     @Test fun longPressCanBlockTwoWordsAndUndoWithoutAnAgent() {
         initAndroidPlatform(RuntimeEnvironment.getApplication())
         val notice = Notification("关于开展教师育人专题培训的通知", "https://example.invalid/notice", NotificationSource.JWC)
@@ -39,6 +44,9 @@ class NoticeQuickBlockTest {
             override suspend fun search(sources: List<NotificationSource>, keyword: String) =
                 MergedNotificationPage(emptyList(), emptySet(), false)
         }
+        // 撤销条由外壳根部统一画，这里只接住它
+        var undo: Brief.Undo? = null
+        BriefMessages.sink = { undo = it as? Brief.Undo }
         compose.setContent {
             DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -55,7 +63,7 @@ class NoticeQuickBlockTest {
         compose.onNodeWithText("添加屏蔽词").performClick()
 
         compose.onNodeWithText("没有匹配的通知").assertIsDisplayed()
-        compose.onNodeWithText("撤销").performClick()
+        compose.runOnIdle { undo!!.onUndo() }
         compose.onNodeWithText(notice.title).assertIsDisplayed()
     }
 }

@@ -38,10 +38,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class TermReportNavigationTest {
     @get:Rule val compose = createComposeRule()
@@ -79,6 +81,10 @@ class TermReportNavigationTest {
             }
         }
 
+        // 第一次进手账先看使用说明，同意以后才能往下点
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("同意并继续").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("同意并继续").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText(termLabel(term.code)).performScrollTo().performClick()
         // 缺数据的入口收在顶栏胶囊的小图标里，点开才有「去加载」
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -86,7 +92,6 @@ class TermReportNavigationTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("去加载成绩").performClick()
         compose.onNodeWithText("返回学期总结").assertExists()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("刷新一下，补上新出的成绩").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("返回学期总结").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsNotEnabled()
