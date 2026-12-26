@@ -2291,20 +2291,19 @@ internal fun scheduleBannerTint(tint: Color): Color {
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
     onDismiss: (UnscheduledCourse) -> Unit,
-    onFill: (UnscheduledCourse) -> Unit,
+    onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
-    val titleColor = scheduleBannerInk(accent)
+    val accent = scheduleBannerInk(MiuixTheme.colorScheme.primary)
     val summary = scheduleBannerInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = scheduleBannerTint(accent.copy(alpha = 0.08f))) {
+    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = scheduleBannerTint(MiuixTheme.colorScheme.primary.copy(alpha = 0.08f))) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold,
-                color = titleColor,
+                color = accent,
             )
             courses.forEach { u ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2325,7 +2324,9 @@ private fun UnscheduledBanner(
                         onClick = { onDismiss(u) },
                         color = summary,
                     )
-                    com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) }, color = titleColor)
+                    if (onFill != null) {
+                        com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) }, color = accent)
+                    }
                 }
             }
         }
