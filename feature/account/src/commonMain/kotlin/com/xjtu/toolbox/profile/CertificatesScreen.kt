@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
@@ -143,8 +142,7 @@ fun CertificatesScreen(
                                 item.title,
                                 subtitle = item.subtitle,
                                 onClick = { onNavigate(item.route) },
-                                trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew
-                                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew else null,
                             )
                             if (onOpenExternal != null) publicCertificateUrl(item.route)?.let { url ->
                                 TextLink(

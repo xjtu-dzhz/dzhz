@@ -275,7 +275,8 @@ private fun TargetCalendarPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ChoiceTile(
-                    text = "岱宗盒子课表（默认 · 应用专属）\n独立本地日历，与个人其他日程分开管理",
+                    text = "岱宗盒子课表（默认 · 应用专属）",
+                    note = "独立本地日历，与个人其他日程分开管理",
                     selected = selectedId == null,
                     multiple = false,
                     onClick = {
@@ -301,7 +302,8 @@ private fun TargetCalendarPickerDialog(
                 } else {
                     sync.writableCalendars.filter { !it.isAppOwned }.forEach { cal ->
                         ChoiceTile(
-                            text = "${cal.displayName}\n${cal.accountName.ifBlank { "系统可写日历" }}",
+                            text = cal.displayName,
+                            note = cal.accountName.ifBlank { "系统可写日历" },
                             selected = cal.calendarId != null && cal.calendarId == selectedId,
                             multiple = false,
                             onClick = {

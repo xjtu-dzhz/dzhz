@@ -801,24 +801,16 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         color = accent.copy(alpha = 0.10f),
         padding = PaddingValues(),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (item.allDay) {
-                    AllDayBadge()
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    item.title,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(item.subtitle, style = MiuixTheme.textStyles.footnote1, color = accent)
-        }
+        ListRow(
+            item.title,
+            note = item.subtitle,
+            noteColor = accent,
+            noteLines = Int.MAX_VALUE,
+            titleWeight = FontWeight.Bold,
+            titleLines = 1,
+            leading = if (item.allDay) ({ AllDayBadge() }) else null,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        )
     }
 }
 

@@ -1,10 +1,9 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.controls.ChoiceTile
+import androidx.compose.foundation.selection.selectableGroup
 import io.github.dzhz.ui.feedback.ProgressLine
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.selectable
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.controls.AppRadio
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -123,21 +122,16 @@ fun TranscriptScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item {
-                        SolidCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("成绩单类型", fontWeight = FontWeight.SemiBold)
-                                ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
-                                    Row(
-                                        Modifier.fillMaxWidth().selectable(option.value == vm.selectedType, enabled = vm.workflowState != WorkflowState.RUNNING, role = Role.RadioButton) { vm.selectType(option.value) }.padding(vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AppRadio(selected = option.value == vm.selectedType, onClick = null, enabled = vm.workflowState != WorkflowState.RUNNING)
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(option.name, modifier = Modifier.weight(1f))
-                                    }
-                                }
-                                if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型")
+                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("成绩单类型", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+                            ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
+                                ChoiceTile(
+                                    option.name, option.value == vm.selectedType, multiple = false,
+                                    onClick = { vm.selectType(option.value) },
+                                    enabled = vm.workflowState != WorkflowState.RUNNING,
+                                )
                             }
+                            if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型", modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
 

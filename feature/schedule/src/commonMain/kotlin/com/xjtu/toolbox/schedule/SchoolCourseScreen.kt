@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
@@ -641,15 +643,15 @@ private fun PaginationBar(
     onPageChange: (Int) -> Unit
 ) {
     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
-        // -1 是省略号，点了不做事
+        // -1 是省略号，选不了
         val visiblePages = getVisiblePages(currentPage, totalPages)
         NumberGrid(
             visiblePages.map { if (it == -1) "..." else "$it" },
             isSelected = { visiblePages[it] == currentPage },
-            onClick = { visiblePages[it].let { page -> if (page != -1 && page != currentPage && !isSearching) onPageChange(page) } },
+            onClick = { visiblePages[it].let { page -> if (page != currentPage) onPageChange(page) } },
             columns = visiblePages.size,
             single = true,
-            faded = { visiblePages[it] == -1 },
+            enabled = { visiblePages[it] != -1 && !isSearching },
         )
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
             PillButton(
@@ -721,24 +723,26 @@ private fun CourseDetailSheet(
                         color = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 6.dp),
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        HeadlineStat("学分", "${course.credit}", Modifier.weight(1f))
-                        course.totalHours?.let { HeadlineStat("总学时", "${it.toInt()}", Modifier.weight(1f)) }
-                        // 容量/人数这一端不知道就不显示这一栏（campus-api 不投影人数类字段）
-                        course.remaining?.let { remaining ->
-                            HeadlineStat(
-                                "剩余名额",
-                                "$remaining",
-                                Modifier.weight(1f),
-                                valueColor = when {
-                                    remaining <= 0 -> Color(0xFFD32F2F)
-                                    remaining <= 5 -> Color(0xFFE65100)
-                                    else -> null
-                                },
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    StatTiles(
+                        listOfNotNull(
+                            StatItem("学分", "${course.credit}"),
+                            course.totalHours?.let { StatItem("总学时", "${it.toInt()}") },
+                            // 容量/人数这一端不知道就不显示这一栏（campus-api 不投影人数类字段）
+                            course.remaining?.let { remaining ->
+                                StatItem(
+                                    "剩余名额",
+                                    "$remaining",
+                                    when {
+                                        remaining <= 0 -> Color(0xFFD32F2F)
+                                        remaining <= 5 -> Color(0xFFE65100)
+                                        else -> Color.Unspecified
+                                    },
+                                )
+                            },
+                        ),
+                        plain = true,
+                    )
                     CapacityBar(course)
                     HoursBar(course)
                 }
@@ -792,29 +796,6 @@ private fun CourseDetailSheet(
 
             Spacer(Modifier.height(16.dp))
         }
-    }
-}
-
-/** 头部三联数值，比铺成键值行更容易一眼扫到 */
-@Composable
-private fun HeadlineStat(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    valueColor: Color? = null,
-) {
-    Column(modifier) {
-        Text(
-            value,
-            style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.Bold,
-            color = valueColor ?: MiuixTheme.colorScheme.onSurface,
-        )
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
     }
 }
 

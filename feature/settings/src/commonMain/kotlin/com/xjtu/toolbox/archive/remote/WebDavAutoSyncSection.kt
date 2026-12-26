@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.surface.SolidCard
@@ -21,7 +22,6 @@ import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -100,6 +100,9 @@ private fun AutoSyncOptionsBlock(
     onTestConnection: () -> Unit,
 ) {
     val masterEnabled = !isBusy && (destinationTested || options.enabled)
+    // 别的端能存三档以外的间隔，照实多列一档
+    val intervals = if (SYNC_INTERVAL_CHOICES.any { it.first == options.intervalMinutes }) SYNC_INTERVAL_CHOICES
+    else SYNC_INTERVAL_CHOICES + (options.intervalMinutes to "每 ${options.intervalMinutes} 分钟")
     Column {
         SwitchPreference(
             title = "自动同步（默认关闭）",
@@ -130,20 +133,15 @@ private fun AutoSyncOptionsBlock(
             text = "同步频率",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SYNC_INTERVAL_CHOICES.forEach { (minutes, label) ->
-                val selected = options.intervalMinutes == minutes
-                PillButton(
-                    text = label,
-                    onClick = { onOptionsChange(options.copy(intervalMinutes = minutes)) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !isBusy,
-                    primary = true, tonal = !selected,
-                )
-            }
-        }
+        AppSegmentedTabs(
+            intervals.map { it.second },
+            intervals.indexOfFirst { it.first == options.intervalMinutes },
+            { onOptionsChange(options.copy(intervalMinutes = intervals[it].first)) },
+            embedded = true,
+            enabled = !isBusy,
+        )
         if (supportsWifiOnly) {
             SwitchPreference(
                 title = "仅 Wi-Fi 同步",

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.degree
 
-import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.lists.ExpandRow
+import androidx.compose.ui.semantics.Role
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.media.RingPart
@@ -271,9 +272,16 @@ private fun askAboutPlan(name: String) = AgentForward(
 
 @Composable
 private fun PlanChooser(name: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(name, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextLink("换方案", onClick, contentPadding = TextLinkDefaults.TouchPadding)
+    val cs = MiuixTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.Default.SwapHoriz, null, tint = cs.primary, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(2.dp))
+        Text("换方案", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary)
     }
 }
 
@@ -429,18 +437,19 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan: Boolean, onToggle: () -> Unit, onPick: (DegreeLooseCourse) -> Unit, onAskAgent: (() -> Unit)?) {
     val cs = MiuixTheme.colorScheme
     SolidCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (otherPlan) "${courses.size} 门课在这个方案里没对上" else "${courses.size} 门课没归进方案",
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                color = cs.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (open && onAskAgent != null) TextLink("问小岱", onAskAgent)
-            ExpandArrow(open, Modifier.padding(start = 4.dp))
-        }
-        ExpandBody(open) {
+        ExpandRow(
+            open, onToggle,
+            header = {
+                Text(
+                    if (otherPlan) "${courses.size} 门课在这个方案里没对上" else "${courses.size} 门课没归进方案",
+                    style = MiuixTheme.textStyles.body1,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (open && onAskAgent != null) TextLink("问小岱", onAskAgent)
+            },
+        ) {
             courses.forEach { c ->
                 ListRow(
                     c.name,
@@ -676,7 +685,7 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
                 leaves.forEach { node ->
                     val current = node.id == target.current
                     val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else "已修 ${credits(node.earned)}"
-                    ChoiceTile("${node.name} · $amount", current, multiple = false, onClick = { if (!current) onPick(node.id) })
+                    ChoiceTile(node.name, current, multiple = false, note = amount, onClick = { if (!current) onPick(node.id) })
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -830,7 +839,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     vm.planError != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
                     vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("没有找到方案", compact = true)
                     else -> vm.planResults.forEach { plan ->
-                        ChoiceTile(listOf(plan.name, plan.college).filter { it.isNotEmpty() }.joinToString(" · "), selected = false, multiple = false, onClick = {
+                        ChoiceTile(plan.name, selected = false, multiple = false, note = plan.college, onClick = {
                             vm.browse(plan)
                             onDismiss()
                         })
