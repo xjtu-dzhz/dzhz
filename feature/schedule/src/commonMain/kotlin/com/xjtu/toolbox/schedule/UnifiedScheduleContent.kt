@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import androidx.compose.ui.layout.layout
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -436,13 +440,49 @@ private data class TimelineEntry(
     val exam: ExamItem? = null,
 )
 
+/** 今日列表的卡底和字色，时间轴与详情转场共用同一份。 */
+internal class TodayCardStyle(
+    val backing: Modifier?,
+    val color: Color,
+    plainSubtitle: Color,
+    private val wallpaperInk: Color? = null,
+) {
+    val subtitle = wallpaperInk ?: plainSubtitle
+
+    fun textAlpha(past: Boolean): Float = when {
+        !past -> 1f
+        wallpaperInk != null -> 0.88f
+        else -> 0.45f
+    }
+
+    // 时刻直接画在壁纸上，没有卡底衬字。已过状态由圆点和卡片变淡来表示。
+    fun timeColor(plain: Color, past: Boolean): Color = wallpaperInk ?: plain.copy(alpha = textAlpha(past))
+}
+
+@Composable
+internal fun todayCardStyle(tint: Color, subtitle: Color): TodayCardStyle {
+    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
+    if (wallpaper == null) return TodayCardStyle(null, tint, subtitle)
+
+    // 壁纸遮罩只保证正文字色。副标题也用正文色，过去的条目只略微变淡。
+    // 系统壁纸只画柔光，和已糊平的自定义壁纸一样，在条目色下补一次主题底，
+    // 给进行中的进度色也留出对比度。能采样时保留玻璃原本的通透度。
+    val colors = MiuixTheme.colorScheme
+    val backing = scheduleCardBacking(12.dp, Color.Transparent)
+    val color = if (wallpaper.system || LocalFrostedWallpaper.current == null) {
+        tint.compositeOver(colors.surfaceContainer.copy(alpha = 0.9f))
+    } else tint
+    return TodayCardStyle(backing, color, subtitle, wallpaperInk = colors.onSurface)
+}
+
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
 private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
+    val style = todayCardStyle(SystemCalendarAccent.copy(alpha = 0.12f), MiuixTheme.colorScheme.onSurfaceVariantSummary)
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).then(style.backing ?: Modifier),
         cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = SystemCalendarAccent.copy(alpha = 0.12f)),
+        colors = CardDefaults.defaultColors(color = style.color),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             AllDayBadge()
@@ -459,7 +499,7 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
                 val sub = listOfNotNull(e.place.takeIf { it.isNotBlank() }, e.detail.takeIf { it.isNotBlank() }).joinToString("  ·  ")
                 if (sub.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
-                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = style.subtitle)
                 }
             }
         }
@@ -523,6 +563,8 @@ private fun TimelineRow(
         EntryKind.TODO -> TodoAccent
     }
     val alpha = if (past) 0.45f else 1f
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val style = todayCardStyle(accent.copy(alpha = 0.12f * alpha), summary)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         // 左侧时刻列固定宽度，让所有行的竖线和时间都对齐成一条轴。
         Column(
@@ -537,13 +579,13 @@ private fun TimelineRow(
                 },
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold,
-                color = accent.copy(alpha = alpha),
+                color = style.timeColor(accent, past),
             )
             if (e.endMinute > 0) {
                 Text(
                     minuteOfDayText(e.endMinute),
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+                    color = style.timeColor(summary, past),
                 )
             }
         }
@@ -554,21 +596,31 @@ private fun TimelineRow(
                 .background(accent.copy(alpha = alpha)),
         )
         Spacer(Modifier.width(10.dp))
-        val cardColors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.12f * alpha))
+        val cardColors = CardDefaults.defaultColors(color = style.color)
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
         // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
         val grown = com.xjtu.toolbox.ui.components.rememberRollingValue((progress ?: 0f).toDouble(), 700)
         val body: @Composable () -> Unit = {
-            TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
+            TimelineCardBody(
+                e, accent, style.textAlpha(past), style.subtitle, progress != null,
+                { grown.value }, onTodoCheck, attendanceStatus,
+            )
         }
         // 课程、考试、日历、待办卡能长成各自的详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
         // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
         val source = rememberMorphSource()
         if (e.course != null || e.exam != null || e.event != null || e.todo != null) {
+            val latestBacking = rememberUpdatedState(style.backing)
             val latestColors = rememberUpdatedState(cardColors)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
-                { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} }
+                {
+                    Card(
+                        Modifier.fillMaxSize().then(latestBacking.value ?: Modifier),
+                        cornerRadius = 12.dp,
+                        colors = latestColors.value,
+                    ) {}
+                }
             }
             val content: @Composable BoxScope.() -> Unit = remember(source) {
                 { CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() } }
@@ -577,7 +629,7 @@ private fun TimelineRow(
             source.Publish(cornerRadius = 12.dp, smoothCorners = true, background = background, content = content)
         }
         Card(
-            modifier = Modifier.weight(1f).morphAnchor(source),
+            modifier = Modifier.weight(1f).morphAnchor(source).then(style.backing ?: Modifier),
             cornerRadius = 12.dp,
             colors = cardColors,
             onClick = source.clickHandler {
@@ -601,6 +653,7 @@ private fun TimelineCardBody(
     e: TimelineEntry,
     accent: Color,
     alpha: Float,
+    subtitle: Color,
     ongoing: Boolean,
     grown: () -> Float,
     onTodoCheck: (SelfTodo) -> Unit,
@@ -668,7 +721,7 @@ private fun TimelineCardBody(
             Text(
                 sub,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+                color = subtitle.copy(alpha = alpha),
             )
         }
     }
@@ -714,10 +767,11 @@ private fun TodoCheck(accent: Color, title: String, onCheck: () -> Unit) {
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
 private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
+    val style = todayCardStyle(TodoAccent.copy(alpha = 0.12f), MiuixTheme.colorScheme.onSurfaceVariantSummary)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(style.backing ?: Modifier),
         cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = TodoAccent.copy(alpha = 0.12f)),
+        colors = CardDefaults.defaultColors(color = style.color),
         onClick = onClick,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -734,7 +788,7 @@ private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
                 )
                 val sub = todo.course ?: todo.content.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }
                 if (!sub.isNullOrBlank()) {
-                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sub, style = MiuixTheme.textStyles.footnote1, color = style.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -895,10 +949,13 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         UpcomingKind.HOMEWORK -> MiuixTheme.colorScheme.primary
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
+    val style = todayCardStyle(accent.copy(alpha = 0.10f), accent)
     Card(
-        modifier = Modifier.fillMaxWidth().then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier),
+        modifier = Modifier.fillMaxWidth()
+            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
+            .then(style.backing ?: Modifier),
         cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.10f)),
+        colors = CardDefaults.defaultColors(color = style.color),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -916,7 +973,7 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
                 )
             }
             Spacer(Modifier.height(2.dp))
-            Text(item.subtitle, style = MiuixTheme.textStyles.footnote1, color = accent)
+            Text(item.subtitle, style = MiuixTheme.textStyles.footnote1, color = style.subtitle)
         }
     }
 }
