@@ -122,4 +122,21 @@ class CookieSerializationTest {
             "https://news.xjtu.edu.cn/",
         ).forEach { assertFalse(it, isCasLoginPage(it)) }
     }
+
+    @Test
+    fun `late resume only survives on its own login path`() {
+        val login = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fa.xjtu.edu.cn%2F"
+        val other = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fb.xjtu.edu.cn%2F"
+        val direct = LateCampusOpen(kotlinx.coroutines.Job(), login, null)
+        assertTrue(direct.covers(login))
+        assertFalse(direct.covers(other))
+        assertFalse(direct.covers(com.xjtu.toolbox.webvpn.WebVpnUtil.WEBVPN_LOGIN_URL))
+
+        val target = "https://webvpn.xjtu.edu.cn/https/abc/a"
+        val gateway = LateCampusOpen(kotlinx.coroutines.Job(), login, target)
+        assertTrue(gateway.covers(target))
+        assertTrue(gateway.covers(com.xjtu.toolbox.webvpn.WebVpnUtil.WEBVPN_LOGIN_URL))
+        assertFalse(gateway.covers("https://webvpn.xjtu.edu.cn/https/abc/b"))
+        assertFalse(gateway.covers(other))
+    }
 }

@@ -262,9 +262,10 @@ fun BrowserScreen(
      * 从「网站导航」（xjtu-links.com）这类校外目录进页时，先把统一认证的登录态补新（#1020）：
      * 目录里点开的多是校内服务，注进 WebView 的 TGC 得是活的才能经 CAS 免密进入；补新完再把
      * 新 cookie 注一遍。补不上（没网、取消短信验证、未登录）也照常加载，网页里还能自己登录。
+     * 返回是否真的补好了：没补好就不替用户重载已经打开的登录页。
      * null = 不补新（插件页、受控站点等入口行为不变）。
      */
-    prepareWebSso: (suspend () -> Unit)? = null,
+    prepareWebSso: (suspend () -> Boolean)? = null,
     /**
      * 学校链接（#1056，系统「默认打开」或粘贴进来的学校网址）：不提前补新，直接打开；真被带去统一认证登录页时
      * 才跑 [prepareWebSso]，补好了再接着进（#1283）。不用登录的页面因此不必等，也不会无故弹短信验证。
@@ -478,7 +479,7 @@ fun BrowserScreen(
 
     // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
     // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
-    // [webSsoOnDemand]（#1056 学校链接）的首载走 [loadCampusNow]：按加载那一刻的访问方式决定直连还是网关地址。
+    // [webSsoOnDemand]（#1056 学校链接）的首载走 [openCampus]：按加载那一刻的访问方式决定直连还是网关地址。
     val deferredInitialLoad = webSsoOnDemand && prepareWebSso != null
     var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
         mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
@@ -494,14 +495,15 @@ fun BrowserScreen(
     var ssoWarmUp by remember { mutableStateOf<Job?>(null) }
     // 补新成功过：等不及先放行的登录页据此自动接着进
     var ssoRefreshed by remember { mutableStateOf(false) }
+    // 已经等到超时、先放行了：这一次补新不再拦第二次
+    var ssoGaveUp by remember { mutableStateOf(false) }
     /** 跑一次补新；已经在跑或跑过就交回那一次。 */
     fun startWarmUp(): Job? {
         ssoWarmUp?.let { return it }
         val prepare = prepareSsoState.value ?: return null
         val warmUp = scope.launch {
             try {
-                prepare()
-                ssoRefreshed = true
+                ssoRefreshed = prepare()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -517,6 +519,7 @@ fun BrowserScreen(
         ssoWarmUp?.cancel()
         ssoWarmUp = null
         ssoRefreshed = false
+        ssoGaveUp = false
         if (prepareWebSso != null && !webSsoOnDemand) startWarmUp()
     }
 
@@ -543,12 +546,21 @@ fun BrowserScreen(
     var heldLoginUrl by remember { mutableStateOf<String?>(null) }
     // 正在打开的校内地址；到了登录链以外的页面就清掉
     var campusTarget by remember { mutableStateOf<String?>(null) }
-    // 已经等到超时、先放行了：补新跑完之前不再拦第二次
-    var ssoGaveUp by remember { mutableStateOf(false) }
+    // 等到超时先放行后，补好了要自动接着进的那一次；用户改去别处就作废
+    var lateCampusOpen by remember { mutableStateOf<LateCampusOpen?>(null) }
     fun cancelPendingCampusOpen() {
         pendingCampusOpen?.cancel()
         pendingCampusOpen = null
         heldLoginUrl = null
+        lateCampusOpen?.job?.cancel()
+        lateCampusOpen = null
+    }
+    /** 主框架要去 [url]：之前的等待作废；还在放行出来的那条登录路上的话，保留「补好后自动接着进」。 */
+    fun onMainFrameNavigation(url: String?) {
+        val late = lateCampusOpen?.takeIf { url != null && it.covers(url) }
+        if (late != null) lateCampusOpen = null
+        cancelPendingCampusOpen()
+        lateCampusOpen = late
     }
     fun loadCampusNow(view: WebView, url: String) {
         // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：先抓一次 backend 快照，
@@ -567,22 +579,6 @@ fun BrowserScreen(
         campusTarget = target
         view.loadUrl(target)
     }
-    // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
-    // （#1056：学校链接的首载统一从这里走，factory 里不提前 loadUrl）
-    LaunchedEffect(initialUrl, webViewRef, storageReady, deferredInitialLoad) {
-        if (!storageReady) return@LaunchedEffect
-        val web = webViewRef ?: return@LaunchedEffect
-        if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
-        if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
-        initialLoaded = true
-        if (deferredInitialLoad) {
-            loadCampusNow(web, normalizeUrl(initialUrl))
-            return@LaunchedEffect
-        }
-        syncCookiesToWebView(site, cookieDomains, restrictToSchool, writtenCookies)
-        syncExtraCookies(cookieDomains)
-        web.loadUrl(normalizeUrl(initialUrl))
-    }
 
     /**
      * 主框架要去统一认证登录页：统一认证的登录态可能过期了，先补新、注好新 cookie 再放行，用户就不用自己登（#1283）。
@@ -591,7 +587,8 @@ fun BrowserScreen(
     fun holdForWebSso(view: WebView, url: String): Boolean {
         if (prepareSsoState.value == null || ssoGaveUp || !isCasLoginPage(url)) return false
         val target = campusTarget
-        if (!webSsoOnDemand && target == null) return false
+        // 不是我们打开的校内地址：只有学校链接的浏览器里、从学校网页点进来的登录才补，外站自己跳来的不替它登录
+        if (target == null && !(webSsoOnDemand && view.url?.let(::isCampusWebTarget) == true)) return false
         val warmUp = startWarmUp() ?: return false
         if (warmUp.isCompleted) return false
         cancelPendingCampusOpen()
@@ -616,15 +613,39 @@ fun BrowserScreen(
             if (!finished) {
                 // 多半在等用户填短信验证码：先给出登录页，补好了、人还停在登录页就自动接着进
                 ssoGaveUp = true
-                scope.launch {
+                val late = scope.launch {
                     warmUp.join()
-                    ssoGaveUp = false
+                    lateCampusOpen = null
                     if (ssoRefreshed && webViewRef === view && view.url?.let(::isCasLoginPage) == true) resume()
                 }
+                lateCampusOpen = LateCampusOpen(late, url, target.takeIf { viaGateway })
             }
             resume()
         }
         return true
+    }
+
+    /** 由 App 发起打开一个校内地址。`loadUrl` 不经过 shouldOverrideUrlLoading，地址本身就是登录页的在这里先等补新。 */
+    fun openCampus(view: WebView, url: String) {
+        val target = campusLoadTarget(url, site?.backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
+        campusTarget = target
+        if (!holdForWebSso(view, target)) loadCampusNow(view, url)
+    }
+    // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
+    // （#1056：学校链接的首载统一从这里走，factory 里不提前 loadUrl）
+    LaunchedEffect(initialUrl, webViewRef, storageReady, deferredInitialLoad) {
+        if (!storageReady) return@LaunchedEffect
+        val web = webViewRef ?: return@LaunchedEffect
+        if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
+        if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
+        initialLoaded = true
+        if (deferredInitialLoad) {
+            openCampus(web, normalizeUrl(initialUrl))
+            return@LaunchedEffect
+        }
+        syncCookiesToWebView(site, cookieDomains, restrictToSchool, writtenCookies)
+        syncExtraCookies(cookieDomains)
+        web.loadUrl(normalizeUrl(initialUrl))
     }
     // 受控站点正在进行中（如跑步）：先问页面能不能走，不能就弹确认，免得误触中断
     var confirmLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -823,7 +844,8 @@ fun BrowserScreen(
             AndroidView(
             factory = { context ->
                 // 深浅跟 App 主题：WebView 自带的网页变暗看的是建它那个 Context 的主题
-                val themed = WebViewNightMode.themed(context, darkState.value)
+                val firstUrl = initialUrl.takeIf { it.isNotBlank() }?.let(::normalizeUrl)
+                val themed = WebViewNightMode.themed(context, firstUrl, darkState.value)
                 (if (policy != null) GestureLockedWebView(themed) else WebView(themed)).apply {
                     if (demoProfile) androidx.webkit.WebViewCompat.setProfile(this, DEMO_WEB_PROFILE)
                     layoutParams = ViewGroup.LayoutParams(
@@ -846,7 +868,7 @@ fun BrowserScreen(
                     settings.setSupportMultipleWindows(true)
                     settings.javaScriptCanOpenWindowsAutomatically = policy == null
                     settings.setGeolocationEnabled(policy?.location == true)
-                    WebViewNightMode.attach(this, initialUrl.takeIf { it.isNotBlank() }?.let(::normalizeUrl), darkState.value)
+                    WebViewNightMode.prepare(this, firstUrl, darkState.value)
                     if (policy == null && allowedOrigins.isEmpty()) PostFormTarget.install(this)
 
                     val cookieManager = if (demoProfile) androidx.webkit.WebViewCompat.getProfile(this).cookieManager
@@ -890,7 +912,7 @@ fun BrowserScreen(
                             retryPending = false
                             if (!url.isNullOrBlank()) startedNavigationUrls = (startedNavigationUrls + url).takeLast(8)
                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
-                            cancelPendingCampusOpen()
+                            onMainFrameNavigation(url)
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                 val host = hostOf(it)
@@ -957,7 +979,7 @@ fun BrowserScreen(
                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
                             if (thenPending && url != null && !isAuthHop(url)) {
                                 thenPending = false
-                                if (deferredInitialLoad && view != null) loadCampusNow(view, normalizeUrl(thenUrl))
+                                if (deferredInitialLoad && view != null) openCampus(view, normalizeUrl(thenUrl))
                                 else view?.loadUrl(normalizeUrl(thenUrl))
                             }
                             if (policy != null && view != null && url != null) injectPage(view, url)
@@ -1008,11 +1030,11 @@ fun BrowserScreen(
                                 ) {
                                     val target = view ?: return false
                                     cancelPendingCampusOpen()
-                                    loadCampusNow(target, url)
+                                    openCampus(target, url)
                                     return true
                                 }
                                 // 只有主框架导航才代表用户改了去处；子框架（iframe）的请求不该取消主页面上的等待
-                                if (request.isForMainFrame) cancelPendingCampusOpen()
+                                if (request.isForMainFrame) onMainFrameNavigation(url)
                                 return false
                             }
                             // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
@@ -1080,10 +1102,10 @@ fun BrowserScreen(
                                                 needsCampusWarmUp(parent.url ?: currentUrl, u)
                                             ) {
                                                 cancelPendingCampusOpen()
-                                                loadCampusNow(parent, u)
+                                                openCampus(parent, u)
                                             } else {
                                                 cancelPendingCampusOpen()
-                                                parent.loadUrl(u)
+                                                if (!isUserGesture || !holdForWebSso(parent, u)) parent.loadUrl(u)
                                             }
                                         // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
                                         else -> openExternalScheme(
@@ -1437,6 +1459,12 @@ internal fun isCasLoginPage(url: String): Boolean {
     val parsed = url.toHttpUrlOrNull() ?: return false
     return (parsed.host == "login.xjtu.edu.cn" || parsed.host == "cas.xjtu.edu.cn") &&
         parsed.encodedPath.trimEnd('/').equals("/cas/login", ignoreCase = true)
+}
+
+/** 等补新超时、先放行了登录页之后，还在等的那一次自动续跳：只认它放行的登录页和经网关重走的那几步。 */
+internal class LateCampusOpen(val job: Job, private val loginUrl: String, private val gatewayTarget: String?) {
+    fun covers(url: String): Boolean = url == loginUrl ||
+        gatewayTarget != null && (url == gatewayTarget || url == WebVpnUtil.WEBVPN_LOGIN_URL)
 }
 
 /** `/cas/login`、`/openplatform/oauth/`、`xjtuCASLogin`、`OAuthPage`、`cas-entrance.jsp`、`/web/cas/` 这类路径。 */

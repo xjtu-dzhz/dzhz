@@ -908,13 +908,13 @@ private class PageEnv(
             // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
             // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
             // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
+            val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
                 val m = manager
                 if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                     null
                 } else {
-                    val prepare: suspend () -> Unit = {
-                        if (schoolEntry && viaGateway) m.ensureWebVpnLogin() else m.ensureYwtbWebSso()
+                    val prepare: suspend () -> Boolean = {
+                        if (schoolEntry && viaGateway) { m.ensureWebVpnLogin(); true } else m.ensureYwtbWebSso()
                     }
                     prepare
                 }

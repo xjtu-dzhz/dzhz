@@ -11,14 +11,21 @@ import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import java.util.concurrent.Executor
 
 /**
  * 提前跑网页内核启动里能放后台的那部分。必须在主线程跑的留给第一次真正打开网页时，不在这里抢界面。
  * 只是提前准备，失败了（没装或正在更新系统 WebView）就当没做过。
  */
 fun warmUpWebViewEngine(context: Context) {
+    // 没装或停用了系统 WebView 时，异常是在后台线程里直接抛的，不走 onError；不在这里接住会让整个 App 闪退
+    val background = Executor { task ->
+        Dispatchers.IO.asExecutor().execute {
+            runCatching { task.run() }.onFailure { Log.w("WebViews", "engine warm-up failed: ${it.message}") }
+        }
+    }
     runCatching {
-        val config = WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor())
+        val config = WebViewStartUpConfig.Builder(background)
             .setShouldRunUiThreadStartUpTasks(false)
             .build()
         WebViewCompat.startUpWebView(
