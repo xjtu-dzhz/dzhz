@@ -77,6 +77,8 @@ class TodayTimelineGlassTest {
                                 assertEquals(tint, plain.color)
                                 assertEquals(Color.Blue, plain.subtitle)
                                 assertEquals(0.45f, plain.textAlpha(past = true))
+                                assertEquals(Color.Blue, plain.timeColor(Color.Blue, past = false))
+                                assertEquals(Color.Gray.copy(alpha = 0.45f), plain.timeColor(Color.Gray, past = true))
                             }
                             TodayTimeline(
                                 listOf(course), emptyList(), today, listOf(course.courseName), {},
@@ -116,6 +118,15 @@ class TodayTimelineGlassTest {
                                 LocalFrostedWallpaper provides null,
                             ) {
                                 val colors = MiuixTheme.colorScheme
+                                // 左栏时间没有卡底。复现蓝底壁纸上的深绿开课时间，结束时间原本使用次要字色。
+                                val wall = if (mode == "dark") Color(0xFF2D5476) else Color(0xFFD6E4EE)
+                                val accent = Color(0xFF00695C)
+                                val course = todayCardStyle(accent.copy(alpha = 0.12f), colors.onSurfaceVariantSummary)
+                                for (past in listOf(false, true)) for (plain in listOf(accent, colors.onSurfaceVariantSummary)) {
+                                    val time = course.timeColor(plain, past)
+                                    assertEquals(colors.onSurface, time)
+                                    assertTrue(contrast(time.compositeOver(wall), wall) >= 4.5f, "mode=$mode past=$past time=$time")
+                                }
                                 @Composable
                                 fun sample(tint: Color, subtitle: Color, past: Boolean = false, progress: Color = Color.Transparent) {
                                     val style = todayCardStyle(tint, subtitle)
