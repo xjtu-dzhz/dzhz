@@ -91,6 +91,7 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
@@ -2321,7 +2322,14 @@ private fun UnscheduledBanner(
 fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
+    // 玻璃会透出壁纸，纯红叠在深色壁纸上难读。保留警示色，文字用主题的语义前景色。
+    val glass = LocalPageWallpaper.current?.let { it.skin == null } == true
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+    val ink = when {
+        !glass -> accent
+        urgent -> SemanticColors.current.danger.foreground
+        else -> SemanticColors.current.info.foreground
+    }
     ScheduleBannerSurface(
         modifier = modifier,
         radius = 12.dp,
@@ -2346,7 +2354,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
             Icon(
                 Icons.Default.Schedule, null,
                 Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value },
-                tint = accent,
+                tint = ink,
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -2360,13 +2368,13 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                         },
                         label = "examDays",
                     ) { label ->
-                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
+                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
                     }
                     Text(
                         " · ${next.exam.courseName}",
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = ink,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -2380,7 +2388,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                     Text(
                         detail,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = if (glass) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
