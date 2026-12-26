@@ -587,11 +587,11 @@ internal class AndroidCalendarWriter(
         return if (recurrence == null) {
             val single = "${Events.DTEND} = ? AND COALESCE(${Events.RRULE}, '') = '' AND " +
                 "COALESCE(${Events.DURATION}, '') = '' AND COALESCE(${Events.CUSTOM_APP_URI}, '') = ''"
-            (where + single) to (args + expected.endMs.toString())
+            where + single to args + expected.endMs.toString()
         } else {
             val series = "${Events.DTEND} IS NULL AND ${Events.RRULE} = ? AND ${Events.DURATION} = ? AND " +
                 "${Events.CUSTOM_APP_URI} = ? AND ${Events.EVENT_TIMEZONE} = ?"
-            (where + series) to (args + arrayOf(recurrence.rule, duration(expected), seriesUri(recurrence), "Asia/Shanghai"))
+            where + series to args + arrayOf(recurrence.rule, duration(expected), seriesUri(recurrence), "Asia/Shanghai")
         }
     }
 
