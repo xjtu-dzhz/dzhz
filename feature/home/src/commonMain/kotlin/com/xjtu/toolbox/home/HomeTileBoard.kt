@@ -8,6 +8,8 @@ import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.cardFrostRadius
+import com.xjtu.toolbox.ui.components.frostedCardFinish
 import com.xjtu.toolbox.ui.components.liquidGlass
 import com.xjtu.toolbox.ui.components.liquidGlassFill
 import androidx.compose.ui.text.TextStyle
@@ -37,6 +39,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.border
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -133,6 +136,8 @@ import androidx.compose.ui.zIndex
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.emptyBackdrop
 import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
@@ -1634,16 +1639,17 @@ private fun rememberTileGlassFrame(
 ): TileGlassFrame {
     val ink = MiuixTheme.colorScheme.onSurface
     val dark = LocalIsDarkTheme.current
+    val overlap = LocalHeadOverlap.current
     val fill = (if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f))
-        // 压在头图上的那几张铺成不透明的：颜色和下面的卡一样，头图不从里面透出来
-        .let { if (LocalHeadOverlap.current != null) it.compositeOver(MiuixTheme.colorScheme.surface) else it }
+        // 实色卡在头图上铺不透明底。玻璃卡的采样单独处理。
+        .let { if (overlap != null) it.compositeOver(MiuixTheme.colorScheme.surface) else it }
     val hairline = homeCardHairline(ink, dark)
     val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
     // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。
     // 只给采样档用；不采样那一档不铺白（铺白像蒙了一层白），颜色由 HomeCardTintOverlay 叠。
     val liquidFill = wallpaperGlassFill(dark)
     val softLight = rememberWallpaperGlassLight(dark)
-    // 玻璃都不开离屏层，画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
+    // 玻璃画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
     // - 液态折射：背景快照 + 单趟着色器（折射、边缘清晰、色散、饱和度、轮廓高光，见 WallpaperGlass）；
     //   卡面不透明，投影用系统原生阴影。快照没到、设备跑不了着色器时退回柔光玻璃；
     // - 柔光玻璃：贴模糊快照（快照没到时贴糊好的背景层）+ 白光 + 细描边；
@@ -1665,6 +1671,29 @@ private fun rememberTileGlassFrame(
             .background(fill)
             .squircleBorder(hairlineWidth, hairline, radius)
     }
+    val composite = overlap?.backdrop?.takeIf { liquid && sample != null }
+    // 同组的后几行仍走静态壁纸快照。只在越过头图边界时切换，滚动每帧的位置由采样层自己跟踪。
+    var track: Modifier = Modifier
+    if (composite != null) {
+        val density = LocalDensity.current
+        var covered by remember(overlap) { mutableStateOf(true) }
+        track = Modifier.onGloballyPositioned {
+            covered = overlap.covers(composite.sampleOffset(it).y, density)
+        }
+        if (covered) {
+            val refract = refraction && wallpaperGlassSupported
+            val tint = if (refract) liquidGlassFill(dark) else liquidFill
+            val backing = track.drawPlainBackdrop(
+                backdrop = composite,
+                shape = { RoundedCornerShape(radius) },
+                effects = {
+                    blur(cardFrostRadius(refract).toPx())
+                    if (refract) lens(16.dp.toPx(), 32.dp.toPx(), depthEffect = true, saturation = 1.5f)
+                },
+            ).frostedCardFinish(radius, tint, softLight, dark)
+            return TileGlassFrame(material, backing)
+        }
+    }
     val backing: Modifier? = when {
         glassReady -> remember(glass, radius, dark) {
             Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark))
@@ -1672,7 +1701,7 @@ private fun rememberTileGlassFrame(
         liquid -> Modifier.softGlass(sample, radius, fill = if (sample != null) liquidFill else Color.Transparent, softLight = softLight, dark = dark)
         else -> null
     }
-    return TileGlassFrame(material, backing)
+    return TileGlassFrame(material, backing?.let { track.then(it) })
 }
 
 /**

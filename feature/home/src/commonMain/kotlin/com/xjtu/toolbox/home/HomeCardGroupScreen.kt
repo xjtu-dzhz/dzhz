@@ -224,7 +224,11 @@ fun HomeCardGroupScreen(
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density, estimatedBoardWidthPx, metrics)
-    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, remember(head.look.ink, head.look.hero.none) { if (head.look.hero.none) null else HeadOverlap(head.look.ink) })
+    val overlap = if (head.look.hero.none) null else {
+        val backdrop = if (look.recordTileLayer) rememberLayerBackdrop() else null
+        remember(head.look.ink, backdrop, head.stage) { HeadOverlap(head.look.ink, backdrop, head.stage) }
+    }
+    val env = CardGroupEnv(host, honored, catalog, look, board, staging, faces, editShown, ::groupVisible, contentMaxWidth, overlap)
 
     anchor.noteGroups(editShown, visibleGroups)
     LaunchedEffect(editShown) { anchor.animateSwitch(editShown, visibleGroups, metrics) }
@@ -260,9 +264,9 @@ fun HomeCardGroupScreen(
                 .matchParentSize()
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
-            CardGroupBackground(look)
-            // 头图在滚动内容后面跟着走。编辑态只压暗，不随正文收拢：它是背景，缩了四周会露出一圈页面底色
-            HeadPicture(head, alpha = { 1f - 0.6f * motion.editProgress() })
+            CardGroupBackdrop(head, overlap, alpha = { 1f - 0.6f * motion.editProgress() }) {
+                CardGroupBackground(look)
+            }
             CardGroupScroll(env, head, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
@@ -574,6 +578,7 @@ private fun CardGroupGhost(env: CardGroupEnv) {
             liquid = look.liquid,
             refraction = look.refraction,
             backdrop = look.sampleBackdrop,
+            headOverlap = env.headOverlap,
             // 幽灵块是卡片的预览，跟卡片同一条规则
             blurGlass = look.glassHasDetail,
             cardCorner = look.cardCorner,
@@ -583,6 +588,24 @@ private fun CardGroupGhost(env: CardGroupEnv) {
             settlePath = board.ghostPath,
             editProgress = board.motion.editProgress,
         )
+    }
+}
+
+/**
+ * 壁纸快照仍是静态的。另把头图的滚动、下拉、编辑态透明度和渐隐一起录进实时背景。
+ * 只录到这里为止，不能把将要采样它的卡片也录进去。
+ */
+@Composable
+internal fun BoxScope.CardGroupBackdrop(
+    head: HomeHeadState,
+    overlap: HeadOverlap?,
+    alpha: () -> Float,
+    wallpaper: @Composable BoxScope.() -> Unit,
+) {
+    val layer = overlap?.backdrop
+    Box(Modifier.matchParentSize().then(if (layer != null) Modifier.layerBackdrop(layer) else Modifier)) {
+        wallpaper()
+        HeadPicture(head, alpha)
     }
 }
 
@@ -996,12 +1019,13 @@ private fun newGroupId(): String = "custom-" + kotlin.random.Random.nextInt(1000
  * `base`/`tileId` 还留着——靠它们继续画到吸附动画播完。
  */
 @Composable
-private fun HomeDragGhost(
+internal fun HomeDragGhost(
     session: HomeDragSession,
     faces: Map<String, HomeServiceRow>,
     liquid: Boolean,
     refraction: Boolean,
     backdrop: Backdrop?,
+    headOverlap: HeadOverlap?,
     /** 幽灵是卡片的预览，糊不糊跟卡片同一条规则（见 [HomeTileFaceBox]）。 */
     blurGlass: Boolean = true,
     /** 幽灵块的圆角也跟卡片走（同样按短边一半截断），松手换成真身时形状才对得上。 */
@@ -1069,17 +1093,20 @@ private fun HomeDragGhost(
                 alpha = dragAlpha + (1f - dragAlpha) * full
             },
     ) {
-        HomeTileFaceBox(
-            face = face,
-            w = session.sizeCells.x,
-            h = session.sizeCells.y,
-            liquid = liquid,
-            refraction = refraction,
-            backdrop = backdrop,
-            blurGlass = blurGlass,
-            cornerRadius = cornerRadius,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // 幽灵不属于某一组，按它此刻的位置判断是否覆盖头图，和卡片本体共用采样逻辑。
+        CompositionLocalProvider(LocalHeadOverlap provides headOverlap) {
+            HomeTileFaceBox(
+                face = face,
+                w = session.sizeCells.x,
+                h = session.sizeCells.y,
+                liquid = liquid,
+                refraction = refraction,
+                backdrop = backdrop,
+                blurGlass = blurGlass,
+                cornerRadius = cornerRadius,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
