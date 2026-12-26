@@ -2,8 +2,9 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.components.pageSummaryColor
+import com.xjtu.toolbox.ui.components.hasUserWallpaper
+import com.xjtu.toolbox.ui.theme.readableOn
 import androidx.compose.ui.layout.layout
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
@@ -454,21 +455,18 @@ internal class TodayCardStyle(
         wallpaperInk != null -> 0.88f
         else -> 0.45f
     }
-
-    // 时刻直接画在壁纸上，没有卡底衬字。已过状态由圆点和卡片变淡来表示。
-    fun timeColor(plain: Color, past: Boolean): Color = wallpaperInk ?: plain.copy(alpha = textAlpha(past))
 }
 
 @Composable
-internal fun todayCardStyle(tint: Color, subtitle: Color): TodayCardStyle {
-    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
+internal fun todayCardStyle(tint: Color, subtitle: Color, radius: Dp = 12.dp): TodayCardStyle {
+    val wallpaper = scheduleGlassWallpaper()
     if (wallpaper == null) return TodayCardStyle(null, tint, subtitle)
 
     // 壁纸遮罩只保证正文字色。副标题也用正文色，过去的条目只略微变淡。
     // 系统壁纸只画柔光，和已糊平的自定义壁纸一样，在条目色下补一次主题底，
     // 给进行中的进度色也留出对比度。能采样时保留玻璃原本的通透度。
     val colors = MiuixTheme.colorScheme
-    val backing = scheduleCardBacking(12.dp, Color.Transparent)
+    val backing = scheduleCardBacking(radius, Color.Transparent)
     val color = if (wallpaper.system || LocalFrostedWallpaper.current == null) {
         tint.compositeOver(colors.surfaceContainer.copy(alpha = 0.9f))
     } else tint
@@ -485,7 +483,7 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
         colors = CardDefaults.defaultColors(color = style.color),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AllDayBadge()
+            ScheduleBadge("全天", SystemCalendarAccent)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -507,13 +505,16 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AllDayBadge() {
-    Surface(shape = RoundedCornerShape(4.dp), color = SystemCalendarAccent.copy(alpha = 0.9f)) {
+private fun ScheduleBadge(label: String, accent: Color) {
+    // 小号白字压在半透明的亮色底上容易看不清，玻璃风格下按不透明的标签底选字色。
+    val glass = scheduleGlassWallpaper() != null
+    val background = accent.copy(alpha = if (glass) 1f else 0.9f)
+    Surface(shape = RoundedCornerShape(4.dp), color = background) {
         Text(
-            "全天",
+            label,
             Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             style = MiuixTheme.textStyles.footnote2,
-            color = Color.White,
+            color = if (glass) readableOn(background, Color.White) else Color.White,
         )
     }
 }
@@ -579,13 +580,13 @@ private fun TimelineRow(
                 },
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold,
-                color = style.timeColor(accent, past),
+                color = schedulePageInk(accent.copy(alpha = alpha)),
             )
             if (e.endMinute > 0) {
                 Text(
                     minuteOfDayText(e.endMinute),
                     style = MiuixTheme.textStyles.footnote1,
-                    color = style.timeColor(summary, past),
+                    color = schedulePageInk(summary.copy(alpha = alpha)),
                 )
             }
         }
@@ -682,17 +683,7 @@ private fun TimelineCardBody(
                 EntryKind.COURSE -> null
             }
             if (badge != null) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = accent.copy(alpha = 0.9f),
-                ) {
-                    Text(
-                        badge,
-                        Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = Color.White,
-                    )
-                }
+                ScheduleBadge(badge, accent)
                 Spacer(Modifier.width(6.dp))
             }
             // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
@@ -960,7 +951,7 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (item.allDay) {
-                    AllDayBadge()
+                    ScheduleBadge("全天", SystemCalendarAccent)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -1057,7 +1048,7 @@ fun SemesterCourseList(
                 if (examData.active.isNotEmpty()) {
                     item(key = "semester_exam_label") { SectionLabel("考试安排 · 还有 ${examData.active.size} 场") }
                 }
-                examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded })
+                examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded }, onSchedulePage = true)
             }
             // 只有一段时不写分组标题
             val labelled = examData.total > 0 || activeSchedules.isNotEmpty() || ended.isNotEmpty()
@@ -1215,6 +1206,11 @@ private data class SemesterRow(
 
 private val DOW_NAMES = listOf("", "一", "二", "三", "四", "五", "六", "日")
 
+/** 直接画在壁纸上的文字用遮罩计算时的正文色。实体卡片和弹窗保留原有层次。 */
+@Composable
+internal fun schedulePageInk(plain: Color): Color =
+    if (hasUserWallpaper) MiuixTheme.colorScheme.onSurface else plain
+
 /** 分组标题。列表里没有分隔时，考试和课程会糊成一片。 */
 @Composable
 private fun SectionLabel(text: String) {
@@ -1222,7 +1218,7 @@ private fun SectionLabel(text: String) {
         text,
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = pageSummaryColor,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
     )
 }
@@ -1271,7 +1267,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
                 else -> "今天之后还有 $remaining 节课" + (busiest?.let { "，${dayNames[it.index]}最满（${it.value} 节）" } ?: "")
             },
             style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = pageSummaryColor,
         )
         Spacer(Modifier.height(12.dp))
         Card(
