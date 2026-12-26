@@ -578,6 +578,7 @@ private fun CardGroupGhost(env: CardGroupEnv) {
             liquid = look.liquid,
             refraction = look.refraction,
             backdrop = look.sampleBackdrop,
+            headOverlap = env.headOverlap,
             // 幽灵块是卡片的预览，跟卡片同一条规则
             blurGlass = look.glassHasDetail,
             cardCorner = look.cardCorner,
@@ -1018,12 +1019,13 @@ private fun newGroupId(): String = "custom-" + kotlin.random.Random.nextInt(1000
  * `base`/`tileId` 还留着——靠它们继续画到吸附动画播完。
  */
 @Composable
-private fun HomeDragGhost(
+internal fun HomeDragGhost(
     session: HomeDragSession,
     faces: Map<String, HomeServiceRow>,
     liquid: Boolean,
     refraction: Boolean,
     backdrop: Backdrop?,
+    headOverlap: HeadOverlap?,
     /** 幽灵是卡片的预览，糊不糊跟卡片同一条规则（见 [HomeTileFaceBox]）。 */
     blurGlass: Boolean = true,
     /** 幽灵块的圆角也跟卡片走（同样按短边一半截断），松手换成真身时形状才对得上。 */
@@ -1091,17 +1093,20 @@ private fun HomeDragGhost(
                 alpha = dragAlpha + (1f - dragAlpha) * full
             },
     ) {
-        HomeTileFaceBox(
-            face = face,
-            w = session.sizeCells.x,
-            h = session.sizeCells.y,
-            liquid = liquid,
-            refraction = refraction,
-            backdrop = backdrop,
-            blurGlass = blurGlass,
-            cornerRadius = cornerRadius,
-            modifier = Modifier.fillMaxSize(),
-        )
+        // 幽灵不属于某一组，按它此刻的位置判断是否覆盖头图，和卡片本体共用采样逻辑。
+        CompositionLocalProvider(LocalHeadOverlap provides headOverlap) {
+            HomeTileFaceBox(
+                face = face,
+                w = session.sizeCells.x,
+                h = session.sizeCells.y,
+                liquid = liquid,
+                refraction = refraction,
+                backdrop = backdrop,
+                blurGlass = blurGlass,
+                cornerRadius = cornerRadius,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

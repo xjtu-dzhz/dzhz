@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,13 @@ class HomeHeadGlassTest {
             for (refract in listOf(false, true)) {
                 val scroll = ScrollState(0)
                 val showHead = mutableStateOf(true)
+                val tile = HomeTile("tile", "library", 0f, 0f, 1f, 2f)
+                val group = HomeGroup("group", tiles = listOf(tile))
+                val slot = HomeBoardGeometry.Slot(group.id, 0f, 0f, 240f, group.tiles)
+                val board = HomeBoardGeometry(0f, 320f, 120f, 120f, listOf(slot))
+                val drag = HomeDragSession()
+                val origin = Offset(200f, 110f)
+                drag.beginTile(HomeLayout(listOf(group)), listOf(group.id), tile, group.id, origin, origin)
                 val scene = ImageComposeScene(320, 480, Density(1f)) {
                     XJTUToolBoxTheme(darkModeOverride = "dark") {
                         val stage = remember { HeadStage(scroll).apply { widthPx = 320; heightPx = 110 } }
@@ -54,19 +62,26 @@ class HomeHeadGlassTest {
                             CardGroupBackdrop(head, overlap, alpha = { 1f }) {
                                 Box(Modifier.matchParentSize().layerBackdrop(wallpaper).background(Color.Red))
                             }
+                            val face = HomeServiceRow(tile.routeId, Icons.Default.Add, "图书馆", color = Color.Gray, onClick = {})
                             CompositionLocalProvider(LocalHeadOverlap provides overlap) {
                                 HomeTileFaceBox(
-                                    HomeServiceRow("library", Icons.Default.Add, "图书馆", color = Color.Gray, onClick = {}),
+                                    face,
                                     1f, 2f, liquid = true, refraction = refract, backdrop = wallpaper,
                                     modifier = Modifier.offset(20.dp, (110 - scroll.value).dp).size(140.dp, 220.dp),
                                 )
                             }
+                            HomeDragGhost(
+                                session = drag, faces = mapOf(tile.routeId to face),
+                                liquid = true, refraction = refract, backdrop = wallpaper, headOverlap = overlap,
+                                geometry = { board }, settling = false, settleValue = { Offset.Zero },
+                                settlePath = arrayOf(Offset.Zero, Offset.Zero), editProgress = { 0f },
+                            )
                         }
                     }
                 }
                 try {
                     var time = 0L
-                    fun verify() {
+                    fun verify(ghostBelowHead: Boolean = false) {
                         repeat(4) { scene.render(++time * 100_000_000L).close() }
                         scene.render(++time * 100_000_000L).use { image ->
                             Bitmap.makeFromImage(image).use { bitmap ->
@@ -75,7 +90,14 @@ class HomeHeadGlassTest {
                                     val pixel = bitmap.getColor(x, y - scroll.value)
                                     return (pixel and 255) - (pixel shr 16 and 255)
                                 }
-                                for (x in listOf(98, 180)) {
+                                if (ghostBelowHead) {
+                                    assertTrue(difference(264, 340) < -90, "拖出头图后应透出红色壁纸")
+                                    return
+                                }
+                                // 排除预览没有画出来、误测到空隙的情况。
+                                assertTrue(difference(264, 150) != difference(180, 150))
+                                // 卡片、空隙、拖拽预览应透出同一段渐隐的头图。
+                                for (x in listOf(98, 180, 264)) {
                                     val top = difference(x, 150)
                                     val middle = difference(x, 222)
                                     val bottom = difference(x, 290)
@@ -91,8 +113,11 @@ class HomeHeadGlassTest {
                         }
                     }
                     verify()
+                    drag.pointer = Offset(origin.x, 300f)
+                    verify(ghostBelowHead = true)
                     scroll.dispatchRawDelta(80f)
                     assertEquals(80, scroll.value)
+                    drag.pointer = origin - Offset(0f, scroll.value.toFloat())
                     verify()
                     showHead.value = false
                     verify()
