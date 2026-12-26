@@ -147,19 +147,24 @@ internal class JwxtScheduleCore(
                 // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
                 var page = 1
                 var found: Double? = null
+                var matchedAny = false
                 var exhausted = false
                 while (true) {
-                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
-                    val matches = r.courses.filter { it.courseCode == code }
-                    val positive = matches.firstOrNull { it.credit > 0.0 }?.credit
+                    val r = api.queryCourseRows(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    val matches = r.rows.mapNotNull { el ->
+                        (el as? JsonObject)?.takeIf { it["KCH"].safeString() == code }
+                    }
+                    if (matches.isNotEmpty()) matchedAny = true
+                    val parsed = matches.mapNotNull { parseCreditValue(it["XF"], it["XF_DISPLAY"]) }
+                    val positive = parsed.firstOrNull { it > 0.0 }
                     if (positive != null) { found = positive; break }
-                    if (found == null) found = matches.firstOrNull()?.credit
-                    if (page >= r.totalPages) { exhausted = found == null; break }
+                    if (found == null) found = parsed.firstOrNull()
+                    if (page >= r.totalPages) { exhausted = !matchedAny; break }
                     if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }
                 // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
-                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
+                // 仅在翻完全部结果且没有任何精确匹配时标记 notFound，非法/缺失 XF 保持未知，不当成 0 学分
                 if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
             } catch (e: CancellationException) {
                 throw e

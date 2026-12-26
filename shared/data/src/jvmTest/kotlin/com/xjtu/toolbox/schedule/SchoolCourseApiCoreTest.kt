@@ -264,6 +264,11 @@ class SchoolCourseApiCoreTest {
                             """{"datas":{"qxfbkccx":{"totalSize":1,"rows":[
                                 {"KCM":"目标教学","KCH":"T-ZERO","XF":0}
                             ]}}}"""
+                        "\"T-INVALID\"" in query ->
+                            """{"datas":{"qxfbkccx":{"totalSize":2,"rows":[
+                                {"KCM":"异常一","KCH":"T-INVALID","XF":-1},
+                                {"KCM":"异常二","KCH":"T-INVALID","XF":"NaN"}
+                            ]}}}"""
                         else -> """{"datas":{"qxfbkccx":{"totalSize":0,"rows":[]}}}"""
                     }
                 }
@@ -273,7 +278,7 @@ class SchoolCourseApiCoreTest {
         val core = JwxtScheduleCore(transport = { url, form, headers ->
             fixture.transport.request(url, form?.toMap(), headers)
         })
-        val lookup = core.courseCredits(TERM, listOf("T-POS", "T-ZERO", "T-MISS"))
+        val lookup = core.courseCredits(TERM, listOf("T-POS", "T-ZERO", "T-INVALID", "T-MISS"))
         assertEquals(mapOf("T-POS" to 0.5, "T-ZERO" to 0.0), lookup.credits)
         assertEquals(setOf("T-MISS"), lookup.notFound)
     }

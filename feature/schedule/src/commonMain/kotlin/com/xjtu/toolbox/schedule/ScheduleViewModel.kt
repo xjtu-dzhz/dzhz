@@ -142,6 +142,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     var credits by mutableStateOf<Map<String, Double>>(emptyMap()); private set
     private var creditsJob: Job? = null
     private var creditsJobScopeKey = ""
+    private var creditsJobValid: (() -> Boolean)? = null
     private var creditsInFlight: Set<String> = emptySet()
     /** 本次进程里确认全校课程里查不到的课程号：不在每次刷新时重复去问（请求失败的不记，下次再查）。 */
     private val creditsTried = HashSet<String>()
@@ -192,15 +193,16 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         val source = activeSource ?: return
         val scopeKey = "$accountId/$term"
         val previous = creditsJob?.takeIf { it.isActive }
-        val sameScope = creditsJobScopeKey == scopeKey && previous != null
+        val sameScope = creditsJobScopeKey == scopeKey && previous != null && creditsJobValid?.invoke() == true
         if (sameScope && wanted.all { it in creditsInFlight }) return
         if (!sameScope) {
             previous?.cancel()
             creditsInFlight = emptySet()
         }
-        creditsJobScopeKey = scopeKey
-        creditsInFlight = creditsInFlight + wanted
         val current = captureScheduleSession()
+        creditsJobScopeKey = scopeKey
+        creditsJobValid = current
+        creditsInFlight = creditsInFlight + wanted
         val chainedJob = if (sameScope) previous else null
         lateinit var launchedJob: Job
         launchedJob = viewModelScope.launch {
@@ -217,6 +219,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } finally {
                 if (creditsJob === launchedJob) {
                     creditsJob = null
+                    creditsJobValid = null
                     creditsInFlight = emptySet()
                 }
             }
@@ -427,6 +430,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         creditsJob?.cancel()
         creditsJob = null
         creditsJobScopeKey = ""
+        creditsJobValid = null
         creditsInFlight = emptySet()
         credits = emptyMap()
         homeworkDue = emptyList()

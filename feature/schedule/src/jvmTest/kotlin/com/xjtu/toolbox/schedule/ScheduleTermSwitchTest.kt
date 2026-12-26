@@ -634,6 +634,49 @@ class ScheduleTermSwitchTest {
         }
     }
 
+    @Test
+    fun loadCreditsReplacesStaleInFlightLookupAfterSessionEpochChange() {
+        val firstGate = CompletableDeferred<CreditLookup>()
+        val secondGate = CompletableDeferred<CreditLookup>()
+        val creditCalls = mutableListOf<List<String>>()
+        val source = object : TermSwitchSource() {
+            override suspend fun schedule(term: String?) = SourceSchedule(
+                listOf(CourseItem(courseName = "训练课", courseCode = "TRN07", dayOfWeek = 1, weekBits = "1")),
+            )
+
+            override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+                creditCalls += codes.toList()
+                return if (creditCalls.size == 1) firstGate.await() else secondGate.await()
+            }
+        }
+
+        val epoch = AccountContext.switchEpoch
+        withSchedule(source) { vm, cache ->
+            try {
+                vm.bind()
+                runCurrent()
+                vm.loadCredits()
+                runCurrent()
+                assertEquals(1, creditCalls.size)
+
+                // 模拟同一账号/学期下 session epoch 发生变化
+                AccountContext.switchEpoch += 2
+                vm.loadCredits()
+                runCurrent()
+                assertEquals(2, creditCalls.size)
+
+                firstGate.complete(CreditLookup(credits = mapOf("TRN07" to 9.0)))
+                secondGate.complete(CreditLookup(credits = mapOf("TRN07" to 0.5)))
+                runCurrent()
+
+                assertEquals(0.5, vm.credits["TRN07"])
+                assertEquals(0.5, ScheduleCache.readCredits(cache, "new")["TRN07"])
+            } finally {
+                AccountContext.switchEpoch = epoch
+            }
+        }
+    }
+
     private abstract class TermSwitchSource : JwxtScheduleSource {
         override fun termNames() = emptyMap<String, String>()
         override fun termWeeksOf(term: String): Int? = null
