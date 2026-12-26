@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.plugin
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -474,27 +473,7 @@ private fun PluginNavDrawer(
                         .groupBy { it.group }
                         .forEach { (group, items) ->
                             val isCollapsed = collapsed[group] == true
-                                    Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = appSinkFeedback(),
-                                        onClick = { collapsed[group] = !isCollapsed },
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = group,
-                                    style = DzhzTheme.type.large,
-                                    color = DzhzTheme.colors.ink,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ExpandArrow(!isCollapsed)
-                            }
-                            ExpandBody(!isCollapsed) {
+                            ExpandRow(group, !isCollapsed, { collapsed[group] = !isCollapsed }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)) {
                                 Column {
                                     items.forEach { item ->
                                         NavPageRow(item, item.id == selectedPageId, indent = true) { onSelect(item.id) }

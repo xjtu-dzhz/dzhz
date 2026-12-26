@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.degree
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -380,7 +381,7 @@ private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: ()
 @Composable
 private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.width(72.dp).clip(ContinuousRoundedShape(Corners.Block)).clickable(onClick = onClick).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ProgressRing(node, size = 48.dp, stroke = 5.dp)
@@ -496,13 +497,10 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     val cs = DzhzTheme.colors
     val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
     SolidCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.set(node.id, !open) }.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        ExpandRow(
+            open, { fold.set(node.id, !open) }, enabled = node.hasBody, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            header = {
                 ProgressRing(node, size = 42.dp, stroke = 4.dp)
-                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(node.name, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold, color = cs.ink)
                     Text(
@@ -512,21 +510,18 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                         color = cs.muted,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
                 when {
                     node.satisfied -> Text("已完成", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
                     node.required > 0 -> Text("差 ${credits(node.required - node.counted)}", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = cs.ink)
                 }
-                if (node.hasBody) ExpandArrow(open, Modifier.padding(start = 4.dp))
-            }
-            ExpandBody(open) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (node.courses.isNotEmpty() || node.requirementText != null) Tile { NodeBody(node, actions) }
-                    node.children.sortedBy { it.satisfied }.forEach { GroupTile(it, fold, actions) }
-                }
+            },
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (node.courses.isNotEmpty() || node.requirementText != null) Tile { NodeBody(node, actions) }
+                node.children.sortedBy { it.satisfied }.forEach { GroupTile(it, fold, actions) }
             }
         }
     }

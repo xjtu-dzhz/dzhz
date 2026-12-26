@@ -3,9 +3,7 @@ package com.xjtu.toolbox.agent
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.PillButton
-import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -26,11 +24,9 @@ import androidx.compose.material.icons.outlined.EditOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,17 +133,10 @@ private fun MaterialCard(
         if (item.images.isNotEmpty() && !supportsImages) {
             Text("当前模型不支持图片，请先切换模型", style = DzhzTheme.type.note, color = summary)
         }
-        if (hints.isNotEmpty()) Row(
-            Modifier.clip(ContinuousRoundedShape(Corners.Block))
-                .toggleable(confirmed, role = Role.Checkbox) { confirmed = it }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppCheckbox(confirmed, null)
-            Spacer(Modifier.width(6.dp))
-            Text("含${hints.joinToString("、")}，确认交给当前 AI 服务商", style = DzhzTheme.type.note,
-                color = if (confirmed) summary else DzhzTheme.colors.danger)
-        }
+        if (hints.isNotEmpty()) AppCheckbox(
+            confirmed, { confirmed = it }, "含${hints.joinToString("、")}，确认交给当前 AI 服务商",
+            color = if (confirmed) summary else DzhzTheme.colors.danger, style = DzhzTheme.type.note,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardIcon(Icons.Outlined.DeleteOutline, "删除材料", onClick = onRemove)
             CardIcon(Icons.Outlined.ContentCopy, "复制材料", enabled = text.isNotBlank()) { onCopy(text) }

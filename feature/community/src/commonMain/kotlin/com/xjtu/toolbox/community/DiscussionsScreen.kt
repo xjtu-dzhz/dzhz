@@ -17,7 +17,6 @@ import coil3.memory.MemoryCache
 import coil3.SingletonImageLoader
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.Byline
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.LikeButton
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PollOption
@@ -34,11 +33,9 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -59,9 +56,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
@@ -337,23 +331,7 @@ private fun PinnedDiscussionSection(
         }
         if (hasMore) {
             SectionDivider(14.dp, 14.dp)
-            Row(
-                Modifier.fillMaxWidth()
-                    .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起置顶帖子" else "展开置顶帖子", onClick = onToggle)
-                    .heightIn(min = 38.dp)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    if (expanded) "收起置顶" else "查看全部 ${posts.size} 条置顶",
-                    style = DzhzTheme.type.note,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.width(4.dp))
-                ExpandArrow(expanded)
-            }
+            TextLink(if (expanded) "收起置顶" else "查看全部 ${posts.size} 条置顶", onToggle, Modifier.fillMaxWidth(), color = colors.muted, style = DzhzTheme.type.note, expanded = expanded)
         }
     }
 }
@@ -717,15 +695,7 @@ private fun DiscussionCategoryRow(
     val colors = DzhzTheme.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.fill)
-                .clickable(enabled = enabled && !loading) { if (failed) onRetry() else open = true }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        PillButton({ if (failed) onRetry() else open = true }, Modifier.fillMaxWidth(), enabled = enabled && !loading) {
             Text("分类", style = DzhzTheme.type.small, color = colors.muted)
             Spacer(Modifier.width(12.dp))
             Text(
@@ -734,10 +704,7 @@ private fun DiscussionCategoryRow(
                     loading -> "加载中…"
                     else -> categories.firstOrNull { it.id == selectedId }?.name ?: "选个分类"
                 },
-                style = DzhzTheme.type.small,
-                fontWeight = FontWeight.Medium,
-                color = if (failed) colors.danger else colors.ink,
-                modifier = Modifier.weight(1f),
+                Modifier.weight(1f), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = if (failed) colors.danger else colors.ink,
             )
             if (loading) LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             else if (!failed) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = colors.muted)

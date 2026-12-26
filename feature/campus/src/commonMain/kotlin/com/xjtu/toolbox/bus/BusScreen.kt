@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.bus
 
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StationLine
 import io.github.dzhz.ui.lists.Station
 import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.SectionDivider
@@ -13,13 +13,10 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,12 +36,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +55,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.enterOnce
-import io.github.dzhz.ui.motion.pressHighlight
 import com.xjtu.toolbox.util.CampusTimeZone
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
@@ -264,21 +258,8 @@ private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, depart
 /** 今天已发车的收在一张卡里，默认折叠。 */
 @Composable
 private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
-    val cs = DzhzTheme.colors
-    val source = remember { MutableInteractionSource() }
     SolidCard(Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onToggleOpen).padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("今天已发车 ${runs.size} 班", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.weight(1f))
-                ExpandArrow(open)
-            }
-            ExpandBody(open) {
-                Column { Rows(runs, null, expanded, departed = true, onToggle) }
-            }
-        }
+        ExpandRow("今天已发车 ${runs.size} 班", open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, onToggle) } }
     }
 }
 
@@ -286,8 +267,7 @@ private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () ->
 private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, onClick: () -> Unit) {
     val cs = DzhzTheme.colors
     val faded = if (departed) cs.muted else cs.ink
-    val source = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(60.dp)) {
                 Text(run.time, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = if (isNext) cs.accent else faded)

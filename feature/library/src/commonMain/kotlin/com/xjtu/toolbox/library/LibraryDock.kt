@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -582,42 +582,26 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
     val primary = DzhzTheme.colors.accent
     val stats = row.stats
     val full = stats != null && stats.available == 0
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                row.name,
-                style = DzhzTheme.type.small,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) primary else DzhzTheme.colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+    ListRow(
+        row.name, titleLines = 1, titleWeight = if (selected) FontWeight.Bold else FontWeight.Medium, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        trailing = {
             Text(
                 when {
                     stats == null -> "—"
                     full -> "满"
                     else -> "空 ${stats.available} / ${stats.total}"
                 },
-                style = DzhzTheme.type.note,
-                color = if (full) muted else primary,
-                fontWeight = FontWeight.Medium,
+                style = DzhzTheme.type.note, color = if (full) muted else primary, fontWeight = FontWeight.Medium,
             )
-            if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.Check, null, tint = primary, modifier = Modifier.size(18.dp))
-            }
-        }
-        if (stats != null && stats.total > 0) {
-            Spacer(Modifier.height(6.dp))
+            if (selected) Icon(Icons.Default.Check, "已选中", tint = primary, modifier = Modifier.size(18.dp))
+        },
+        below = if (stats == null || stats.total <= 0) null else ({
             // 空着的占多少；剩下的也当一段传，不然永远是满的
             SegmentedBar(
                 listOf(stats.available.toFloat() to primary, (stats.total - stats.available).coerceAtLeast(0).toFloat() to muted.copy(alpha = 0.15f)),
-                height = 3.dp,
-                trackColor = Color.Transparent,
+                height = 3.dp, trackColor = Color.Transparent,
             )
-        }
-    }
+        }),
+        onClick = onClick,
+    )
 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import androidx.compose.ui.unit.DpSize
+import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -54,7 +56,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -79,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +89,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -649,18 +648,11 @@ private fun ComposerCard(
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().padding(end = 4.dp)) {
-                // 不带边框的正文区：模板是灰字占位，一开始写就让位；最少六行，文字从顶上写起
-                BasicTextField(
-                    value = content,
-                    onValueChange = onEdit,
-                    textStyle = DzhzTheme.type.body.copy(color = colors.ink),
-                    cursorBrush = SolidColor(colors.accent),
-                    minLines = 6,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = style.prompt },
+                // 不带底的正文区：模板是灰字占位，一开始写就让位；最少六行，文字从顶上写起
+                TextField(
+                    content, onEdit, Modifier.fillMaxWidth().semantics { contentDescription = style.prompt },
+                    insideMargin = DpSize(4.dp, 4.dp), fill = Color.Transparent, label = style.template, useLabelAsPlaceholder = true, minLines = 6,
                 )
-                if (content.isEmpty()) {
-                    Text(style.template, style = DzhzTheme.type.body, color = colors.muted.copy(alpha = 0.5f))
-                }
             }
             SectionDivider(0.dp, 0.dp, Modifier.padding(top = 12.dp, end = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {

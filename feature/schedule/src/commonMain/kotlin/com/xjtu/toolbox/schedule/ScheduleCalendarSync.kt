@@ -1,15 +1,12 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,12 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.platform.BackHandler
@@ -36,7 +30,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -963,22 +956,10 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         }
         scroll.animateScrollTo(top)
     }
-    Row(
-        Modifier
-            .onPlaced { top = it.positionInParent().y.roundToInt() }
-            .clip(ContinuousRoundedShape(Corners.Block))
-            .clickable(role = Role.Button) { expanded = !expanded }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
-            fontSize = TextSizes.Note,
-            color = DzhzTheme.colors.accent,
-            modifier = Modifier.padding(end = 4.dp),
-        )
-        ExpandArrow(expanded, color = DzhzTheme.colors.accent)
-    }
+    TextLink(
+        if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）", { expanded = !expanded },
+        Modifier.onPlaced { top = it.positionInParent().y.roundToInt() }, style = DzhzTheme.type.note, expanded = expanded,
+    )
     ExpandBody(expanded) {
         rows.forEach { row ->
             Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {

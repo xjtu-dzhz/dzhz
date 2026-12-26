@@ -1,17 +1,14 @@
 package com.xjtu.toolbox.feedback
 
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.PollOption
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -224,38 +220,29 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
 @Composable
 private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, onToggle: () -> Unit) {
     val colors = DzhzTheme.colors
-    Column(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ExpandRow(
+        expanded, onToggle,
+        header = {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text(poll.title, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+                Text(verdict(poll), style = DzhzTheme.type.note, color = colors.muted)
+            }
+        },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                poll.title,
-                style = DzhzTheme.type.body,
-                fontWeight = FontWeight.Medium,
-                maxLines = if (expanded) Int.MAX_VALUE else 1,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
-        }
-        Text(verdict(poll), style = DzhzTheme.type.note, color = colors.muted)
-        ExpandBody(expanded) {
-            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (poll.body.isNotBlank()) {
-                    GithubMarkdown(
-                        poll.body,
-                        color = DzhzTheme.colors.muted,
-                        textStyle = DzhzTheme.type.small,
-                    )
-                }
-                PollResults(poll, mine)
-                Text(
-                    footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
-                    style = DzhzTheme.type.note,
-                    color = colors.muted,
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (poll.body.isNotBlank()) {
+                GithubMarkdown(
+                    poll.body,
+                    color = DzhzTheme.colors.muted,
+                    textStyle = DzhzTheme.type.small,
                 )
             }
+            PollResults(poll, mine)
+            Text(
+                footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
+                style = DzhzTheme.type.note,
+                color = colors.muted,
+            )
         }
     }
 }

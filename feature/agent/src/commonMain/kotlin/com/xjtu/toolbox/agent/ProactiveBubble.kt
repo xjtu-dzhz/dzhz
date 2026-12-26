@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.ui.semantics.Role
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -13,7 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -594,7 +595,7 @@ fun ProactiveBubbleView(
                     alpha = if (isDark) 0.45f else 0.30f
                     offset = androidx.compose.ui.geometry.Offset(0f, 4.dp.toPx())
                 }
-                .clickable(onClick = onOpen),
+                .clip(bubbleShape).clickable(role = Role.Button, onClick = onOpen),
             cornerRadius = 18.dp,
             tint = glassSurfaceTint,
             // 兜底不能是纯白/纯黑：气泡上承的是白字。
@@ -616,20 +617,7 @@ fun ProactiveBubbleView(
                 overflow = if (shown.fullReveal) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "关闭提醒",
-                    tint = DzhzTheme.colors.onAccent.copy(alpha = 0.7f),
-                    modifier = Modifier.size(13.dp),
-                )
-            }
+            AppIconButton(onDismiss, Modifier.size(28.dp)) { Icon(Icons.Default.Close, "关闭提醒", Modifier.size(14.dp), tint = DzhzTheme.colors.onAccent.copy(alpha = 0.7f)) }
         }
         }
         }

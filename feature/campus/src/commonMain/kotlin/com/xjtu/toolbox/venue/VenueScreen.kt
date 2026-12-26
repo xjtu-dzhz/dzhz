@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.venue
 
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -41,7 +44,6 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
-import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
@@ -721,9 +723,10 @@ private fun VenueCard(
 
     SolidCard(modifier = Modifier
             .fillMaxWidth()
+            .clip(ContinuousRoundedShape(Corners.Card))
             .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = appSinkFeedback(sink = false),
                 onClick = onClick,
                 onDoubleClick = {
                     onDoubleClick()

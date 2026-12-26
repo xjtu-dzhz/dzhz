@@ -1,24 +1,15 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.AppRadio
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -27,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.platform.Log
-import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -80,38 +70,10 @@ fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Un
         )
         // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
         for ((level, title) in listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")) {
-            ProactiveLevelRow(title, summary(level), selected = current == level) {
+            ChoiceTile(title, current == level, multiple = false, onClick = {
                 ProactiveRules.setProactiveLevel(level)
                 onPicked()
-            }
-        }
-    }
-}
-
-/** 「主动提醒」三选一里的一行：单选样式，选中态是一个实心圆点。 */
-@Composable
-private fun ProactiveLevelRow(
-    title: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .selectable(
-                selected, remember { MutableInteractionSource() }, appSinkFeedback(),
-                role = Role.RadioButton, onClick = onClick,
-            )
-            .semantics { contentDescription = "主动提醒：$title" }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppRadio(selected, null)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = DzhzTheme.type.small, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            Text(summary, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            }, modifier = Modifier.semantics { contentDescription = "主动提醒：$title" }, note = summary(level))
         }
     }
 }

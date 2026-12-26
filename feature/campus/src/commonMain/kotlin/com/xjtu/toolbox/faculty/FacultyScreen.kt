@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -39,7 +40,6 @@ import io.github.dzhz.ui.motion.sharedElementOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,11 +82,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -737,29 +735,7 @@ private fun FacultyDetailBody(
             }
             if (openUrl.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
-                Box(Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onOpenUrl(openUrl) }.background(DzhzTheme.colors.accent.copy(alpha = 0.10f)), propagateMinConstraints = true) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            tint = DzhzTheme.colors.accent,
-                            modifier = Modifier.width(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "查看主页原网页",
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.accent,
-                        )
-                    }
-                }
+                PillButton("查看主页原网页", { onOpenUrl(openUrl) }, Modifier.fillMaxWidth(), primary = true, tonal = true, icon = Icons.AutoMirrored.Outlined.OpenInNew)
             }
         }
 }
@@ -829,22 +805,11 @@ private fun OptionPickerSheet(
 }
 
 @Composable
-private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-            .padding(start = indent + 8.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text,
-            style = DzhzTheme.type.small,
-            fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
-            color = if (chosen) DzhzTheme.colors.accent else DzhzTheme.colors.ink,
-            modifier = Modifier.weight(1f),
-        )
-        if (chosen) Icon(Icons.Default.Check, null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp))
-    }
-}
+private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui.unit.Dp, onClick: () -> Unit) = ListRow(
+    text, contentPadding = PaddingValues(start = indent + 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+    trailing = if (chosen) ({ Icon(Icons.Default.Check, "已选中", Modifier.size(18.dp), tint = DzhzTheme.colors.accent) }) else null,
+    onClick = onClick,
+)
 
 // ==================== 细粒度组件 ====================
 

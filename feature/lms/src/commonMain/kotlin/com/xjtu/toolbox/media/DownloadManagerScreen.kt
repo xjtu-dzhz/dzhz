@@ -6,7 +6,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.ProgressLine
-import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -285,18 +284,7 @@ fun DownloadManagerScreen(
                             modifier = Modifier.weight(1f),
                         )
                         if (selectedTaskIds.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier.toggleable(deleteFiles, role = Role.Checkbox) { deleteFiles = it },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AppCheckbox(deleteFiles, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "同时删除文件",
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.muted,
-                                )
-                            }
+                            AppCheckbox(deleteFiles, { deleteFiles = it }, "同时删除文件", color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
                         }
                     }
                     Spacer(Modifier.height(10.dp))

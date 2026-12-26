@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.jwapp
 
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -7,8 +11,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.Box
@@ -20,7 +22,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.effect.PrivacyGroup
 import io.github.dzhz.ui.effect.PrivateContent
 import com.xjtu.toolbox.platform.showBriefMessage
-import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.glass.PageScaffold
 
@@ -57,13 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.controls.AppChipTabRow
@@ -567,22 +565,12 @@ private fun GpaSelectionBar(
                         color = DzhzTheme.colors.muted,
                     )
                 }
-                GpaStatColumn(
-                    value = gpaInfo?.averageScore?.takeIf { it > 0 },
-                    format = { formatFixed(it, precision) },
-                    label = "均分",
-                    private = true,
-                    textColor = textColor,
-                    modifier = Modifier.widthIn(min = 64.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                GpaStatColumn(
-                    value = gpaInfo?.gpa,
-                    format = { formatFixed(it, precision) },
-                    label = "GPA",
-                    private = true,
-                    textColor = textColor,
-                    modifier = Modifier.widthIn(min = 64.dp),
+                StatTiles(
+                    listOf(
+                        StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                        StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                    ),
+                    Modifier.width(168.dp), plain = true,
                 )
             }
         }
@@ -642,99 +630,21 @@ fun GpaCard(
             }
 
             // 4 列统计 — GPA / 均分 / 课程 / 学分
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback()
-                    ) { onPrecisionToggle() },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GpaStatColumn(
-                    value = gpaInfo?.gpa,
-                    format = { formatFixed(it, precision) },
-                    label = "GPA",
-                    private = true,
-                    textColor = textColor,
-                    modifier = Modifier.weight(1f)
-                )
-                GpaStatColumn(
-                    value = gpaInfo?.averageScore?.takeIf { it > 0 },
-                    format = { formatFixed(it, precision) },
-                    label = "均分",
-                    private = true,
-                    textColor = textColor,
-                    modifier = Modifier.weight(1f)
-                )
-                GpaStatColumn(
-                    value = (gpaInfo?.courseCount ?: totalCourses).toDouble(),
-                    format = { formatFixed(it, 0) },
-                    label = "课程",
-                    textColor = textColor,
-                    modifier = Modifier.weight(1f)
-                )
-                GpaStatColumn(
-                    value = gpaInfo?.totalCredits ?: totalCredits,
-                    format = { formatFixed(it, 1) },
-                    label = "学分",
-                    textColor = textColor,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            // 点一下切换小数位
+            StatTiles(
+                listOf(
+                    StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                    StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                    StatItem("课程", "${gpaInfo?.courseCount ?: totalCourses}"),
+                    StatItem("学分", formatFixed((gpaInfo?.totalCredits ?: totalCredits).toFloat(), 1)),
+                ),
+                Modifier.fillMaxWidth().clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "切换小数位", onClick = onPrecisionToggle), plain = true,
+            )
             GpaTrend(trend, precision, textColor)
             extraContent()
             onOpenTranscript?.let { TranscriptFooter(it, textColor) }
         }
       }
-    }
-}
-
-@Composable
-private fun GpaStatColumn(
-    value: Double?,
-    format: (Float) -> String,
-    label: String,
-    textColor: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-    /** 打开「隐藏余额和成绩」时先遮住。 */
-    private: Boolean = false,
-) {
-    // 字号按**最终值**的长度定，滚动过程中不跟着变，数字不会一跳一跳地换字号
-    val finalText = value?.let { format(it.toFloat()) } ?: "—"
-    val valueStyle = when {
-        finalText.length >= 7 -> DzhzTheme.type.small
-        finalText.length >= 6 -> DzhzTheme.type.body
-        finalText.length >= 5 -> DzhzTheme.type.small.strong
-        else -> DzhzTheme.type.title
-    }
-    val rolled by io.github.dzhz.ui.motion.rememberRollingValue(value ?: 0.0)
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        val number = @Composable {
-            Text(
-                if (value == null) "—" else format(rolled),
-                style = valueStyle,
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                maxLines = 1,
-                softWrap = false,
-                // 三列平分一行，字号放大后长数字会顶出格子，末尾给省略号而不是硬切（#622）
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (private && value != null) PrivateContent(PrivateThings.Amounts, label, color = textColor, content = number) else number()
-        Spacer(Modifier.height(2.dp))
-        Text(
-            label,
-            style = DzhzTheme.type.note,
-            color = textColor.copy(alpha = 0.5f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            letterSpacing = 0.5.sp
-        )
     }
 }
 
@@ -841,35 +751,12 @@ fun GpaModeBreakdown(
     var expanded by remember { mutableStateOf(false) }
 
     val body: @Composable () -> Unit = {
-        Column(if (embedded) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback(),
-                    ) { expanded = !expanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "分类别绩点",
-                    style = DzhzTheme.type.body,
-                    fontWeight = FontWeight.Medium,
-                    color = DzhzTheme.colors.ink
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${results.size} 种统计",
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                    ExpandArrow(expanded)
-                }
-            }
-
-            ExpandBody(expanded) {
-                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ExpandRow(
+            "分类别绩点", expanded, { expanded = !expanded },
+            trailing = { Text("${results.size} 种统计", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) },
+            contentPadding = if (embedded) PaddingValues(vertical = 8.dp) else PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+                Column(if (embedded) Modifier else Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         Text("统计范围", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = DzhzTheme.colors.muted)
                         Text("GPA", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
@@ -891,19 +778,13 @@ fun GpaModeBreakdown(
                         }
                     }
                 }
-            }
         }
     }
 
     if (embedded) {
         body()
     } else {
-        SolidCard(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = { expanded = !expanded },
-            color = io.github.dzhz.ui.surface.AppCardColor,
-            padding = PaddingValues(),
-        ) { body() }
+        SolidCard(Modifier.fillMaxWidth()) { body() }
     }
 }
 

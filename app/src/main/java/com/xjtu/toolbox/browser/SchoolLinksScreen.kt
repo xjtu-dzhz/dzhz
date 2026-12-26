@@ -1,14 +1,11 @@
 package com.xjtu.toolbox.browser
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.theme.Corners
@@ -410,17 +407,8 @@ private fun CollapsedSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
-) = Column(Modifier.fillMaxWidth()) {
-    // 外面的卡片已经留了边，所以不用自带留边的 ExpandRow
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(vertical = 12.dp)
-            .semantics { stateDescription = if (expanded) "已展开" else "已收起" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.ink, modifier = Modifier.weight(1f))
-        ExpandArrow(expanded)
-    }
-    ExpandBody(expanded) { Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
+) = ExpandRow(title, expanded, onToggle, contentPadding = PaddingValues(vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 }
 
 @Composable

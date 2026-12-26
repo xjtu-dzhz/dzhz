@@ -10,7 +10,6 @@ import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.NumberGrid
 import io.github.dzhz.ui.controls.ButtonPhase
@@ -22,7 +21,6 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.glass.PageScaffold
 
 import io.github.dzhz.ui.glass.tabContentBottomPadding
@@ -30,7 +28,6 @@ import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -39,7 +36,6 @@ import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -47,12 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
@@ -246,23 +239,7 @@ fun SchoolCourseScreen(
                                     TextLink("清空筛选", { clearFilters() }, style = DzhzTheme.type.note)
                                 }
                             }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = appSinkFeedback()
-                                    ) { showAdvancedFilter = !showAdvancedFilter }
-                                    .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    if (showAdvancedFilter) "收起高级筛选" else "展开高级筛选",
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.accent
-                                )
-                                ExpandArrow(showAdvancedFilter, color = DzhzTheme.colors.accent)
-                            }
+                            TextLink(if (showAdvancedFilter) "收起高级筛选" else "展开高级筛选", { showAdvancedFilter = !showAdvancedFilter }, style = DzhzTheme.type.note, expanded = showAdvancedFilter)
                         }
 
                         // ── 高级筛选内容 ──

@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.controls.FloatingTool
+import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -18,14 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -744,12 +743,15 @@ fun SeatPlanPanel(
                         )
                     }
                 }
-                Column(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalAlignment = Alignment.End) {
-                    PlanCornerButton(Icons.Default.Whatshot, if (heatOn) "关掉热力图" else "热力图：看哪片空、哪里好坐", active = heatOn) {
-                        heatOn = !heatOn
-                    }
-                    PanelCornerButtons(ui, selectedArea, onRefresh, refreshing = loading && layout != null, changes = statusChanges)
-                }
+                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+                val upToDate = rememberUpToDate(statusChanges)
+                FloatingTools(
+                    listOfNotNull(
+                        FloatingTool(Icons.Default.Whatshot, "热力图：看哪片空、哪里好坐", on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
+                        onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, "刷新座位状态", busy = loading && layout != null, onClick = it) },
+                    ),
+                    Modifier.align(Alignment.TopEnd).padding(10.dp), vertical = true,
+                )
             }
         }
         // 底部卡在出错、加载时也在：换区域、看预约不该被一张加载失败的图挡住
@@ -841,71 +843,19 @@ private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanIma
     }
 }
 
-/**
- * 刷新钮：拉状态时图标一直转，回来时转完当前这一圈再停；这次一个座位都没变，就闪一下勾（「已是最新」）。
- */
+/** 刷新回来一个座位都没变时，亮一小会儿勾（「已是最新」）。 */
 @Composable
-private fun RefreshCornerButton(refreshing: Boolean, changes: SeatStatusChanges?, onRefresh: () -> Unit) {
-    val angle = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(refreshing) {
-        if (refreshing) {
-            while (true) {
-                angle.animateTo(angle.value + 360f, androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.LinearEasing))
-            }
-        } else {
-            // 转完这一圈落在正位，不卡在半截
-            val target = kotlin.math.ceil(angle.value / 360f) * 360f
-            if (target != angle.value) angle.animateTo(target, androidx.compose.animation.core.tween(((target - angle.value) / 360f * 800).toInt()))
-            angle.snapTo(0f)
+private fun rememberUpToDate(changes: SeatStatusChanges): Boolean {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(changes.settled) {
+        // 又刷新了一次会取消上一次，所以先复位
+        shown = changes.settled > 0 && changes.lastCount == 0
+        if (shown) {
+            kotlinx.coroutines.delay(900)
+            shown = false
         }
     }
-    var showCheck by remember { mutableStateOf(false) }
-    val settled = changes?.settled ?: 0
-    LaunchedEffect(settled) {
-        if (settled > 0 && changes?.lastCount == 0) {
-            showCheck = true
-            try {
-                kotlinx.coroutines.delay(900)
-            } finally {
-                // 900ms 内又刷新了一次（取消了这里）也要复位，勾不能一直挂着
-                showCheck = false
-            }
-        } else showCheck = false
-    }
-    PlanCornerButton(
-        if (showCheck && !refreshing) Icons.Default.Check else Icons.Default.Refresh,
-        if (refreshing) "正在刷新座位状态" else "刷新座位状态",
-        iconModifier = Modifier.graphicsLayer { rotationZ = angle.value },
-        onClick = onRefresh,
-    )
-}
-
-/** 叠在图角上的小圆按钮。 */
-@Composable
-private fun PlanCornerButton(
-    icon: ImageVector,
-    description: String,
-    modifier: Modifier = Modifier,
-    active: Boolean = false,
-    iconModifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    // 浅底圆钮：重绘图是浅色的，压一圈黑太重；学校原图上也看得清
-    androidx.compose.foundation.layout.Box(
-        modifier
-            .padding(4.dp)
-            .size(38.dp)
-            .shadow(3.dp, CircleShape)
-            .clip(CircleShape)
-            .background(if (active) HEAT_GOOD else io.github.dzhz.ui.surface.AppCardColor)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, contentDescription = description, modifier = iconModifier.size(20.dp),
-            tint = if (active) Color.White else DzhzTheme.colors.muted,
-        )
-    }
+    return shown
 }
 
 /** 矩形合起来的外接框，四周留 6% 的边，看得出是在楼里哪个位置。 */
@@ -1048,16 +998,4 @@ class SeatStatusChanges {
         buildMap { for (e in this@mapNotNullValues) f(e)?.let { put(e.key, it) } }
 }
 
-/** 地图右上角热力下面那颗：刷新。 */
-@Composable
-private fun PanelCornerButtons(
-    ui: SeatPlanUiState,
-    selectedArea: String,
-    onRefresh: (() -> Unit)?,
-    /** 正在拉状态：刷新按钮自己转，这就是「在刷新」的唯一提示。 */
-    refreshing: Boolean = false,
-    changes: SeatStatusChanges? = null,
-) {
-    // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
-    if (onRefresh != null) RefreshCornerButton(refreshing, changes, onRefresh)
-}
+

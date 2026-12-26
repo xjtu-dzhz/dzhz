@@ -6,8 +6,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.RankRow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.LoadingState
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -154,18 +151,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .toggleable(silent, remember { MutableInteractionSource() }, appSinkFeedback(), role = Role.Checkbox) { silent = it }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppCheckbox(silent, null)
-                Spacer(Modifier.width(10.dp))
-                Text("后续上榜不再提示", style = DzhzTheme.type.body)
-            }
+            AppCheckbox(silent, { silent = it }, "后续上榜不再提示", Modifier.fillMaxWidth())
             Text(
                 "上榜只上传名字和分数，不含账号、学号。",
                 style = DzhzTheme.type.note,

@@ -398,13 +398,6 @@ dependencies {
     // profile 的来源模块；只是数据依赖，不进 APK
     baselineProfile(project(":baselineprofile"))
     ksp(libs.androidx.room.compiler)
-    // MIUIX：版本钉在 libs.versions.toml（0.9.4，正式版），升级是显式改版本号
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.preference)
-    // 超椭圆圆角（MIUI/iOS 那种平滑拐角）
-    implementation(libs.miuix.squircle)
-    // 导航运行时（连续栈、跟手侧滑返回、预测式返回）
-    implementation(libs.miuix.nav)
     implementation(libs.kotlinx.serialization.json)
     // Ktor 的 OkHttp 引擎预置现有 OkHttpClient：cookie jar、UA 拦截器、超时、TLS、连接池全部沿用。
     implementation(libs.ktor.client.core)

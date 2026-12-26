@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import androidx.compose.ui.semantics.Role
+import io.github.dzhz.ui.controls.CornerMark
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -19,10 +21,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +67,6 @@ import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.surface.appCardShadow
-import io.github.dzhz.ui.motion.pressHighlight
 
 /** 「我的」页各卡的圆角与间距，和首页同一档。 */
 val PROFILE_RADIUS = 24.dp
@@ -118,12 +117,14 @@ fun ProfileHeroCard(
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                     .size(76.dp)
             ) {
+                // 右下角的小相机：告诉人「头像可以点」
+                CornerMark(isLoggedIn && onAvatarClick != null, color = primary, size = 24.dp, bottom = true, mark = { Icon(Icons.Default.PhotoCamera, null, Modifier.size(13.dp)) }) {
                 Avatar(
                     name = if (isLoggedIn) name else "",
                     modifier = Modifier
                         .clip(CircleShape)
                         .border(3.dp, AppCardColor, CircleShape)
-                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                        .then(if (isLoggedIn && onAvatarClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "更换头像", onClick = onAvatarClick) else Modifier),
                     size = 76.dp,
                     color = primary,
                     loaded = !isLoggedIn || avatar != null,
@@ -136,22 +137,6 @@ fun ProfileHeroCard(
                         contentScale = ContentScale.Crop,
                     )
                 }
-                if (isLoggedIn && onAvatarClick != null) {
-                    // 右下角的小相机：告诉人「头像可以点」
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onAvatarClick)
-                            .background(AppCardColor)
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.PhotoCamera, contentDescription = "更换头像", tint = Color.White, modifier = Modifier.size(12.dp))
-                    }
                 }
             }
             Spacer(Modifier.width(16.dp))
@@ -193,15 +178,6 @@ fun ProfileHeroCard(
             }
         }
     } }
-}
-
-/** 列表行的点击：按压反馈用共享的 [pressHighlight]。 */
-@Composable
-fun Modifier.profilePressOverlay(enabled: Boolean = true, onClick: () -> Unit): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    return this
-        .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
-        .pressHighlight(interactionSource)
 }
 
 /**

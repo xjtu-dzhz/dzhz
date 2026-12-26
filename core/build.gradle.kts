@@ -70,10 +70,6 @@ kotlin {
             api(compose.ui)
             api(compose.animation)
             // MIUIX 的 KMP 根模块（无 -android 后缀）。
-            api(libs.miuix.ui.kmp)
-            api(libs.miuix.nav.kmp)
-            api(libs.miuix.preference.kmp)
-            api(libs.miuix.squircle.kmp)
             // JetBrains 版 lifecycle，与 :app 的 androidx.lifecycle 同版。
             api(libs.jb.lifecycle.viewmodel)
             api(libs.jb.lifecycle.viewmodel.compose)

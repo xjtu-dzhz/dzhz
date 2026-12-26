@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.schedule
 
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -65,7 +68,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1042,35 +1044,7 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            WallpaperPanel(Modifier .fillMaxWidth() .padding(horizontal = 16.dp, vertical = 6.dp), color = DzhzTheme.colors.accent.copy(alpha = 0.55f)) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Outlined.CloudOff,
-                        contentDescription = null,
-                        tint = DzhzTheme.colors.muted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "网络异常，正在展示缓存数据",
-                        color = DzhzTheme.colors.muted,
-                        style = DzhzTheme.type.note,
-                        modifier = Modifier.weight(1f),
-                    )
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier
-                            .height(20.dp)
-                            .clickable { vm.refreshSchedule() }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center,
-                    ) {
-                        Text("重试", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
-                    }
-                }
-            }
+            NoticeBar("网络异常，正在展示缓存数据", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), trailing = { PillButton("重试", { vm.refreshSchedule() }, small = true) })
         }
         // 没有独立的「考试」tab，改成横幅，点开是完整考试列表
         examBanner?.let { n ->
@@ -1079,7 +1053,7 @@ private fun SchedulePageHeader(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clickable(onClick = onOpenExams),
+                    .clip(ContinuousRoundedShape(Corners.Card)).clickable(role = Role.Button, onClick = onOpenExams),
             )
         }
         unscheduled?.let { pending ->

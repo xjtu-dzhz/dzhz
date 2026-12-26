@@ -1,17 +1,15 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.lists.ExpandBody
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.Alignment
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -99,17 +97,8 @@ internal fun LearningRecordCard(content: @Composable () -> Unit) {
 @Composable
 internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(onClickLabel = if (expanded) "收起" else "查看") { expanded = !expanded }
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        ExpandArrow(expanded)
-    }
     // 展开了才取；收起后整段拿掉，再展开会重新取
-    ExpandBody(expanded) { RecordResult(load, content) }
+    ExpandRow(title, expanded, { expanded = !expanded }, contentPadding = PaddingValues(vertical = 10.dp)) { RecordResult(load, content) }
 }
 
 /** 直接加载并显示一项结果，失败可单独重试。 */

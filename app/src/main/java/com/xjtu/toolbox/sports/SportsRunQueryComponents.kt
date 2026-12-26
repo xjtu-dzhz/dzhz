@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -98,15 +100,12 @@ internal fun RunOptionPicker(
     var show by remember { mutableStateOf(false) }
     // 选项框从这个下拉行长出来、选完缩回去
     val anchor = rememberElementAnchor()
-    Row(modifier.morphSource(anchor, cornerRadius = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-        .clickable(enabled = options.isNotEmpty(), role = Role.Button) { show = true }
-        .padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(20.dp),
-            tint = DzhzTheme.colors.muted)
-        Text(label, if (leadingCalendar) Modifier.weight(1f) else Modifier,
-            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
+    PillButton({ show = true }, modifier.morphSource(anchor, cornerRadius = 18.dp), small = true, enabled = options.isNotEmpty()) {
+        if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(17.dp))
+        if (leadingCalendar) Spacer(Modifier.width(6.dp))
+        Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(17.dp))
     }
     RoundDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {

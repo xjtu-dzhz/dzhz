@@ -18,7 +18,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -35,9 +34,7 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
@@ -575,21 +572,8 @@ fun EmptyRoomScreen(
                         Column(Modifier.fillMaxWidth().padding(horizontal = FILTER_CARD_PADDING, vertical = 12.dp)) {
                             // 第一行：楼栋（点开选校区、选楼）+ 日期
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Row(
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(DzhzTheme.colors.accent.copy(alpha = 0.10f))
-                                        .clickable { showFilterSheet.value = true }
-                                        .padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Default.Apartment,
-                                        contentDescription = null,
-                                        tint = DzhzTheme.colors.accent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                PillButton({ showFilterSheet.value = true }, Modifier.weight(1f), primary = true, tonal = true, small = true) {
+                                    Icon(Icons.Default.Apartment, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(5.dp))
                                     Text(
                                         if (isLive) {
@@ -598,25 +582,10 @@ fun EmptyRoomScreen(
                                         } else {
                                             vm.selectedBuildings.joinToString("、").ifEmpty { "选择教学楼" }
                                         },
-                                        style = DzhzTheme.type.small,
-                                        fontWeight = FontWeight.Bold,
-                                        color = DzhzTheme.colors.accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        Modifier.weight(1f, fill = false), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(
-                                        " · ${selectedCampus.removeSuffix("校区")}",
-                                        style = DzhzTheme.type.note,
-                                        color = DzhzTheme.colors.accent.copy(alpha = 0.75f),
-                                        maxLines = 1,
-                                    )
-                                    Icon(
-                                        Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "调整楼栋与校区",
-                                        tint = DzhzTheme.colors.accent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Text(" · ${selectedCampus.removeSuffix("校区")}", style = DzhzTheme.type.note, maxLines = 1)
+                                    Icon(Icons.Default.KeyboardArrowDown, "调整楼栋与校区", Modifier.size(16.dp))
                                 }
                                 if (isLive) {
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
@@ -1010,13 +979,8 @@ private fun SmartRoomCard(
     var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
     val copy = rememberCopyText()
 
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .appCombinedClickable(
-                onClick = { expanded = !expanded },
-                onLongClick = { copy(room.name) }
-            ),
+    SolidCard(
+        Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) },
         color = if (isNowFree) io.github.dzhz.ui.surface.AppCardColor
             else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -1146,13 +1110,8 @@ private fun LiveRoomCard(
         else -> listOf(seatText)
     }.filter { it.isNotBlank() }.joinToString(" · ")
 
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .appCombinedClickable(
-                onClick = { expanded = !expanded },
-                onLongClick = { copy(room.name) }
-            ),
+    SolidCard(
+        Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) },
         color = if (room.isFree) io.github.dzhz.ui.surface.AppCardColor
             else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -1267,8 +1226,7 @@ private fun UpcomingRoomCard(
         else -> "占用中"
     }
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
-    SolidCard(modifier = Modifier.fillMaxWidth().animateContentSize()
-            .appCombinedClickable(onClick = { expanded = !expanded }, onLongClick = { copy(room.name) })) {
+    SolidCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { expanded = !expanded }, onLongPress = { copy(room.name) }) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

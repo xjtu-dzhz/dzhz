@@ -1,13 +1,15 @@
 package com.xjtu.toolbox.pay
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.CodePlate
-import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -22,17 +24,13 @@ import io.github.dzhz.ui.platform.KeepScreenOn
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.code128Modules
 import com.xjtu.toolbox.platform.qrCodeModules
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -360,43 +358,9 @@ private fun VoucherSelectorCard(
                 else -> Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     vouchers.take(4).forEach { voucher ->
                         val checked = voucher.showCardId in selectedIds
-                        Box((if (canSelect) {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onToggle(voucher) }
-                            } else {
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                            }).clip(RoundedCornerShape(14.dp)).background(if (checked) DzhzTheme.colors.accent.copy(alpha = 0.10f)
-                            else DzhzTheme.colors.card), propagateMinConstraints = true) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (canSelect) {
-                                    AppCheckbox(checked, { onToggle(voucher) })
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        voucher.voucherName,
-                                        style = DzhzTheme.type.small,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${formatYuan(voucher.amountFen)} · 至 ${voucher.endDate.ifBlank { "—" }}",
-                                        style = DzhzTheme.type.note,
-                                        color = DzhzTheme.colors.muted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
+                        val due = "${formatYuan(voucher.amountFen)} · 至 ${voucher.endDate.ifBlank { "—" }}"
+                        if (canSelect) ChoiceTile(voucher.voucherName, checked, multiple = true, onClick = { onToggle(voucher) }, note = due)
+                        else ListRow(voucher.voucherName, Modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(DzhzTheme.colors.card), note = due, titleLines = 1, noteLines = 1)
                     }
                     if (vouchers.size > 4) {
                         Text(
