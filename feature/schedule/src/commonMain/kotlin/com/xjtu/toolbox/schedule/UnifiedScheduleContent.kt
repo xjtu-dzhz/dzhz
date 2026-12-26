@@ -444,16 +444,25 @@ private data class TimelineEntry(
 internal class TodayCardStyle(
     val backing: Modifier?,
     val color: Color,
-    val subtitle: Color,
-    private val pastAlpha: Float,
+    plainSubtitle: Color,
+    private val wallpaperInk: Color? = null,
 ) {
-    fun textAlpha(past: Boolean): Float = if (past) pastAlpha else 1f
+    val subtitle = wallpaperInk ?: plainSubtitle
+
+    fun textAlpha(past: Boolean): Float = when {
+        !past -> 1f
+        wallpaperInk != null -> 0.88f
+        else -> 0.45f
+    }
+
+    // 时刻直接画在壁纸上，没有卡底衬字。已过状态由圆点和卡片变淡来表示。
+    fun timeColor(plain: Color, past: Boolean): Color = wallpaperInk ?: plain.copy(alpha = textAlpha(past))
 }
 
 @Composable
 internal fun todayCardStyle(tint: Color, subtitle: Color): TodayCardStyle {
     val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
-    if (wallpaper == null) return TodayCardStyle(null, tint, subtitle, pastAlpha = 0.45f)
+    if (wallpaper == null) return TodayCardStyle(null, tint, subtitle)
 
     // 壁纸遮罩只保证正文字色。副标题也用正文色，过去的条目只略微变淡。
     // 系统壁纸只画柔光，和已糊平的自定义壁纸一样，在条目色下补一次主题底，
@@ -463,7 +472,7 @@ internal fun todayCardStyle(tint: Color, subtitle: Color): TodayCardStyle {
     val color = if (wallpaper.system || LocalFrostedWallpaper.current == null) {
         tint.compositeOver(colors.surfaceContainer.copy(alpha = 0.9f))
     } else tint
-    return TodayCardStyle(backing, color, colors.onSurface, pastAlpha = 0.88f)
+    return TodayCardStyle(backing, color, subtitle, wallpaperInk = colors.onSurface)
 }
 
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
@@ -554,6 +563,8 @@ private fun TimelineRow(
         EntryKind.TODO -> TodoAccent
     }
     val alpha = if (past) 0.45f else 1f
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val style = todayCardStyle(accent.copy(alpha = 0.12f * alpha), summary)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         // 左侧时刻列固定宽度，让所有行的竖线和时间都对齐成一条轴。
         Column(
@@ -568,13 +579,13 @@ private fun TimelineRow(
                 },
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold,
-                color = accent.copy(alpha = alpha),
+                color = style.timeColor(accent, past),
             )
             if (e.endMinute > 0) {
                 Text(
                     minuteOfDayText(e.endMinute),
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+                    color = style.timeColor(summary, past),
                 )
             }
         }
@@ -585,7 +596,6 @@ private fun TimelineRow(
                 .background(accent.copy(alpha = alpha)),
         )
         Spacer(Modifier.width(10.dp))
-        val style = todayCardStyle(accent.copy(alpha = 0.12f * alpha), MiuixTheme.colorScheme.onSurfaceVariantSummary)
         val cardColors = CardDefaults.defaultColors(color = style.color)
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
         // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
