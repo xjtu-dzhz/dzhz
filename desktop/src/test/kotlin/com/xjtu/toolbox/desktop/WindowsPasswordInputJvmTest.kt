@@ -38,6 +38,7 @@ class WindowsPasswordInputJvmTest {
         val clock = StandardTestDispatcher()
         val password = mutableStateOf("")
         val requests = mutableListOf<KeyboardType>()
+        var activeSessions = 0
         val clipboard = object : Clipboard {
             override suspend fun getClipEntry() = ClipEntry(StringSelection("中文"))
             override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
@@ -46,7 +47,12 @@ class WindowsPasswordInputJvmTest {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 InterceptPlatformTextInput({ request, _ ->
                     requests += request.imeOptions.keyboardType
-                    awaitCancellation()
+                    activeSessions++
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        activeSessions--
+                    }
                 }) {
                     WindowsPasswordInput(isWindows = true) {
                         XJTUToolBoxTheme {
@@ -76,7 +82,9 @@ class WindowsPasswordInputJvmTest {
             settle()
             focus(0)
             assertEquals(listOf(KeyboardType.Text), requests)
+            assertEquals(1, activeSessions)
             focus(1)
+            assertEquals(0, activeSessions, "密码框获得焦点时应已结束账号输入法会话")
             for (c in "A!1") {
                 val event = AwtKeyEvent(Canvas(), AwtKeyEvent.KEY_TYPED, 0, 0, AwtKeyEvent.VK_UNDEFINED, c)
                 scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = event))
@@ -100,6 +108,7 @@ class WindowsPasswordInputJvmTest {
             assertEquals(listOf(KeyboardType.Text), requests)
             focus(0)
             assertEquals(listOf(KeyboardType.Text, KeyboardType.Text), requests)
+            assertEquals(1, activeSessions)
         } finally {
             scene.close()
         }
