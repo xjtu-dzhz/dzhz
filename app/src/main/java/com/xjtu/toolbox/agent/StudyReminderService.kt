@@ -41,9 +41,11 @@ import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.util.RequestCodes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 只由前台设置页启动。进程结束即结束本次督学，不开机自启。 */
 class StudyReminderService : Service(), SavedStateRegistryOwner {
@@ -65,19 +67,22 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
             stopSelf()
         } else if (!running) {
             val targets = studyTargets()
-            if (targets.isEmpty() || studyAccess() != StudyAccess.READY) {
+            val experimental = intent.getBooleanExtra(EXTRA_ACCESSIBILITY, false)
+            if (targets.isEmpty() || studyAccess(experimental) != StudyAccess.READY) {
                 stopSelf()
                 return START_NOT_STICKY
             }
             lifecycleScope.launch {
                 try {
                     startNotification()
+                    usingAccessibility = experimental
                     running = true
-                    monitor(StudyReminder(targets))
+                    val reminder = StudyReminder(targets)
+                    if (experimental) monitorWindows(reminder) else monitorUsage(reminder)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: RuntimeException) {
-                    showBriefMessage("督学已停止，请检查悬浮窗、使用情况访问和通知权限")
+                    showBriefMessage("督学已停止，请检查所选检测方式、悬浮窗和通知权限")
                 } finally {
                     stopSelf()
                 }
@@ -108,15 +113,12 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
     private fun unlocked() = getSystemService(PowerManager::class.java)?.isInteractive == true &&
         getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
-    private suspend fun monitor(reminder: StudyReminder) {
-        val usage = getSystemService(UsageStatsManager::class.java) ?: return
-        // 两次查询之间也可能锁屏再解锁。收到广播立即移走气泡，并从解锁时刻重新计时。
-        var since: Long? = if (unlocked()) System.currentTimeMillis() else null
+    private fun watchScreen(reminder: StudyReminder, reset: (Boolean) -> Unit): BroadcastReceiver {
         val screen = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                since = if (intent.action != Intent.ACTION_SCREEN_OFF && unlocked()) System.currentTimeMillis() else null
                 reminder.clearForeground()
                 hideBubble()
+                reset(intent.action != Intent.ACTION_SCREEN_OFF && unlocked())
             }
         }
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
@@ -124,8 +126,59 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        return screen
+    }
+
+    private suspend fun monitorWindows(reminder: StudyReminder) {
+        // 不传递、排队或存储包名。锁屏时立即取消订阅，解锁后只接受新事件。
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        var unsubscribe: (() -> Unit)? = null
+        val screen = watchScreen(reminder) {
+            unsubscribe?.invoke()
+            unsubscribe = null
+            changes.trySend(Unit)
+        }
         try {
-            while (studyAccess() == StudyAccess.READY) {
+            while (studyAccess(experimental = true) == StudyAccess.READY) {
+                if (unlocked() && unsubscribe == null) {
+                    unsubscribe = StudyAccessibilityService.observe(
+                        onPackage = { name ->
+                            if (unlocked()) {
+                                reminder.resumed(name)
+                                changes.trySend(Unit)
+                            }
+                        },
+                        onDisconnect = { changes.close() },
+                    )
+                }
+                // 事件直接唤醒。超时只检查权限和气泡到期，不根据过时的窗口再发提醒。
+                val change = withTimeoutOrNull(if (bubble == null) 10_000L else 1_000L) {
+                    changes.receiveCatching()
+                }
+                if (change?.isClosed == true || !StudyAccessibilityService.connected) return
+                if (!unlocked()) {
+                    reminder.clearForeground()
+                    hideBubble()
+                } else if (change != null || bubble != null) {
+                    updateBubble(reminder)
+                }
+            }
+        } finally {
+            unsubscribe?.invoke()
+            changes.close()
+            unregisterReceiver(screen)
+        }
+    }
+
+    private suspend fun monitorUsage(reminder: StudyReminder) {
+        val usage = getSystemService(UsageStatsManager::class.java) ?: return
+        // 两次查询之间也可能锁屏再解锁。从解锁时刻重新计时。
+        var since: Long? = if (unlocked()) System.currentTimeMillis() else null
+        val screen = watchScreen(reminder) { active ->
+            since = if (active) System.currentTimeMillis() else null
+        }
+        try {
+            while (studyAccess(experimental = false) == StudyAccess.READY) {
                 val now = System.currentTimeMillis()
                 val from = since
                 if (!unlocked()) {
@@ -150,15 +203,19 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
                         }
                     }
                 }
-                val message = reminder.message(SystemClock.elapsedRealtime())
-                if (message == null) hideBubble()
-                else if (bubble == null) showBubble(message, reminder)
+                updateBubble(reminder)
                 // 平时每十秒查一次，气泡在场时加快，以便离开应用就收起。
                 delay(if (bubble == null) 10_000L else 1_000L)
             }
         } finally {
             unregisterReceiver(screen)
         }
+    }
+
+    private fun updateBubble(reminder: StudyReminder) {
+        val message = reminder.message(SystemClock.elapsedRealtime())
+        if (message == null) hideBubble()
+        else if (bubble == null) showBubble(message, reminder)
     }
 
     private fun showBubble(message: String, reminder: StudyReminder) {
@@ -206,6 +263,7 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
 
     override fun onDestroy() {
         running = false
+        usingAccessibility = false
         lifecycle.currentState = Lifecycle.State.DESTROYED
         hideBubble()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -213,6 +271,9 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
     }
 
     companion object {
+        internal const val EXTRA_ACCESSIBILITY = "study.accessibility"
+        internal var usingAccessibility = false
+            private set
         private const val STOP = "study.stop"
         var running by mutableStateOf(false)
             private set

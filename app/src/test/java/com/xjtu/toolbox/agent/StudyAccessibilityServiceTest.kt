@@ -3,10 +3,13 @@ package com.xjtu.toolbox.agent
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AppOpsManager
 import android.app.Application
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -18,13 +21,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAccessibilityService
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
+import org.xmlpull.v1.XmlPullParser
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
@@ -60,12 +66,34 @@ class StudyAccessibilityServiceTest {
         assertEquals(Manifest.permission.BIND_ACCESSIBILITY_SERVICE, info.permission)
         val android = "http://schemas.android.com/apk/res/android"
         checkNotNull(info.loadXmlMetaData(pm, AccessibilityService.SERVICE_META_DATA)).use { xml ->
-            xml.nextTag()
+            while (xml.eventType != XmlPullParser.START_TAG) {
+                check(xml.next() != XmlPullParser.END_DOCUMENT)
+            }
+            assertEquals("accessibility-service", xml.name)
             assertEquals(TYPE_WINDOW_STATE_CHANGED, xml.getAttributeIntValue(android, "accessibilityEventTypes", 0))
             for (attribute in listOf("isAccessibilityTool", "canRetrieveWindowContent", "canPerformGestures", "canTakeScreenshot")) {
                 assertFalse(xml.getAttributeBooleanValue(android, attribute, true))
             }
         }
+    }
+
+    @Test fun explicitModeRequiresOnlyItsOwnDetectionPermission() {
+        val notifications = service.getSystemService(NotificationManager::class.java)!!
+        shadowOf(notifications).setNotificationsEnabled(true)
+        ShadowSettings.setCanDrawOverlays(true)
+        val ops = shadowOf(service.getSystemService(AppOpsManager::class.java)!!)
+        fun usage(mode: Int) = ops.setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), service.packageName, mode)
+        usage(AppOpsManager.MODE_IGNORED)
+        assertEquals(StudyAccess.ACCESSIBILITY, service.studyAccess(experimental = true))
+        connect()
+        assertEquals(StudyAccess.USAGE, service.studyAccess(experimental = false))
+        assertEquals(StudyAccess.READY, service.studyAccess(experimental = true))
+        assertEquals(0, service.serviceInfo.eventTypes)
+        service.onUnbind(Intent())
+        usage(AppOpsManager.MODE_ALLOWED)
+        assertEquals(StudyAccess.READY, service.studyAccess(experimental = false))
+        assertEquals(StudyAccess.ACCESSIBILITY, service.studyAccess(experimental = true))
+        assertFalse(StudyReminderService.running)
     }
 
     @Test fun subscribesOnlyForSessionAndDropsStaleOrReplayedEvents() {
