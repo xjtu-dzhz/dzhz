@@ -39,7 +39,6 @@ import io.github.dzhz.ui.glass.GlassPageBackdrop
 import io.github.dzhz.ui.glass.GlassSideBar
 import io.github.dzhz.ui.glass.GlassTab
 import io.github.dzhz.ui.overlay.ElementAnchor
-import io.github.dzhz.ui.overlay.elementAnchor
 import io.github.dzhz.ui.page.dockBody
 import io.github.dzhz.ui.page.dockItem
 import io.github.dzhz.ui.skin.LocalSkinTone
@@ -71,7 +70,8 @@ internal fun ShellGlassBar(nav: ShellNavState, selectedColor: Color, unselectedC
     selectedIndex = nav.tabs.indexOf(nav.selected?.id),
     onTabSelected = { nav.onSelect(nav.tabs[it]) },
     maxWidth = glassPillWidth(nav.tabs.size),
-    capsuleModifier = Modifier.dockBody().anchoredTo(anchor),
+    capsuleModifier = Modifier.dockBody(),
+    anchor = anchor,
 )
 
 /** 每格 52dp，加格间 4dp 和两头 8dp。格子少时也留够附件在上面走动的宽度。 */
@@ -104,7 +104,7 @@ internal fun ShellSideBar(nav: ShellNavState, backdrop: GlassPageBackdrop?, tabA
     },
     selectedIndex = nav.tabs.indexOf(nav.selected?.id),
     onTabSelected = { nav.onSelect(nav.tabs[it]) },
-    modifier = Modifier.anchoredTo(anchor),
+    anchor = anchor,
     pageBackdrop = backdrop,
 )
 
@@ -112,9 +112,6 @@ internal fun ShellSideBar(nav: ShellNavState, backdrop: GlassPageBackdrop?, tabA
 private fun BoxScope.TabBadge(nav: ShellNavState, tab: ShellTab) {
     nav.badge(tab)?.let { badge -> Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) { badge() } }
 }
-
-/** 把栏的位置报给 [anchor]；栏变成别的东西时由它藏起整条。 */
-private fun Modifier.anchoredTo(anchor: ElementAnchor?): Modifier = if (anchor == null) this else elementAnchor(anchor)
 
 /** 站在栏上的附件约有多高：气泡让到它头顶上面。 */
 internal val PERCH_HEIGHT = 54.dp

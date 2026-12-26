@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.BubbleTail
@@ -103,7 +104,7 @@ class PidaiPanelState {
 fun PidaiInputPanel(
     state: PidaiPanelState,
     visible: Boolean,
-    dock: () -> Rect?,
+    dock: ElementAnchor?,
     figureOrigin: () -> Rect?,
     figure: @Composable (room: () -> Float) -> Unit,
     onDismiss: () -> Unit,
@@ -121,7 +122,7 @@ fun PidaiInputPanel(
         if (visible) return@LaunchedEffect
         // 底栏那只就地站着，跟着卡片缩回底栏，收完了才算回到原处
         sheet.awaitClosed()
-        if (dock() != null) state.fly.snapTo(0f)
+        if (dock != null) state.fly.snapTo(0f)
     }
     LaunchedEffect(state.whisper) {
         if (state.whisper == null) return@LaunchedEffect
@@ -152,7 +153,7 @@ fun PidaiInputPanel(
         beforeOpen = if (still) null else {
             {
                 onTakeOff()
-                state.fly.animateTo(1f, tween(if (dock() == null) DROP_MS else HOP_MS, easing = LinearEasing))
+                state.fly.animateTo(1f, tween(if (dock == null) DROP_MS else HOP_MS, easing = LinearEasing))
             }
         },
         onOpen = {
@@ -161,7 +162,7 @@ fun PidaiInputPanel(
             onLand()
         },
         // 从边上来的跳回边上
-        beforeClose = { if (dock() == null) state.fly.animateTo(0f, tween(BACK_MS, easing = LinearEasing)) },
+        beforeClose = { if (dock == null) state.fly.animateTo(0f, tween(BACK_MS, easing = LinearEasing)) },
         above = {
             // 小岱站在卡片上沿；往上没地方站了就隐去
             val room: () -> Float = { ((sheet.top - status.getTop(density)) / perch * 2f - 1f).coerceIn(0f, 1f) }
@@ -175,7 +176,7 @@ fun PidaiInputPanel(
                     val start = standOn(from.left, from.right, from.top)
                     val home = figureOrigin()?.topLeft ?: start
                     // 踩住之后一直踩着卡片上沿走；在底栏上时和站位差的那一点路上补齐
-                    val off = if (dock() == null) Offset.Zero else home - start
+                    val off = if (dock == null) Offset.Zero else home - start
                     val ground = standOn(lerp(from.left, end.left, p), lerp(from.right, end.right, p), sheet.top) + off * (1f - p)
                     // 踩住之前：横向匀速、竖向越掉越快，叠一道小抛物线
                     val t = state.fly.value

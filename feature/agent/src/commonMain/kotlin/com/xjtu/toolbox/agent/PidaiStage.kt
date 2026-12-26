@@ -406,8 +406,6 @@ fun PidaiStageHost(
     val onMain = androidx.compose.runtime.rememberUpdatedState(top == null && !demo)
     with(stage.barAnchor) { CoverWhile { covering() || onMain.value && stage.hoverShown } }
     with(stage.edgeAnchor) { CoverWhile { !demo && stage.hoverShown } }
-    // 卡片盖严了底栏才藏，同一帧换手；没盖严的那一小段两样叠着
-    with(stage.dockAnchor) { CoverWhile { onMain.value && stage.panel.sheet.holdsDock } }
     // 跳回底栏，落地。不看 handing：它和 away 同一刻变，谁先谁后不一定
     LaunchedEffect(stage) {
         var jumped = false
@@ -481,13 +479,14 @@ fun PidaiStageHost(
     if (!shown) return
     val figureMotion = remember { PidaiMotion() }
     // 有底栏就踩底栏；子页和侧栏没有，从边上掉下来，歪着的身子路上正过来
-    val bar: () -> Rect? = { if (top == null) stage.dockAnchor.boundsInWindow else null }
+    val docked by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.dockAnchor.boundsInWindow != null } }
+    val bar = stage.dockAnchor.takeIf { top == null && docked }
     val home: () -> Rect? = { if (top == null) stage.barAnchor.boundsInWindow else stage.edgeAnchor.boundsInWindow }
     val width = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val onLeft = remember(session.id) { bar() == null && (home()?.center?.x ?: width.toFloat()) < width / 2f }
+    val onLeft = remember(session.id) { bar == null && (home()?.center?.x ?: width.toFloat()) < width / 2f }
     // 跳回边上的后半程就摆好扒着的样子
-    LaunchedEffect(session.id, onLeft) {
-        androidx.compose.runtime.snapshotFlow { bar() == null && stage.clinging }.collect { figureMotion.edge = if (!it) 0f else if (onLeft) -1f else 1f }
+    LaunchedEffect(session.id, onLeft, bar == null) {
+        androidx.compose.runtime.snapshotFlow { bar == null && stage.clinging }.collect { figureMotion.edge = if (!it) 0f else if (onLeft) -1f else 1f }
     }
     val plain = PidaiAppearanceHost.plain
     val figureScope = rememberCoroutineScope()
