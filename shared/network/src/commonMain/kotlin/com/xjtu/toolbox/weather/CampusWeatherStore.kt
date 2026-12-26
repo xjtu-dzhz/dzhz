@@ -17,7 +17,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 object CampusWeatherStore {
-    private const val URL = "https://api.dzhz.top/weather/forecast"
+    private const val URL = "https://api.dzhz.top/announcements/weather/forecast"
     private const val FRESH_SECONDS = 3600L
     private const val RETRY_SECONDS = 60L
     private val prefs by lazy { keyValueStore("campus_weather") }
