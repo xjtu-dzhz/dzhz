@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -27,7 +29,6 @@ import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
@@ -70,7 +71,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
                 Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
-                    .profilePressOverlay { confirming = true },
+                    .clickable(role = Role.Button) { confirming = true },
                 contentAlignment = Alignment.Center,
             ) {
                 val tint = DzhzTheme.colors.danger

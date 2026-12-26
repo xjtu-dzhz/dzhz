@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -53,7 +55,6 @@ import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
-import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.account.ProfileAccountsRow
 import com.xjtu.toolbox.account.ProfileDownloadsRow
 import com.xjtu.toolbox.account.ProfileFeedbackRow
@@ -65,7 +66,6 @@ import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
-import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 
 // ══════════════════════════════════════════
@@ -538,7 +538,7 @@ internal fun ProfileTab(
                         Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
-                            .profilePressOverlay { showLogoutDialog.value = true },
+                            .clickable(role = Role.Button) { showLogoutDialog.value = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
