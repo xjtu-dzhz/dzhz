@@ -14,9 +14,9 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -74,11 +74,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
 import com.xjtu.toolbox.zyxf.isCmsOneShotDownload
@@ -725,7 +725,7 @@ fun BrowserScreen(
                         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CouiToolbarActionButton(onClick = { guarded(onBack) }) {
+                        GlassToolbarActionButton(onClick = { guarded(onBack) }) {
                             Icon(Icons.Default.Close, contentDescription = "关闭")
                         }
                         run {
@@ -771,8 +771,8 @@ fun BrowserScreen(
                             }
                         }
                         // 菜单不采窗口：采样会把 WebView 录进离屏层，网页当场变灰块、闪烁
-                        Box { com.xjtu.toolbox.ui.glass.coui.menu.WithoutCouiMenuBackdrop {
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        Box { io.github.dzhz.ui.glass.menu.WithoutGlassMenuBackdrop {
+                            io.github.dzhz.ui.glass.GlassIconMenu(
                                 expanded = menuOpen,
                                 onExpandedChange = { menuOpen = it },
                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
@@ -1261,7 +1261,7 @@ fun BrowserScreen(
                     modifier = Modifier.fillMaxSize().padding(padding),
                     color = MiuixTheme.colorScheme.surface,
                 ) {
-                    com.xjtu.toolbox.ui.components.ErrorState(
+                    io.github.dzhz.ui.feedback.ErrorState(
                         message = message,
                         retrying = retryPending,
                         onRetry = {
@@ -1311,12 +1311,12 @@ fun BrowserScreen(
                 }
             }
         }
-        com.xjtu.toolbox.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
+        io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
                 top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
+                    colors = io.github.dzhz.ui.surface.appDangerTextButtonColors())
             }
         }
         // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
@@ -1324,7 +1324,7 @@ fun BrowserScreen(
         // （根层）拿不到宿主，弹层静默不出现——点了「在外部浏览器打开」什么都不发生。
         val picker = externalBrowserPicker
         if (picker != null) {
-            OverlayBottomSheet(
+            RoundSheet(
                 show = true,
                 title = "选择浏览器",
                 onDismissRequest = { externalBrowserPicker = null },
@@ -1771,7 +1771,7 @@ internal fun browserLocationOriginAllowed(
 private fun PidaiBrowserReport(web: WebView?, url: () -> String, title: () -> String) {
     var text by remember { mutableStateOf("") }
     var sensitive by remember { mutableStateOf(false) }
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current
     // 页面会自己变（单页应用、下拉加载）：显示着的时候隔几秒重读一次
     LaunchedEffect(web) {
         val view = web ?: return@LaunchedEffect

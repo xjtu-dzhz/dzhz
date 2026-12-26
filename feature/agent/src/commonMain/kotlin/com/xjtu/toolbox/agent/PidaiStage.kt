@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.motion.smoother
-import com.xjtu.toolbox.ui.overlay.CoverWhile
+import io.github.dzhz.ui.motion.smoother
+import io.github.dzhz.ui.overlay.CoverWhile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -140,13 +140,13 @@ class PidaiStage(
      * 底栏那颗球的元素锚点：报告它在窗口里的位置（子页悬浮球在它和停靠点之间走、气泡对着它冒），
      * 悬浮球接手时由锚点把它整颗藏起（见 [PidaiStageHost]）。
      */
-    val barAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val barAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 底栏本体的位置：小岱的输入框从这里长出来。 */
-    val dockAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val dockAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 子页边上那只的位置，用处同 [barAnchor]。 */
-    val edgeAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
+    val edgeAnchor = io.github.dzhz.ui.overlay.ElementAnchor()
 
     /** 底栏那只的身体。 */
     val barMotion = PidaiMotion()

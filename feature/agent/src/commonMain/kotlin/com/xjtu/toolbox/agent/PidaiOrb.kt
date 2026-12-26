@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.effect.StreamingText
-import com.xjtu.toolbox.ui.overlay.elementAnchor
+import io.github.dzhz.ui.effect.StreamingText
+import io.github.dzhz.ui.overlay.elementAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -72,8 +72,8 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.fillMaxSize
-import com.xjtu.toolbox.ui.components.LocalPageSettling
-import com.xjtu.toolbox.ui.components.LocalPageVisible
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlin.math.roundToInt
 
 /**
@@ -99,7 +99,7 @@ fun PidaiOrb(
     /** 整只的淡出（子页滚动时缩到边上变淡）。 */
     fade: () -> Float = { 1f },
     /** 底栏那只的元素锚点（见 `ElementAnchor`）：子页上的那只接手时这只整只藏起、同一帧换手（#952）。 */
-    anchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
+    anchor: io.github.dzhz.ui.overlay.ElementAnchor? = null,
     motion: PidaiMotion = remember { PidaiMotion() },
     /** 闲着时踱步。侧栏里没有地方走，扒在边上的也不走。 */
     strolls: Boolean = false,
@@ -431,13 +431,13 @@ private fun VoiceRipples(phase: VoicePhase, level: () -> Float, color: Color, mo
 
 @Composable
 private fun TranscribingDots(color: androidx.compose.ui.graphics.Color) {
-    val phase = com.xjtu.toolbox.ui.components.rememberLoopPhase(900)
+    val phase = io.github.dzhz.ui.motion.rememberLoopPhase(900)
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         for (k in 0..2) {
             Box(
                 Modifier
                     .size(7.dp)
-                    .graphicsLayer { alpha = com.xjtu.toolbox.ui.components.breath(phase.value, low = 0.25f, offset = k * 0.18f) }
+                    .graphicsLayer { alpha = io.github.dzhz.ui.motion.breath(phase.value, low = 0.25f, offset = k * 0.18f) }
                     .clip(CircleShape)
                     .background(color),
             )

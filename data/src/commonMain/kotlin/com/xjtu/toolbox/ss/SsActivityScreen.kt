@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.ss
 
 import androidx.compose.foundation.clickable
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -53,7 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,28 +66,27 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.lms.htmlToPlainText
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.DockedPageTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.PageBottomTabsHost
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.page.DockedPageTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.lists.stableLazyListKeys
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.withoutTop
 import com.xjtu.toolbox.util.nowOnCampus
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
@@ -126,7 +125,7 @@ fun SsActivityScreen(
             }
         }
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
     val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
@@ -140,7 +139,7 @@ fun SsActivityScreen(
             DockedPageTabs(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }) 
         },
     ) { page ->
-        PageBottomTabsHost(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
                     val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
@@ -172,7 +171,7 @@ fun SsActivityScreen(
 
 @Composable
 private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
-    val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState()
+    val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState()
     LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "search") {
             Column {
@@ -240,14 +239,15 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
             }
             LazyColumn(
                 Modifier.fillMaxSize().overScrollVertical(),
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+                state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
                 contentPadding = padding,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
-                    PressableCard(
+                    SolidCard(
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
                         modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(),
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(m.cover, vm, Modifier.padding(end = 12.dp).size(width = 72.dp, height = 54.dp))
@@ -339,7 +339,7 @@ private fun Tag(text: String, highlight: Boolean) {
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: SsActivityViewModel, info: SsActivityViewModel.CardInfo?, onClick: () -> Unit) {
-    PressableCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth(), padding = PaddingValues()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(a.cover, vm, Modifier.padding(end = 12.dp).size(width = 84.dp, height = 64.dp))
         Column(Modifier.weight(1f)) {
@@ -403,7 +403,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }
-    OverlayBottomSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
+    RoundSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
                 vm.detailError != null -> ErrorState(vm.detailError.orEmpty(), onRetry = { vm.detailId?.let(vm::open) }, compact = true)

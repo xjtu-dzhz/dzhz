@@ -8,7 +8,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.xjtu.toolbox.ui.components.SwipeSpec
+import io.github.dzhz.ui.lists.SwipeSpec
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 动作对应的字面、图标和底色；[InboxSwipeAction.NONE] 没有，这一边就滑不动。 */

@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith

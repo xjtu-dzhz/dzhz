@@ -1,12 +1,16 @@
 package com.xjtu.toolbox.main
 
+import androidx.compose.ui.layout.positionInWindow
+import io.github.dzhz.ui.overlay.LocalOverlayHost
+import com.xjtu.toolbox.nav.rememberSeamlessOpen
+import com.xjtu.toolbox.nav.SeamlessOpen
+import com.xjtu.toolbox.shell.SideBubble
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -28,7 +32,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -40,14 +43,13 @@ import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ButtonZoom
+import io.github.dzhz.ui.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
-import com.xjtu.toolbox.nav.ZoomOrigin
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.BarBubbleSlot
-import com.xjtu.toolbox.shell.RailProactiveBubble
 import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import com.xjtu.toolbox.shell.ShellHandles
@@ -55,14 +57,13 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.shell.ShellProactiveBubble
 import com.xjtu.toolbox.shell.ShellTab
-import com.xjtu.toolbox.ui.HapticsController
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiCollapsingAppBarState
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.isWideLayout
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
-import com.xjtu.toolbox.ui.rememberHaptics
+import io.github.dzhz.ui.HapticsController
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.live.rememberGlassCollapsingAppBarState
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.adaptive.isWideLayout
+import io.github.dzhz.ui.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** 首页那一格要画进自己内容里的几样：首页没有主顶栏，搜索框和右上角的圆钮都在页面里。 */
@@ -96,7 +97,7 @@ class MobileTabPages(
     val route: @Composable (route: AppRoute, onBack: () -> Unit) -> Unit,
 )
 
-/** 主界面（返回栈栈底）：底栏 / 宽屏侧栏 + 用户选的那几格（见 [BottomBarTabs]）。 */
+/** 主界面（返回栈栈底）：底栏或宽屏的竖向胶囊，加上用户选的那几格（见 [BottomBarTabs]）。 */
 @Composable
 fun MobileMainScreen(
     router: AppRouter,
@@ -110,6 +111,10 @@ fun MobileMainScreen(
     isLoggedIn: Boolean,
     accountCount: Int,
     glassStyle: Boolean,
+    /** 宽屏的竖向胶囊停在右边，否则左边。 */
+    sideOnRight: Boolean = false,
+    /** 把屏幕隔开的折痕、铰链，窗口坐标。 */
+    fold: Rect? = null,
     screenCornerPx: Float,
     isRestoring: Boolean,
     restoreStep: String,
@@ -147,14 +152,14 @@ fun MobileMainScreen(
     // ── 各 Tab 独立的滚动折叠状态 ──
     // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
     // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
-    val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val coursesScrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
     // 行为照样走统一的位置上报。
     val studyNow by rememberUpdatedState(pages.study)
-    val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { studyNow?.canScroll?.invoke() == true })
-    val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
-    val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val agentScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val toolsAppBarState = rememberGlassCollapsingAppBarState(canScroll = { studyNow?.canScroll?.invoke() == true })
+    val toolsScrollBehavior = rememberGlassTopAppBarScrollBehavior(toolsAppBarState)
+    val profileScrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val agentScrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val isWide = isWideLayout()
 
@@ -168,14 +173,16 @@ fun MobileMainScreen(
 
     // 在小岱页（大半屏也算）、或任意半屏抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）。
     // 只拦「还没冒出来的」主动提醒；已经冒出来的剪贴板气泡由安卓的 ClipboardLinkWatcher 在抽屉开着时换成底部消息条。
-    LaunchedEffect(bar) {
+    val openSheets = LocalOverlayHost.current?.sheets
+    LaunchedEffect(bar, openSheets) {
         snapshotFlow {
-            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || OpenDrawers.anyOpen
+            selectedTab() == BottomTab.PIDAI || pidaiStage.hover || openSheets?.anyOpen == true
         }.collect { ProactiveBubbleHost.autoSuppressed = it }
     }
 
     // 只有手动点 tab 才震动，程序切 tab 不震
     val haptics = rememberHaptics()
+    val seamless = rememberSeamlessOpen()
 
     val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo)
     val onSelectTab = pidai.onSelectTab
@@ -207,13 +214,13 @@ fun MobileMainScreen(
     }
 
     // 小岱提醒气泡，底栏版和侧栏版共用这一份，各自只管定位。玻璃采样层从共享壳手里拿
-    // （见 `ShellHandles` 与 `LocalCouiGlassBarBackdrop`）：COUI 面板采的就是页面内容那层。
+    // （见 `ShellHandles` 与 `LocalGlassBarBackdrop`）。
     val bubbleView: @Composable (ShellHandles, ProactiveMessage, Dp, TransformOrigin) -> Unit =
         { handles, msg, maxWidth, pivot ->
             ShellProactiveBubble(handles, msg, maxWidth, pivot, open = router::open, openAgent = { router.selectTab(BottomTab.PIDAI) })
         }
 
-    // 宽屏气泡定位用：侧栏小岱的根坐标，减去覆盖层自己的根坐标（转场平移时两者会不同）
+    // 宽屏气泡定位用：小岱的坐标减去外壳自己的坐标
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
 
     // 学辅 tab 顶栏里的搜索槽。搜索框和排序胶囊绑在一起，都在 COUI 顶栏表面里；
@@ -225,23 +232,16 @@ fun MobileMainScreen(
     AppShell(
         nav = navState,
         rootModifier = Modifier
-            .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
+            .onGloballyPositioned { overlayOrigin = it.positionInWindow() },
         glassStyle = glassStyle,
         // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
         bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-        // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
-        contentWindowInsets = if (isWide) {
-            WindowInsets.systemBars.union(
-                WindowInsets.displayCutout.exclude(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
-            )
-        } else {
+        contentWindowInsets = if (isWide) WindowInsets.systemBars.union(WindowInsets.displayCutout) else {
             // 手机：内容铺到屏幕底边，从小白条和玻璃底栏下面滚过；末尾净空由各 tab 自己补
-            WindowInsets.systemBars
-                .union(WindowInsets.displayCutout)
-                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
         tabArt = tabArt,
-        // 小岱：站在底栏上沿靠右，宽屏放在侧栏最底下（#557）
+        // 小岱：站在底栏上沿靠右（#557），宽屏从竖向胶囊后面探出来
         barAccessory = { form ->
             // 搜索打开时收起
             val shown = animateFloatAsState(if (search.expanded) 0f else 1f, label = "orbShown")
@@ -252,9 +252,9 @@ fun MobileMainScreen(
                 shown = { shown.value },
                 // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
                 anchor = pidaiStage.barAnchor,
-                inRail = form == ShellBarAccessoryForm.RAIL,
+                inRail = form == ShellBarAccessoryForm.SIDE,
                 motion = pidaiStage.barMotion,
-                strolls = form != ShellBarAccessoryForm.RAIL && !search.expanded && !pidaiStage.hover,
+                strolls = form != ShellBarAccessoryForm.SIDE && !search.expanded && !pidaiStage.hover,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
@@ -281,7 +281,7 @@ fun MobileMainScreen(
                 toolsSearchBar = toolsSearchBar,
                 onScan = { source ->
                     ProactiveBubbleHost.clear()
-                    source.openSeamless(AppRoute.QrScan) { router.open(AppRoute.QrScan) }
+                    seamless(source, AppRoute.QrScan) { router.open(AppRoute.QrScan) }
                 },
                 onSettings = { router.open(AppRoute.Settings) },
             )
@@ -296,14 +296,16 @@ fun MobileMainScreen(
                 }
             }
         },
-        // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
-        railOverlay = { handles ->
-            if (!demo) RailProactiveBubble(
-                anchor = { pidaiAnchor },
+        // 竖向胶囊旁边的气泡
+        sideOverlay = { handles ->
+            if (!demo && selectedTab() != BottomTab.PIDAI) SideBubble(
+                anchor = { pidaiStage.barAnchor.boundsInWindow ?: pidaiAnchor },
                 overlayOrigin = { overlayOrigin },
-                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
+                bubbleView = { msg, maxWidth, pivot -> bubbleView(handles, msg, maxWidth, pivot) },
             )
         },
+        sideOnRight = sideOnRight,
+        fold = fold,
         // 搜索是盖满整屏的浮层：共享壳把它放在最外层，不放进 Scaffold 的内容区
         overlays = { handles ->
             // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
@@ -322,7 +324,7 @@ fun MobileMainScreen(
                     }
                 }
             }) {
-                val frame = { scroll: CouiTopBarScrollBehavior -> PageFrame(insets.contentTopPadding, insets.bottomBarReserve, scroll) }
+                val frame = { scroll: GlassTopBarScrollBehavior -> PageFrame(insets.contentTopPadding, insets.bottomBarReserve, scroll) }
                 // 原生五格各一个分支（判据是格 id：BottomTab 是存盘与启动意图按它认的那个名字），
                 // 其余是用户放上来的子页（`else`）。手机端的 `shellPage.tab` 不会为 null
                 when (shellPage.tab?.id) {
@@ -334,7 +336,7 @@ fun MobileMainScreen(
                             searchResults = homeSearchBody,
                             topActions = {
                                 HomeTopActions(
-                                    onInbox = { source -> openMainInbox(router, source) },
+                                    onInbox = { source -> openMainInbox(router, source, seamless) },
                                     // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
                                     // 收起时反过来长回来。
                                     searchState = search.state,
@@ -445,9 +447,9 @@ private fun MainBackHandler(search: HomeSearch, tabs: MainTabState, canExit: Boo
 
 private const val EXIT_PROMPT_MS = 2_000L
 
-private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin) {
+private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin, seamless: SeamlessOpen) {
     if (!router.canOpen(AppRoute.Inbox)) return
     // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom，面板上画的是圆钮每帧的真实画面）；
     // 交给宿主决定走 KIT 还是 Compose 放大，两条路都以这颗圆钮为起点
-    inbox.openSeamless(AppRoute.Inbox) { router.open(AppRoute.Inbox) }
+    seamless(inbox, AppRoute.Inbox) { router.open(AppRoute.Inbox) }
 }

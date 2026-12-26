@@ -52,7 +52,7 @@ import com.xjtu.toolbox.termreport.loadTermReport
 import com.xjtu.toolbox.termreport.termLabel
 import com.xjtu.toolbox.termreport.termStatus
 import com.xjtu.toolbox.termreport.toHtml
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -12,17 +12,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportDialog
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.glass.CouiIconMenu
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CoroutineScope
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Icon
 
 /** WebDAV 云端备份独立全屏二级页：未配置/编辑态展示表单，已配置态收起为摘要卡片并突出核心同步操作。 */
@@ -66,7 +66,7 @@ fun WebDavBackupScreen(
 
     val isConfigured = controller.isConfigured
     val canClear = controller.canClear
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = "WebDAV 云端备份",
         onBack = closeScreen,
@@ -218,7 +218,7 @@ private fun WebDavTopActionsMenu(controller: WebDavBackupController) {
     val dangerColor = SemanticColors.current.danger.foreground
     val isConfigured = controller.isConfigured
     val editingConfig = controller.mode == WebDavScreenMode.EDITING
-    CouiIconMenu(
+    GlassIconMenu(
         expanded = controller.menuExpanded,
         onExpandedChange = { controller.menuExpanded = it },
         icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多操作") },

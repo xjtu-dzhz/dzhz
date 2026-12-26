@@ -13,15 +13,15 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.components.PageWallpaper
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.skin.SkinWallpaper
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.background.LocalWallpaperFrost
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.background.PageWallpaper
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.skin.SkinWallpaper
+import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import com.xjtu.toolbox.ui.theme.contrast
+import io.github.dzhz.ui.theme.contrast
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -84,7 +84,7 @@ class ExamCardLayoutTest {
                                 LocalGlassStyle provides glass,
                                 LocalReducedEffects provides reduced,
                                 LocalPageWallpaper provides wallpaper,
-                                LocalFrostedWallpaper provides frost,
+                                LocalWallpaperFrost provides frost,
                             ) { ExamCountdownBanner(next) }
                         }
                     }

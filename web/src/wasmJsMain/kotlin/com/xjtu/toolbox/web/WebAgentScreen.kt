@@ -34,8 +34,8 @@ import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
 import com.xjtu.toolbox.shell.ShellPidaiSettings
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -271,7 +271,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                         Text(key, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                         Text(value, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
                     }
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "删除",
                         color = cs.error,
                         onClick = {
@@ -284,7 +284,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
                     )
                 }
             }
-            com.xjtu.toolbox.ui.components.TextLink(
+            io.github.dzhz.ui.controls.TextLink(
                 text = "全部清空",
                 color = cs.error,
                 onClick = {

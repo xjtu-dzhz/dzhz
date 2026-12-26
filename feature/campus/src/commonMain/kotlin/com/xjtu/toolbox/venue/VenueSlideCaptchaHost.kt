@@ -30,7 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 import kotlin.time.Clock

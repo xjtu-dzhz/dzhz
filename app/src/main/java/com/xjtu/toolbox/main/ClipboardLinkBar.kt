@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.main
 
-import com.xjtu.toolbox.ui.overlay.AboveOverlays
+import io.github.dzhz.ui.overlay.AboveOverlays
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.browser.CLIPBOARD_LINK_PROMPT
 import com.xjtu.toolbox.browser.clipboardLinkDisplay
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.BottomDock
+import io.github.dzhz.ui.page.BottomDock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -77,7 +77,7 @@ import kotlin.math.sign
 
 /**
  * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
- * 或**主界面有半屏抽屉盖着底栏时**（见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）用它，
+ * 或**主界面有半屏抽屉盖着底栏时**（见 [io.github.dzhz.ui.overlay.OpenSheets]）用它，
  * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位。小岱页、半屏小岱里的输入栏会经
  * [BottomDock] 上报自己的顶边，消息条按同一窗口里最高的那条抬到输入栏上方，不压输入框和发送键。
  * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条。

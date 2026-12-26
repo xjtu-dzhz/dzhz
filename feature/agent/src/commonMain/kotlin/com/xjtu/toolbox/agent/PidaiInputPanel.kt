@@ -77,8 +77,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay

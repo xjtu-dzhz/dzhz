@@ -27,7 +27,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
-import com.xjtu.toolbox.ui.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import java.nio.file.Files

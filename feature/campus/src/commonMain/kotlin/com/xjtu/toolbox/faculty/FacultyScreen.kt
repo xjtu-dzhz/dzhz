@@ -3,21 +3,28 @@
 package com.xjtu.toolbox.faculty
 
 
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.reportScrollToTopBar
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.xjtudzhz.pinyin.matchesSearch
-import com.xjtu.toolbox.ui.components.sharedText
+import io.github.dzhz.ui.motion.sharedText
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.graphics.Shape
-import com.xjtu.toolbox.ui.components.LocalSharedVisibilityScope
-import com.xjtu.toolbox.ui.components.SharedAnimatedContent
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.components.sharedContainer
-import com.xjtu.toolbox.ui.components.sharedElementOf
+import io.github.dzhz.ui.motion.LocalSharedVisibilityScope
+import io.github.dzhz.ui.motion.SharedAnimatedContent
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedElementOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
@@ -73,15 +80,15 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -89,9 +96,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 教师主页检索。
@@ -124,7 +131,7 @@ fun FacultyScreen(
             vm.members.take(30).forEach { append("- ${it.name}｜${it.collegeName}｜${it.proRank}\n") }
         }
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val listState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var picker by remember { mutableStateOf<PickerTarget?>(null) }
     val members = vm.members
@@ -145,7 +152,7 @@ fun FacultyScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     // 右栏常驻与否按本页实际宽度定：导航占掉一截后详情不够 360dp，就改回点名片进详情页（#1040）。
     // 选中的老师在 vm 里，宽窄来回切换时还是同一位
-    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+    io.github.dzhz.ui.adaptive.AdaptivePanes(
         paneWidth = FacultyListPaneWidth,
         minMainWidth = 360.dp,
         modifier = Modifier.fillMaxSize(),
@@ -157,7 +164,7 @@ fun FacultyScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
-            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = {
+            io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = {
                 asList = !asList
                 layoutPrefs.putBoolean(KEY_AS_LIST, asList)
             }) {
@@ -214,7 +221,7 @@ fun FacultyScreen(
                 }
             }
 
-            com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+            io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
             // 两列名片墙：照片在上、名字与职称在下，宽一点的屏自动多排几列
             val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope) -> androidx.compose.foundation.lazy.grid.GridItemSpan =
                 { androidx.compose.foundation.lazy.grid.GridItemSpan(it.maxLineSpan) }
@@ -296,7 +303,7 @@ fun FacultyScreen(
             }
         }
 
-        // ⚠️ 筛选弹窗必须写在 Scaffold 的内容 lambda **里面**：OverlayBottomSheet 要在祖先里找到
+        // ⚠️ 筛选弹窗必须写在 Scaffold 的内容 lambda **里面**：RoundSheet 要在祖先里找到
         // Scaffold 宿主才能渲染，放外面会静默地什么都不显示。show 必须由外部布尔驱动（false→true）。
         val pickerTarget = picker
         val pickerOptions = when (pickerTarget) {
@@ -379,7 +386,7 @@ private fun facultyPhotoKey(teacherId: Long) = "faculty-photo-$teacherId"
 private fun facultyNameKey(teacherId: Long) = "faculty-name-$teacherId"
 
 /** 名片的圆角，也是一镜到底途中整页的裁切形状。 */
-private val FacultyCardShape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card)
+private val FacultyCardShape = ContinuousRoundedShape(Corners.Card)
 
 /**
  * 证件照在一镜到底途中的裁切：名片上是方角大图（0%），主页上是圆头像（50%），飞行时跟着所在这一页的进出渐变，
@@ -405,12 +412,12 @@ private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
 /** 名片墙里的一张：方角证件照占上半，名字、身份一行、研究方向一行。 */
 @Composable
 private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
-    PressableCard(
+    SolidCard(
         // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+        color = MiuixTheme.colorScheme.surfaceVariant,
+        padding = PaddingValues(),
     ) {
         // 证件照飞成详情页头的圆头像；平时圆角为 0，上沿的圆角仍由名片裁出
         photo(
@@ -461,11 +468,11 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
  */
 @Composable
 private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
-    PressableCard(
+    SolidCard(
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+        color = MiuixTheme.colorScheme.surfaceVariant,
+        padding = PaddingValues(),
     ) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             // 两端都是圆的：停稳和对方那一端都取 50%
@@ -559,9 +566,9 @@ private fun FacultyDetailPage(
 ) {
     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
     LaunchedEffect(member.teacherId) { homepage = vm.homepage(member) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
     PageScaffold(
         // 整页就是名片长成的那一块（一镜到底的落点）；顶栏、页底色都在里面，第一帧就在，不等主页加载
         modifier = Modifier.sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
@@ -819,7 +826,7 @@ private fun OptionPickerSheet(
         if (k.isEmpty()) visible else visible.filter { it.name.matchesSearch(k) }
     }
 
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show,
         title = title,

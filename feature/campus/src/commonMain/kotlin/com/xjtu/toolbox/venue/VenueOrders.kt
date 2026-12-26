@@ -28,23 +28,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.SkeletonList
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.SkeletonList
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -78,7 +78,7 @@ fun VenueOrdersContent(
     /** 本端能不能取消（[VenueSource.canCancel]）。false ⇒ 订单卡上没有「取消」。 */
     canCancel: Boolean = true,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
@@ -99,12 +99,12 @@ fun VenueOrdersContent(
         else -> {
             val gridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
             // 新单、刷新失败条都插在最前面
-            com.xjtu.toolbox.ui.components.KeepTopOnInsert(gridState, (error != null) to orders.firstOrNull()?.orderId)
+            io.github.dzhz.ui.lists.KeepTopOnInsert(gridState, (error != null) to orders.firstOrNull()?.orderId)
             // 宽屏订单卡分两三列（见 AdaptiveCardGrid）
             AdaptiveCardGrid(
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp)),
+                contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp)),
                 spacing = 10.dp,
             ) {
                 if (error != null) {
@@ -191,11 +191,11 @@ private fun OrderCard(
     val statusColor = statusColors?.foreground ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
     val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
 
-    PressableCard(
+    SolidCard(
         onClick = onDetail,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+        color = AppCardColor,
+        padding = PaddingValues(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // 标题 + 状态胶囊

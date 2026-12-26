@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,28 +62,28 @@ import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -177,7 +177,7 @@ fun OfficialServicesScreen(
     }
     val showDetail: (OfficialService) -> Unit = { s -> zone = null; detail = s }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
     // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
     PageScaffold(
@@ -187,7 +187,7 @@ fun OfficialServicesScreen(
         actions = {
             // 齿轮：直接进移动交大（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
             // 注入 TGC，登录态有效时免密进移动交大；宫格之外的入口（专区、临时活动）在这里自己找。
-            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
+            GlassToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
                 // 交大齿轮（18 齿，res/drawable/ic_superapp_gear.xml）：校徽主体就是齿轮环绕铁砧铁锤链条与书籍，
                 // 顶栏这一颗只取齿轮圈，比通用 Material 齿轮更有「学校」味。用 Icon 才会跟主题变色，矢量里的白色只是占位
                 Icon(
@@ -218,7 +218,7 @@ fun OfficialServicesScreen(
                     else -> LazyColumn(
                         Modifier.fillMaxSize().overScrollVertical(),
                         // 实际滚动位置报给顶栏（下拉刷新那层提供的接收方），顶栏的雾和折叠都按它走
-                        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+                        state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
                         contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -303,7 +303,7 @@ private fun LazyListScope.officialServiceItems(
             )
         }
         itemsIndexed(categories, key = { i, c -> "$i-${c.name}" }) { i, c ->
-            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
+            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce()) {
                 ServiceGrid(c.services, onOpen, onDetail)
             }
         }
@@ -321,7 +321,7 @@ private fun LazyListScope.officialServiceItems(
 /** 专区子服务弹层：条目多时（如 40 个四列排十行）会超出高度，必须能滚到底。 */
 @Composable
 private fun ZoneServicesSheet(zone: OfficialService?, onDismiss: () -> Unit, onOpen: (OfficialService) -> Unit, onDetail: (OfficialService) -> Unit) {
-    OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
             zone?.let { ServiceGrid(it.children, { s -> onDismiss(); onOpen(s) }, onDetail) }
         }
@@ -339,7 +339,7 @@ private fun ServiceInfoSheet(
     onOpen: (OfficialService) -> Unit,
     onOpenAlt: (OfficialService) -> Unit,
 ) {
-    OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
         detail?.let {
             ServiceDetail(
                 it,
@@ -431,7 +431,7 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
 @Composable
 private fun ServiceIcon(s: OfficialService, size: Dp) {
     var loaded by remember(s.icon) { mutableStateOf(false) }
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) ICON_PLATE_DARK else ICON_PLATE),
         contentAlignment = Alignment.Center,

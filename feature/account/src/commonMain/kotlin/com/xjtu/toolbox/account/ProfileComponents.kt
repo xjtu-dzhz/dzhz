@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.account
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.CouiSectionDivider
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -55,12 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.rememberSeamlessOrigin
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.HeroMesh
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.components.pressHighlight
+import com.xjtu.toolbox.nav.rememberSeamlessOpen
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.motion.HeroMesh
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.motion.pressHighlight
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -229,7 +230,7 @@ fun Modifier.profilePressOverlay(enabled: Boolean = true, onClick: () -> Unit): 
 
 /**
  * 菜单行：纯图标（不带底块）+ 标题 / 说明 + 右箭头，行高、字号、图标尺寸都跟设置页那套
- * COUI 规格走（[CouiPreferenceSpec]）。[route] 非空时点开的页面从这一行一镜到底（ROM 支持才生效）。
+ * COUI 规格走（[PreferenceSpec]）。[route] 非空时点开的页面从这一行一镜到底（ROM 支持才生效）。
  */
 @Composable
 fun ProfileMenuRow(
@@ -243,28 +244,29 @@ fun ProfileMenuRow(
     route: AppRoute? = null,
     subtitleMaxLines: Int = 1,
 ) {
-    val origin = rememberSeamlessOrigin(16.dp, composeFallback = false)
+    val origin = rememberZoomOrigin(16.dp, zoom = false)
+    val seamless = rememberSeamlessOpen()
     Row(
         Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
+            .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
             .then(if (route != null) origin.modifier else Modifier)
-            .profilePressOverlay(onClick = { if (route != null) origin.open(route, onClick) else onClick() })
+            .profilePressOverlay(onClick = { if (route != null) seamless(origin, route, fallback = onClick) else onClick() })
             .padding(
-                horizontal = CouiPreferenceSpec.rowPaddingHorizontal,
-                vertical = CouiPreferenceSpec.rowPaddingVertical,
+                horizontal = PreferenceSpec.rowPaddingHorizontal,
+                vertical = PreferenceSpec.rowPaddingVertical,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CouiPreferenceSpec.iconSize))
-        Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(PreferenceSpec.iconSize))
+        Spacer(Modifier.width(PreferenceSpec.iconSpacing))
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(CouiPreferenceSpec.summarySpacing),
+            verticalArrangement = Arrangement.spacedBy(PreferenceSpec.summarySpacing),
         ) {
             Text(
                 title,
-                fontSize = CouiPreferenceSpec.titleSize,
+                fontSize = PreferenceSpec.titleSize,
                 fontWeight = FontWeight.Medium,
                 color = titleColor,
                 maxLines = 1,
@@ -273,7 +275,7 @@ fun ProfileMenuRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
-                    fontSize = CouiPreferenceSpec.summarySize,
+                    fontSize = PreferenceSpec.summarySize,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
@@ -366,14 +368,14 @@ fun AccountProfileContent(
             )
             ProfileMenuGroup {
                 ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileDownloadsRow(Color(0xFFFFA726), null, onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileTipsRow(Color(0xFFFFA726), onNavigate)
             }
             ProfileMenuGroup {
                 ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
-                CouiSectionDivider()
+                SectionDivider()
                 ProfileMenuRow(
                     Icons.Default.Forum, Color(0xFF26A69A), "社区", subtitle = "提建议 · 报问题",
                     onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,

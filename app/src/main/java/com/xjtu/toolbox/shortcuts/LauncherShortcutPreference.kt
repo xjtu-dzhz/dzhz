@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.shortcuts
 
 import androidx.compose.foundation.layout.*
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -52,7 +52,7 @@ internal fun LauncherShortcutPreference() {
     ArrowPreference(title = "桌面快捷方式", summary = "长按桌面图标展开快捷方式",
         startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) },
         onClick = { show = true })
-    if (show) OverlayBottomSheet(show = true, title = "桌面快捷方式", onDismissRequest = { show = false }) {
+    if (show) RoundSheet(show = true, title = "桌面快捷方式", onDismissRequest = { show = false }) {
         Column {
             Text("长按图标最多展示 $limit 项，按勾选顺序排列；图钉可将任意功能单独放到桌面。",
                 style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))

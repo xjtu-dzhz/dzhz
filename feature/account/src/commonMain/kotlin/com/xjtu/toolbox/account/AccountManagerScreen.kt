@@ -1,14 +1,15 @@
 package com.xjtu.toolbox.account
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.background.pageBackgroundColor
 
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,10 +67,10 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import androidx.compose.material.icons.filled.Add
@@ -78,12 +79,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.SwapHoriz
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 多账号管理页。
@@ -108,7 +109,7 @@ fun AccountManagerScreen(
 ) {
     val scope = rememberCoroutineScope()
     // 登录失败的错误触感，见下面 onSubmit 的 onFailure/catch。
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     val activeId = activeAccountId
     fun orderedAccounts(): List<Account> = accountManager.accountList()
         .sortedWith(
@@ -133,7 +134,7 @@ fun AccountManagerScreen(
 
     fun refresh() { accounts = orderedAccounts() }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val pageBusy = globalBusy || busyAccountId != null
     val activeAccount = accounts.firstOrNull { it.accountId == activeId }
 
@@ -146,18 +147,18 @@ fun AccountManagerScreen(
         title = "账号管理",
         largeTitle = "账号管理",
         navigationIcon = {
-            CouiToolbarActionButton(onClick = onBack) {
+            GlassToolbarActionButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
         },
         scrollBehavior = scrollBehavior,
         actions = {
             onOpenSettings?.let { open ->
-                CouiToolbarActionButton(onClick = open) {
+                GlassToolbarActionButton(onClick = open) {
                     Icon(Icons.Default.Settings, contentDescription = "设置")
                 }
             }
-            if (canAddAccount) CouiToolbarActionButton(
+            if (canAddAccount) GlassToolbarActionButton(
                 onClick = { showAddSheet = true },
                 enabled = !pageBusy,
             ) {
@@ -175,7 +176,7 @@ fun AccountManagerScreen(
                 // 页面是 surface 灰底，卡片（AppCardColor）才看得出边界；用 background 就和白卡同色
                 .background(pageBackgroundColor)
                 .overScrollVertical()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
 
         ) {
             Spacer(Modifier.height(page.top))
@@ -366,7 +367,7 @@ private fun ActiveAccountPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -442,7 +443,7 @@ private fun EmptyAccountsPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(22.dp),
@@ -491,7 +492,7 @@ private fun AccountListPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
     ) {
         Column {
             accounts.forEachIndexed { index, account ->
@@ -559,7 +560,7 @@ private fun AccountRow(
                 )
                 if (account.isDemoAccount) {
                     Spacer(Modifier.width(8.dp))
-                    AccountInfoChip("演示", com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground)
+                    AccountInfoChip("演示", io.github.dzhz.ui.theme.SemanticColors.current.warning.foreground)
                 }
                 if (isActive) {
                     Spacer(Modifier.width(8.dp))
@@ -749,9 +750,9 @@ private fun AddAccountDialog(
     var pwdVisible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // PR T：表单校验失败（学号/密码留空）的错误触感。
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
 
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "添加账号",
         onDismissRequest = onDismiss
@@ -808,7 +809,7 @@ private fun SwitchConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "切换账号",
         summary = "切换到 ${target.nickname ?: target.accountId}，当前账号的数据会保留",
@@ -836,7 +837,7 @@ private fun EditPasswordDialog(
     var pwd by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "修改密码",
         summary = "${target.accountId} 之后用新密码登录。",
@@ -884,7 +885,7 @@ private fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "删除账号",
         summary = if (target.isDemoAccount) "将从本机移除小岱。" else "将从本机移除 ${target.accountId} 的账号和登录信息。" +

@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.game.gomoku
 
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.surface.appTonalTextButtonColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -73,8 +73,8 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.game.net.rememberOnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineMove
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,10 +87,10 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 五子棋：西交 vs 上交。棋盘、棋子、对阵栏的画法和围棋/象棋共用 `game/ui/BoardGameKit.kt`。

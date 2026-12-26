@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTabHost
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -2,11 +2,11 @@ package com.xjtu.toolbox.jiaocai1
 
 
 import androidx.compose.foundation.layout.fillMaxHeight
-import com.xjtu.toolbox.ui.components.AppSlider
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentPadding
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -71,12 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownMenu
 import androidx.compose.foundation.layout.PaddingValues
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -84,7 +83,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 private const val DEFAULT_ASPECT = 700f / 1050f
 
@@ -235,7 +234,7 @@ private fun ReaderContent(
         }
     }
 
-    com.xjtu.toolbox.ui.input.HorizontalArrowKeys(enabled = !vertical) { step ->
+    io.github.dzhz.ui.input.HorizontalArrowKeys(enabled = !vertical) { step ->
         val target = vm.pageIndex + step
         (target in pages.indices).also { if (it) jumpTo(target) }
     }
@@ -251,7 +250,7 @@ private fun ReaderContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
-                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    io.github.dzhz.ui.glass.GlassIconMenu(
                         expanded = showToc,
                         onExpandedChange = { showToc = it },
                         icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
@@ -266,7 +265,7 @@ private fun ReaderContent(
                 }
                 if (annotationStore != null) {
                     Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        io.github.dzhz.ui.glass.GlassIconMenu(
                             expanded = showPenTools,
                             onExpandedChange = { showPenTools = it },
                             icon = {
@@ -289,11 +288,11 @@ private fun ReaderContent(
                     }
                 }
                 if (onAskAgent != null && pages.isNotEmpty()) {
-                    CouiToolbarActionButton(
+                    GlassToolbarActionButton(
                         enabled = !preparingPage,
                         onClick = {
                             val index = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
-                            val page = pages.getOrNull(index) ?: return@CouiToolbarActionButton
+                            val page = pages.getOrNull(index) ?: return@GlassToolbarActionButton
                             preparingPage = true
                             scope.launch {
                                 try {
@@ -312,11 +311,11 @@ private fun ReaderContent(
                     }
                 }
                 if (onOpenPageTools != null && vm.pageIndex in pages.indices) {
-                    CouiToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
+                    GlassToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "教材助手")
                     }
                 }
-                CouiToolbarActionButton(
+                GlassToolbarActionButton(
                     onClick = {
                         vertical = !vertical
                         Jiaocai1Prefs.setVerticalScroll(vertical)
@@ -341,7 +340,7 @@ private fun ReaderContent(
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
                 if (vertical) {
                     // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                    io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -620,7 +619,7 @@ private fun PageImage(
             failed -> ErrorState(
                 "${page.label} 加载失败", onRetry = { failed = false; attempt++ }, compact = true,
                 secondaryAction = if (attempt >= REOPEN_AFTER_FAILURES) {
-                    { com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen) }
+                    { io.github.dzhz.ui.controls.TextLink(text = "清缓存重新打开", onClick = onReopen) }
                 } else null,
             )
             else -> LoadingState(page.label)

@@ -16,7 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

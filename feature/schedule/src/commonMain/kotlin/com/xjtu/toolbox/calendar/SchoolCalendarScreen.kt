@@ -43,28 +43,27 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.schedule.CourseColors
-import com.xjtu.toolbox.ui.components.AnimatedBar
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.HeroMesh
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.motion.AnimatedBar
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.lists.stableLazyListKeys
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.motion.HeroMesh
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassBarColor
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.weekdayXingqiZh
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.Card
@@ -109,7 +108,7 @@ fun SchoolCalendarScreen(
         }
     }
     val scrollState = rememberLazyListState()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     LaunchedEffect(source, retryKey) {
@@ -147,7 +146,7 @@ fun SchoolCalendarScreen(
         actions = {
             if (terms.size > 1) {
                 var termMenuOpen by remember { mutableStateOf(false) }
-                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = termMenuOpen,
                     onExpandedChange = { termMenuOpen = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
@@ -170,7 +169,7 @@ fun SchoolCalendarScreen(
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
-                    com.xjtu.toolbox.ui.components.ErrorState(
+                    io.github.dzhz.ui.feedback.ErrorState(
                         message = errorMessage!!,
                         onRetry = { retryKey++ },
                         icon = Icons.Default.CloudOff,
@@ -178,7 +177,7 @@ fun SchoolCalendarScreen(
                     )
                 }
                 terms.isEmpty() -> {
-                    com.xjtu.toolbox.ui.components.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
+                    io.github.dzhz.ui.feedback.EmptyState("暂无校历数据", modifier = Modifier.fillMaxSize().padding(top = page.top))
                 }
                 else -> {
                     val currentTerm = terms.getOrNull(selectedTermIndex) ?: terms.first()
@@ -201,7 +200,7 @@ private fun TermContent(
     currentTerm: SchoolTerm,
     today: LocalDate,
     listState: LazyListState,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     glassTop: androidx.compose.ui.unit.Dp = 0.dp,
     calendarImage: (@Composable (selectedYear: String?) -> Unit)? = null,
 ) {
@@ -222,7 +221,7 @@ private fun TermContent(
     val statusItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         // 整页依次登场：学期卡 → 统计 → 日程标题 → 时间轴前几项
         item(key = "calendar_hero") {
-            Box(Modifier.enterOnce(0)) {
+            Box(Modifier.enterOnce()) {
                 HeroCard(
                     currentTerm = currentTerm,
                     today = today,
@@ -236,7 +235,7 @@ private fun TermContent(
             }
         }
         item(key = "calendar_stats") {
-            Box(Modifier.enterOnce(1)) {
+            Box(Modifier.enterOnce()) {
                 StatsRow(
                     totalWeeks = currentTerm.totalWeeks,
                     workDays = currentTerm.workDays,
@@ -263,7 +262,7 @@ private fun TermContent(
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.enterOnce(2).padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
+                modifier = Modifier.enterOnce().padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
             )
         }
 
@@ -271,7 +270,7 @@ private fun TermContent(
             val isPast = today > event.endDate
             val isCurrent = today >= event.startDate && today <= event.endDate
             EventTimelineItem(
-                modifier = Modifier.enterOnce(index + 3),
+                modifier = Modifier.enterOnce(),
                 event = event,
                 isPast = isPast,
                 isCurrent = isCurrent,
@@ -281,9 +280,9 @@ private fun TermContent(
         }
     }
 
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+    io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
     // 分不分两栏按本页实际宽度定：导航占掉一截后，日程栏不够 360dp 就放回状态区下面（#1040）
-    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+    io.github.dzhz.ui.adaptive.AdaptivePanes(
         paneWidth = CalendarStatusPaneWidth,
         minMainWidth = 360.dp,
         modifier = Modifier.fillMaxSize(),
@@ -607,7 +606,7 @@ private fun EventTimelineItem(
             }
         }
         // 文字起点：16 边距 + 8 圆点 + 12
-        if (!isLast) com.xjtu.toolbox.ui.components.RowDivider(startInset = 36.dp)
+        if (!isLast) io.github.dzhz.ui.lists.SectionDivider(startInset = 36.dp)
     }
 }
 

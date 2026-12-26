@@ -22,10 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.qrlogin.QrCamera
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive

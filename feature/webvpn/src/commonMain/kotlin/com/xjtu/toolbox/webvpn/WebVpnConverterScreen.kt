@@ -1,9 +1,11 @@
 package com.xjtu.toolbox.webvpn
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,16 +24,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppSuggestionChip
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.AppSuggestionChip
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** Android / 桌面那条路：本端有同步实现（`:data` 的 `WebVpnUtil`，纯字符串运算）⇒包一层 [asAsyncCodec] 交给下面那个实现。 */
 @Composable
@@ -70,7 +72,7 @@ fun WebVpnConverterScreen(
     onOpenApply: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var inputUrl by remember { mutableStateOf("") }
     var convertedUrl by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -149,13 +151,13 @@ fun WebVpnConverterScreen(
 
 
                 .overScrollVertical()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Spacer(Modifier.height(page.top))
             // 宽屏两栏：左边是真正要用的转换卡，右边放说明与申请入口。以前整页限宽 720 居中，
             // 三张卡竖着排，平板横屏两边各空一大块。窄屏转换卡也放到最前面：进来就是为了转网址。
-            com.xjtu.toolbox.ui.adaptive.AdaptiveTwoColumns(
+            io.github.dzhz.ui.adaptive.AdaptiveTwoColumns(
                 verticalSpacing = 12.dp,
                 firstWeight = 1.2f,
                 first = {

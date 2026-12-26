@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.surface.AppCardColor
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -32,11 +32,11 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.auth.withTimeoutPausedWhile
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.ThemedLoader
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.ThemedLoader
+import io.github.dzhz.ui.background.pageBackgroundColor
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow

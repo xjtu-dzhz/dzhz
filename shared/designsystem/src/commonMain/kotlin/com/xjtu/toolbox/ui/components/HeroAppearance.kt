@@ -1,5 +1,21 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.head.headInk
+import io.github.dzhz.ui.head.HeadPainting
+import io.github.dzhz.ui.head.HeadImage
+import io.github.dzhz.ui.background.ImageCropContent
+import io.github.dzhz.ui.background.drawHeroCard
+import io.github.dzhz.ui.background.drawHeroGuide
+import io.github.dzhz.ui.background.encodeHeroImage
+import io.github.dzhz.ui.background.heroFadeMask
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.head.LiquidMood
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,15 +57,15 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.skin.SkinHero
-import com.xjtu.toolbox.ui.skin.skinHeroSubject
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.skin.SkinHero
+import io.github.dzhz.ui.skin.skinHeroSubject
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.singletonState
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -96,14 +112,6 @@ data class HeroAppearance(
      */
     fun solidColorOn(primary: Color): Color = pickedSolidColor ?: primary
 
-    /**
-     * 头卡上该用的字色：纯色底按**实际铺的那个底色**的亮度决定黑字还是白字，其余背景一律白字。
-     *
-     * 判据沿用原来的 0.179 亮度门（比 WCAG 的 4.5:1 更保守，浅色底上黑字立得住）。
-     */
-    fun contentColorOn(primary: Color): Color =
-        if (background == "solid" && solidColorOn(primary).luminance() > SOLID_BLACK_TEXT_MIN_LUMINANCE) Color.Black
-        else Color.White
 
     /** 当前样式：[background]，或主题自带的 `skin`。 */
     val style: String get() = if (skin) "skin" else background
@@ -135,12 +143,6 @@ data class HeroAppearance(
     }
 
     companion object {
-        /**
-         * 纯色底亮度超过它就改黑字。取的是「黑字在白底上看着够沉」的那条线，
-         * 比 WCAG 4.5:1 更保守一点，浅色自定义色上不会出现白字糊成一片。
-         */
-        private const val SOLID_BLACK_TEXT_MIN_LUMINANCE = 0.179f
-
         fun read(store: SettingsStore, dark: Boolean) = HeroAppearance(
             palette = store.heroPalette,
             colorHex = store.heroColorHex(dark),
@@ -150,7 +152,7 @@ data class HeroAppearance(
             imageData = store.heroImageData,
             imageBlur = store.heroImageBlur,
             imageBrightness = store.heroImageBrightness,
-            skin = store.skinHero && AppSkins.current?.hero != null,
+            skin = store.skinHero && AppSkins.current?.look?.hero != null,
         )
     }
 }
@@ -200,7 +202,8 @@ fun HeroAppearanceDialog(
     var imageBusy by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val mood = rememberLiquidMood(nextStartAt, examSoon, draft)
+    val skinHero = AppSkins.current?.look?.hero
+    val image = rememberHeadImage(draft, skinHero.takeIf { draft.skin }, nextStartAt, examSoon)
     val pickImage = rememberHeroImagePicker { bytes ->
         scope.launch {
             imageBusy = true
@@ -271,7 +274,6 @@ fun HeroAppearanceDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
-                    val skinHero = AppSkins.current?.hero
                     val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
@@ -279,7 +281,7 @@ fun HeroAppearanceDialog(
                         onTabSelected = { draft = if (styles[it].first == "skin") draft.copy(skin = true) else draft.copy(background = styles[it].first, skin = false) },
                         compact = true,
                     )
-                    HeroPreview(draft, mood, skinHero.takeIf { draft.skin })
+                    HeroPreview(draft, image)
                     if (draft.style == "custom") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("自定义图片", style = MiuixTheme.textStyles.body2)
@@ -406,10 +408,11 @@ fun HeroAppearanceDialog(
 
 /** 预览：照首页此刻的样子缩小画一遍，比例、底部渐隐、大卡的位置都一致。 */
 @Composable
-private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?) {
+private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
+    val skin = (image as? HeadImage.Skin)?.hero
     val frame = HeroFrames.current
     val dark = LocalIsDarkTheme.current
-    val ink = heroInk(draft, skin)
+    val ink = headInk(image)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val width = minOf(maxWidth, 200.dp * frame.aspect)
         val full = LocalDensity.current
@@ -417,9 +420,9 @@ private fun HeroPreview(draft: HeroAppearance, mood: LiquidMood, skin: SkinHero?
         val small = remember(full, width, frame.width) { Density(full.density * (width / frame.width), full.fontScale) }
         Box(Modifier.width(width).aspectRatio(frame.aspect).clip(RoundedCornerShape(20.dp)).background(MiuixTheme.colorScheme.surface)) {
             CompositionLocalProvider(LocalDensity provides if (skin != null) small else full) {
-                HeroPicture(
-                    draft, mood, skin = skin,
-                    modifier = Modifier
+                HeadPainting(
+                    image,
+                    Modifier
                         .matchParentSize()
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         .drawWithContent {

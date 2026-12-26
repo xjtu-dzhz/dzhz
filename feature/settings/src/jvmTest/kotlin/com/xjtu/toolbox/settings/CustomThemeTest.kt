@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import com.xjtu.toolbox.ui.theme.readableOn
+import io.github.dzhz.ui.theme.readableOn
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.*

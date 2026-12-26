@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.community
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -11,10 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.sharedPage
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.sharedPage
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -130,13 +130,13 @@ private fun CommunityForum(
     }
     // 列表 ↔ 帖子做一镜到底：帖子卡长成整个帖子页（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
     // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
-    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+    io.github.dzhz.ui.motion.SharedAnimatedContent(
         targetState = page,
         contentKey = ::pageKey,
         transitionSpec = {
             val sharedPair = (initialState is ForumPage.Home && targetState is ForumPage.Detail) ||
                 (initialState is ForumPage.Detail && targetState is ForumPage.Home)
-            if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
+            if (sharedPair) io.github.dzhz.ui.motion.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
         },
         // 直达的那一帖没有上一级，返回直接离开社区；发帖途中不让退

@@ -27,9 +27,9 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.mobileVersionText
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +89,7 @@ private class IosSettingsHost(
     /** iOS 不允许应用自己更新自己。 */
     override val updateSection: (@Composable () -> Unit)? = {
         SmallTitle("更新")
-        CouiSettingsCard {
+        SettingsCard {
             ArrowPreference(
                 title = "前往发布页",
                 summary = "当前 v$IOS_VERSION",

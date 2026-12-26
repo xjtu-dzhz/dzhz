@@ -25,8 +25,8 @@ import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

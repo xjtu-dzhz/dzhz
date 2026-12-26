@@ -4,7 +4,7 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,13 +25,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -56,7 +56,7 @@ fun AgentScreen(
     /** tab 模式下需要额外空出的底部高度（悬浮胶囊底栏不占宿主 contentPadding，见调用处）。 */
     extraBottomPadding: Dp = 0.dp,
     /** 宿主 COUI 大标题顶栏的折叠行为，挂到对话列表上。 */
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior? = null,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior? = null,
     onTitleChange: (String) -> Unit = {},
     onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit = {},
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit = {},
@@ -87,7 +87,7 @@ fun AgentScreen(
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
 
     vm.externalToolRequest?.let { request ->
-        com.xjtu.toolbox.ui.overlay.MorphDialog(
+        io.github.dzhz.ui.overlay.RoundDialog(
             show = true,
             title = request.title ?: "允许调用远程工具？",
             summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
@@ -132,7 +132,7 @@ fun AgentScreen(
     // 跟刚才气泡说的事毫无关系。
     // 只在这一页真显示着时取：底栏会在后台提前落地这一页，不看可见性的话，用户还没切过来消息就发出去了
     // （在副作用里等，不在组合里读：读了整页每次切底栏都要重组）
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     val promptKey = if (localPromptInbox == null) AgentPendingPrompt.generation else localPromptInbox.pending
     LaunchedEffect(config.isConfigured, promptKey) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
@@ -203,7 +203,7 @@ fun AgentScreen(
     }
     val panel = LocalAgentPanel.current
     // 宽屏下会话列表是常驻左栏，根本没有「抽屉开没开」这回事。卡片里放不下左栏，按窄屏来
-    val isWide = com.xjtu.toolbox.ui.isWideLayout() && panel == null
+    val isWide = io.github.dzhz.ui.adaptive.isWideLayout() && panel == null
     if (panel != null) {
         LaunchedEffect(showConfig) {
             panel.pinned = showConfig
@@ -250,7 +250,7 @@ fun AgentScreen(
             if (!isWide) {
                 // 菜单和按钮在同一个 Box 里：弹窗锚在按钮上
                 Box {
-                    CouiToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
+                    GlassToolbarActionButton(onClick = { if (!showConfig) drawerOpen = !drawerOpen }) {
                         Icon(Icons.Default.History, contentDescription = if (drawerOpen) "收起历史对话" else "历史对话")
                     }
                     SessionMenu(
@@ -268,7 +268,7 @@ fun AgentScreen(
                     )
                 }
             }
-            CouiToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
+            GlassToolbarActionButton(onClick = { if (!showConfig) startNewChat() }) {
                 Icon(Icons.Default.Add, contentDescription = "新对话")
             }
         }
@@ -299,7 +299,7 @@ fun AgentScreen(
                 exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
             ) {
               // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
-              com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
+              io.github.dzhz.ui.background.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -349,7 +349,7 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                com.xjtu.toolbox.ui.overlay.MorphDialog(
+                io.github.dzhz.ui.overlay.RoundDialog(
                     show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false },
                 ) {
                     Column(Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {

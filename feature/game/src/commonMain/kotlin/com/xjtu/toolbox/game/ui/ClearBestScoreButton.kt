@@ -10,8 +10,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.ui.components.showReplacing
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.feedback.showReplacing
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -61,7 +61,7 @@ internal fun ClearBestScoreButton(
     reset: BestScoreReset,
     enabled: Boolean = true,
     button: @Composable (enabled: Boolean, onClick: () -> Unit) -> Unit = { canClear, onClick ->
-        CouiToolbarActionButton(enabled = canClear, onClick = onClick) {
+        GlassToolbarActionButton(enabled = canClear, onClick = onClick) {
             Icon(Icons.Default.DeleteOutline, contentDescription = "清除最高分")
         }
     },

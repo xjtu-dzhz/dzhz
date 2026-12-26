@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -43,7 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import com.xjtu.toolbox.community.ConfirmDialog
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import android.os.Handler
@@ -66,22 +66,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.plugin.api.UiEmptyNode
 import com.xjtu.toolbox.plugin.api.UiLoadingNode
 import com.xjtu.toolbox.plugin.api.UiNode
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.GlassTopAppBar
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.reportScrollToTopBar
+import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.components.AppPageScaffold
+import io.github.dzhz.ui.page.AppPageScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 全局"要打开哪个插件页"的信号；设置页写它，[PluginPageOverlayHost] 读它。 */
 internal object PluginOverlay {
@@ -186,10 +186,10 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val manager = remember { PluginManager.get(context) }
     val uriHandler = LocalUriHandler.current
     val glass = rememberPageGlass()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
 
     val record = manager.records.firstOrNull { it.id == pluginId }
     val pages = record?.manifest?.pages.orEmpty()
@@ -302,7 +302,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                             val onHome = rememberOnHome(service.route.id)
                             var askAdd by remember { mutableStateOf(false) }
                             var askRemove by remember { mutableStateOf(false) }
-                            CouiToolbarActionButton(
+                            GlassToolbarActionButton(
                                 onClick = { if (onHome) askRemove = true else askAdd = true },
                             ) {
                                 Icon(
@@ -338,7 +338,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                         }
                         // 只有一个页面的插件没什么可导航的，不显示目录按钮
                         if (pages.size > 1) {
-                            CouiToolbarActionButton(onClick = { navOpen = true }) {
+                            GlassToolbarActionButton(onClick = { navOpen = true }) {
                                 Icon(Icons.Default.Menu, contentDescription = "目录")
                             }
                         }

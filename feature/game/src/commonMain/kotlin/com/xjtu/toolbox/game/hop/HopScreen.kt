@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.game.hop
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.theme.AppFontFamily
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.theme.AppFontFamily
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -41,7 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import com.xjtu.toolbox.platform.KeepScreenOn
+import io.github.dzhz.ui.platform.KeepScreenOn
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +57,7 @@ import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.ui.ClearBestScoreButton
 import com.xjtu.toolbox.game.ui.rememberBestScoreReset
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
+import io.github.dzhz.ui.feedback.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -68,7 +68,7 @@ import com.xjtu.toolbox.game.ui.GameMenu
 import com.xjtu.toolbox.game.ui.PauseMenu
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.leaveIcon
-import com.xjtu.toolbox.ui.rememberHaptics
+import io.github.dzhz.ui.rememberHaptics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.automirrored.filled.VolumeOff

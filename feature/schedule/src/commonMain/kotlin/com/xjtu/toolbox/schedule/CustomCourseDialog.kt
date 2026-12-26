@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.ui.components.AppWheelPicker
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.controls.AppWheelPicker
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import androidx.compose.foundation.background
@@ -18,11 +18,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults

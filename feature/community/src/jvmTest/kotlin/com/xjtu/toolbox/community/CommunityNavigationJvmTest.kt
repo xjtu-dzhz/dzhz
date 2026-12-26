@@ -15,8 +15,8 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.components.PageWallpaper
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.background.PageWallpaper
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities

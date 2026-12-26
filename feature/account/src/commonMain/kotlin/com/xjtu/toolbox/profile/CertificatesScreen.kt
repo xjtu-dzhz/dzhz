@@ -19,15 +19,15 @@ import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.CouiSectionDivider
-import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 一张证明材料：去哪开（[route]），一行说明（[subtitle]）。
@@ -112,7 +112,7 @@ fun CertificatesScreen(
     onNavigate: (AppRoute) -> Unit,
 ) {
     val visible = LocalPageVisible.current
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
     PageScaffold(title = "证明材料", onBack = onBack, scrollBehavior = scroll) { page ->
@@ -136,7 +136,7 @@ fun CertificatesScreen(
                 item(key = "${group.title}-group") {
                     ProfileMenuGroup {
                         items.forEachIndexed { index, item ->
-                            if (index > 0) CouiSectionDivider()
+                            if (index > 0) SectionDivider()
                             ProfileMenuRow(
                                 Icons.Default.Description,
                                 MiuixTheme.colorScheme.primary,

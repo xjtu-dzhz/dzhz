@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.degree
 
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -59,29 +60,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import com.xjtu.toolbox.ui.components.AppOptionGroup
-import com.xjtu.toolbox.ui.components.MenuMorph
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownMenuItem
+import io.github.dzhz.ui.controls.AppOptionGroup
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 private fun credits(value: Double): String =
     if (value == kotlin.math.floor(value)) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString()
@@ -112,7 +113,7 @@ fun DegreeScreen(
     onAskAgent: ((AgentForward) -> Unit)? = null,
 ) {
     val vm: DegreeViewModel = viewModel { DegreeViewModel(source, com.xjtu.toolbox.cache.savedPages(source)) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(mapOf<String, Boolean>()) }
@@ -191,24 +192,24 @@ fun DegreeScreen(
                     AdaptiveCardGrid(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         state = gridState,
-                        contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
+                        contentPadding = io.github.dzhz.ui.glass.tabContentPadding(
                             PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp)
                         ),
                         spacing = 12.dp,
                     ) {
                         fullLineItem(key = "hero_${progress.planCode}") {
-                            Box(Modifier.enterOnce(0)) {
+                            Box(Modifier.enterOnce()) {
                                 if (vm.browsing) BrowseHero(progress, onChoose = { choosingPlan = true }, onBackToMine = vm::backToMine, onJump = ::jumpTo)
                                 else ProgressHero(progress, vm, onChoose = { choosingPlan = true }, onReconcile = { reconciling = true }, onJump = ::jumpTo)
                             }
                         }
                         if (manual.isNotEmpty()) {
                             fullLineItem(key = "manual_${progress.planCode}") {
-                                Box(Modifier.enterOnce(1)) { ManualCard(manual, confirmedActions) }
+                                Box(Modifier.enterOnce()) { ManualCard(manual, confirmedActions) }
                             }
                         }
                         items(roots.size, key = { "${progress.planCode}_${roots[it].id}" }) { i ->
-                            Box(Modifier.enterOnce(i + 2)) { RootCard(roots[i], fold, confirmedActions) }
+                            Box(Modifier.enterOnce()) { RootCard(roots[i], fold, confirmedActions) }
                         }
                         if (progress.unplaced.isNotEmpty()) {
                             fullLineItem(key = "unplaced_${progress.planCode}") {
@@ -286,7 +287,7 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
     val remaining = (p.required - p.counted - pending).coerceAtLeast(0.0)
     PlanChooser(p.planName, onChoose)
     Row(verticalAlignment = Alignment.Bottom) {
-        com.xjtu.toolbox.ui.components.RollingNumberText(
+        io.github.dzhz.ui.motion.RollingNumberText(
             value = p.counted,
             format = { credits(it.toDouble()) },
             style = MiuixTheme.textStyles.title1,
@@ -412,7 +413,7 @@ private fun ProgressRing(node: DegreeNode, size: Dp, stroke: Dp) {
     val cs = MiuixTheme.colorScheme
     val f = fraction(node.counted, node.required)
     val pending = fraction(node.counted + node.pendingCredits, node.required)
-    val reveal = com.xjtu.toolbox.ui.components.rememberRevealProgress(key = f)
+    val reveal = io.github.dzhz.ui.motion.rememberRevealProgress(key = f)
     val track = cs.onSurface.copy(alpha = 0.08f)
     val main = cs.primary
     val soft = cs.primary.copy(alpha = 0.35f)
@@ -440,7 +441,7 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
     val cs = MiuixTheme.colorScheme
     val f = fraction(done, total)
     val p = fraction(done + pending, total)
-    val reveal = com.xjtu.toolbox.ui.components.rememberRevealProgress(key = f)
+    val reveal = io.github.dzhz.ui.motion.rememberRevealProgress(key = f)
     Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(cs.onSurface.copy(alpha = 0.08f))) {
         listOf(p to cs.primary.copy(alpha = 0.35f), f to cs.primary).forEach { (w, color) ->
             if (w > 0f) {
@@ -701,7 +702,7 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
 private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val cs = MiuixTheme.colorScheme
     // 抽屉默认白底，里面的课组卡也是白的；垫 surface 灰底才分得出
-    OverlayBottomSheet(show = true, title = "「${target.name}」抵哪一组", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "「${target.name}」抵哪一组", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("只记在本机，用来估算进度，教务那边不变", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
             roots.forEach { root ->
@@ -742,7 +743,7 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
 private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
     val cs = MiuixTheme.colorScheme
     val diffs = p.nodes.flatMap { it.flattened }.filter { it.differsFromOfficial }
-    OverlayBottomSheet(show = true, title = "与教务对账", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "与教务对账", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "本页按课程成绩重算；教务的完成报告可能没刷新，以教务为准。" +
@@ -903,7 +904,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
         delay(300)
         vm.searchPlans(query, grade)
     }
-    OverlayBottomSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
+    RoundSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -926,9 +927,9 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 when {
-                    vm.planLoading && vm.planResults.isEmpty() -> com.xjtu.toolbox.ui.components.LoadingState(message = null, compact = true)
-                    vm.planError != null -> com.xjtu.toolbox.ui.components.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
-                    vm.planResults.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("没有找到方案", compact = true)
+                    vm.planLoading && vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.LoadingState(message = null, compact = true)
+                    vm.planError != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
+                    vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("没有找到方案", compact = true)
                     else -> vm.planResults.forEach { plan ->
                         PlanRow(plan.name, plan.college) {
                             vm.browse(plan)

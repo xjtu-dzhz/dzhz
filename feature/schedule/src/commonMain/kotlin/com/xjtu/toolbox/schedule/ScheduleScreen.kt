@@ -5,17 +5,17 @@ import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ContentCopy
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.background.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.feedback.AppPullToRefresh
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.delay
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -27,10 +27,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.controls.LinearProgressIndicator
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.snapshotFlow
@@ -81,15 +81,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
-import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.background.LocalWallpaperFrost
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
 import androidx.compose.foundation.verticalScroll
@@ -105,10 +105,10 @@ import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.LocalMorphSourceTracker
-import com.xjtu.toolbox.ui.overlay.MorphSheet
-import com.xjtu.toolbox.ui.overlay.MorphSourceTracker
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
+import io.github.dzhz.ui.overlay.ElementSheet
+import io.github.dzhz.ui.overlay.MorphSourceTracker
 
 private val scheduleSidePaneWidth = 360.dp
 
@@ -132,7 +132,7 @@ fun ScheduleScreen(
      */
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 首页日程 tab 的顶栏折叠行为（顶栏在 MainScreen 里），交给各栏的下拉刷新协调。 */
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior? = null,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior? = null,
     /** 课程详情面板里的下钻入口（教材全文 / 课程回放 / 考勤）要能跳到别的功能页。 */
     onNavigate: (AppRoute) -> Unit = {},
     /** 课表壁纸取景页（只有能设壁纸的端传）：参数是全部课程、要画的周次和关闭回调。 */
@@ -141,12 +141,12 @@ fun ScheduleScreen(
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
-    val windowWide = com.xjtu.toolbox.ui.isWideLayout()
+    val windowWide = io.github.dzhz.ui.adaptive.isWideLayout()
     // 「会话过期」走 :core 既有的那条缝（`:app` 在 AppRoot 顶层注入过一次），本屏不另造一格。
     val authExpiry = LocalAuthExpiry.current
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val scope = rememberCoroutineScope()
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     val vm: ScheduleViewModel = viewModel(key = "schedule") { ScheduleViewModel(host) }
     LaunchedEffect(campusNow.date, vm.startOfTerm, vm.totalWeeks) { vm.refreshClock(campusNow.date) }
     // 系统日历（设置里打开才有）：进页面、跨天时重读；从设置或日历 App 回来时 onResume 也会重读
@@ -237,9 +237,9 @@ fun ScheduleScreen(
 
     AppPageScaffold(
     ) { _ ->
-        // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 MorphSheet）。
+        // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 ElementSheet）。
         // 宽屏详情在常驻右栏，不弹层，元素也就不用报位置
-        com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        io.github.dzhz.ui.adaptive.AdaptivePanes(
             paneWidth = scheduleSidePaneWidth,
             minMainWidth = scheduleMinWeekWidth,
             modifier = Modifier.fillMaxSize(),
@@ -304,7 +304,7 @@ private class ScheduleScreenState(
     val examSheets = DetailSheets<ExamItem>()
     /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
     val calendarSheets = DetailSheets<SystemCalendarEvent>()
-    /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [com.xjtu.toolbox.ui.adaptive.AdaptivePanes]）。 */
+    /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [io.github.dzhz.ui.adaptive.AdaptivePanes]）。 */
     var twoPane by mutableStateOf(false)
     private val wide get() = twoPane
     /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
@@ -691,7 +691,7 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
         if (s.currentContent == "week" && ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored) {
             // 一直可点。学期代码还没拿到时（教务接口失败、首装无缓存）别灰掉——用户
             // 只看到一个按不动的加号，不知道为什么；先按日期推一个学期，实在推不出再说明。
-            CouiToolbarActionButton(
+            GlassToolbarActionButton(
                 onClick = {
                     if (vm.ensureTermForAdd()) {
                         s.showAddCourseDialog = true
@@ -707,7 +707,7 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
         // 这里不再放一个意思含糊的按钮。
         Box {
             // 主菜单
-            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+            io.github.dzhz.ui.glass.GlassIconMenu(
                 expanded = s.showExportMenu,
                 onExpandedChange = { s.showExportMenu = it },
                 icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多") },
@@ -821,7 +821,7 @@ private fun exportIcs(s: ScheduleScreenState, courses: List<CourseItem>) {
 @Composable
 private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: Modifier) {
     val vm = s.vm
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     val firstTab = s.firstTab
     // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
     val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
@@ -853,10 +853,10 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 .offset(x = trackInset + segmentWidth * s.weekTabIndex)
                 .width(segmentWidth),
         ) {
-            com.xjtu.toolbox.ui.components.AppDropdownMenu(
+            io.github.dzhz.ui.overlay.AppDropdownMenu(
                 expanded = s.showWeekPicker,
                 onDismissRequest = { s.showWeekPicker = false },
-                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
+                morph = io.github.dzhz.ui.overlay.MenuMorph.FromTab,
             ) {
                 WeekPickerMenu(
                     totalWeeks = d.pageWeeks,
@@ -890,7 +890,7 @@ private fun ScheduleBody(
     d: ScheduleData,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
     contentTopPadding: androidx.compose.ui.unit.Dp,
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     isWideLayout: Boolean,
 ) {
@@ -920,7 +920,7 @@ private fun ScheduleMainContent(
     d: ScheduleData,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
     contentTopPadding: androidx.compose.ui.unit.Dp,
-    topAppBarScrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    topAppBarScrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     isWideLayout: Boolean,
 ) {
@@ -993,7 +993,7 @@ private fun ScheduleMainContent(
             }
         }
         // 周视图把横向手势留给切周，点击顶栏标签仍可切栏。
-        com.xjtu.toolbox.ui.components.AppTabPager(
+        io.github.dzhz.ui.page.AppTabPager(
             pageCount = 3 - s.firstTab,
             selectedTabIndex = (s.selectedTab - s.firstTab).coerceAtLeast(0),
             onTabSelected = { index ->
@@ -1017,7 +1017,7 @@ private fun ScheduleMainContent(
 
 /** 各栏下拉刷新容器共用的几项：顶栏折叠行为、顶部让出的高度、底部垫高。 */
 private class PageRefresh(
-    val scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    val scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     val topPadding: androidx.compose.ui.unit.Dp,
     val bottomPadding: androidx.compose.ui.unit.Dp,
 )
@@ -1376,7 +1376,7 @@ private fun ExamListSheet(
     BackHandler(enabled = show.value) { show.value = false; onDismiss() }
     val examData = remember(exams) { sortExamsForList(exams) }
     var endedExpanded by rememberSaveable { mutableStateOf(false) }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show.value,
         title = "考试安排",
         onDismissRequest = { show.value = false; onDismiss() },
@@ -1465,7 +1465,7 @@ private fun ScheduleTabContent(
     val examSheets = remember { DetailSheets<ExamItem>() }
     val morphTracker = LocalMorphSourceTracker.current
     // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
-    val haptics = com.xjtu.toolbox.ui.rememberHaptics()
+    val haptics = io.github.dzhz.ui.rememberHaptics()
     /** 两个点击入口共用：宽屏交给右栏，窄屏落回本地状态。 */
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
         if (onCourseSelected != null) {
@@ -1550,7 +1550,7 @@ private fun ScheduleTabContent(
                         pagerState.scrollToPage(targetPage)
                     }
                 }
-                com.xjtu.toolbox.ui.input.HorizontalArrowKeys { step ->
+                io.github.dzhz.ui.input.HorizontalArrowKeys { step ->
                     (targetPage + step in 0 until pageWeeks).also { if (it) selectWeek(targetPage + step + 1) }
                 }
                 HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -1636,7 +1636,7 @@ private fun ScheduleTabContent(
     }
 
     // 课程详情弹窗（仅普通课程；自定义课程已在点击时分流到编辑弹窗）
-    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 MorphSheet）。
+    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 ElementSheet）。
     // 一张在收起时又点了另一格：两张各自对着自己的课格，旧的收完再移出
     sheets.entries.forEach { entry ->
         key(entry) {
@@ -1730,7 +1730,7 @@ private fun EmptyScrollNotice(
     bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
     val emptyScroll = rememberScrollState()
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(emptyScroll)
+    io.github.dzhz.ui.glass.ReportScrollPosition(emptyScroll)
     Column(Modifier.fillMaxSize().verticalScroll(emptyScroll).padding(top = topPadding, bottom = bottomPadding)) {
         gridHeader?.invoke()
         EmptyState(title = title, subtitle = subtitle, modifier = Modifier.fillMaxWidth())
@@ -1843,7 +1843,7 @@ private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Un
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSecondaryContainer,
             )
-            com.xjtu.toolbox.ui.components.TextLink(text = "关闭", onClick = onClear)
+            io.github.dzhz.ui.controls.TextLink(text = "关闭", onClick = onClear)
         }
     }
 }
@@ -2196,7 +2196,7 @@ private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgen
 
 /**
  * 手机上的课程详情弹层：从点开它的元素（课格 / 时间轴卡片 / 学期列表卡片，[anchor]）长出来，
- * 元素的色块长成弹层顶上的课程色块，收起时缩回元素（见 MorphSheet）。没有 [anchor] 时从底边滑上来。
+ * 元素的色块长成弹层顶上的课程色块，收起时缩回元素（见 ElementSheet）。没有 [anchor] 时从底边滑上来。
  *
  * [show] 变 false 时演完收起才调 [onDismiss]（调用方在那时清掉选中）。
  * 点了下钻入口要跳页时不演收起，直接 [onDismiss]，元素当场放回来。
@@ -2227,7 +2227,7 @@ private fun CourseDetailDialog(
     val glyph = remember(course.courseName, isAgenda) { courseHeaderGlyph(course.courseName, isAgenda) }
     val subtitle = courseDetailSubtitle(course, credits, isAgenda)
     var pickColor by remember { mutableStateOf(false) }
-    MorphSheet(
+    ElementSheet(
         visible = show.value,
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
@@ -2300,12 +2300,12 @@ private fun UnscheduledBanner(
                         }
                     }
                     // 文字链接而不是按钮：横幅本身已经是一块色底，再叠按钮底太重（#564）
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "忽略",
                         onClick = { onDismiss(u) },
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    com.xjtu.toolbox.ui.components.TextLink(text = "填时间", onClick = { onFill(u) })
+                    io.github.dzhz.ui.controls.TextLink(text = "填时间", onClick = { onFill(u) })
                 }
             }
         }
@@ -2324,7 +2324,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
     val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
     val ink = if (wallpaper == null) accent else semantic.foreground
     // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
-    val needsBacking = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current == null
+    val needsBacking = wallpaper != null && !wallpaper.system && LocalWallpaperFrost.current == null
     ScheduleBannerSurface(
         modifier = modifier,
         radius = 12.dp,

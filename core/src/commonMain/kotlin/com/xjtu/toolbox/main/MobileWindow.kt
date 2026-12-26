@@ -16,10 +16,10 @@ import com.xjtu.toolbox.agent.feedPidaiTouch
 import com.xjtu.toolbox.nav.AgentSettingsRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.LocalOpenAgentSettings
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.glass.LocalGlassStyle
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
 /** 底栏选中的那一格，跟着会话存盘恢复。演示账号每次从头来，默认的那格演示里没有就回首页。 */

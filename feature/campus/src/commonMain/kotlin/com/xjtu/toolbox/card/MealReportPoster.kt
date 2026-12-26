@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.card
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -57,9 +57,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
-import com.xjtu.toolbox.ui.components.ImmersiveDialog
-import com.xjtu.toolbox.ui.theme.Editorial
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.overlay.ImmersiveDialog
+import io.github.dzhz.ui.theme.Editorial
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text

@@ -1,13 +1,15 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.ReportScrollPosition
 import androidx.compose.foundation.clickable
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -16,7 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.Image
@@ -38,7 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.decodeImageForWidth
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.launch
@@ -58,7 +60,7 @@ import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
 import com.xjtu.toolbox.media.VideoPlayRequest
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
 
@@ -207,7 +209,7 @@ internal fun ActivityDetailPage(
     }
 
     // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     LaunchedEffect(Unit) {
         var wasVisible = false
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.collect { visible ->
@@ -238,7 +240,7 @@ internal fun ActivityDetailPage(
         lessonReplay = siblings.firstOrNull { it.type == LmsActivityType.LESSON }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
     PageScaffold(
@@ -253,7 +255,7 @@ internal fun ActivityDetailPage(
             ) {
                 // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
                 if (onOpenCourse != null) {
-                    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
+                    io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = onOpenCourse) {
                         top.yukonga.miuix.kmp.basic.Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "打开课程",
@@ -301,7 +303,7 @@ internal fun ActivityDetailPage(
                         "Referer" to "${source.siteUrl}/",
                     )
                     val enqueueReplay = if (source.supportsVideoQueue) ::enqueueDownload else null
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+                    io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
                         state = listState,
                         // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
@@ -534,7 +536,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             // 活动列表里那张卡长成的（一镜到底）
             .lmsShared(activityCardKey(activity.id), RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(io.github.dzhz.ui.surface.AppCardColor)
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -690,17 +692,17 @@ internal fun UploadCard(
         )
     }
 
-    PressableCard(
+    SolidCard(
         onClick = {
             // 已经下过：点一下就打开，既不重复下载，也不受「活动已结束，学堂关了下载」影响
             // —— 文件早就在本机了，跟学堂关不关没关系。
             saved?.let { already ->
                 files?.open(already)
-                return@PressableCard
+                return@SolidCard
             }
             if (activityClosed) {
                 showBriefMessage("活动已结束，学堂已关闭下载")
-                return@PressableCard
+                return@SolidCard
             }
             if (isImage && source != null) {
                 val wantWidth = previewWidthPx
@@ -713,7 +715,8 @@ internal fun UploadCard(
                 save()
             }
         },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        padding = PaddingValues(),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -761,7 +764,7 @@ private fun UploadImagePreview(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            com.xjtu.toolbox.ui.components.ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
+            io.github.dzhz.ui.media.ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
                 Image(bitmap = bitmap, contentDescription = name, contentScale = ContentScale.Fit, modifier = zoom)
             }
             IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
@@ -1008,7 +1011,7 @@ private fun SubmissionCard(
                     val jobSource = source
                     if (upload.attachmentUrl.isNotEmpty() && jobSource != null) {
                         var downloadingMarked by remember { mutableStateOf(false) }
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = if (downloadingMarked) "正在下载批改版…" else "下载批改版",
                             enabled = !downloadingMarked,
                             onClick = {
@@ -1142,9 +1145,10 @@ private fun ReplayVideoRow(
 /** HLS 直播流卡片 */
 @Composable
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
-    PressableCard(
+    SolidCard(
         onClick = onPlay,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        padding = PaddingValues(),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1198,7 +1202,7 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 /** 直播没有录播时，指向课件里同一节课的课堂录播。 */
 @Composable
 private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
-    PressableCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), padding = PaddingValues()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))

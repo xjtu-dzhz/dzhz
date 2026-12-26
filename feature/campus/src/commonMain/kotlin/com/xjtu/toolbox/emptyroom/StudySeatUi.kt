@@ -16,16 +16,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDateTime
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 申请通知权限并把结果交回来；null = 这一端发不了提醒，不出现提醒选项。 */

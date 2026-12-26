@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.markdown.CodeBlock
+import io.github.dzhz.ui.markdown.MarkdownText
+import io.github.dzhz.ui.markdown.MathBlock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -64,7 +67,7 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
-import com.xjtu.toolbox.ui.components.ZoomableBox
+import io.github.dzhz.ui.media.ZoomableBox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -167,7 +170,7 @@ fun GithubMarkdown(
                 is PostPart.Details ->
                     if (part.quoted) QuoteCard(quoteBackground, bar) { DetailsBlock(part, color, textStyle) }
                     else DetailsBlock(part, color, textStyle)
-                is PostPart.Math -> MathBlock(MdBlock.Math(part.tex, part.raw), color, quoteBackground, live = true)
+                is PostPart.Math -> MathBlock(part.tex, part.raw, color, quoteBackground)
             }
         }
     }
@@ -465,28 +468,8 @@ private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Colo
         model.content.substring(model.node.startOffset, model.node.endOffset)
     }
     val parsed = remember(slice) { parseFenceSlice(slice) }
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val annotated = remember(parsed, slice, dark) {
-        val (info, code) = parsed ?: ("" to slice)
-        highlightCode(code, fenceLanguage(info), codeTheme(dark))
-    }
-    val scroll = rememberScrollState()
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(background)
-            .horizontalScroll(scroll)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        androidx.compose.foundation.text.BasicText(
-            annotated,
-            style = model.typography.code,
-            softWrap = false,
-        )
-        HorizontalScrollHint(scroll, MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
+    val (info, code) = parsed ?: ("" to slice)
+    CodeBlock(code, Modifier.padding(vertical = 4.dp), info, background, style = model.typography.code)
 }
 
 /** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */

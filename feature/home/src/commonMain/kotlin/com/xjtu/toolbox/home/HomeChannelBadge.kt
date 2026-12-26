@@ -16,7 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 发布版本名决定频道，Android 本地调试包另传 debug。Beta 优先于调试标记。 */

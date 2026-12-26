@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.main
 
-import com.xjtu.toolbox.ui.overlay.LocalElementAnchor
+import io.github.dzhz.ui.overlay.LocalElementAnchor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -12,14 +12,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.nav.ZoomOrigin
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.components.ScanIcon
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.controls.ScanIcon
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.LocalGlassPageBackdrop
+import io.github.dzhz.ui.glass.LocalOnGlassBar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -30,7 +30,7 @@ internal fun MainTopBar(
     selectedTab: BottomTab?,
     glassStyle: Boolean,
     /** COUI 折叠行为：主 tab 的 COUI 大字顶栏用它（首页/子页不用）。 */
-    couiScrollBehavior: CouiTopBarScrollBehavior?,
+    couiScrollBehavior: GlassTopBarScrollBehavior?,
     agent: AgentPageHeader,
     schedule: SchedulePageHeader,
     /** 学辅 tab：标题下面挂常驻搜索 + 排序胶囊（与日程的分段控件同一个槽位）。 */
@@ -43,13 +43,13 @@ internal fun MainTopBar(
     // 放到底栏上的子页自带顶栏
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
     if (selectedTab == BottomTab.PIDAI) {
-        CouiPageTopAppBar(
+        GlassPageTopAppBar(
             title = agent.title,
             // 没有标题（新对话）时钉成收起态：大标题那一行是空的，展开只是多一行空白
             pinned = agent.title.isBlank(),
             scrollBehavior = couiScrollBehavior,
             color = color,
-            pageBackdrop = LocalCouiPageBackdrop.current,
+            pageBackdrop = LocalGlassPageBackdrop.current,
             navigationIcon = { agent.navIcon?.invoke() },
             actions = { agent.actions?.invoke(this) },
         )
@@ -63,12 +63,12 @@ internal fun MainTopBar(
     // 学辅：和日程/我的同一个大标题顶栏，只是 bottomContent 里放的是常驻搜索 + 排序胶囊；
     // 上滑后标题收起，搜索和排序一起悬浮在页面顶部。
     if (selectedTab == BottomTab.TOOLS && toolsSearchBar != null) {
-        CouiPageTopAppBar(
+        GlassPageTopAppBar(
             title = title,
             largeTitle = title,
             color = color,
             scrollBehavior = couiScrollBehavior,
-            pageBackdrop = LocalCouiPageBackdrop.current,
+            pageBackdrop = LocalGlassPageBackdrop.current,
             bottomContent = {
                 CompositionLocalProvider(LocalOnGlassBar provides glassStyle) {
                     toolsSearchBar()
@@ -79,8 +79,8 @@ internal fun MainTopBar(
     }
     // 日程：和其它主 tab 一样的可折叠大标题，COUI 分段切换条（今日 / 第N周 / 学期）挂在顶栏底槽里
     if (selectedTab == BottomTab.COURSES) {
-        val pageBackdrop = LocalCouiPageBackdrop.current
-        CouiPageTopAppBar(
+        val pageBackdrop = LocalGlassPageBackdrop.current
+        GlassPageTopAppBar(
             title = title,
             largeTitle = title,
             color = color,
@@ -99,12 +99,12 @@ internal fun MainTopBar(
     // 其余主 tab 的大字顶栏就是 COUI 原版 LargeTopAppBar：110dp → 52dp、原版 AppBarLayout 测量与
     // CouiTopAppBarSurface 渐变模糊；折叠进度由 COUI 自己的 scrollBehavior 驱动。
     // 「我的」右上角放扫一扫和设置：扫的是电脑端登录码 / 图书馆座位码，放在账号这一页更好找。
-    CouiPageTopAppBar(
+    GlassPageTopAppBar(
         color = color,
         title = title,
         largeTitle = title,
         scrollBehavior = couiScrollBehavior,
-        pageBackdrop = LocalCouiPageBackdrop.current,
+        pageBackdrop = LocalGlassPageBackdrop.current,
         actions = {
             if (selectedTab == BottomTab.PROFILE) {
                 ScanAction(onScan = onScan)
@@ -156,6 +156,6 @@ internal fun HomeRoundAction(
 ) {
     Box(Modifier.then(source?.modifier ?: Modifier)) {
         // 按钮把自己的玻璃交给锚点，长成页面时画的就是这一块
-        CompositionLocalProvider(LocalElementAnchor provides source?.anchor) { CouiToolbarActionButton(onClick = onClick, content = content) }
+        CompositionLocalProvider(LocalElementAnchor provides source?.anchor) { GlassToolbarActionButton(onClick = onClick, content = content) }
     }
 }

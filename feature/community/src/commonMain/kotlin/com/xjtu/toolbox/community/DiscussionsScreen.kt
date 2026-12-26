@@ -3,12 +3,12 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.GlassToolbarTextButton
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.AppPullToRefresh
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,23 +55,23 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.sharedContainer
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.components.sharedReveal
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.motion.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
 fun DiscussionsScreen(
@@ -137,7 +137,7 @@ fun DiscussionsScreen(
                 ) {
                     CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
                     Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        io.github.dzhz.ui.glass.GlassIconMenu(
                             expanded = showOptions,
                             onExpandedChange = { showOptions = it },
                             icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多", tint = MiuixTheme.colorScheme.onSurface) },
@@ -201,7 +201,7 @@ fun DiscussionsScreen(
                     topPadding = top,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                    io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                     val feedWidth = if (wide) Modifier.widthIn(max = 760.dp) else Modifier
                     LazyColumn(
                         state = listState,
@@ -283,7 +283,7 @@ fun DiscussionsScreen(
                             Box(feedWidth.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     state.loading -> CircularProgressIndicator(size = 22.dp)
-                                    state.loadError -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
+                                    state.loadError -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
                                     state.nextCursor == null -> Text(
                                         "没有更多帖子了",
                                         style = MiuixTheme.textStyles.footnote1,
@@ -402,12 +402,11 @@ private fun DiscussionCard(
             .sortedByDescending { it.count }
             .take(3)
     }
-    PressableCard(
+    SolidCard(
         // 点开时整张卡长成帖子页（一镜到底）；标题、头像、作者名各自飞到主帖里同样的位置
         modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
-        cornerRadius = 16.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+        padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        color = AppCardColor,
         onClick = onClick,
     ) {
         // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
@@ -770,7 +769,7 @@ fun DiscussionComposer(
         onBack = { if (!state.submitting) onBack() },
         actions = {
             // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
-            CouiToolbarTextButton(
+            GlassToolbarTextButton(
                 text = if (state.submitting) "发布中…" else "发布",
                 onClick = { if (diagnostics != null && !hasDiagnostics(state.body)) askDiagnostics = true else onSubmit() },
                 enabled = canSubmit,
@@ -908,13 +907,13 @@ private fun DiscussionCategoryRow(
             if (loading) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
             else if (!failed) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
         }
-        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+        io.github.dzhz.ui.overlay.AppDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+            morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
         ) {
             categories.forEach { category ->
-                com.xjtu.toolbox.ui.components.AppDropdownOption(
+                io.github.dzhz.ui.overlay.AppDropdownOption(
                     text = category.name,
                     selected = category.id == selectedId,
                     onClick = { open = false; onPick(category.id) },
@@ -982,7 +981,7 @@ fun MarkdownEditor(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+            io.github.dzhz.ui.controls.AppSegmentedTabs(
                 tabs = listOf("编辑", "预览"),
                 selectedTabIndex = if (preview) 1 else 0,
                 onTabSelected = { onPreviewChange(it == 1) },

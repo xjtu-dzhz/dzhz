@@ -18,12 +18,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.ui.components.AppColorPicker
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.hsvComponents
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.hsvComponents
+import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.singletonState
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 
 /**
  * 课程自定义颜色：按课程名存、按账号分开。课表和思源学堂共用，同名课程改一处两处生效。

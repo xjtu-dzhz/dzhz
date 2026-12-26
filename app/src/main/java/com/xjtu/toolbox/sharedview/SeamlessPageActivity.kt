@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sharedview
 
+import io.github.dzhz.ui.nav.PageHost
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -46,12 +47,10 @@ import com.xjtu.toolbox.main.AndroidRouterHost
 import com.xjtu.toolbox.main.androidNavigator
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
 import com.xjtu.toolbox.nav.allowsSwipeBack
 import com.xjtu.toolbox.nav.appPageEntries
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
-import com.xjtu.toolbox.nav.swipeBack
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import kotlinx.coroutines.delay
@@ -178,7 +177,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         if (backStack.size > 1) navigator.popBackStack() else exit()
     }
 
-    val originScope = remember { com.xjtu.toolbox.nav.ExpandOrigins.newScope() }
+    val originScope = remember { io.github.dzhz.ui.nav.ExpandOrigins.newScope() }
     val window = remember(router) { AppWindow(windowId, router, originScope) { topRoute } }
     RegisterAppWindow(window)
     WindowLifetime(window, loginState, router, topRoute = { topRoute })
@@ -196,7 +195,6 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
-    val expand = com.xjtu.toolbox.nav.rememberExpandTransitions(screenCornerPx)
 
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppLoginState provides loginState,
@@ -231,13 +229,10 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
             }
         }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
-            Box(
-                Modifier.fillMaxSize().feedPidaiTouch().swipeBack { backStack.allowsSwipeBack() },
-            ) {
-                NavDisplay(backStack = backStack, onBack = back) {
+            Box(Modifier.fillMaxSize().feedPidaiTouch()) {
+                PageHost(backStack, back, screenCornerPx = screenCornerPx, canSwipeBack = backStack::allowsSwipeBack) { expand ->
                     appPageEntries(deps, back, expand)
                 }
-                ExpandOriginPopOverlay(screenCornerPx)
                 // 在这个窗口里打开的插件页（教材 PDF 的插件工具等）画在这里
                 com.xjtu.toolbox.plugin.PluginPageOverlayHost(windowId)
             }
@@ -253,7 +248,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         com.xjtu.toolbox.main.ClipboardLinkBarHost(onOpen = { link ->
             com.xjtu.toolbox.main.openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
         })
-        com.xjtu.toolbox.nav.TrackSystemMotion()
+        io.github.dzhz.ui.motion.TrackSystemMotion()
         WindowOverlays(window, loginState)
         PasswordInvalidatedHost(window, loginState, router)
         // 网络切换后的重判与重登：每个窗口都挂，只有前台那个动手（进程回收后只恢复了这个窗口时也有人管）

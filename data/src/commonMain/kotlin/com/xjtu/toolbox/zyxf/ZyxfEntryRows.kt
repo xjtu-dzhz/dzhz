@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
@@ -52,16 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.sharedContainer
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.theme.AppCorner
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedText
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.PreviewMenu
-import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
-import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.TimeZone
@@ -132,7 +131,7 @@ private fun ZyxfEntryPreview(entry: ZyxfApi.Entry, location: String) {
 
 /** 分组卡片里一行的形状：首行圆上角、末行圆下角，连起来是一整张卡。 */
 internal fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
-    val r = AppCorner.Card
+    val r = io.github.dzhz.ui.theme.Corners.Card
     return RoundedCornerShape(
         topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
         bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
@@ -159,7 +158,7 @@ internal fun zyxfFolderNameKey(folderId: Int) = "zyxf-folder-name-$folderId"
 @Composable
 internal fun FolderBadge(entry: ZyxfApi.Entry, size: Dp = 36.dp) {
     val tone = folderTone(entry.name)
-    val shape = RoundedCornerShape(AppCorner.Inset)
+    val shape = RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block)
     Box(
         Modifier
             .sharedContainer(zyxfFolderKey(entry.id), shape)
@@ -186,7 +185,7 @@ internal fun FolderBadge(entry: ZyxfApi.Entry, size: Dp = 36.dp) {
 internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
     val tone = folderTone(crumb.name)
     val initial = folderInitial(crumb.name)
-    val shape = RoundedCornerShape(AppCorner.Card)
+    val shape = RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Card)
     val folders = entries.count { it.isFolder }
     val files = entries.size - folders
     val facts = listOfNotNull(
@@ -220,7 +219,7 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
                     .align(Alignment.TopStart)
                     .offset(14.dp, 12.dp)
                     .size(40.dp)
-                    .clip(RoundedCornerShape(AppCorner.Inset))
+                    .clip(RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block))
                     .background(tone),
                 contentAlignment = Alignment.Center,
             ) {
@@ -324,7 +323,7 @@ internal fun fileKind(ext: String): FileKind {
 private fun FileKindBadge(entry: ZyxfApi.Entry, size: Dp) {
     val kind = fileKind(entry.ext)
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(AppCorner.Inset)).background(kind.tone.copy(alpha = 0.13f)),
+        Modifier.size(size).clip(RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block)).background(kind.tone.copy(alpha = 0.13f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(kind.icon, contentDescription = null, tint = kind.tone, modifier = Modifier.size(size * 0.55f))

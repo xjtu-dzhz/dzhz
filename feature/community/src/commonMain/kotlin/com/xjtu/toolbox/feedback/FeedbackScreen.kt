@@ -1,8 +1,11 @@
 package com.xjtu.toolbox.feedback
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -85,19 +88,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.community.LocalCommunityDiagnostics
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.overlay.RoundSheet
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
@@ -111,9 +114,8 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 private const val FEEDBACK_GITHUB_ISSUE_URL = "https://github.com/xjtu-dzhz/dzhz/issues/new"
 private const val FEEDBACK_DISCUSSIONS_URL = "https://github.com/xjtu-dzhz/dzhz/discussions"
@@ -175,7 +177,7 @@ fun FeedbackScreen(
     store: FeedbackStore = FeedbackStore,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var tickets by remember { mutableStateOf(store.tickets()) }
     var replies by remember { mutableStateOf(store.cachedReplies()) }
@@ -268,11 +270,10 @@ fun FeedbackScreen(
         scrollBehavior = scrollBehavior,
         // 分段条挂在顶栏下沿，跟顶栏一起折叠、一起取样，不被顶栏的雾盖住（同日程页）
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            if (source.isConfigured) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = tabs.map { if (it == FeedbackTab.MINE && unread.isNotEmpty()) "${it.label} ${unread.size}" else it.label },
                 selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0),
                 onTabSelected = { qaFromAsk = false; tabName = tabs[it].name },
-                visible = source.isConfigured,
             )
         },
     ) { page ->
@@ -350,7 +351,7 @@ fun FeedbackScreen(
                 }
             }
         }
-        // 点开的一条从底部弹出来读全文；OverlayBottomSheet 要放在 Scaffold 的正文里才找得到宿主。
+        // 点开的一条从底部弹出来读全文；RoundSheet 要放在 Scaffold 的正文里才找得到宿主。
         // 收起动画期间还要画着上一条，所以另记一份「最后一次打开的」
         var lastDetail by remember { mutableStateOf<FeedbackDetail?>(null) }
         detail?.let { lastDetail = it }
@@ -919,7 +920,7 @@ private fun QaFilters(items: List<FeedbackPublicQa>, picked: String?, onPick: (S
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 页面级搜索用 AppSearchBar：自带胶囊底色，直接放在页面背景上也看得清
-            com.xjtu.toolbox.ui.components.AppSearchBar(
+            io.github.dzhz.ui.fields.AppSearchBar(
                 query = query,
                 onQueryChange = onQuery,
                 label = picked?.let { lexicon.labels.searchCategory.replace("{category}", it) } ?: lexicon.labels.search,
@@ -1049,7 +1050,7 @@ private fun DetailSheet(
     onDismiss: () -> Unit,
 ) {
     BackHandler(enabled = show) { onDismiss() }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show,
         title = if (detail is FeedbackDetail.Qa) "大家在问" else "我的反馈",
         onDismissRequest = onDismiss,
@@ -1175,11 +1176,11 @@ private fun QuestionRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(CARD_RADIUS)
-    PressableCard(
+    SolidCard(
         modifier = Modifier.fillMaxWidth().then(if (highlighted) Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.55f), shape) else Modifier),
-        cornerRadius = CARD_RADIUS,
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+        corner = CARD_RADIUS,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        color = AppCardColor,
         onClick = onClick,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

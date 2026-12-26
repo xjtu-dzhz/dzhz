@@ -42,10 +42,10 @@ import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import com.xjtu.toolbox.ui.components.Switch
+import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -78,7 +78,7 @@ fun PidaiAppearancePanel(
 
     Card(
         modifier = modifier,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("小岱形象", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
@@ -239,14 +239,14 @@ private fun PersonaRow(characterId: String) {
     }
     if (!editing) return
     var draft by remember(characterId) { mutableStateOf(current) }
-    com.xjtu.toolbox.ui.overlay.RoundDialog(
+    io.github.dzhz.ui.overlay.RoundDialog(
         show = true,
         title = "角色提示词",
         summary = "调整回复语气，新对话生效",
         onDismissRequest = { editing = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.xjtu.toolbox.ui.components.TextField(
+            io.github.dzhz.ui.fields.TextField(
                 value = draft,
                 onValueChange = { if (it.length <= 500) draft = it },
                 label = "留空则按默认语气",

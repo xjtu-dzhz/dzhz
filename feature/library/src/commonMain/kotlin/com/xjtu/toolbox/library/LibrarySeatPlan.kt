@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.input.onWheelZoom
-import com.xjtu.toolbox.ui.input.onSecondaryClick
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.onWheelZoom
+import io.github.dzhz.ui.input.onSecondaryClick
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -81,8 +81,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -269,7 +269,7 @@ private class TapTracker(private val t: PlanTransform, private val slop: Float) 
 /** 深色模式下把学校的白底图压暗一些，直接铺在深色页面里太刺眼。 */
 @Composable
 private fun rememberPlanDim(): ColorFilter? {
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     return remember(dark) { if (!dark) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.78f, 0.78f, 0.8f, 1f) }) }
 }
 
@@ -699,7 +699,7 @@ fun SeatPlanPanel(
                 secondaryAction = { TextLink("看列表", onClick = onShowList) },
             )
             // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
-            layout == null || (scene == null && images == null) -> com.xjtu.toolbox.ui.components.LoadingState(
+            layout == null || (scene == null && images == null) -> io.github.dzhz.ui.feedback.LoadingState(
                 message = "正在加载平面图…",
                 modifier = Modifier.fillMaxSize(),
             )
@@ -901,7 +901,7 @@ private fun PlanCornerButton(
             .size(38.dp)
             .shadow(3.dp, CircleShape)
             .clip(CircleShape)
-            .background(if (active) HEAT_GOOD else com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(if (active) HEAT_GOOD else io.github.dzhz.ui.surface.AppCardColor)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

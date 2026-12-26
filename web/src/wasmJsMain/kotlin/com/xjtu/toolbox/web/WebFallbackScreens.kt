@@ -29,9 +29,9 @@ import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.TextLink
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -50,7 +50,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!failed) com.xjtu.toolbox.ui.components.ThemedLoader()
+            if (!failed) io.github.dzhz.ui.feedback.ThemedLoader()
             Text(
                 if (failed) "连不上服务器" else "正在连接服务器…",
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -164,10 +164,10 @@ internal fun WebServicesScreen(
 @Composable
 private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit) {
     val cs = MiuixTheme.colorScheme
-    PressableCard(
+    SolidCard(
         onClick = { onNavigate(WebTarget.App(service.route)) },
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Text(service.title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Text(service.subtitle, color = cs.onBackgroundVariant, fontSize = 11.sp)

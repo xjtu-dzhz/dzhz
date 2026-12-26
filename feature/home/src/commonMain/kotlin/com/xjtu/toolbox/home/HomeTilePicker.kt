@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.surface.AppCardColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

@@ -29,9 +29,9 @@ import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,17 +69,17 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
+                    .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
                     .profilePressOverlay { confirming = true },
                 contentAlignment = Alignment.Center,
             ) {
                 val tint = MiuixTheme.colorScheme.error
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(CouiPreferenceSpec.iconSize), tint = tint)
-                    Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
+                    Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(PreferenceSpec.iconSize), tint = tint)
+                    Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                     Text(
                         if (demo != null) "退出演示账号" else "退出当前账号",
-                        fontSize = CouiPreferenceSpec.titleSize,
+                        fontSize = PreferenceSpec.titleSize,
                         fontWeight = FontWeight.Medium,
                         color = tint,
                     )

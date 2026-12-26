@@ -31,11 +31,11 @@ import com.xjtu.toolbox.agent.InsightSpec
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownOption
 import com.xjtu.toolbox.ui.components.CampusMapView
 import com.xjtu.toolbox.ui.components.MapMark
-import com.xjtu.toolbox.ui.components.MenuMorph
+import io.github.dzhz.ui.overlay.MenuMorph
 import com.xjtu.toolbox.ui.components.PidaiChip
 import com.xjtu.toolbox.ui.components.PidaiComposer
 import com.xjtu.toolbox.ui.components.PidaiIconAction
@@ -226,7 +226,7 @@ internal fun DayPlanPanel(
         (json["tips"] as? JsonArray).orEmpty().mapNotNull { it.safeStringOrNull() }.filter { it.isNotBlank() }.forEach { PidaiTip(it) }
         DayPlanMap(blocks)
     }
-    com.xjtu.toolbox.ui.components.AppDatePickerDialog(
+    io.github.dzhz.ui.controls.AppDatePickerDialog(
         show = picking,
         title = "排哪一天",
         date = targetDate,

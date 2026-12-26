@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.settings
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.detectReorderDragGestures
-import com.xjtu.toolbox.ui.input.LocalInputProfile
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.detectReorderDragGestures
+import io.github.dzhz.ui.input.LocalInputProfile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -44,7 +44,7 @@ import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text

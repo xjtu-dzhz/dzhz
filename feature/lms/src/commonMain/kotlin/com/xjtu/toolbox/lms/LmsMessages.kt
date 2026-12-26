@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,11 +23,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
@@ -345,7 +345,7 @@ internal fun LmsMessagesPage(
         state.acknowledgeList(source, fresh, fromReminder)
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
@@ -354,7 +354,7 @@ internal fun LmsMessagesPage(
                 // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
-                    state = com.xjtu.toolbox.ui.components.rememberRetainedLazyListState("lms_messages_${tab.name}"),
+                    state = io.github.dzhz.ui.lists.rememberRetainedLazyListState("lms_messages_${tab.name}"),
                     contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

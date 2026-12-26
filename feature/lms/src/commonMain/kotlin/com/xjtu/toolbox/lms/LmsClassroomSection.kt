@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth

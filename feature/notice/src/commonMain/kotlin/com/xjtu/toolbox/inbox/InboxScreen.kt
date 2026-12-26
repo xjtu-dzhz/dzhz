@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.inbox
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Box
@@ -23,9 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.xjtu.toolbox.ui.overlay.PreviewMenu
-import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
-import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -73,59 +73,59 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.SwipeActionRow
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.SelectionTile
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.CountBadge
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.SwipeActionRow
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.controls.SelectionTile
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.LocalOnGlassBar
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import com.xjtu.toolbox.ui.components.showReplacing
+import io.github.dzhz.ui.feedback.AppSnackbarHost
+import io.github.dzhz.ui.feedback.showReplacing
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.rememberElementAnchor
 import kotlin.time.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 
@@ -144,7 +144,7 @@ fun InboxScreen(
     termStart: LocalDate? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     val data = InboxStore.snapshot()
     val now = com.xjtu.toolbox.util.campusEpochMsOf(com.xjtu.toolbox.ui.rememberCampusNow())
@@ -297,7 +297,7 @@ fun InboxScreen(
         }
     }
 
-    val settling = com.xjtu.toolbox.ui.components.LocalPageSettling.current
+    val settling = io.github.dzhz.ui.page.LocalPageSettling.current
     androidx.compose.runtime.LaunchedEffect(focus) {
         if (focus == null) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { settling.value }.first { !it }
@@ -341,22 +341,22 @@ fun InboxScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (tab == 0) {
-                    CouiToolbarActionButton(onClick = { showAdd = true }) {
+                    GlassToolbarActionButton(onClick = { showAdd = true }) {
                         Icon(Icons.Default.Add, contentDescription = "新建待办")
                     }
                 }
                 if (tab == 1 && unread > 0) {
-                    CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
+                    GlassToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
                         Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
                     }
                 }
-                CouiToolbarActionButton(onClick = { showSettings = true }) {
+                GlassToolbarActionButton(onClick = { showSettings = true }) {
                     Icon(Icons.Default.Tune, contentDescription = "收纳设置")
                 }
             }
         },
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = listOf(
                     if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
                     if (unread == 0) "消息" else "消息 $unread",
@@ -367,15 +367,7 @@ fun InboxScreen(
         },
     ) { page ->
         // 待办 / 消息
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf(
-                if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
-                if (unread == 0) "消息" else "消息 $unread",
-            ),
-            selectedTabIndex = tab,
-            onTabSelected = { tab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         AppPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = { refresh() },
@@ -387,9 +379,9 @@ fun InboxScreen(
             AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { tabIndex ->
                 // 顶栏按钮轮廓按列表实际位置来（滚动事件里混着回弹的距离，不能当位置用）
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-                com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                 // 报错条、「置顶」组都插在最前面
-                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
+                io.github.dzhz.ui.lists.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
                     state = listState,
@@ -410,7 +402,7 @@ fun InboxScreen(
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
-                                    com.xjtu.toolbox.ui.components.TextLink(text = "记一笔", onClick = { showAdd = true })
+                                    io.github.dzhz.ui.controls.TextLink(text = "记一笔", onClick = { showAdd = true })
                                 }
                             }
                         }
@@ -602,13 +594,13 @@ private fun RowMarksDialog(
     onDismissFinished: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MorphDialog(
+    RoundDialog(
         show = show,
         title = m.item.title,
         summary = m.item.source,
         anchor = anchor,
         onDismissRequest = onDismiss,
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
     ) {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             m.todoId?.let { todoId ->
@@ -644,7 +636,7 @@ private fun LazyListScope.section(title: String, entries: List<Entry>) {
                         swipeRight = swipeSpecOf(e.swipeRight) { e.onSwipe(e.swipeRight) },
                     ) { InboxRow(e, first = i == 0, last = i == entries.lastIndex) }
                     if (i != entries.lastIndex) {
-                        com.xjtu.toolbox.ui.components.RowDivider(startInset = 64.dp)
+                        io.github.dzhz.ui.lists.SectionDivider(startInset = 64.dp)
                     }
                 }
             }
@@ -938,7 +930,7 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
 @Composable
 private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> Unit) {
     BackHandler(enabled = show) { onDismiss() }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show,
         title = "收纳设置",
         onDismissRequest = onDismiss,
@@ -979,11 +971,11 @@ private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
-    com.xjtu.toolbox.ui.components.AppOptionGroup {
+    io.github.dzhz.ui.controls.AppOptionGroup {
         InboxSwipeKind.entries.forEach { kind ->
             listOf(true, false).forEach { left ->
                 val current = swipe.actionOf(kind, left)
-                com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                io.github.dzhz.ui.overlay.AppDropdownPreference(
                     title = "${kind.label} · ${if (left) "左滑" else "右滑"}",
                     items = kind.choices.map { it.label },
                     selectedIndex = kind.choices.indexOf(current).coerceAtLeast(0),
@@ -1004,9 +996,9 @@ private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: 
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
-    com.xjtu.toolbox.ui.components.AppOptionGroup {
+    io.github.dzhz.ui.controls.AppOptionGroup {
         categories.forEach { c ->
-            com.xjtu.toolbox.ui.components.SwitchPreference(
+            io.github.dzhz.ui.lists.SwitchPreference(
                 title = c.label,
                 checked = c.key !in data.off,
                 onCheckedChange = { InboxStore.setEnabled(c.key, it) },
@@ -1025,13 +1017,13 @@ private fun InboxDetailDialog(
     onDismiss: () -> Unit,
 ) {
     // 从点的那一行长出来：标题、来源落在那一行原来的位置上，关掉时缩回那一行
-    MorphDialog(
+    RoundDialog(
         show = show,
         title = item.title,
         summary = "${item.source} · ${timeLabel(item.time)}",
         anchor = anchor,
         onDismissRequest = onDismiss,
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
     ) {
         Column {
             // 正文可以长按选中、复制：自建待办的备注常常就是要抄走的一段（日期、地点、一串编号），

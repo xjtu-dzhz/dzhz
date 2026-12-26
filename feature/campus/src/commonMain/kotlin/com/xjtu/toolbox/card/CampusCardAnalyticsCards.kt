@@ -28,11 +28,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.HeroMesh
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.components.rememberRevealProgress
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.motion.HeroMesh
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.motion.rememberRevealProgress
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text

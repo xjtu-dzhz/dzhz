@@ -1,13 +1,13 @@
 package com.xjtu.toolbox.jiaocai
 
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,17 +31,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSuggestionChip
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.controls.AppSuggestionChip
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 「查教材」栏内容，不带 Scaffold / TopAppBar：检索框 + 教材中心检索结果，
@@ -85,7 +85,7 @@ internal fun JiaocaiSearchContent(
         modifier
             .fillMaxSize()
             // 有壁纸时透明（同 #852 的「局部底色挡壁纸」）
-            .background(com.xjtu.toolbox.ui.components.pageBackgroundColor)
+            .background(io.github.dzhz.ui.background.pageBackgroundColor)
     ) {
         AppSearchBar(
             query = keyword,
@@ -127,7 +127,7 @@ internal fun JiaocaiSearchContent(
                 modifier = Modifier.weight(1f),
             ) { (isLoading, errorMsg, books) ->
                 when {
-                    isLoading -> com.xjtu.toolbox.ui.components.LoadingState(message = null)
+                    isLoading -> io.github.dzhz.ui.feedback.LoadingState(message = null)
                     errorMsg != null -> ErrorState(errorMsg, onRetry = { vm.search() })
                     hasSearched && books.isEmpty() ->
                         EmptyState("教材目录里没搜到", "试试「全文库」", Icons.Default.MenuBook)
@@ -176,11 +176,11 @@ internal fun JiaocaiSearchContent(
 
 @Composable
 private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
-    PressableCard(
+    SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
+        color = MiuixTheme.colorScheme.surfaceVariant,
+        padding = PaddingValues(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
             Box(
@@ -261,7 +261,7 @@ private fun JiaocaiBookSheet(
         resolving = false
     }
 
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = true,
         title = book.title,

@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.media
 
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,8 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppSlider
-import com.xjtu.toolbox.ui.components.AppSliderColors
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.AppSliderColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
@@ -100,7 +100,7 @@ private fun MobileVideoPlayerContent(request: VideoPlayRequest, backend: MobileV
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("没有可用的视频流", color = Color(0xFFEF5350), fontSize = 15.sp)
                     Spacer(Modifier.height(12.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack, color = Color.White)
+                    io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack, color = Color.White)
                 }
             }
         } else {
@@ -231,7 +231,7 @@ private fun MobileVideoLanes(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    com.xjtu.toolbox.platform.KeepScreenOn(isPlaying)
+    io.github.dzhz.ui.platform.KeepScreenOn(isPlaying)
 
     LaunchedEffect(playbackSpeed) {
         instructorPlayer?.speed(playbackSpeed)
@@ -590,7 +590,7 @@ private fun VideoPanel(
                 Text(error, color = Color(0xFFEF5350), fontSize = 14.sp)
                 if (onRetry != null) {
                     Spacer(Modifier.height(10.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = onRetry, color = Color.White)
+                    io.github.dzhz.ui.controls.TextLink(text = "重试", onClick = onRetry, color = Color.White)
                 }
             }
         } else if (buffering) {

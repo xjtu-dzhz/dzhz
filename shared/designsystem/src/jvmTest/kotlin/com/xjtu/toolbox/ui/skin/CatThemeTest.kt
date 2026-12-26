@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.skin
 
+import io.github.dzhz.ui.skin.SkinArt
+import io.github.dzhz.ui.skin.SkinLayer
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -26,8 +28,9 @@ class CatThemeTest {
     /** 从包里读回来的和 Kotlin 画的一笔不差。 */
     @Test
     fun packReadsBackTheSame() {
-        val read = readTheme(json)
-        val drawn = CatSkin
+        val readBox = readTheme(json)
+        val read = readBox.look
+        val drawn = CatSkin.look
         assertEquals(drawn.id to drawn.name, read.id to read.name)
         assertEquals(drawn.light.accent to drawn.light.background, read.light.accent to read.light.background)
         assertEquals(drawn.dark.accent to drawn.dark.background, read.dark.accent to read.dark.background)
@@ -62,8 +65,9 @@ class CatThemeTest {
             "耳朵" to (drawn.perch to read.perch), "进度条" to (drawn.progressTip to read.progressTip),
             "开关开" to (drawn.switchThumb?.on to read.switchThumb?.on), "开关关" to (drawn.switchThumb?.off to read.switchThumb?.off),
         )) same(name, pair.first, pair.second)
-        assertEquals(drawn.pidai, read.pidai)
-        assertEquals(drawn.copy.run { listOf(loading, freeDay, greeting, chatter) }, read.copy.run { listOf(loading, freeDay, greeting, chatter) })
+        assertEquals(drawn.loadingText, read.loadingText)
+        assertEquals(CatSkin.pidai, readBox.pidai)
+        assertEquals(CatSkin.copy.run { listOf(freeDay, greeting, chatter) }, readBox.copy.run { listOf(freeDay, greeting, chatter) })
     }
 
     @Test

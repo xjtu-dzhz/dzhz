@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.media
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,24 +68,23 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.components.SwipeActionRow
-import com.xjtu.toolbox.ui.components.SwipeSpec
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.lists.SwipeActionRow
+import io.github.dzhz.ui.lists.SwipeSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-import com.xjtu.toolbox.ui.glass.glassBarColor
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
+import io.github.dzhz.ui.glass.glassBarColor
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
@@ -93,12 +92,12 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 下载管理页面（共享屏）。
@@ -164,7 +163,7 @@ fun DownloadManagerScreen(
 
     // 宿主报上来的一句「没做成」（serve 那一份的 409 / 网络故障）—— 一次性提示，看完就关
     var notice by remember { mutableStateOf<String?>(null) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
 
@@ -231,7 +230,7 @@ fun DownloadManagerScreen(
         onBack = onBack,
         navigationIcon = if (isCleanupMode) {
             {
-                CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
+                GlassToolbarActionButton(onClick = ::leaveCleanupMode) {
                     Icon(Icons.Default.Close, contentDescription = "取消清理")
                 }
             }
@@ -243,7 +242,7 @@ fun DownloadManagerScreen(
             ) {
                 if (isCleanupMode) {
                     // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
-                    CouiToolbarActionButton(onClick = {
+                    GlassToolbarActionButton(onClick = {
                         val allSelected = selectedTaskIds.size == allTasks.size &&
                             selectedFileUris.size == fileDownloads.size &&
                             (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
@@ -258,13 +257,13 @@ fun DownloadManagerScreen(
                     }
                 } else {
                     // 信息按钮 - 显示下载目录
-                    CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
+                    GlassToolbarActionButton(onClick = { showDirInfo.value = true }) {
                         Icon(Icons.Default.Info, contentDescription = "下载目录信息")
                     }
                     // 有任何可管理的条目就显示入口。条件不能只看回放任务，
                     // 否则只下载过文件的用户进不去批量模式。
                     if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
-                        CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
+                        GlassToolbarActionButton(onClick = { isCleanupMode = true }) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
                         }
                     }
@@ -355,7 +354,7 @@ fun DownloadManagerScreen(
                 val groupedDownloads = fileDownloads.groupBy {
                     it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
                 }
-                val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+                val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState(scrollBehavior)
                 val showGlobalControls = (stats?.activeCount ?: 0) > 0 && !isCleanupMode
                 val targetCategory = pendingFocus?.let { uri ->
                     groupedDownloads.entries.firstOrNull { group -> group.value.any { it.uri == uri } }?.key
@@ -753,7 +752,7 @@ private fun GlobalControls(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                com.xjtu.toolbox.ui.components.TextLink(
+                io.github.dzhz.ui.controls.TextLink(
                     text = "取消全部",
                     onClick = {
                         scope.launch {

@@ -1,15 +1,17 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.PrivateThings
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
-import com.xjtu.toolbox.ui.components.PageLevelContent
-import com.xjtu.toolbox.ui.components.rememberPageLevel
-import com.xjtu.toolbox.ui.components.underPageLevel
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.underPageLevel
+import io.github.dzhz.ui.effect.PrivacyVeilPrefs
 import androidx.compose.material.icons.filled.Style
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.background.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
 import com.xjtu.toolbox.settings.SettingsColors.Indigo as cIndigo
@@ -38,20 +40,20 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.Wallpaper
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.ui.components.HeroAppearance
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.ui.components.HeroAppearanceRevision
 import com.xjtu.toolbox.ui.components.HomeHeroAppearanceDialog
 import com.xjtu.toolbox.ui.components.JiaoxiaoxiAvatar
 import androidx.compose.foundation.isSystemInDarkTheme
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.theme.ThemeReveal
-import com.xjtu.toolbox.platform.copyOnLongPress
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.ThemeReveal
+import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.animation.AnimatedVisibility
@@ -100,23 +102,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.HapticsSettingItem
+import io.github.dzhz.ui.HapticsSettingItem
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.l10n.AppLanguage
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.ui.l10n.CommonStrings
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 设置屏。窄屏首页只列组名，点进去是该组的二级页；宽屏左栏组名、右栏组内容。
@@ -136,6 +138,7 @@ fun SettingsScreen(
     val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
     val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
     val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
+    val showWideNavigation = SettingsRow.WIDE_NAVIGATION in host.honoredRows
     val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
     val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
     val showBottomTabs = SettingsRow.BOTTOM_TABS in host.honoredRows
@@ -148,6 +151,7 @@ fun SettingsScreen(
     val transitionPreference = host.transitionPreference
 
     var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
+    var wideNavigationOnRight by remember { mutableStateOf(store.wideNavigationOnRight) }
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
@@ -252,7 +256,7 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
+        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showChannelBanner || transitionPreference != null
         if (themeRows) SmallTitle("主题")
         if (themeRows) SettingsCard {
             AppDropdownPreference(
@@ -426,6 +430,20 @@ fun SettingsScreen(
                     )
                 }
             }
+            if (showWideNavigation) {
+                AppDropdownPreference(
+                    title = "导航位置",
+                    summary = "平板、折叠屏和电脑的宽屏布局",
+                    items = listOf("左侧", "右侧"),
+                    selectedIndex = if (wideNavigationOnRight) 1 else 0,
+                    startAction = { SettingsIcon(Icons.Default.Layers, cBlue) },
+                    onSelectedIndexChange = { idx ->
+                        wideNavigationOnRight = idx == 1
+                        store.wideNavigationOnRight = wideNavigationOnRight
+                        host.onAppearanceChanged()
+                    },
+                )
+            }
             transitionPreference?.invoke()
             if (showChannelBanner) {
                     SwitchPreference(
@@ -508,16 +526,16 @@ fun SettingsScreen(
             SwitchPreference(
                 title = "隐藏手机号和证件号",
                 summary = "点按后显示",
-                checked = PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY),
+                checked = PrivacyVeilPrefs.hides(PrivateThings.Identity),
                 startAction = { SettingsIcon(Icons.Default.VisibilityOff, cGreen) },
-                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.IDENTITY, it) }
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Identity, it) }
             )
             SwitchPreference(
                 title = "隐藏余额和成绩",
                 summary = "校园卡页和成绩页，点按后显示",
-                checked = PrivacyVeilPrefs.hides(PrivacyKind.AMOUNTS),
+                checked = PrivacyVeilPrefs.hides(PrivateThings.Amounts),
                 startAction = { SettingsIcon(Icons.Default.AccountBalanceWallet, cOrange) },
-                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivacyKind.AMOUNTS, it) }
+                onCheckedChange = { PrivacyVeilPrefs.setHides(PrivateThings.Amounts, it) }
             )
             if (showNetworkMode) {
                 AppDropdownPreference(
@@ -659,7 +677,7 @@ fun SettingsScreen(
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
-        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
+        if (showDarkMode || showDynamicColor || showNavStyle || showWideNavigation || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
             add(SettingsGroup(GROUP_APPEARANCE, "外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
         // 「默认打开周视图」三端都有日程页，「通用」这一组总要画
@@ -691,7 +709,7 @@ fun SettingsScreen(
     // 返回目标按「关于」的稳定键定位：开发者选项追加或前序分类消失都不会错位（#843 CodeRabbit）
     // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
     CompositionLocalProvider(LocalSettingsOverlayHost provides overlayHost) {
-    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+    io.github.dzhz.ui.adaptive.AdaptivePanes(
         paneWidth = SettingsGroupPaneWidth,
         minMainWidth = 360.dp,
         modifier = Modifier.fillMaxSize(),
@@ -809,7 +827,7 @@ private fun SettingsHome(
     onOpenAccounts: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         modifier = modifier,
         title = "设置",
@@ -817,7 +835,7 @@ private fun SettingsHome(
         scrollBehavior = scrollBehavior,
         actions = {
             onOpenAccounts?.let { open ->
-                CouiToolbarActionButton(onClick = open) {
+                GlassToolbarActionButton(onClick = open) {
                     Icon(Icons.Default.ManageAccounts, contentDescription = "账号管理")
                 }
             }
@@ -836,7 +854,7 @@ private fun SettingsHome(
             }
         }
         if (twoPane) {
-            com.xjtu.toolbox.ui.adaptive.TwoPane(
+            io.github.dzhz.ui.adaptive.TwoPane(
                 twoPane = true,
                 modifier = Modifier
                     .fillMaxSize()
@@ -870,7 +888,7 @@ private fun SettingsHome(
                         Modifier
                             .fillMaxSize()
                             .overScrollVertical()
-                            .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                            .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     ) {
                         Spacer(Modifier.height(page.top))
                         selectedGroup?.body?.invoke()
@@ -888,7 +906,7 @@ private fun SettingsHome(
                     
                     .background(pageBackgroundColor)
                     .overScrollVertical()
-                    .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                    .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     
             ) {
                 Spacer(Modifier.height(page.top + 8.dp))
@@ -911,7 +929,7 @@ private fun SettingsHome(
 /** 二级页外壳：组页与致谢页共用的顶栏、玻璃与滚动。 */
 @Composable
 fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = title,
         onBack = onBack,
@@ -922,7 +940,7 @@ fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable Colu
                 .fillMaxSize()
                 .background(pageBackgroundColor)
                 .overScrollVertical()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior))
         ) {
             Spacer(Modifier.height(page.top))
             content()
@@ -970,7 +988,7 @@ private class SettingsGroup(
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    CouiSettingsCard(content = content)
+    SettingsCard(content = content)
 }
 
 /** 更新日志页的正文：每个版本一张卡，版本号作卡头。 */

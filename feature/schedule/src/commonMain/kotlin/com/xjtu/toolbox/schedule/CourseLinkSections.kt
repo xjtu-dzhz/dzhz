@@ -43,8 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

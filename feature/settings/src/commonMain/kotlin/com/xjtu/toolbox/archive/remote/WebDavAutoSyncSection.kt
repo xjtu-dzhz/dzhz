@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

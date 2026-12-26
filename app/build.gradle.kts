@@ -352,6 +352,8 @@ dependencies {
     implementation(libs.sharedview.kit)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.webkit)
+    // 折痕、铰链的位置，宽屏导航避开它
+    implementation(libs.androidx.window)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

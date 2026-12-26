@@ -1,13 +1,13 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -22,10 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.surface.AppCardColor
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import androidx.compose.ui.text.style.TextDecoration
 import okio.IOException
 import top.yukonga.miuix.kmp.theme.MiuixTheme

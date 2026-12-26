@@ -6,10 +6,10 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
-import com.xjtu.toolbox.home.HomeTile
+import io.github.dzhz.ui.board.BoardTile
 import com.xjtu.toolbox.home.HomeLayoutStore
-import com.xjtu.toolbox.home.HomeLayout
-import com.xjtu.toolbox.home.HomeGroup
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardGroup
 import com.xjtu.toolbox.home.HomeChannelBadge
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeLine
@@ -57,7 +57,7 @@ import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.*
-import com.xjtu.toolbox.ui.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import java.io.ByteArrayInputStream
@@ -173,11 +173,11 @@ fun main(args: Array<String>) {
             AppRoute.Attendance.id to HomeStat("98%", "本周 12 节，缺 0 节"),
         )
     }
-    val bigCards = HomeLayout(listOf(HomeGroup("big", "大卡", tiles = listOf(
+    val bigCards = BoardLayout(listOf(BoardGroup("big", "大卡", tiles = listOf(
         Triple(AppRoute.CampusCard, 4f to 2f, 0f to 0f), Triple(AppRoute.Library, 4f to 2f, 0f to 2f),
         Triple(AppRoute.CampusBus, 3f to 2f, 0f to 4f), Triple(AppRoute.Lms(), 2f to 2f, 0f to 6f), Triple(AppRoute.JwappScore, 2f to 2f, 2f to 6f),
         Triple(AppRoute.Attendance, 2f to 3f, 0f to 8f), Triple(AppRoute.Notification, 2f to 1f, 2f to 8f),
-    ).map { (route, size, at) -> HomeTile("big-${route.id}", route.id, at.first, at.second, size.first, size.second) })))
+    ).map { (route, size, at) -> BoardTile("big-${route.id}", route.id, at.first, at.second, size.first, size.second) })))
     val only = args.getOrNull(1)?.takeIf { it.isNotEmpty() }?.split(',')?.toSet()
     // 写主题时看效果用：指一个放着 theme.json 的文件夹，只渲染这套主题
     val draft = args.getOrNull(2)?.let(::File)?.let { dir ->
@@ -274,7 +274,7 @@ fun main(args: Array<String>) {
                 XJTUToolBoxTheme(darkModeOverride = if (spec.dark) "dark" else "light") {
                     CompositionLocalProvider(LocalIsWideLayout provides (spec.width >= 840)) {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                            if ("samples" in spec.name) SkinSamplesGallery(if ("samples2" in spec.name) 1 else 0) else if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) com.xjtu.toolbox.ui.components.PageWallpaperHost(com.xjtu.toolbox.shell.rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { if ("wallpaper" !in spec.name) SkinControlsGallery() } else if (spec.height == 915 || head) {
+                            if ("samples" in spec.name) SkinSamplesGallery(if ("samples2" in spec.name) 1 else 0) else if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) io.github.dzhz.ui.background.PageWallpaperHost(com.xjtu.toolbox.shell.rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { if ("wallpaper" !in spec.name) SkinControlsGallery() } else if (spec.height == 915 || head) {
                                 AppShell(
                                     nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
                                     pageHost = ShellPageHost.CURRENT_ONLY,

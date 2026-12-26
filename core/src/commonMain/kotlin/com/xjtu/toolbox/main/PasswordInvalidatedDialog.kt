@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 某个站点登录失败、疑似密码已改：暂停其他系统的自动登录，提示去更新密码。什么时候弹由各端决定。 */
 @Composable

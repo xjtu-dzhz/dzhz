@@ -34,8 +34,8 @@ import com.xjtu.toolbox.degree.DegreeAgentTools
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.venue.VenueAgentTools

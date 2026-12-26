@@ -1,15 +1,15 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.drillTransform
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.input.platformInputProfile
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.drillTransform
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.platformInputProfile
+import io.github.dzhz.ui.background.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
 
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -549,7 +549,7 @@ fun LmsScreen(
 
     // 前后两页同时淡入淡出，中途都是半透明——没有底色时会透出导航栈底下的主页。
     // 外面包一层共享过渡：课程卡 ↔ 课程页、活动卡 ↔ 活动详情、消息 / 公告 ↔ 详情做一镜到底（见 LmsSharedTransition.kt）
-    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+    io.github.dzhz.ui.motion.SharedAnimatedContent(
         targetState = currentPage,
         modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
         transitionSpec = {
@@ -573,7 +573,7 @@ fun LmsScreen(
                 ((targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages) ||
                 (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
             if (sharedPair) {
-                com.xjtu.toolbox.ui.components.sharedFade()
+                io.github.dzhz.ui.motion.sharedFade()
             } else if (platformInputProfile.isPointer) {
                 // 各页没有自己的底色，按透明页处理，免得推入时两页的字叠在一起
                 drillTransform(fromDepth = if (forward) 0 else 1, toDepth = if (forward) 1 else 0, seeThrough = true)
@@ -594,7 +594,7 @@ fun LmsScreen(
             // 带着 courseId 进来时先显示占位：课程列表要等接口回来才能匹配到那门课，
             // 这中间把列表画出来，用户看到的就是"闪一下列表又跳走"。
             is LmsPage.CourseList -> if (listPlaceholder) {
-                com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
+                io.github.dzhz.ui.feedback.LoadingState(message = null, modifier = Modifier.fillMaxSize())
             } else {
                 CourseListPage(
                     source = source,

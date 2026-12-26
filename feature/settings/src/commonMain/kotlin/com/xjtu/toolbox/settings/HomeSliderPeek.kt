@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.settings
 
-import com.xjtu.toolbox.ui.components.AppSliderHeight
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.controls.AppSliderHeight
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween

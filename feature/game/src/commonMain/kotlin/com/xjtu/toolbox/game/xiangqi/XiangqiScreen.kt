@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.game.xiangqi
 
 import androidx.compose.foundation.layout.Spacer
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.appTonalTextButtonColors
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,7 +28,7 @@ import com.xjtu.toolbox.game.ui.rememberDropProgress
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,16 +87,16 @@ import com.xjtu.toolbox.game.xiangqi.engine.XiangqiStatus
 import com.xjtu.toolbox.game.xiangqi.rules.Board
 import com.xjtu.toolbox.game.xiangqi.rules.Piece
 import com.xjtu.toolbox.game.xiangqi.rules.Position
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 棋子文字用传统写法：红方「帅仕相」，黑方「将士象」，兵 / 卒也分开。

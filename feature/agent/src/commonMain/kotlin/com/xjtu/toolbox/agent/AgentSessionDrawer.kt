@@ -2,7 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable

@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.game.g2048
 
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -69,12 +69,12 @@ import com.xjtu.toolbox.game.ui.LeaveButton
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.ScoreCard
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import com.xjtu.toolbox.ui.rememberHaptics
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.feedback.AppSnackbarHost
+import io.github.dzhz.ui.rememberHaptics
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -84,7 +84,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * GPA 2048：把经典 2048 的数字换成西交大 4.3 制的绩点等级链（F → A+），规则照搬 2048。
@@ -241,7 +241,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                 },
         actions = {
                     if (Leaderboard.enabled) {
-                        CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
+                        GlassToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
                         }
                     }

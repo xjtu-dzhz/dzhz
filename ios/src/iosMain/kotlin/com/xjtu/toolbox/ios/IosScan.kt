@@ -47,12 +47,12 @@ import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.qrlogin.CasQrLogin
-import com.xjtu.toolbox.ui.components.DrawCheckmark
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.motion.DrawCheckmark
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
@@ -165,13 +165,13 @@ private fun ScanContent(
         Column(Modifier.fillMaxSize()) {
             // 标题栏自己让开状态栏，这层底色把状态栏那一段补上，取景画面不会透出来
             Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
-                CouiPageTopAppBar(
+                GlassPageTopAppBar(
                     title = "扫一扫",
                     color = MiuixTheme.colorScheme.background,
                     titleColor = MiuixTheme.colorScheme.onSurface,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = onBack) {
+                        GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",

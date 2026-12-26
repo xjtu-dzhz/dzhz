@@ -2,8 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.effect.StreamingText
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.effect.StreamingText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -23,11 +23,11 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import com.xjtu.toolbox.ui.components.reportBottomDock
+import io.github.dzhz.ui.page.reportBottomDock
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import com.xjtu.toolbox.ui.glass.CouiGlassPanel
+import io.github.dzhz.ui.glass.GlassPanel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -39,7 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Mic
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.platform.decodeImageFull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -88,7 +88,7 @@ internal fun AgentComposer(
     onPickImage: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
     /** 玻璃模式下的采样源：聊天内容那层 COUI 采样；null（经典风格 / 非 Android）时纯白/黑实底。 */
-    pageBackdrop: com.xjtu.toolbox.ui.glass.CouiPageBackdrop? = null,
+    pageBackdrop: io.github.dzhz.ui.glass.GlassPageBackdrop? = null,
     onOpenShared: (() -> Unit)? = null,
     /** 语音输入所处阶段；null = 这一端或这份配置没有语音输入，不画麦克风。 */
     voicePhase: VoicePhase? = null,
@@ -352,13 +352,13 @@ internal fun AgentComposer(
 private fun ComposerSurface(
     card: Boolean,
     fill: androidx.compose.ui.graphics.Color,
-    pageBackdrop: com.xjtu.toolbox.ui.glass.CouiPageBackdrop?,
+    pageBackdrop: io.github.dzhz.ui.glass.GlassPageBackdrop?,
     tint: androidx.compose.ui.graphics.Color,
     content: @Composable () -> Unit,
 ) {
     if (card) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(fill)) { content() }
-    } else CouiGlassPanel(
+    } else GlassPanel(
         pageBackdrop = pageBackdrop,
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 24.dp,

@@ -22,11 +22,10 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.overlay.OverlayHost
-import com.xjtu.toolbox.ui.overlay.OverlayLayer
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.OverlayHost
+import io.github.dzhz.ui.overlay.OverlayLayer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -99,7 +98,7 @@ class ClipboardLinkBarTouchUiTest {
         assertTrue(
             "等待超时：bubble=${ProactiveBubbleHost.message} bar=${ClipboardLinkBar.target} " +
                 "enabled=${ClipboardSchoolLink.enabled} suppressed=${ClipboardSchoolLink.suppressed} " +
-                "lastAlerted=${ClipboardSchoolLink.lastAlerted(app)} openDrawers=${OpenDrawers.anyOpen}",
+                "lastAlerted=${ClipboardSchoolLink.lastAlerted(app)}",
             condition(),
         )
     }
@@ -121,7 +120,7 @@ class ClipboardLinkBarTouchUiTest {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().clickable { pageTaps++ }) { Text("页面") }
                                     // 主页设置这类抽屉：在页面里声明，画在根部覆盖层
-                                    OverlayBottomSheet(
+                                    RoundSheet(
                                         show = drawerOpen,
                                         title = "主页设置",
                                         onDismissRequest = { drawerOpen = false },

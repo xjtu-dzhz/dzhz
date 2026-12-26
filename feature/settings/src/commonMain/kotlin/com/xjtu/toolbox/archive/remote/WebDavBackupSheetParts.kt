@@ -19,12 +19,12 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.sensitive
-import com.xjtu.toolbox.ui.theme.SemanticColor
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.platform.sensitive
+import io.github.dzhz.ui.theme.SemanticColor
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -32,7 +32,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class WebDavScreenMode { UNCONFIGURED, CONFIGURED, EDITING }

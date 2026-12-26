@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged

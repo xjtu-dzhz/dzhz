@@ -79,8 +79,8 @@ fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
         beat = pokes.poke(beat)
     }
     // 轻轻上下浮动：约 30 帧/秒推进相位，页面不可见就停（和底栏屁岱同一档开销）
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value &&
-        !com.xjtu.toolbox.ui.components.LocalPageSettling.current.value
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current.value &&
+        !io.github.dzhz.ui.page.LocalPageSettling.current.value
     val floatPhase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     if (visible) {
         LaunchedEffect(Unit) {

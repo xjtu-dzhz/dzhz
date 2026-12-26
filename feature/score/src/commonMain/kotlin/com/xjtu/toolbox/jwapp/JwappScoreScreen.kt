@@ -1,24 +1,26 @@
 package com.xjtu.toolbox.jwapp
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.effect.PrivacyGroup
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivateContent
+import com.xjtu.toolbox.ui.PrivateThings
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.effect.PrivacyGroup
+import io.github.dzhz.ui.effect.PrivateContent
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.xjtudzhz.pinyin.matchesSearch
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.adaptive.AdaptiveRowGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.adaptive.AdaptiveRowGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.util.formatFixed
 import androidx.compose.material.icons.filled.Description
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -26,11 +28,11 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -72,15 +74,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppMultiChipTabRow
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppMultiChipTabRow
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 成绩页入场动画覆盖的条数：大约一屏（总结卡、学期标题与十来门课），再往后直接就位。 */
 private const val SCORE_ENTER_MAX = 12
@@ -122,7 +124,7 @@ fun JwappScoreScreen(
     var selectedCourseIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
     // 选择态下返回只退出选择，和顶栏的关闭按钮一样，不离开页面
     // 成绩页可以放在底栏：切到别的 tab 时不拦
-    com.xjtu.toolbox.platform.BackHandler(enabled = gpaSelectMode && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) {
+    io.github.dzhz.ui.platform.BackHandler(enabled = gpaSelectMode && io.github.dzhz.ui.page.LocalPageVisible.current.value) {
         gpaSelectMode = false
         selectedCourseIds = emptySet()
     }
@@ -229,14 +231,14 @@ fun JwappScoreScreen(
     val latestTerm = remember(allTermScores) { ScoreReportFill.latestTerm(allTermScores) }
     var showReport by remember { mutableStateOf(false) }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     PageScaffold(
         title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
         largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
         navigationIcon = {
             // 放在底栏上时没有上一级，只在选课模式下留「关闭」
-            if (gpaSelectMode || !com.xjtu.toolbox.ui.glass.LocalTabRoot.current) CouiToolbarActionButton(onClick = {
+            if (gpaSelectMode || !io.github.dzhz.ui.glass.LocalTabRoot.current) GlassToolbarActionButton(onClick = {
                 if (gpaSelectMode) { gpaSelectMode = false; selectedCourseIds = emptySet() }
                 else onBack()
             }) {
@@ -254,12 +256,12 @@ fun JwappScoreScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // GPA 映射表
-                CouiToolbarActionButton(onClick = { showGpaTips.value = true }) {
+                GlassToolbarActionButton(onClick = { showGpaTips.value = true }) {
                     Icon(Icons.Default.Info, contentDescription = "GPA 映射")
                 }
                 // 选课算 GPA 切换
                 if (!gpaSelectMode) {
-                    CouiToolbarActionButton(onClick = {
+                    GlassToolbarActionButton(onClick = {
                         gpaSelectMode = true
                         // 默认全选当前学期
                         selectedCourseIds = currentTermScores.map { it.id }.toSet()
@@ -268,7 +270,7 @@ fun JwappScoreScreen(
                     }
                 } else {
                     // 全选/取消当前筛选范围内的课程
-                    CouiToolbarActionButton(onClick = {
+                    GlassToolbarActionButton(onClick = {
                         val filteredIds = filteredScores.map { it.id }.toSet()
                         val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
                         selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
@@ -332,7 +334,7 @@ fun JwappScoreScreen(
                     ) {
                     // 整页依次登场：总览卡（成绩单入口收在卡里）→ 筛选 → 各学期面板
                     fullLineItem {
-                      Box(Modifier.enterOnce(0)) {
+                      Box(Modifier.enterOnce()) {
                         GpaCard(
                             gpaInfo = if (gpaSelectMode) selectedGpaInfo else displayGpaInfo,
                             totalCourses = if (gpaSelectMode) selectedCourseIds.size else filteredScores.size,
@@ -361,12 +363,12 @@ fun JwappScoreScreen(
                     }
 
                     if (sampleReport) fullLineItem {
-                        Box(Modifier.enterOnce(1)) {
-                            com.xjtu.toolbox.ui.components.SecondaryEntry(
-                                Icons.Default.Description,
-                                com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
-                                "样例成绩报表",
-                                "查看本地样例成绩",
+                        Box(Modifier.enterOnce()) {
+                            io.github.dzhz.ui.lists.EntryCard(
+                                icon = Icons.Default.Description,
+                                color = com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
+                                title = "样例成绩报表",
+                                summary = "查看本地样例成绩",
                                 onClick = { showReport = true; vm.loadReport() },
                             )
                         }
@@ -375,7 +377,7 @@ fun JwappScoreScreen(
                     fullLineItem {
                         // 抬一层：分类胶囊在这一列里面，它自己的 zIndex 越不过这一列；不抬的话下面的面板
                         // 会盖住选中胶囊向下伸出的投影
-                        Column(Modifier.enterOnce(2).zIndex(1f)) {
+                        Column(Modifier.enterOnce().zIndex(1f)) {
                             // 搜索独占一行；学期和分类合成下面一行横滑，同一种胶囊、同一个高度
                             AppSearchBar(
                                 query = searchQuery,
@@ -413,7 +415,7 @@ fun JwappScoreScreen(
                                 // 直接给按钮，不再提示「去右上角全选」
                                 val filteredIds = filteredScores.map { it.id }.toSet()
                                 val allPicked = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
-                                com.xjtu.toolbox.ui.components.TextLink(
+                                io.github.dzhz.ui.controls.TextLink(
                                     text = if (allPicked) "取消选中这 ${filteredIds.size} 门" else "选中筛出的 ${filteredIds.size} 门",
                                     onClick = {
                                         selectedCourseIds = if (allPicked) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
@@ -429,7 +431,7 @@ fun JwappScoreScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
-                                if (vm.reportError != null && !vm.reportLoading) com.xjtu.toolbox.ui.components.TextLink(
+                                if (vm.reportError != null && !vm.reportLoading) io.github.dzhz.ui.controls.TextLink(
                                     text = "重试",
                                     onClick = { vm.loadReport(force = true) },
                                     modifier = Modifier.offset(x = (-10).dp),
@@ -440,7 +442,7 @@ fun JwappScoreScreen(
 
                     if (filteredScores.isEmpty()) {
                         fullLineItem {
-                            com.xjtu.toolbox.ui.components.EmptyState("暂无成绩数据")
+                            io.github.dzhz.ui.feedback.EmptyState("暂无成绩数据")
                         }
                     } else {
                         // 一个学期一块面板：学期名、门数、学分、学期 GPA 在面板上沿，一门门课在面板里用细线分开。
@@ -450,7 +452,7 @@ fun JwappScoreScreen(
                             // 最新学期的标题行一直带「报表」：匹配漏掉时的兜底
                             val reportEntry = termCode == latestTerm && vm.canOpenReport
                             val panel: @Composable () -> Unit = {
-                                Box(Modifier.enterOnce(3 + termIndex, SCORE_ENTER_MAX)) {
+                                Box(Modifier.enterOnce()) {
                                     TermPanel(
                                         termName = shortTermName(termName),
                                         scores = termScores,
@@ -618,7 +620,7 @@ fun GpaCard(
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     val selectAccent = gpaSelectAccent()
-    val cardBase = com.xjtu.toolbox.ui.components.AppCardColor
+    val cardBase = io.github.dzhz.ui.surface.AppCardColor
     val containerColor by androidx.compose.animation.animateColorAsState(
         if (isSelectMode) androidx.compose.ui.graphics.lerp(cardBase, selectAccent, 0.18f)
         else cardBase,
@@ -635,7 +637,7 @@ fun GpaCard(
       Box(Modifier.fillMaxWidth()) {
         // 平时是这页的主角，铺一层主题色流动底色（6 秒后停，它在玻璃顶栏下面）；
         // 选课算均分时换成一种非主题色，表示「这是临时的计算结果」，但不褪成一片灰（#358）
-        com.xjtu.toolbox.ui.components.HeroMesh(
+        io.github.dzhz.ui.motion.HeroMesh(
             base = containerColor,
             accent = if (isSelectMode) selectAccent else MiuixTheme.colorScheme.primary,
             modifier = Modifier.matchParentSize(),
@@ -738,7 +740,7 @@ private fun GpaStatColumn(
         finalText.length >= 5 -> MiuixTheme.textStyles.subtitle
         else -> MiuixTheme.textStyles.title3
     }
-    val rolled by com.xjtu.toolbox.ui.components.rememberRollingValue(value ?: 0.0)
+    val rolled by io.github.dzhz.ui.motion.rememberRollingValue(value ?: 0.0)
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -755,7 +757,7 @@ private fun GpaStatColumn(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (private && value != null) PrivateContent(PrivacyKind.AMOUNTS, label, color = textColor, content = number) else number()
+        if (private && value != null) PrivateContent(PrivateThings.Amounts, label, color = textColor, content = number) else number()
         Spacer(Modifier.height(2.dp))
         Text(
             label,
@@ -801,7 +803,7 @@ internal fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, c
 @Composable
 fun GpaMappingDialog(show: MutableState<Boolean>) {
     BackHandler(enabled = show.value) { show.value = false }
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show.value,
         title = "GPA 映射规则",
@@ -934,10 +936,10 @@ fun GpaModeBreakdown(
                     results.forEach { (label, gpa, count) ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                            PrivateContent(PrivacyKind.AMOUNTS, "${label}GPA", Modifier.width(56.dp)) {
+                            PrivateContent(PrivateThings.Amounts, "${label}GPA", Modifier.width(56.dp)) {
                                 Text(formatFixed(gpa.gpa, precision), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
                             }
-                            PrivateContent(PrivacyKind.AMOUNTS, "${label}均分", Modifier.width(56.dp)) {
+                            PrivateContent(PrivateThings.Amounts, "${label}均分", Modifier.width(56.dp)) {
                                 Text(if (gpa.averageScore > 0) formatFixed(gpa.averageScore, precision) else "—", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                             }
                             Text(formatFixed(gpa.totalCredits, 1), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
@@ -952,10 +954,11 @@ fun GpaModeBreakdown(
     if (embedded) {
         body()
     } else {
-        PressableCard(
+        SolidCard(
             modifier = Modifier.fillMaxWidth(),
             onClick = { expanded = !expanded },
-            colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+            color = io.github.dzhz.ui.surface.AppCardColor,
+            padding = PaddingValues(),
         ) { body() }
     }
 }
@@ -976,7 +979,7 @@ private fun ReportSheet(
     onDismiss: () -> Unit,
 ) {
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    OverlayBottomSheet(show = show, title = "成绩报表", onDismissRequest = onDismiss) {
+    RoundSheet(show = show, title = "成绩报表", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 listOf(termName, "未评教的课这里也能看到成绩").filter { it.isNotBlank() }.joinToString(" · "),
@@ -985,13 +988,13 @@ private fun ReportSheet(
             // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
             if (error != null && !loading && !grades.isNullOrEmpty()) {
                 Text(error, style = MiuixTheme.textStyles.footnote1, color = summary)
-                com.xjtu.toolbox.ui.components.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
+                io.github.dzhz.ui.controls.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
             }
             when {
                 grades.isNullOrEmpty() && loading -> LoadingState("正在加载成绩报表…", compact = true)
                 grades == null || (grades.isEmpty() && error != null) ->
                     ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
-                grades.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("报表中暂无该学期成绩", compact = true)
+                grades.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("报表中暂无该学期成绩", compact = true)
                 else -> PrivacyGroup { Column(
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1010,7 +1013,7 @@ private fun ReportSheet(
                                     Text("${g.coursePoint} 学分", style = MiuixTheme.textStyles.footnote2, color = summary)
                                     g.gpa?.let {
                                         Text("  ·  ", style = MiuixTheme.textStyles.footnote2, color = summary)
-                                        PrivateContent(PrivacyKind.AMOUNTS, "GPA", color = summary) {
+                                        PrivateContent(PrivateThings.Amounts, "GPA", color = summary) {
                                             Text("GPA ${formatFixed(it, 1)}", style = MiuixTheme.textStyles.footnote2, color = summary)
                                         }
                                     }
@@ -1020,7 +1023,7 @@ private fun ReportSheet(
                                 ScoreTag("已补全", MiuixTheme.colorScheme.primary, MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
                                 Spacer(Modifier.width(8.dp))
                             }
-                            PrivateContent(PrivacyKind.AMOUNTS, "${g.courseName}成绩") {
+                            PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
                                 Text(g.score, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                             }
                         }

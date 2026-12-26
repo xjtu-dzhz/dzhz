@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.dzpz
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -18,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,22 +30,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.DrawCheckmark
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SuccessGreen
-import com.xjtu.toolbox.ui.components.breath
-import com.xjtu.toolbox.ui.components.rememberLoopPhase
+import io.github.dzhz.ui.motion.DrawCheckmark
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.SuccessGreen
+import io.github.dzhz.ui.motion.breath
+import io.github.dzhz.ui.motion.rememberLoopPhase
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.theme.SemanticColors
 
 /**
  * 电子成绩单下载页面
@@ -79,7 +81,7 @@ fun TranscriptScreen(
         TranscriptViewModel(source, document)
     }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Transcript, onBack) } }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
@@ -103,7 +105,7 @@ fun TranscriptScreen(
             else -> {
                 val ctx = vm.formContext ?: return@PageScaffold
                 val listState = rememberLazyListState()
-                com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+                io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
 
                 // 成功后自动滚动到底部
                 LaunchedEffect(vm.workflowState) {

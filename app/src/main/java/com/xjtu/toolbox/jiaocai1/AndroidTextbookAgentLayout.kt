@@ -33,8 +33,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
 import com.xjtu.toolbox.plugin.PluginReaderPresentation
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.isWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.isWideLayout
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext

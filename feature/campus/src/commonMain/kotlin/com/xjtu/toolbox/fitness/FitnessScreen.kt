@@ -35,23 +35,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.isWideLayout
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.withoutTop
+import io.github.dzhz.ui.adaptive.isWideLayout
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 @kotlinx.serialization.Serializable
 private data class SavedFitness(val years: List<FitnessYear>, val year: String, val score: FitnessScore)
@@ -213,7 +213,7 @@ fun FitnessScreen(
         }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     PageScaffold(
@@ -226,7 +226,7 @@ fun FitnessScreen(
         actions = {
             if (years.size > 1) {
                 var yearMenuOpen by remember { mutableStateOf(false) }
-                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                io.github.dzhz.ui.glass.GlassIconMenu(
                     expanded = yearMenuOpen,
                     onExpandedChange = { yearMenuOpen = it },
                     icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
@@ -264,10 +264,10 @@ fun FitnessScreen(
                             if (result.items.isNotEmpty()) {
                                 item {
                                     Card(
-                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
+                                        modifier = Modifier.enterOnce().fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
                                         cornerRadius = 24.dp,
                                         colors = CardDefaults.defaultColors(
-                                            color = com.xjtu.toolbox.ui.components.AppCardColor
+                                            color = io.github.dzhz.ui.surface.AppCardColor
                                         )
                                     ) {
                                         Column {
@@ -288,7 +288,7 @@ fun FitnessScreen(
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
                                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                                Box(Modifier.enterOnce(i + 3).then(
+                                                Box(Modifier.enterOnce().then(
                                                     if (onItemClick != null && selectedYear != null)
                                                         Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
                                                     else Modifier,
@@ -302,7 +302,7 @@ fun FitnessScreen(
                     }
                     Row(Modifier.fillMaxSize()) {
                         LazyColumn(
-                            state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+                            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
                             modifier = Modifier
                                 .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
                                 .fillMaxHeight()
@@ -311,7 +311,7 @@ fun FitnessScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             score?.let { result ->
-                                item { Box(Modifier.enterOnce(1)) { ScoreHero(result) } }
+                                item { Box(Modifier.enterOnce()) { ScoreHero(result) } }
                             }
                             if (!wide) itemsCard()
                             if (error != null && score == null) {
@@ -351,11 +351,11 @@ private fun ScoreHero(score: FitnessScore) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
         cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
     ) {
         Box(Modifier.fillMaxWidth()) {
-            com.xjtu.toolbox.ui.components.HeroMesh(
-                base = com.xjtu.toolbox.ui.components.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
+            io.github.dzhz.ui.motion.HeroMesh(
+                base = io.github.dzhz.ui.surface.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)

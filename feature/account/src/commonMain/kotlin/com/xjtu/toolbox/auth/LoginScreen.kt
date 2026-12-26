@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.auth
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,15 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 共享的登录屏。 */
 @Composable
@@ -88,7 +88,7 @@ fun LoginScreen(
 
             onAccountTypeChange?.let { onChange ->
                 val types = listOf(AccountType.UNDERGRADUATE, AccountType.POSTGRADUATE)
-                com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                io.github.dzhz.ui.controls.AppSegmentedTabs(
                     tabs = listOf("本科生", "研究生"),
                     selectedTabIndex = types.indexOf(accountType).coerceAtLeast(0),
                     onTabSelected = { if (!busy) onChange(types[it]) },
@@ -186,7 +186,7 @@ fun MfaCodeDialog(
     var code by remember(siteName, attempt) { mutableStateOf("") }
     var localError by remember(siteName, attempt) { mutableStateOf<String?>(null) }
 
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "两步验证",
         summary = "登录「$siteName」需要短信验证码",

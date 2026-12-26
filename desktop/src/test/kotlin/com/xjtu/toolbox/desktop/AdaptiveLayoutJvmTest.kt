@@ -23,8 +23,8 @@ import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -15,7 +15,7 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle

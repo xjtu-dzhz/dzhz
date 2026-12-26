@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.sports
 
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.AttachFile
 import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.ui.components.EmptyState
+import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.util.QrBitmap
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme

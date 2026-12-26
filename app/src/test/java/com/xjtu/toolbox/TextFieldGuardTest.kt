@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * 拦住直接引用 `top.yukonga.miuix.kmp.basic.TextField` 的生产代码（#1237）。
- * miuix 0.9.5-rc03 的浮动 label 会折行压住正文，统一改用 `com.xjtu.toolbox.ui.components.TextField`。
+ * miuix 0.9.5-rc03 的浮动 label 会折行压住正文，统一改用 `io.github.dzhz.ui.fields.TextField`。
  */
 class TextFieldGuardTest {
 
@@ -29,7 +29,7 @@ class TextFieldGuardTest {
             else findOffenders(f.readText()).map { "$path:$it" }
         }
         assertTrue(
-            "这些文件仍直接引用 miuix TextField，请改用 com.xjtu.toolbox.ui.components.TextField：\n" +
+            "这些文件仍直接引用 miuix TextField，请改用 io.github.dzhz.ui.fields.TextField：\n" +
                 offenders.joinToString("\n"),
             offenders.isEmpty(),
         )
@@ -68,10 +68,10 @@ class TextFieldGuardTest {
             import top.yukonga.miuix.kmp.basic.*
             import top.yukonga.miuix.kmp.basic.TextFieldDefaults
             import top.yukonga.miuix.kmp.basic.TextFieldColors
-            import com.xjtu.toolbox.ui.components.TextField
+            import io.github.dzhz.ui.fields.TextField
             fun f() {
                 TextField("", {})
-                com.xjtu.toolbox.ui.components.TextField("", {})
+                io.github.dzhz.ui.fields.TextField("", {})
                 BasicTextField("", {})
             }
         """.trimIndent()

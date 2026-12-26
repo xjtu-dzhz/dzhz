@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.judge
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,25 +25,25 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.SkeletonList
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.SkeletonList
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 评教列表的共享壳：两个 Tab（未评/已评）+ 课程卡。 */
 @Composable
@@ -63,13 +66,13 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
             }
         }
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = title,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
@@ -77,12 +80,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
         },
     ) { page ->
         // 未评 / 已评
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = { selectedTab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 课程卡分两三列铺开（AdaptiveCardGrid），标签和「一键好评」这种控件限宽居中
         Column(
             Modifier
@@ -134,7 +132,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                                 )
                             }
                         } else {
-                            com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+                            io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
                                 modifier = Modifier.fillMaxSize().overScrollVertical(),
                                 spacing = 10.dp,
                                 contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp))

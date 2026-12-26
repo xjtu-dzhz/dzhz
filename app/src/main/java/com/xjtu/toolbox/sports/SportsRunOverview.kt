@@ -18,14 +18,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.rememberCampusNow
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 @Composable
 internal fun SportsRunDashboard(
@@ -192,7 +192,7 @@ private fun RunRecordCheck(
     val anchor = rememberElementAnchor()
     RunCardHeader("记录校对", "查看", anchor = anchor) { show = true }
     Text(reason, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    MorphDialog(show = show, title = "记录校对", anchor = anchor, onDismissRequest = { show = false }) {
+    RoundDialog(show = show, title = "记录校对", anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

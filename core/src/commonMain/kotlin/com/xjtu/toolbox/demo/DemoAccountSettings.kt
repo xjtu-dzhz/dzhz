@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.demo
 
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.account.DemoAccountsController
 import com.xjtu.toolbox.community.ConfirmDialog
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -106,10 +109,10 @@ fun DeveloperOptions(
     }
     BackHandler { if (confirming) confirming = false else close() }
     SettingsSubPage(title = "开发者选项", onBack = ::close) {
-        if (!forced) CouiSettingsCard {
+        if (!forced) SettingsCard {
             SwitchPreference(title = "开发者选项", checked = master, onCheckedChange = { master = it })
         }
-        if (master) CouiSettingsCard {
+        if (master) SettingsCard {
             ArrowPreference(
                 title = "添加演示账号",
                 summary = "已添加，请前往账号管理页移除".takeIf { options.added },

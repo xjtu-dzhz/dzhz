@@ -28,9 +28,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -131,7 +131,7 @@ fun ProjectStoryBody(
         Para("岱宗，就是泰山。一行代码、一个 issue、群里的一句「又崩了」，都是这座山上的一捧土。")
         Para("岱宗盒子以 GPL-3.0 开源，免费，由同学做给同学。会写代码的来提 PR，不会写的说一句话也算。")
     }
-    CouiSettingsCard {
+    SettingsCard {
         ArrowPreference(
             title = "去 GitHub 点亮一颗星",
             summary = "xjtu-dzhz/dzhz",
@@ -142,7 +142,7 @@ fun ProjectStoryBody(
 
 @Composable
 private fun StoryCard(content: @Composable ColumnScope.() -> Unit) {
-    CouiSettingsCard {
+    SettingsCard {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

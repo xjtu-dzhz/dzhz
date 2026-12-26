@@ -21,11 +21,11 @@ import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.schedule.ExportIcsPreference
 import com.xjtu.toolbox.schedule.SystemCalendarSource
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -43,11 +43,11 @@ internal fun IosScheduleCalendarPanel(onIcs: (String) -> Unit, onExport: (() -> 
     Column(Modifier.fillMaxWidth()) {
         IosCalendarOverlayPreferences()
         SmallTitle("导入和导出")
-        CouiSettingsCard {
+        SettingsCard {
             ArrowPreference(
                 title = "导入日历文件 (ICS)",
                 summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
-                startAction = { CouiSettingsIcon(Icons.Default.Upload, MiuixTheme.colorScheme.primary) },
+                startAction = { SettingsIcon(Icons.Default.Upload, MiuixTheme.colorScheme.primary) },
                 onClick = pickIcs,
             )
             onExport?.let { ExportIcsPreference(it) }
@@ -91,12 +91,12 @@ internal fun IosCalendarOverlayPreferences() {
     }
 
     SmallTitle("显示系统日历")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限已关闭，打开开关重新授权" else "显示在今日、「接下来」、周视图和首页，不改动原日程",
             checked = shown,
-            startAction = { CouiSettingsIcon(Icons.Default.Event, tint) },
+            startAction = { SettingsIcon(Icons.Default.Event, tint) },
             onCheckedChange = { on -> if (on) turnOn() else commit(false) },
         )
         if (shown) {
@@ -104,7 +104,7 @@ internal fun IosCalendarOverlayPreferences() {
                 title = "小组件也显示",
                 summary = "在桌面课表小组件中显示系统日程",
                 checked = widget,
-                startAction = { CouiSettingsIcon(Icons.Default.Widgets, tint) },
+                startAction = { SettingsIcon(Icons.Default.Widgets, tint) },
                 onCheckedChange = {
                     widget = it
                     preferences.showInWidget = it
@@ -114,7 +114,7 @@ internal fun IosCalendarOverlayPreferences() {
                 title = "允许小岱读取",
                 summary = "询问课表时，相关的系统日程会发送给你配置的模型服务",
                 checked = agent,
-                startAction = { CouiSettingsIcon(Icons.Default.SmartToy, tint) },
+                startAction = { SettingsIcon(Icons.Default.SmartToy, tint) },
                 onCheckedChange = {
                     agent = it
                     preferences.shareWithAgent = it
@@ -124,7 +124,7 @@ internal fun IosCalendarOverlayPreferences() {
     }
     if (calendars.size > 1) {
         SmallTitle("要显示的日历")
-        CouiSettingsCard {
+        SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(
                     title = calendar.name,

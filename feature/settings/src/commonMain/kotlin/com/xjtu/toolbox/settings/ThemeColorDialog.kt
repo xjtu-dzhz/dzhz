@@ -9,13 +9,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
-import com.xjtu.toolbox.ui.components.AppColorPicker
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.AppColorPicker
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -48,7 +48,7 @@ internal fun ThemeColorDialog(
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+            io.github.dzhz.ui.controls.AppSegmentedTabs(
                 tabs = listOf("浅色", "深色"),
                 selectedTabIndex = if (editingDark) 1 else 0,
                 onTabSelected = { editingDark = it == 1 },

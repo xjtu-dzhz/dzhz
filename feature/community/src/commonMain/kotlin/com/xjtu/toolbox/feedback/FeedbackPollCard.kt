@@ -40,11 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.PollResult
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ChoiceList
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.rememberChoiceState
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.ChoiceList
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.rememberChoiceState
+import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
@@ -90,7 +90,7 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
         }
     }
     if (open.isEmpty()) {
-        com.xjtu.toolbox.ui.components.EmptyState(
+        io.github.dzhz.ui.feedback.EmptyState(
             title = "现在没有进行中的投票",
             subtitle = "新的投票会同时出现在首页公告里",
             modifier = Modifier.fillMaxWidth().height(220.dp),

@@ -53,7 +53,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.components.ThemedLoader
+import io.github.dzhz.ui.feedback.ThemedLoader
 import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -134,7 +134,7 @@ private fun AppSessionContent(
     LaunchedEffect(loginState.accountId) {
         // 插件页可能显示上一账号的校园数据：切号先关掉，避免串号
         com.xjtu.toolbox.plugin.PluginOverlay.close()
-        com.xjtu.toolbox.nav.ExpandOrigins.clear()
+        io.github.dzhz.ui.nav.ExpandOrigins.clear()
         if (demo == null) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
@@ -153,7 +153,7 @@ private fun AppSessionContent(
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
+    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, io.github.dzhz.ui.nav.ExpandOrigins.mainScope) { navigator.current } }
     RegisterAppWindow(mainWindow)
     // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
     val topRoute by rememberTopSubRoute(backStack)
@@ -174,7 +174,7 @@ private fun AppSessionContent(
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
     if (eulaAccepted && demo == null) {
-        com.xjtu.toolbox.ui.VisiblePageEffect {
+        io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
         val weather by com.xjtu.toolbox.weather.CampusWeatherStore.snapshots.collectAsStateWithLifecycle()

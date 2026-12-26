@@ -1,22 +1,22 @@
 package com.xjtu.toolbox.pay
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.TextLink
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Checkbox
 
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.coupon.formatYuan
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.platform.KeepScreenOn
+import io.github.dzhz.ui.platform.KeepScreenOn
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.code128Modules
 import com.xjtu.toolbox.platform.qrCodeModules

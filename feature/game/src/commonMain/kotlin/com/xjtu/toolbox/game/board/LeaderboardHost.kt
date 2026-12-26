@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.game.board
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,26 +41,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 /**
  * 榜单浮层的宿主：只画玩家主动打开的榜单。
  *
  * 和 MFA 弹窗（Android 的 MfaDialogHost、桌面的 DesktopMfaDialog）一样挂在导航外层，挂一次覆盖所有页面——
- * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的。弹窗用 [MorphDialog]：
+ * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的。弹窗用 [RoundDialog]：
  * 画在主窗口根部的同窗口覆盖层里（压得住所有页面）；没有覆盖层宿主的窗口（桌面）退回自带 Window 的 WindowDialog。
  *
  * 「上榜询问」不在这里：它属于发起那一局的那个页面，见 [LeaderboardAskDialog]。
@@ -115,7 +115,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
         onDone()
     }
 
-    MorphDialog(
+    RoundDialog(
         show = true,
         // 不能传 null：返回键 / 点空白都要有人接，否则弹窗（或退回时的透明窗口）会一直盖着页面。
         // 上传中不关（结果回来会走 onDone）
@@ -236,7 +236,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
         loading = false
     }
 
-    MorphDialog(
+    RoundDialog(
         show = true,
         onDismissRequest = { Leaderboard.dismiss() },
         title = "$title 全服榜",
@@ -320,11 +320,11 @@ private fun RenameDialog(
     var busy by remember(state) { mutableStateOf(false) }
     var err by remember(state) { mutableStateOf<String?>(null) }
 
-    MorphDialog(
+    RoundDialog(
         show = show,
         anchor = anchor,
         onDismissRequest = { if (!busy) Leaderboard.cancelRename() },
-        onDismissFinished = onDismissFinished,
+        onClosed = onDismissFinished,
         title = "改名",
         summary = "${boardTitle(state.game)} 全服榜",
     ) {

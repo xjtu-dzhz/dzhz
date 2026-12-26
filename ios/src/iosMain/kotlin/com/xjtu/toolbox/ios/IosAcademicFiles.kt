@@ -7,8 +7,8 @@ import com.xjtu.toolbox.calendar.LoadedCalendarImage
 import com.xjtu.toolbox.calendar.SchoolCalendarImage
 import com.xjtu.toolbox.calendar.SchoolCalendarImages
 import com.xjtu.toolbox.campus.schoolCalendarBytes
-import com.xjtu.toolbox.platform.decodeImage
-import com.xjtu.toolbox.platform.decodeImageSize
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers

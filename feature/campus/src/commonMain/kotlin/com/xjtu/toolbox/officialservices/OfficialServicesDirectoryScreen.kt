@@ -5,8 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,22 +54,22 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -114,7 +114,7 @@ fun OfficialServicesDirectoryScreen(
         }
     }
     // 进页先把统一认证的登录态补新；补不上（没网、取消了短信验证）也照样能点，网页里还能自己登录
-    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val visible = io.github.dzhz.ui.page.LocalPageVisible.current
     // Tie both authentication and waiting taps to one visible account session.
     val session = vm.session
     val scope = androidx.compose.runtime.key(vm, warmUpKey, visible.value) { rememberCoroutineScope() }
@@ -274,7 +274,7 @@ fun OfficialServicesDirectoryScreen(
         }
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
     // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
     CompositionLocalProvider(LocalOfficialServicesIcon provides renderIcon) {
@@ -304,7 +304,7 @@ fun OfficialServicesDirectoryScreen(
                         else -> LazyColumn(
                             Modifier.fillMaxSize().overScrollVertical(),
                             // 实际滚动位置报给顶栏（下拉刷新那层提供的接收方），顶栏的雾和折叠都按它走
-                            state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+                            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
                             contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -399,7 +399,7 @@ private fun LazyListScope.officialServiceItems(
             )
         }
         itemsIndexed(categories, key = { i, c -> "$i-${c.name}" }) { i, c ->
-            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce(i)) {
+            SectionCard(title = c.name, count = c.services.size, modifier = Modifier.enterOnce()) {
                 ServiceGrid(c.services, onOpen, onDetail)
             }
         }
@@ -417,7 +417,7 @@ private fun LazyListScope.officialServiceItems(
 /** 专区子服务弹层：条目多时（如 40 个四列排十行）会超出高度，必须能滚到底。 */
 @Composable
 private fun ZoneServicesSheet(zone: OfficialServiceEntry?, onDismiss: () -> Unit, onOpen: (OfficialServiceEntry) -> Unit, onDetail: (OfficialServiceEntry) -> Unit) {
-    OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
             zone?.let { ServiceGrid(it.children, { s -> onDismiss(); onOpen(s) }, onDetail) }
         }
@@ -436,7 +436,7 @@ private fun ServiceInfoSheet(
     onOpen: (OfficialServiceEntry) -> Unit,
     onOpenAlt: (OfficialServiceEntry) -> Unit,
 ) {
-    OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
         detail?.let {
             ServiceDetail(
                 it,
@@ -530,7 +530,7 @@ private fun ServiceTile(s: OfficialServiceEntry, modifier: Modifier, onClick: ()
 @Composable
 private fun ServiceIcon(s: OfficialServiceEntry, size: Dp) {
     var loaded by remember(s.icon) { mutableStateOf(false) }
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) ICON_PLATE_DARK else ICON_PLATE),
         contentAlignment = Alignment.Center,

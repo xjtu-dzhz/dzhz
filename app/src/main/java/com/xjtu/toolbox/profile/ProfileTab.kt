@@ -4,7 +4,7 @@ import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,15 +26,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.Dispatchers
@@ -45,14 +45,14 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
 import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.account.ProfileAccountsRow
@@ -75,7 +75,7 @@ import com.xjtu.toolbox.nav.AppRoute
 
 /** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
 @Composable
-private fun MenuDivider() = com.xjtu.toolbox.ui.components.CouiSectionDivider()
+private fun MenuDivider() = io.github.dzhz.ui.lists.SectionDivider()
 
 // 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
 // 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
@@ -91,7 +91,7 @@ internal fun ProfileTab(
     accountManager: com.xjtu.toolbox.account.AccountManager,
     onNavigate: (AppRoute) -> Unit,
     demo: DemoStudent? = null,
-    scrollBehavior: CouiTopBarScrollBehavior? = null,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onWarmupRequest: () -> Unit = {},
@@ -115,7 +115,7 @@ internal fun ProfileTab(
     // 全程不阻塞 UI，也不显示加载态——拿不到就退回原有的 YWTB 基础信息。
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     var helloProfile by remember(loginState.accountId) {
         mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
             name = demo.name, sno = demo.studentId, departmentName = demo.department,
@@ -356,7 +356,7 @@ internal fun ProfileTab(
     }
 
     // ── UI ──
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    val scroll = io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)
     Column(
         Modifier
             .fillMaxSize()
@@ -396,7 +396,7 @@ internal fun ProfileTab(
                     )
                 },
                 onClick = { onNavigate(AppRoute.Accounts) },
-                modifier = Modifier.enterOnce(0),
+                modifier = Modifier.enterOnce(),
             )
             Spacer(Modifier.height(PROFILE_GAP))
 
@@ -404,7 +404,7 @@ internal fun ProfileTab(
                 // ━━ 未登录 → 登录表单 ━━
                 Column(
                     Modifier
-                        .enterOnce(1)
+                        .enterOnce()
                         .fillMaxWidth()
                         .squircleClip(PROFILE_RADIUS)
                         .background(AppCardColor)
@@ -506,16 +506,16 @@ internal fun ProfileTab(
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
                 // 没登录的多半是新人：小贴士单独一组放在最前
-                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
+                ProfileMenuGroup(Modifier.enterOnce()) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
 
                 Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(2)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
             } else {
                 // ━━ 已登录 ━━
                 // #857：个人档案是独立功能页，这里只留入口
-                ProfileMenuGroup(Modifier.enterOnce(1)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileMenuRow(
                         Icons.Default.School, TINT_BLUE, "个人档案",
                         onClick = { onNavigate(AppRoute.StudentInfo) },
@@ -527,7 +527,7 @@ internal fun ProfileTab(
 
                 // #720：在读证明收进首页「证明材料」，这里不再单列
 
-                ProfileMenuGroup(Modifier.enterOnce(3)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
                     MenuDivider()
                     ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
@@ -542,18 +542,18 @@ internal fun ProfileTab(
                     ProfileTipsRow(TINT_ORANGE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(4)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileFeedbackRow(TINT_BLUE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
 
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
-                ProfileMenuGroup(Modifier.enterOnce(5)) {
+                ProfileMenuGroup(Modifier.enterOnce()) {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
+                            .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
                             .profilePressOverlay { showLogoutDialog.value = true },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -561,13 +561,13 @@ internal fun ProfileTab(
                             Icon(
                                 Icons.AutoMirrored.Filled.Logout,
                                 null,
-                                Modifier.size(CouiPreferenceSpec.iconSize),
+                                Modifier.size(PreferenceSpec.iconSize),
                                 tint = MiuixTheme.colorScheme.error,
                             )
-                            Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
+                            Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                             Text(
                                 "退出登录",
-                                fontSize = CouiPreferenceSpec.titleSize,
+                                fontSize = PreferenceSpec.titleSize,
                                 fontWeight = FontWeight.Medium,
                                 color = MiuixTheme.colorScheme.error,
                             )

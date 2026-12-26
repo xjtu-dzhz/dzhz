@@ -35,7 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -44,7 +44,7 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.overlay.ElementSheet
 
 // ══════════════════════════════════════════
 //  本地 What's New 弹窗 —— 堆叠展示版
@@ -61,10 +61,10 @@ internal fun UpdateNoticeDialog(
     // 关掉时先演完滑出、再交给调用方（调用方一收到就把这一层移出组合，来不及演）
     var closing by remember { mutableStateOf(false) }
     val latest = entries.first().first
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
     // Overlay* 渲染不出来；同窗口覆盖层不靠 Scaffold，也不用另开窗口（返回键、跟手返回、下拉、点外部都走 closing）。
     // 不设表头：版本号只在题记下的落款里出现一次。正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value && !closing,
         onDismissRequest = { closing = true },
         onDismissed = onDismiss,
@@ -272,10 +272,10 @@ fun AutoUpdateDialog(
         else if (waited && download is UpdateDownloads.State.Ready && AppUpdater.canInstallPackages(context)) show.value = false
     }
 
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet），不靠 Scaffold、不另开窗口。
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet），不靠 Scaffold、不另开窗口。
     // 关掉统一是 show = false：演完滑出才调 onDismiss（调用方一收到就把这一层移出组合）。
     // 返回键、跟手返回、下拉、点外部都走这里；正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value,
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,

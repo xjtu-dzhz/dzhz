@@ -38,8 +38,8 @@ import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.weekdayZh
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -449,11 +449,11 @@ private fun RoomRow(w: RoomWidget, r: RoomInfo, accent: Color) {
         if (w.display.view in setOf("auto", "slots", "both") && w.display.shows("slots") && r.status.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             // 和空闲教室页同一条节次条（一次画完、进场依次亮起）
-            com.xjtu.toolbox.ui.components.SlotStripe(
-                free = r.status.map { it == 0 },
-                freeColor = accent,
+            io.github.dzhz.ui.media.SegmentStripe(
+                lit = r.status.map { it == 0 },
+                color = accent,
                 currentIndex = w.currentPeriod,
-                busyColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.16f),
+                offColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.16f),
             )
             Row(Modifier.fillMaxWidth()) {
                 r.status.indices.forEach { index ->
@@ -478,7 +478,7 @@ private fun RoomRow(w: RoomWidget, r: RoomInfo, accent: Color) {
 private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
     val accent = MiuixTheme.colorScheme.primary
     // 和空闲教室页的「其它使用」同一个语义提醒色
-    val inUseColor = com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground
+    val inUseColor = io.github.dzhz.ui.theme.SemanticColors.current.warning.foreground
     val shown = w.rooms.take(w.display.limit)
     WidgetCard(
         title = "空闲教室",
@@ -507,7 +507,7 @@ private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
 private fun LiveRoomStatusBadge(room: com.xjtu.toolbox.emptyroom.LiveRoom) {
     WidgetBadge(
         when { room.isFree -> "此刻空闲"; room.isInUse -> "有人 · ${room.people} 人"; room.isInClass -> "上课中"; else -> "状态未知" },
-        when { room.isFree -> STATUS_OK; room.isInUse -> com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground; room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
+        when { room.isFree -> STATUS_OK; room.isInUse -> io.github.dzhz.ui.theme.SemanticColors.current.warning.foreground; room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
     )
 }
 
@@ -673,7 +673,7 @@ private fun CardTransactions(w: CardWidget, onCard: Color) {
 
 /** 正常、空闲、优秀：语义上的成功色，跟随深浅主题。 */
 private val STATUS_OK: Color
-    @Composable get() = com.xjtu.toolbox.ui.theme.SemanticColors.current.success.foreground
+    @Composable get() = io.github.dzhz.ui.theme.SemanticColors.current.success.foreground
 
 
 // ── 仲英学辅资料卡 ───────────────────────────────────────────────────────
@@ -947,7 +947,7 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
 private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boolean) -> Unit)?) {
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(io.github.dzhz.ui.surface.AppInsetColor)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1080,7 +1080,7 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
 @Composable
 private fun ActivityConfirmInfo(w: ActivityConfirmWidget) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(io.github.dzhz.ui.surface.AppInsetColor)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1191,14 +1191,14 @@ private fun PostWidgetView(
 @Composable
 private fun PostDraft(title: String, body: String, editing: Boolean, onTitle: (String) -> Unit, onBody: (String) -> Unit) {
     if (editing) {
-        com.xjtu.toolbox.ui.components.TextField(value = title, onValueChange = onTitle, label = "标题",
+        io.github.dzhz.ui.fields.TextField(value = title, onValueChange = onTitle, label = "标题",
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        com.xjtu.toolbox.ui.components.TextField(value = body, onValueChange = onBody, label = "正文（Markdown）",
+        io.github.dzhz.ui.fields.TextField(value = body, onValueChange = onBody, label = "正文（Markdown）",
             modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
     } else {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(io.github.dzhz.ui.surface.AppInsetColor)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {

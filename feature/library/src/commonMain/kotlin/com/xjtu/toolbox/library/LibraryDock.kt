@@ -47,12 +47,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownOption
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownOption
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // ══════ 主按钮的规则（纯函数，见 LibraryDockRulesTest） ══════
@@ -490,7 +490,7 @@ internal fun AreaPickerSheet(
     var floor by remember { mutableStateOf(currentFloor) }
     // 每次打开都从页面所在的那层看起
     androidx.compose.runtime.LaunchedEffect(show) { if (show) floor = currentFloor }
-    OverlayBottomSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
+    RoundSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (floors.size > 1) AppSegmentedTabs(

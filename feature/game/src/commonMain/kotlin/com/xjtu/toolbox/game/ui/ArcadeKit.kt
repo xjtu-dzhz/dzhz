@@ -9,8 +9,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -45,8 +45,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.glass.LocalTabRoot
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -164,7 +164,7 @@ fun leaveIcon(inProgress: Boolean): ImageVector =
 @Composable
 fun LeaveButton(inProgress: Boolean, onClick: () -> Unit) {
     if (LocalTabRoot.current) return
-    CouiToolbarActionButton(onClick = onClick) {
+    GlassToolbarActionButton(onClick = onClick) {
         Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回")
     }
 }

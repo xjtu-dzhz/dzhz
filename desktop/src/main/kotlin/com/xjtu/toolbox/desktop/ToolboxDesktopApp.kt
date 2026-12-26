@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -135,20 +136,20 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
-import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSideBubble
 import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.glassNavStyle
-import com.xjtu.toolbox.ui.theme.ThemeReveal
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import io.github.dzhz.ui.glass.GlassWindow
+import com.xjtu.toolbox.ui.glass.isGlassStyle
+import io.github.dzhz.ui.theme.ThemeReveal
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.account.AccountManagerScreen
@@ -253,10 +254,10 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
-    GlassWindow(glass = glassNavStyle(navBarStyle, isWide = false)) {
+    GlassWindow(glass = isGlassStyle(navBarStyle)) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
-    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+    val toast = remember { io.github.dzhz.ui.feedback.AppToastState() }
     // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
     val messageClearance = remember { mutableStateOf(0.dp) }
     DisposableEffect(toast) {
@@ -280,7 +281,7 @@ internal fun ToolboxDesktopApp(
             eulaAccepted = true
         })
     } else if (demo == null && auth.addingAccount) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { com.xjtu.toolbox.ui.components.ThemedLoader() }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
@@ -290,7 +291,7 @@ internal fun ToolboxDesktopApp(
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
+    io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
     }
 }
 }
@@ -384,13 +385,14 @@ private fun DesktopMainShell(
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             },
             barBubble = { ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            railOverlay = { ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
                 // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-                glassStyle = glassNavStyle(navBarStyle, wideLayout),
+                glassStyle = isGlassStyle(navBarStyle),
+                sideOnRight = remember(appearanceTick) { SettingsStore().wideNavigationOnRight },
             // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
@@ -599,10 +601,10 @@ private fun DesktopSiteGate(
 
     when {
         ready && site != null -> content(site)
-        failure != null -> com.xjtu.toolbox.ui.components.ErrorState(
+        failure != null -> io.github.dzhz.ui.feedback.ErrorState(
             title = "${siteName}登录失败", message = failure.orEmpty(), onRetry = { attempt++ }, modifier = Modifier.fillMaxSize(),
         )
-        else -> com.xjtu.toolbox.ui.components.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
+        else -> io.github.dzhz.ui.feedback.LoadingState("正在登录$siteName…", Modifier.fillMaxSize())
     }
 }
 
@@ -696,7 +698,7 @@ private fun DesktopTipsPage(
             )
         }
     } else {
-        com.xjtu.toolbox.platform.BackHandler(onBack = navigation::closeNotice)
+        io.github.dzhz.ui.platform.BackHandler(onBack = navigation::closeNotice)
         NoticeDetailScreen(
             notice = notice,
             onBack = navigation::closeNotice,

@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.jwapp
 
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivateContent
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import com.xjtu.toolbox.ui.PrivateThings
+import io.github.dzhz.ui.effect.PrivateContent
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -54,7 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.score.ScoreCalculator
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.util.formatFixed
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -156,7 +156,7 @@ internal fun TermPanel(
             )
             termGpa?.let {
                 Text("GPA ", style = MiuixTheme.textStyles.footnote1, color = summary)
-                PrivateContent(PrivacyKind.AMOUNTS, "${termName}GPA") {
+                PrivateContent(PrivateThings.Amounts, "${termName}GPA") {
                     Text(formatFixed(it.gpa, precision), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -278,7 +278,7 @@ internal fun ScoreRow(
             }
             Spacer(Modifier.width(12.dp))
             // 分数右对齐成一列，只用字色分档；遮住时颗粒不能跟着分档，否则看颜色就知道考得怎么样
-            PrivateContent(PrivacyKind.AMOUNTS, "${scoreItem.courseName}成绩") {
+            PrivateContent(PrivateThings.Amounts, "${scoreItem.courseName}成绩") {
                 Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         scoreItem.score,
@@ -366,7 +366,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
                     color = summary,
                     modifier = Modifier.padding(end = 16.dp),
                 )
-                PrivateContent(PrivacyKind.AMOUNTS, "${item.itemName}成绩") {
+                PrivateContent(PrivateThings.Amounts, "${item.itemName}成绩") {
                     Text(item.itemScore, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -379,7 +379,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.dividerLine))
             Spacer(Modifier.height(8.dp))
-            PrivateContent(PrivacyKind.AMOUNTS, "总评算式", color = summary) {
+            PrivateContent(PrivateThings.Amounts, "总评算式", color = summary) {
                 Text(
                     items.joinToString(" + ") { "${trimNumber(it.itemScoreValue!!)}×${formatFixed(it.itemPercent * 100, 0)}%" } +
                         " ≈ ${formatFixed(sum, 1)}",
@@ -446,7 +446,7 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textCo
             Spacer(Modifier.weight(1f))
             val ink = textColor.copy(alpha = 0.7f)
             Text("${points.last().first} · ", style = MiuixTheme.textStyles.footnote2, color = ink)
-            PrivateContent(PrivacyKind.AMOUNTS, "${points.last().first}GPA", color = ink) {
+            PrivateContent(PrivateThings.Amounts, "${points.last().first}GPA", color = ink) {
                 Text(formatFixed(points.last().second, precision), style = MiuixTheme.textStyles.footnote2, color = ink)
             }
         }

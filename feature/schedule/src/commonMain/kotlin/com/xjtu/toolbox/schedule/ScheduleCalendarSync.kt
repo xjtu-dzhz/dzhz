@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -31,13 +32,13 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundSheet
-import com.xjtu.toolbox.ui.theme.AppCorner
-import com.xjtu.toolbox.ui.theme.AppFontSize
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.coroutines.CancellationException
@@ -48,7 +49,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -838,12 +839,12 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                             if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
                         },
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = AppFontSize.Footnote,
+                        fontSize = TextSizes.Note,
                     )
                     Text(
                         "仅更新和清理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。",
                         color = SemanticColors.current.info.foreground,
-                        fontSize = AppFontSize.Footnote,
+                        fontSize = TextSizes.Note,
                     )
                     TermPlanDetails(plan, scroll)
                 }
@@ -966,7 +967,7 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     Row(
         Modifier
             .onPlaced { top = it.positionInParent().y.roundToInt() }
-            .clip(RoundedCornerShape(AppCorner.Inset))
+            .clip(ContinuousRoundedShape(Corners.Block))
             .clickable(role = Role.Button) { expanded = !expanded }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -979,7 +980,7 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         )
         Text(
             if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
-            fontSize = AppFontSize.Footnote,
+            fontSize = TextSizes.Note,
             color = MiuixTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 2.dp, end = 8.dp),
         )
@@ -989,14 +990,14 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(
                 "${row.action} · ${row.first.title}" + if (row.count > 1) " ×${row.count}" else "",
-                fontSize = AppFontSize.Body,
+                fontSize = TextSizes.Small,
                 color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
                     else MiuixTheme.colorScheme.onSurface,
             )
             Text(
                 calendarSyncDateTime(row.first.startMs) + (if (row.count > 1) " 起" else "") +
                     row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
-                fontSize = AppFontSize.Footnote,
+                fontSize = TextSizes.Note,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }

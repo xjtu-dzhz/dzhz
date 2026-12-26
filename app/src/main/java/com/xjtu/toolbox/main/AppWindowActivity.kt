@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import com.xjtu.toolbox.nav.rememberScreenCornerPx
-import com.xjtu.toolbox.platform.LocalWindowCornerRadiusPx
-import com.xjtu.toolbox.ui.theme.ThemeRevealHost
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.theme.ThemeRevealHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -23,7 +23,7 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.l10n.AppLocale
-import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
+import io.github.dzhz.ui.glass.menu.ProvideGlassMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 
 /**
@@ -86,8 +86,8 @@ abstract class AppWindowActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalWindowCornerRadiusPx provides rememberScreenCornerPx()) {
                 ThemeRevealHost { SystemWallpaperWindow {
-                    com.xjtu.toolbox.ui.overlay.OverlayHost {
-                        ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
+                    io.github.dzhz.ui.overlay.OverlayHost {
+                        ProvideGlassMenuBackdrop(isolateContent = false) { windowSource ->
                             Box(
                                 Modifier.fillMaxSize()
                                     .preferredFrameRate(androidx.compose.ui.FrameRateCategory.High)

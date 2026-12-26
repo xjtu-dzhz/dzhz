@@ -3,6 +3,7 @@
 // 头部（头图、问好、大卡）在 HomeHead.kt，更底层的外观与常量在 HomeEditorial.kt。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,9 +19,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -90,7 +91,7 @@ internal fun collapseProgress(scroll: ScrollState, barPx: Float): () -> Float = 
 
 @Composable
 internal fun rememberCollapseProgress(scroll: ScrollState): () -> Float {
-    val barPx = with(LocalDensity.current) { BAR_HEIGHT.toPx() }
+    val barPx = with(LocalDensity.current) { BOARD_BAR_HEIGHT.toPx() }
     return remember(scroll, barPx) { collapseProgress(scroll, barPx) }
 }
 

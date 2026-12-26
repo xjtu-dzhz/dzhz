@@ -1,22 +1,24 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -53,12 +55,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.SessionExpiredFailure
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDatePickerDialog
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppDatePickerDialog
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -70,7 +72,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -86,8 +88,8 @@ import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.theme.SemanticColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.SavedStateHandle
@@ -123,7 +125,7 @@ fun AttendanceScreen(
 
     val strings = AttendanceStrings.current
     val attendanceTabs = listOf(strings.tabRecords, strings.tabStreams, strings.tabStats)
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = strings.title,
         // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
@@ -131,11 +133,10 @@ fun AttendanceScreen(
         onBack = onBack,
         // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            if (state.loaded) io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = attendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
-                visible = state.loaded,
             )
         },
         actions = {
@@ -148,14 +149,14 @@ fun AttendanceScreen(
                 // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
                 // 按钮不摆出来（见那个参数的 KDoc）。
                 onOpenIclassface?.let { open ->
-                    CouiToolbarActionButton(onClick = open) {
+                    GlassToolbarActionButton(onClick = open) {
                         Icon(Icons.Default.Face, contentDescription = strings.actionIclassfaceDesc)
                     }
                 }
                 // 学期在右上角切一次，三个分栏共用
                 if (state.terms.size > 1) {
                     var termMenuOpen by remember { mutableStateOf(false) }
-                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    io.github.dzhz.ui.glass.GlassIconMenu(
                         expanded = termMenuOpen,
                         onExpandedChange = { termMenuOpen = it },
                         icon = { Icon(Icons.Default.DateRange, contentDescription = strings.actionSwitchTermDesc) },
@@ -176,7 +177,7 @@ fun AttendanceScreen(
                 FullPageState(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = page.top)
-                ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp, slowMessage = strings.loadingSlow) }
+                ) { io.github.dzhz.ui.motion.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp, slowMessage = strings.loadingSlow) }
             }
             !state.loaded -> {
                 FullPageState(
@@ -184,12 +185,7 @@ fun AttendanceScreen(
                     contentPadding = PaddingValues(top = page.top)
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
-            else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-                tabs = attendanceTabs,
-                selectedTabIndex = selectedTab,
-                onTabSelected = { selectedTab = it },
-                modifier = Modifier.fillMaxSize(),
-            ) {
+            else -> Box(Modifier.fillMaxSize()) {
                 AppPullToRefresh(
                     isRefreshing = state.refreshing,
                     onRefresh = { vm.load(fromPull = true) },
@@ -236,14 +232,14 @@ private fun AttendanceListShell(
         // 空态也报位置：不报的话顶栏退回按滚动事件累计，回弹时按钮轮廓会误亮
         LazyColumn(
             Modifier.fillMaxSize().overScrollVertical(),
-            state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
             contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding)),
         ) {
             item(key = "empty") { empty(Modifier.fillParentMaxWidth().fillParentMaxHeight(0.6f)) }
         }
         return
     }
-    com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+    io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
         modifier = Modifier.fillMaxSize().overScrollVertical(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = bottomPadding),
         spacing = 10.dp,
@@ -263,7 +259,7 @@ private fun RecordList(
         topPadding = topPadding,
     ) {
         itemsIndexed(records, key = { _, it -> it.sbh }) { i, record ->
-            Card(modifier = Modifier.enterOnce(i + 1), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(record.courseName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -304,7 +300,7 @@ private fun StreamList(
         isEmpty = streams.isEmpty(),
         empty = {
             when {
-                retrying -> com.xjtu.toolbox.ui.components.SkeletonList(it, rows = 4, rowHeight = 64.dp)
+                retrying -> io.github.dzhz.ui.motion.SkeletonList(it, rows = 4, rowHeight = 64.dp)
                 error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
                 else -> EmptyState(
                     title = if (supported) strings.emptyStreams else strings.unsupportedStreamsTitle,
@@ -317,7 +313,7 @@ private fun StreamList(
     ) {
         // 不给 key：id 可能缺失，同一台设备同一秒刷两次时拼出来的 key 会重复，Compose 直接崩。
         itemsIndexed(streams) { i, stream ->
-            Card(modifier = Modifier.enterOnce(i + 1), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
                 Row(
                     Modifier.padding(16.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -372,7 +368,7 @@ private fun StatList(
     ) {
         itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { i, stat ->
             val colors = SemanticColors.current
-            Card(modifier = Modifier.enterOnce(i + 1), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stat.subjectName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -382,7 +378,7 @@ private fun StatList(
                     )
                     // 四种状态各占多少，一眼能看出这门课有没有问题；进场时从左到右揭开
                     Spacer(Modifier.height(10.dp))
-                    com.xjtu.toolbox.ui.components.SegmentedBar(
+                    io.github.dzhz.ui.motion.SegmentedBar(
                         parts = listOf(
                             stat.normalCount.toFloat() to colors.success.foreground,
                             stat.lateCount.toFloat() to colors.warning.foreground,

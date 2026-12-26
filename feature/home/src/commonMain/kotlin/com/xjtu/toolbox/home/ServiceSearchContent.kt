@@ -48,9 +48,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.RowDivider
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.lists.SectionDivider
 import com.xjtu.toolbox.ui.theme.serviceColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -148,7 +148,7 @@ private fun SearchEmptyHints(
             SectionLabel("问小岱")
             ResultGroup {
                 SearchResultRow(SearchIcon.Agent, "今天还有哪些课？", "", onClick = { onAskAgent("今天我还有哪些课？") })
-                RowDivider(startInset = ROW_TEXT_INSET)
+                SectionDivider(startInset = ROW_TEXT_INSET)
                 SearchResultRow(SearchIcon.Agent, "帮我查空教室", "", onClick = { onAskAgent("帮我查空教室") })
             }
         } else if (chips.isEmpty()) {
@@ -180,7 +180,7 @@ private fun SearchResultList(
                 ResultGroup {
                     SearchResultRow(SearchIcon.Link, "直接访问", url, onClick = { onOpenUrl(url) })
                     if (onOpenWithWebVpn != null) {
-                        RowDivider(startInset = ROW_TEXT_INSET)
+                        SectionDivider(startInset = ROW_TEXT_INSET)
                         SearchResultRow(SearchIcon.Link, "通过 WebVPN 访问", "校外访问校内网站", onClick = { onOpenWithWebVpn(url) })
                     }
                 }
@@ -192,7 +192,7 @@ private fun SearchResultList(
                 SectionLabel("功能")
                 ResultGroup {
                     screens.forEachIndexed { i, entry ->
-                        if (i > 0) RowDivider(startInset = ROW_TEXT_INSET)
+                        if (i > 0) SectionDivider(startInset = ROW_TEXT_INSET)
                         SearchResultRow(SearchIcon.Route(entry.route), entry.title, entry.subtitle, onClick = { onNavigate(entry.route) })
                     }
                 }
@@ -205,7 +205,7 @@ private fun SearchResultList(
                 ResultGroup {
                     prompts.forEach { entry ->
                         SearchResultRow(SearchIcon.Agent, entry.prompt, "", onClick = { onAskAgent(entry.prompt) })
-                        RowDivider(startInset = ROW_TEXT_INSET)
+                        SectionDivider(startInset = ROW_TEXT_INSET)
                     }
                     SearchResultRow(SearchIcon.Agent, query, "用这句话提问", onClick = { onAskAgent(query) })
                 }

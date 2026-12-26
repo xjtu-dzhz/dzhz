@@ -61,6 +61,7 @@ internal class WebSettingsHost(
         add(SettingsRow.HOME_SETTINGS)
         add(SettingsRow.DEFAULT_TAB)
         add(SettingsRow.NAV_STYLE)
+        add(SettingsRow.WIDE_NAVIGATION)
         if (serveMode) add(SettingsRow.SCHEDULE_ATTENDANCE)
     }
 

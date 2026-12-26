@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.ThemeReveal
 import com.xjtu.toolbox.card.todayCardFloat
 import com.xjtu.toolbox.zyxf.download
 import android.content.Context
@@ -223,7 +224,7 @@ internal class AndroidAgentHost(
                 if (v !in listOf("system", "light", "dark")) ToolReply.badValue("dark_mode", "system/light/dark")
                 else {
                     // 没有手指的位置，从屏幕中间铺开；界面没在前台就直接改
-                    com.xjtu.toolbox.ui.theme.ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
+                    ThemeReveal.change(fromTouch = false, animate = v != cs.darkMode) { cs.darkMode = v }
                     "已将深色模式设为 $v（已即时生效）。"
                 }
             }

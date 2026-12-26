@@ -17,9 +17,9 @@ import androidx.compose.ui.unit.toSize
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeCardGroupScreen
-import com.xjtu.toolbox.home.HomeGroup
+import io.github.dzhz.ui.board.BoardGroup
 import com.xjtu.toolbox.home.HomeHost
-import com.xjtu.toolbox.home.HomeLayout
+import io.github.dzhz.ui.board.BoardLayout
 import com.xjtu.toolbox.home.HomeLayoutDefaults
 import com.xjtu.toolbox.home.HomeLayoutStore
 import com.xjtu.toolbox.home.HomeQuickRoutes
@@ -84,7 +84,7 @@ class HomeCardDragJvmTest {
     }
 
     /** 以 [saved] 为存档打开 820 dp 宽的桌面首页，关掉页面后返回存储。 */
-    private fun home(saved: ((HomeLayoutStore) -> HomeLayout)? = null, block: Page.() -> Unit): HomeLayoutStore {
+    private fun home(saved: ((HomeLayoutStore) -> BoardLayout)? = null, block: Page.() -> Unit): HomeLayoutStore {
         val previousRoot = keyValueStoreRootOverride
         keyValueStoreRootOverride = temp.newFolder()
         try {
@@ -152,7 +152,7 @@ class HomeCardDragJvmTest {
         try {
             val store = HomeLayoutStore()
             val current = store.current()
-            store.save(current.copy(groups = listOf(HomeGroup(id = "empty", title = "", tiles = emptyList())) + current.groups.mapIndexed { i, g -> if (i == 0) g.copy(title = "") else g }))
+            store.save(current.copy(groups = listOf(BoardGroup(id = "empty", title = "", tiles = emptyList())) + current.groups.mapIndexed { i, g -> if (i == 0) g.copy(title = "") else g }))
             SwingUtilities.invokeAndWait {
                 val clock = StandardTestDispatcher()
                 var timeout = 0L

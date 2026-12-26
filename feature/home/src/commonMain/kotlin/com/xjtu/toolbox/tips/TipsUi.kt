@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.tips
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,14 +33,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -148,7 +148,7 @@ fun TipsScreen(
         BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
         return
     }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
@@ -163,7 +163,7 @@ fun TipsScreen(
                 .verticalScroll(rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
-            CouiSettingsCard {
+            SettingsCard {
                 SwitchPreference(
                     title = "首页显示小贴士",
                     summary = "每天一条，有公告时让位",
@@ -176,7 +176,7 @@ fun TipsScreen(
             }
             if (history != null) {
                 Spacer(Modifier.height(12.dp))
-                CouiSettingsCard {
+                SettingsCard {
                     ArrowPreference(title = "历史通知", summary = "回看已关闭的站内公告", onClick = { showingHistory = true })
                 }
             }
@@ -184,7 +184,7 @@ fun TipsScreen(
                 val items = Tips.all.filter { it.kind == kind && it.shownOn(openableRouteIds) }
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
-                CouiSettingsCard {
+                SettingsCard {
                     items.forEach { tip ->
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text(tip.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)

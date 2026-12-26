@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import com.xjtu.toolbox.nav.cardSource
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -55,17 +54,17 @@ import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.components.ExpressiveIcon
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.surface.ExpressiveIcon
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
 
 /**
  * 首页常用功能：一行 4 个、最多 [MAX_QUICK] 个。可编辑时长按或点「编辑」进入编辑：
@@ -84,7 +83,7 @@ internal fun QuickActionsGrid(
 ) {
     var editing by remember { mutableStateOf(false) }
     // 编辑态下返回只退出编辑，和「完成」一样；切到别的 tab 时不拦
-    com.xjtu.toolbox.platform.BackHandler(enabled = editing && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { editing = false }
+    io.github.dzhz.ui.platform.BackHandler(enabled = editing && io.github.dzhz.ui.page.LocalPageVisible.current.value) { editing = false }
     var picking by remember { mutableStateOf(false) }
     // 「添加常用功能」从末尾那个「添加」长出来，「添加」两个字飞成标题
     val addAnchor = rememberElementAnchor()
@@ -194,7 +193,7 @@ internal fun QuickActionsGrid(
     }
 
     // 一直留在组合里：关掉时演完缩回「添加」（加完以后「添加」不在了就照标准动效退场）
-    MorphDialog(show = picking, title = "添加常用功能", anchor = addAnchor, onDismissRequest = { picking = false }) {
+    RoundDialog(show = picking, title = "添加常用功能", anchor = addAnchor, onDismissRequest = { picking = false }) {
         val candidates = all.filter { it.key !in keys }
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             candidates.forEach { row ->
@@ -208,7 +207,7 @@ internal fun QuickActionsGrid(
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp, iconSize = 18.dp)
+                    ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(row.title, style = MiuixTheme.textStyles.body1)
                 }
@@ -254,7 +253,7 @@ private fun HomeQuickAction(
     // 图标方块的圆角就是转场起点的圆角
     val origin = rememberZoomOrigin(iconSize * 0.31f) { m ->
         Box(m, contentAlignment = Alignment.Center) {
-            ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
+            ExpressiveIcon(icon = icon, color = color, size = iconSize)
         }
     }
     Column(
@@ -270,7 +269,7 @@ private fun HomeQuickAction(
                 onLongClick = onLongClick,
                 onClick = {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
-                    if (originKey != null) origin.open(originKey, seamless = onSeamlessClick, fallback = onClick) else onClick()
+                    if (originKey != null) origin.open(originKey) { origin.cardSource()?.let { onSeamlessClick?.invoke(it) } ?: onClick() } else onClick()
                 },
             )
             .padding(horizontal = 4.dp, vertical = 6.dp)
@@ -279,7 +278,7 @@ private fun HomeQuickAction(
         Box(
             Modifier.then(if (originKey != null) origin.modifier else Modifier),
         ) {
-            ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
+            ExpressiveIcon(icon = icon, color = color, size = iconSize)
         }
         Spacer(Modifier.height(6.dp))
         Text(label, sharedLabel.modifier, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, maxLines = 1,

@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.main
 
+import kotlinx.coroutines.flow.map
+import io.github.dzhz.ui.adaptive.isWideLayout
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.FoldingFeature
+import androidx.compose.ui.geometry.Rect
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -29,7 +35,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberScreenCornerPx
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
+import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
@@ -61,6 +67,7 @@ internal fun MainScreen(
     val context = LocalContext.current
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
+    val wideNavigationOnRight by appearance.wideNavigationOnRight.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
@@ -125,6 +132,8 @@ internal fun MainScreen(
         accountCount = accountCount,
         // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
         glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING,
+        sideOnRight = wideNavigationOnRight,
+        fold = if (isWideLayout()) rememberSeparatingFold() else null,
         screenCornerPx = rememberScreenCornerPx(),
         isRestoring = isRestoring,
         restoreStep = restoreStep,
@@ -148,7 +157,7 @@ internal fun MainScreen(
 private fun rememberStudyTab(demo: Boolean, onLocateDownload: (String) -> Unit): StudyTab {
     val context = LocalContext.current
     val vm: ZyxfBrowseViewModel = viewModel(key = "zyxf-$demo") { ZyxfBrowseViewModel(androidZyxfHost(context, demo)) }
-    val searchState = rememberCouiSearchBarState(expanded = true)
+    val searchState = rememberGlassSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val searching = vm.searching
     return StudyTab(
@@ -307,4 +316,18 @@ internal fun WindowPasswordInvalidatedDialog(loginState: AppLoginState, window: 
         onDismiss = { loginState.passwordInvalidatedDialogVisible = false },
         onUpdatePassword = onUpdatePassword,
     )
+}
+
+/** 把屏幕隔开或挡住一条的折痕、铰链，窗口坐标；没有时为 null。 */
+@Composable
+private fun rememberSeparatingFold(): Rect? {
+    val activity = LocalActivity.current ?: return null
+    val folds = remember(activity) {
+        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
+            info.displayFeatures.filterIsInstance<FoldingFeature>()
+                .firstOrNull { it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL }
+                ?.bounds?.let { Rect(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) }
+        }
+    }
+    return folds.collectAsStateWithLifecycle(initialValue = null).value
 }

@@ -1,12 +1,14 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -32,10 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.HtmlContent
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -124,10 +126,10 @@ internal fun LmsForumTopicCard(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    PressableCard(
+    SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        cornerRadius = 16.dp,
+        padding = PaddingValues(),
     ) {
         Column(Modifier.padding(16.dp)) {
             // 作者信息行
@@ -362,7 +364,7 @@ internal fun LmsForumTopicDetailPage(
         if (cache.topicReplies[topic.id] == null) loadReplies()
     }
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
 
     PageScaffold(
@@ -376,7 +378,7 @@ internal fun LmsForumTopicDetailPage(
 
 
         ) {
-            com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+            io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().readableWidth(),

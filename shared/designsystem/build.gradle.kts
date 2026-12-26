@@ -24,6 +24,8 @@ kotlin {
         }
         commonMain.dependencies {
             api(project(":shared:model"))
+            api(libs.dzhz.ui)
+            api(libs.dzhz.markdown)
             // PidaiInsightCard 的未配置提示要从 LocalOpenAgentSettings 读壳接的跳转口子
             implementation(project(":shared:navigation"))
             implementation(compose.components.resources)

@@ -26,8 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.CouiIconMenu
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -64,7 +64,7 @@ fun MobileBrowserToolbar(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CouiToolbarActionButton(onClick = onClose) {
+                GlassToolbarActionButton(onClick = onClose) {
                     Icon(Icons.Default.Close, contentDescription = "关闭")
                 }
                 Column(
@@ -107,7 +107,7 @@ fun MobileBrowserToolbar(
                     }
                 }
                 Box {
-                    CouiIconMenu(
+                    GlassIconMenu(
                         expanded = menuOpen,
                         onExpandedChange = { menuOpen = it; onMenuExpandedChange(it) },
                         icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
@@ -152,7 +152,7 @@ fun MobileBrowserToolbar(
 
 @Composable
 fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave: () -> Unit) {
-    com.xjtu.toolbox.ui.overlay.RoundDialog(
+    io.github.dzhz.ui.overlay.RoundDialog(
         show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -171,7 +171,7 @@ fun MobileBrowserError(
     openOriginal: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    com.xjtu.toolbox.ui.components.ErrorState(
+    io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
         secondaryAction = if (openOriginal == null) null else {
             { top.yukonga.miuix.kmp.basic.Button(onClick = openOriginal) { Text(OPEN_ORIGINAL) } }

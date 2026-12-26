@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.items
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,20 +37,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 // ── 主屏幕 ────────────────────────────────
@@ -134,7 +134,7 @@ fun SchoolCourseScreen(
     }
 
     // Scaffold 布局
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = "全校课程查询",
         onBack = onBack,
@@ -172,7 +172,7 @@ fun SchoolCourseScreen(
 
                 Card(Modifier.readableWidth().fillMaxWidth(), cornerRadius = 16.dp) {
                     if (termEntries.isNotEmpty()) {
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             items = termEntries,
                             selectedIndex = selectedIdx,
                             title = "学期",
@@ -310,7 +310,7 @@ fun SchoolCourseScreen(
                                     val deptIdx = if (selectedDeptCode.isBlank()) 0
                                         else (vm.departmentList.indexOfFirst { it.code == selectedDeptCode } + 1).coerceAtLeast(0)
                                     Card(Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
-                                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = deptEntries,
                                             selectedIndex = deptIdx,
                                             title = "开课单位",
@@ -359,7 +359,7 @@ fun SchoolCourseScreen(
                                         for (i in 1..14) add("第${i}节")
                                     }
                                     Card(Modifier.weight(1f), cornerRadius = 12.dp) {
-                                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = sectionEntries,
                                             selectedIndex = selectedStartSection,
                                             title = "开始",
@@ -372,7 +372,7 @@ fun SchoolCourseScreen(
                                     }
                                     Text(" ~ ", Modifier.padding(horizontal = 8.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                                     Card(Modifier.weight(1f), cornerRadius = 12.dp) {
-                                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = sectionEntries,
                                             selectedIndex = selectedEndSection,
                                             title = "结束",
@@ -515,7 +515,7 @@ fun SchoolCourseScreen(
         }
 
         // 必须在 Scaffold 的 content 内（且在 LazyColumn 之外——item{} 不是 composable 上下文），
-        // 否则 OverlayBottomSheet 拿不到 Scaffold 提供的宿主，静默不显示。
+        // 否则 RoundSheet 拿不到 Scaffold 提供的宿主，静默不显示。
     // ── 课程详情 BottomSheet ──
     detailCourse?.let { course ->
         CourseDetailSheet(
@@ -714,7 +714,7 @@ private fun PaginationBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 上一页
-            com.xjtu.toolbox.ui.components.TextLink(
+            io.github.dzhz.ui.controls.TextLink(
                 text = "上一页",
                 onClick = { if (currentPage > 1) onPageChange(currentPage - 1) },
                 enabled = currentPage > 1 && !isSearching,
@@ -756,7 +756,7 @@ private fun PaginationBar(
             Spacer(Modifier.width(8.dp))
 
             // 下一页
-            com.xjtu.toolbox.ui.components.TextLink(
+            io.github.dzhz.ui.controls.TextLink(
                 text = "下一页",
                 onClick = { if (currentPage < totalPages) onPageChange(currentPage + 1) },
                 enabled = currentPage < totalPages && !isSearching,
@@ -790,11 +790,11 @@ private fun CourseDetailSheet(
 
     val showSheet = remember { mutableStateOf(true) }
 
-    OverlayBottomSheet(
+    RoundSheet(
         show = showSheet.value,
         // 默认 insideMargin 已含 24dp 横向内边距，内容里再加一层就成了 48dp。
         // 收到 16dp 并让内容自身不再加横向 padding，和列表页的边距对齐。
-        insideMargin = DpSize(16.dp, 0.dp),
+        sideMargin = 16.dp,
         onDismissRequest = { showSheet.value = false; onDismiss() }
     ) {
         Column(

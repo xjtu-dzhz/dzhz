@@ -57,6 +57,17 @@ include(":app")
 // 只在本地/CI 手动跑 generateBaselineProfile 时用到；日常 assemble 不会构建它的测试代码
 include(":baselineprofile")
 include(":core")
+// 组件库 compose-dzhz-ui（控件、玻璃、转场、卡片板）直接引源码。默认用子模块 thirdparty/compose-dzhz-ui；
+// 同时改库的人在 local.properties 里写 dzhz.ui.dir=本机的库目录，两边一起编。
+val dzhzUiDir = java.util.Properties()
+    .apply { file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
+    .getProperty("dzhz.ui.dir")?.let(::file) ?: file("thirdparty/compose-dzhz-ui")
+includeBuild(dzhzUiDir) {
+    dependencySubstitution {
+        substitute(module("io.github.dzhz:ui")).using(project(":ui"))
+        substitute(module("io.github.dzhz:markdown")).using(project(":markdown"))
+    }
+}
 // vendor 进来的 kyant backdrop（见 thirdparty/backdrop/README.md）；根 build.gradle.kts 用
 // dependencySubstitution 把 io.github.kyant0:backdrop 顶替成它，调用点不用改。
 include(":thirdparty:backdrop")
@@ -74,8 +85,6 @@ include(":server")
 
 // iOS 壳：导出给 Xcode 的 framework（Xcode 工程在 iosApp/）。
 include(":ios")
-// 控件试验场：开发用的小应用，不发布
-include(":lab")
 
 // ── 模块拆分：共享层（:shared:*）与功能模块（:feature:*）。:core / :data 只剩壳与残留（依赖方向见 CONTRIBUTING.md §4）──
 include(":shared:model")

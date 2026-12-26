@@ -41,8 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.layout.onGloballyPositioned
-import com.xjtu.toolbox.ui.components.AppSlider
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.lists.SettingsCard
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,26 +57,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.home.HomeLayout
-import com.xjtu.toolbox.home.HomeLayoutCodec
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardCodec
 import com.xjtu.toolbox.home.HomeLayoutStore
 import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.rememberSaveTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -103,14 +103,14 @@ fun HomeSettingsSheet(
     }
     // 拖背景滑条时只留滑条，抽屉其余部分和遮罩渐变淡出（见 HomeSliderPeek）
     val peek = remember { HomeSliderPeek() }
-    OverlayBottomSheet(
+    RoundSheet(
         show = show,
         modifier = Modifier.peekSheetModifier(peek),
         title = "主页设置",
         // 默认左右 24dp 内边距再叠卡片的 16dp 就成了 40dp；去掉这一层，标题与卡片的对齐和设置页一致
-        insideMargin = DpSize(0.dp, 0.dp),
+        sideMargin = 0.dp,
         // miuix 的遮罩只能开关，淡出期间换成 peekSheetModifier 自己画的那层
-        enableWindowDim = !peek.ownDimActive(),
+        dim = !peek.ownDimActive(),
         onDismissRequest = onDismiss,
     ) {
         CompositionLocalProvider(LocalHomeSliderPeek provides peek) {
@@ -144,7 +144,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     var refraction by remember { mutableStateOf(store.liquidRefraction) }
     var confirmReset by remember { mutableStateOf(false) }
     // 从文件读回来、等用户确认的那份布局；非 null = 导入确认弹窗开着
-    var pendingImport by remember { mutableStateOf<HomeLayout?>(null) }
+    var pendingImport by remember { mutableStateOf<BoardLayout?>(null) }
     val cards = layout == SettingsStore.HOME_LAYOUT_CARDS
     // 背景是自定义图片时，不透明度才有可调的对象
     val wallpaperImage = remember(revision) {
@@ -158,7 +158,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     val pickLayoutFile = rememberPickTextFile(
         onLoaded = { text ->
             // 内容对不对交给编解码判定：解不出来就当这次没导，错误只说人话、不抛格式细节
-            val parsed = HomeLayoutCodec.decode(text)
+            val parsed = BoardCodec.decode(text)
             if (parsed == null) showBriefMessage("这个文件不是岱宗盒子的布局") else pendingImport = parsed
         },
         onError = { showBriefMessage(it.ifEmpty { "读不出这个文件" }) },
@@ -224,7 +224,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
             HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
             if (wallpaper) {
                 // 上限按这张壁纸量：再高正文就看不清了（见 WallpaperCover）。存的值不动，只是显示和生效时顶到上限
-                val limit = com.xjtu.toolbox.ui.components.rememberWallpaperOpacityLimit(wallpaperImage)
+                val limit = io.github.dzhz.ui.background.rememberWallpaperOpacityLimit(wallpaperImage)
                 val shown = opacity.coerceAtMost(limit)
                 SettingsSliderRow(
                     title = "壁纸不透明度",
@@ -279,7 +279,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             if (saved == null) {
                                 showBriefMessage("还没有自定义过布局，首页现在是默认布局")
                             } else {
-                                saveLayoutFile(HOME_LAYOUT_FILE_NAME, HomeLayoutCodec.encode(saved))
+                                saveLayoutFile(HOME_LAYOUT_FILE_NAME, BoardCodec.encode(saved))
                             }
                         },
                     )
@@ -376,7 +376,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
  *
  * 固定一个名字（不带时间戳）：这是「我的布局备份」，不是一堆历史版本——换机 / 重装时
  * 从同一个位置挑回来最省事；真要留多份，用户自己在文件管理器里改名就行了。
- * 内容就是 `HomeLayoutCodec` 的落盘格式，`.txt` 保险（各家文件管理器都认得、能直接看）。
+ * 内容就是 `BoardCodec` 的落盘格式，`.txt` 保险（各家文件管理器都认得、能直接看）。
  */
 private const val HOME_LAYOUT_FILE_NAME = "xjtu-toolbox-home-layout.txt"
 
@@ -495,6 +495,6 @@ private val HOME_LAYOUT_LABELS = listOf("分类卡片", "自定义卡片")
 
 @Composable
 private fun HomeSettingsCard(content: @Composable () -> Unit) {
-    CouiSettingsCard(content = content)
+    SettingsCard(content = content)
 }
 

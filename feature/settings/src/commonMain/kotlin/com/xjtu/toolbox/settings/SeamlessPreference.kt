@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.settings
 
 import androidx.compose.material.icons.Icons
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue

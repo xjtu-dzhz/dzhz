@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,18 +32,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCheckRow
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.overlay.MorphSheet
-import com.xjtu.toolbox.ui.overlay.RoundSheet
-import com.xjtu.toolbox.ui.theme.AppCorner
-import com.xjtu.toolbox.ui.theme.AppFontSize
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.ElementSheet
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -67,7 +68,7 @@ internal fun ScheduleCalendarSheet(
 
     LaunchedEffect(Unit) { sync.refreshPreferences() }
 
-    MorphSheet(
+    ElementSheet(
         visible = visible,
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,
@@ -90,7 +91,7 @@ internal fun ScheduleCalendarSheet(
                     else -> "尚未同步" to semColors.info
                 }
                 SmallTitle("课表同步")
-                CouiSettingsCard {
+                SettingsCard {
                     SwitchPreference(
                         title = "自动同步课表",
                         summary = if (p.autoSyncEnabled) {
@@ -103,7 +104,7 @@ internal fun ScheduleCalendarSheet(
                         // 开着又正在同步：转圈，同步完才能关
                         loading = p.autoSyncEnabled && sync.busy,
                         startAction = {
-                            CouiSettingsIcon(Icons.Default.Sync, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Sync, MiuixTheme.colorScheme.primary)
                         },
                         onCheckedChange = { on -> sync.setAutoSyncEnabled(on) },
                     )
@@ -112,7 +113,7 @@ internal fun ScheduleCalendarSheet(
                         summary = sync.targetDisplayLabel(),
                         enabled = !sync.busy,
                         startAction = {
-                            CouiSettingsIcon(Icons.Default.CalendarMonth, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.CalendarMonth, MiuixTheme.colorScheme.primary)
                         },
                         onClick = {
                             sync.loadWritableCalendars(requestPermission = false)
@@ -124,7 +125,7 @@ internal fun ScheduleCalendarSheet(
                         summary = reminderSummary(p.reminderMinutes),
                         enabled = !sync.busy,
                         startAction = {
-                            CouiSettingsIcon(Icons.Default.Notifications, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Notifications, MiuixTheme.colorScheme.primary)
                         },
                         onClick = { showReminders = true },
                     )
@@ -134,7 +135,7 @@ internal fun ScheduleCalendarSheet(
                         summary = p.calendarColor?.let { CourseColors.toHex(Color(it)) } ?: "默认",
                         enabled = !sync.busy,
                         startAction = {
-                            CouiSettingsIcon(Icons.Default.Palette, Color(p.calendarColor ?: DEFAULT_SYNC_CALENDAR_COLOR))
+                            SettingsIcon(Icons.Default.Palette, Color(p.calendarColor ?: DEFAULT_SYNC_CALENDAR_COLOR))
                         },
                         onClick = { showColor = true },
                     )
@@ -146,7 +147,7 @@ internal fun ScheduleCalendarSheet(
                         },
                         enabled = sync.hasTermTimetable(),
                         startAction = {
-                            CouiSettingsIcon(Icons.Default.Event, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Event, MiuixTheme.colorScheme.primary)
                         },
                         onClick = { sync.prepareTermTimetable(enableAutoSyncOnConfirm = false) },
                     )
@@ -154,7 +155,7 @@ internal fun ScheduleCalendarSheet(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .clip(RoundedCornerShape(AppCorner.Inset))
+                            .clip(ContinuousRoundedShape(Corners.Block))
                             .background(statusPair.second.container)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -167,13 +168,13 @@ internal fun ScheduleCalendarSheet(
                             Text(
                                 "状态：${statusPair.first}",
                                 color = statusPair.second.foreground,
-                                fontSize = AppFontSize.Body,
+                                fontSize = TextSizes.Small,
                             )
                             p.lastSyncAtMs?.let { ts ->
                                 Text(
                                     calendarSyncDateTime(ts),
                                     color = statusPair.second.foreground,
-                                    fontSize = AppFontSize.Footnote,
+                                    fontSize = TextSizes.Note,
                                 )
                             }
                         }
@@ -188,7 +189,7 @@ internal fun ScheduleCalendarSheet(
                         Text(
                             detail,
                             color = statusPair.second.foreground,
-                            fontSize = AppFontSize.Footnote,
+                            fontSize = TextSizes.Note,
                         )
                     }
                 }
@@ -197,7 +198,7 @@ internal fun ScheduleCalendarSheet(
                 platformContent { visible = false }
             } else if (onExport != null) {
                 SmallTitle("导出")
-                CouiSettingsCard { ExportIcsPreference(onExport) }
+                SettingsCard { ExportIcsPreference(onExport) }
             }
         }
     }
@@ -277,7 +278,7 @@ fun ExportIcsPreference(onClick: () -> Unit) {
     ArrowPreference(
         title = "导出日历文件 (ICS)",
         summary = "把正在看的学期存成文件，可导入其他日历应用",
-        startAction = { CouiSettingsIcon(Icons.Default.Download, MiuixTheme.colorScheme.primary) },
+        startAction = { SettingsIcon(Icons.Default.Download, MiuixTheme.colorScheme.primary) },
         onClick = onClick,
     )
 }
@@ -312,14 +313,14 @@ private fun TargetCalendarPickerDialog(
                     Text(
                         "正在读取系统日历…",
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = AppFontSize.Footnote,
+                        fontSize = TextSizes.Note,
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                     )
                 } else if (sync.calendarsNeedPermission) {
                     Text(
                         "授权读取日历后可选择设备上其他可写日历。",
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = AppFontSize.Footnote,
+                        fontSize = TextSizes.Note,
                         modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
                     )
                     PillButton(
@@ -361,7 +362,7 @@ private fun TargetCalendarOption(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(AppCorner.Inset))
+            .clip(ContinuousRoundedShape(Corners.Block))
             .background(
                 if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
                 else MiuixTheme.colorScheme.surfaceContainer,
@@ -372,8 +373,8 @@ private fun TargetCalendarOption(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = AppFontSize.Body)
-            Text(subtitle, fontSize = AppFontSize.Footnote, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(title, fontSize = TextSizes.Small)
+            Text(subtitle, fontSize = TextSizes.Note, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         if (selected) {
             Icon(

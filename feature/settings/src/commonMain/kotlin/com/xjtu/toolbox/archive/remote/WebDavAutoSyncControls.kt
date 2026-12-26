@@ -13,9 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.Switch
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Switch
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

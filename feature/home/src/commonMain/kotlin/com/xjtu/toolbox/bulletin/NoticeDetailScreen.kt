@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,14 +30,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.withoutTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -56,7 +56,7 @@ fun NoticeDetailScreen(
     onOpenUrl: (String) -> Unit,
     resolveBulletin: (suspend (String) -> Bulletin?)? = null,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
     val hasInlineContent = notice.title.isNotBlank() || notice.body.isNotBlank()
     val cached = remember(notice.noticeId, hasInlineContent) {
@@ -99,7 +99,7 @@ fun NoticeDetailScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)),
+                .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {

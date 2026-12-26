@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.overlay.rememberOverlayHost
+import io.github.dzhz.ui.overlay.OverlayHostState
+import io.github.dzhz.ui.overlay.OverlayHost
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -26,10 +29,9 @@ import com.xjtu.toolbox.browser.clipboardLinkBubbleText
 import com.xjtu.toolbox.browser.readClipboardSnapshot
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.overlay.OpenDrawers
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.TrackOpenSheet
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +58,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class ClipboardLinkWatcherUiTest {
+    private var overlay: OverlayHostState? = null
+
     @get:Rule val compose = createComposeRule()
 
     private val app: Application get() = RuntimeEnvironment.getApplication()
@@ -473,12 +477,13 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    com.xjtu.toolbox.ui.overlay.OverlayHost {
-                    // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
-                    // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
+                    io.github.dzhz.ui.overlay.OverlayHost {
+                    overlay = rememberOverlayHost()
+                    // 抽屉状态由 RoundSheet 包装自己登记（和 22 个调用处同一个入口）；
+                    // 落点由 watcher 自己按 OpenSheets 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
-                    OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
+                    RoundSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
                     }
                     }
@@ -489,7 +494,7 @@ class ClipboardLinkWatcherUiTest {
         // 先把抽屉打开（先登记），再让它去读剪贴板：不能冒气泡
         compose.runOnIdle { drawerOpen = true }
         pumpFrames()
-        assertTrue("抽屉开着时 OpenDrawers 应该有计数", OpenDrawers.anyOpen)
+        assertTrue("抽屉开着时 OpenSheets 应该有计数", checkNotNull(overlay).sheets.anyOpen)
         // 再打开开关触发一次读取（剪贴板里就是校园链接）。抽屉此时已经登记，watcher 自己会改走底部消息条
         compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
         waitForBottomBar()
@@ -505,7 +510,7 @@ class ClipboardLinkWatcherUiTest {
         // 关掉抽屉：计数归零，半屏小岱 / 气泡位交还给主界面
         compose.runOnIdle { drawerOpen = false }
         pumpFrames()
-        assertFalse("抽屉关了 OpenDrawers 应该归零", OpenDrawers.anyOpen)
+        assertFalse("抽屉关了 OpenSheets 应该归零", checkNotNull(overlay).sheets.anyOpen)
     }
 
     @Test fun openingACampusLinkFromTheBarCollapsesTheHalfScreenPidaiFirst() {
@@ -530,16 +535,19 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
+                    OverlayHost {
+                    overlay = rememberOverlayHost()
+                    TrackOpenSheet(windowDrawerOpen, separateWindow = true)
                     // 只传「不在小岱页、不在压栈页、大屏小岱没开」这一份（和 AppRoot 一样）；抽屉盖没盖由 watcher 自己看
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
+                    }
                 }
             }
         }
         compose.runOnIdle { windowDrawerOpen = true }
         pumpFrames()
-        assertTrue(OpenDrawers.anyWindowOpen)
+        assertTrue(checkNotNull(overlay).sheets.anyWindowOpen)
         compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
         // 等一段时间：既没有气泡也没有消息条，也没有被误记成已提醒
         pumpFrames(rounds = 20)
@@ -549,7 +557,7 @@ class ClipboardLinkWatcherUiTest {
         // 关掉抽屉：提醒补出来
         compose.runOnIdle { windowDrawerOpen = false }
         pumpFrames()
-        assertFalse(OpenDrawers.anyWindowOpen)
+        assertFalse(checkNotNull(overlay).sheets.anyWindowOpen)
         waitForClipboardBubble()
         assertEquals(expectedText, ProactiveBubbleHost.message?.text)
         assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
@@ -565,9 +573,12 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
+                    OverlayHost {
+                    overlay = rememberOverlayHost()
+                    TrackOpenSheet(windowDrawerOpen, separateWindow = true)
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = {})
+                    }
                 }
             }
         }
@@ -593,9 +604,12 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
+                    OverlayHost {
+                    overlay = rememberOverlayHost()
+                    TrackOpenSheet(windowDrawerOpen, separateWindow = true)
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = {})
+                    }
                 }
             }
         }
@@ -620,10 +634,10 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
-                    com.xjtu.toolbox.ui.overlay.OverlayHost {
+                    io.github.dzhz.ui.overlay.OverlayHost {
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
-                    OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
+                    RoundSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
                     }
                     }

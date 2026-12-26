@@ -17,8 +17,8 @@ import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 外壳交给每一页的东西。 */

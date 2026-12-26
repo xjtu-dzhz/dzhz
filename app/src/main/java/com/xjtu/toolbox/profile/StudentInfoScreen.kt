@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.profile
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.effect.PrivacyKind
-import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
-import com.xjtu.toolbox.ui.effect.PrivateContent
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import com.xjtu.toolbox.ui.PrivateThings
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.effect.PrivacyVeilPrefs
+import io.github.dzhz.ui.effect.PrivateContent
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -43,20 +43,20 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
-import com.xjtu.toolbox.platform.copyOnLongPress
+import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import com.xjtu.toolbox.ui.components.AppPageScaffold
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownMenuItem
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.glass.GlassTopAppBar
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.delay
@@ -65,7 +65,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 个人档案页（#857）。两个来源合成一份：hello.xjtu.edu.cn 给身份与老师，学工系统「基本信息」给其余字段（#721）。
@@ -115,7 +115,7 @@ fun StudentInfoScreen(
     }
 
     val glass = rememberPageGlass()
-    val scroll = rememberCouiTopAppBarScrollBehavior()
+    val scroll = rememberGlassTopAppBarScrollBehavior()
     AppPageScaffold(topBar = { GlassTopAppBar("个人档案", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
         Column(
             Modifier
@@ -129,18 +129,18 @@ fun StudentInfoScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (p != null) {
-                IdentityCard(p, Modifier.enterOnce(0))
-                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce(1))
+                IdentityCard(p, Modifier.enterOnce())
+                if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
             }
             when {
                 sections != null -> {
                     if (sections.public.isNotEmpty()) {
-                        InfoCard("学籍", Modifier.enterOnce(2)) { FieldGrid(sections.public, copyable = true) }
+                        InfoCard("学籍", Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
                     }
                     if (sections.personal.isNotEmpty()) {
-                        InfoCard("联系方式", Modifier.enterOnce(3)) { sections.personal.forEach { MaskedLine(it) } }
+                        InfoCard("联系方式", Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
                     }
-                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce(4))
+                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce())
                 }
                 ss.loading -> InfoCard(null) { LoadingState("正在读取学工档案…", compact = true) }
                 ss.error != null -> InfoCard(null) {
@@ -299,19 +299,19 @@ private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modi
             Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
         }
         // 敏感信息里的证件号、电话
-        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivacyKind.IDENTITY, field.caption, content = value) else value()
+        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivateThings.Identity, field.caption, content = value) else value()
     }
 }
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
 private fun MaskedLine(field: StudentInfoField) {
-    if (PrivacyVeilPrefs.hides(PrivacyKind.IDENTITY)) {
+    if (PrivacyVeilPrefs.hides(PrivateThings.Identity)) {
         // 设置里开了「隐藏手机号和证件号」：整个值用颗粒遮住，不再露头尾几位
         Column(Modifier.fillMaxWidth()) {
             Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             Spacer(Modifier.height(2.dp))
-            PrivateContent(PrivacyKind.IDENTITY, field.caption) {
+            PrivateContent(PrivateThings.Identity, field.caption) {
                 Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
             }
         }

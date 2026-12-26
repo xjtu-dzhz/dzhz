@@ -1,30 +1,33 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appCombinedClickable
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.glass.PageScaffold
 
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.pressScale
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.motion.pressScale
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -62,8 +65,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.LoadingState
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.LoadingState
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -375,12 +378,12 @@ private fun LibraryToolbarActions(
     val source = s.source
     if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
     if (onScan != null && source.canBook) {
-        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
-            Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
+        io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
+            Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = "扫座位码")
         }
     }
     Box {
-        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+        io.github.dzhz.ui.glass.GlassIconMenu(
             expanded = s.menuOpen,
             onExpandedChange = { s.menuOpen = it },
             icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
@@ -419,7 +422,7 @@ private fun LibraryPageContent(
     reAuthenticate: (suspend () -> Unit)?,
 ) {
     val vm = s.vm
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
     // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
     // 正是"换座/取消点了没反应、请求从未发出"的真因。
@@ -754,7 +757,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
             modifier = Modifier.fillMaxSize(),
         ) {
             val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-            com.xjtu.toolbox.ui.glass.ReportScrollPosition(gridState)
+            io.github.dzhz.ui.glass.ReportScrollPosition(gridState)
             val hasScopes = vm.seats.isNotEmpty()
             LibraryListPickEffect(s, gridState, header = if (hasScopes) 1 else 0)
             LazyVerticalGrid(
@@ -1023,7 +1026,7 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
         if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
         if (s.source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
     }
-    com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+    io.github.dzhz.ui.lists.TipCard(
         visible = s.showHint && hintTips.isNotEmpty(),
         title = "图书馆使用提示",
         text = hintTips.joinToString("\n"),

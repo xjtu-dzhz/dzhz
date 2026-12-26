@@ -3,7 +3,7 @@ package com.xjtu.toolbox.media
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -11,7 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.xjtu.toolbox.ui.glass.coui.CouiProgressBar
+import io.github.dzhz.ui.glass.live.GlassProgressBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -99,7 +99,7 @@ fun DirectVideoPlayerScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("没有可用的视频流", color = Color(0xFFEF5350), fontSize = 15.sp)
                 Spacer(Modifier.height(12.dp))
-                com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack, color = Color.White)
+                io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack, color = Color.White)
             }
         }
         return
@@ -345,7 +345,7 @@ private fun DualVideoPlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // 播放期间不熄屏；暂停了就交还给系统
-    com.xjtu.toolbox.platform.KeepScreenOn(isPlaying)
+    io.github.dzhz.ui.platform.KeepScreenOn(isPlaying)
 
     LaunchedEffect(playbackSpeed) {
         val params = PlaybackParameters(playbackSpeed)
@@ -575,7 +575,7 @@ private fun DualVideoPlayer(
                     if (!isLive) {
                         val fraction = if (isScrubbing) scrubFraction
                         else if (duration > 0) currentPosition.toFloat() / duration else 0f
-                        CouiProgressBar(
+                        GlassProgressBar(
                             progress = fraction.coerceIn(0f, 1f),
                             label = "播放进度",
                             valueText = "${formatTime(currentPosition)}，共 ${formatTime(duration)}",
@@ -751,7 +751,7 @@ private fun VideoPanel(
                 Text(error, color = Color(0xFFEF5350), fontSize = 14.sp)
                 if (onRetry != null) {
                     Spacer(Modifier.height(10.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = onRetry, color = Color.White)
+                    io.github.dzhz.ui.controls.TextLink(text = "重试", onClick = onRetry, color = Color.White)
                 }
             }
         } else if (buffering) {

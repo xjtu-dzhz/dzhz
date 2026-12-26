@@ -23,19 +23,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.sensitive
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.ui.components.Switch
+import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
 internal fun ConfigPanel(
@@ -102,7 +102,7 @@ internal fun ConfigPanel(
 
     // 防抖保存 + 离开时补存：刚改完名字 / 粘完 API Key 就按返回，没写的那次在离开组合时补上。
     // 补存不能靠「挂着的 job 还 isActive 吗」判断（作用域先于 onDispose 被取消），见 [rememberDebouncedSave]。
-    val saver = com.xjtu.toolbox.ui.components.rememberDebouncedSave(500L) { writeConfig() }
+    val saver = io.github.dzhz.ui.fields.rememberDebouncedSave(500L) { writeConfig() }
 
     /** 立即保存（下拉、开关、键盘「完成」）。 */
     fun saveNow() = saver.now()
@@ -130,9 +130,9 @@ internal fun ConfigPanel(
         // 服务商 + 助手名字/API Key/模型 + 思考参数：都是"怎么接到哪个模型、这个模型
         // 怎么想问题"这一件事，原来拆成三张卡片，合并成一张放最前面，改起来不用来回滚动。
         item {
-            Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+            Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "服务商",
                         summary = AgentConfig.providerLabel(provider),
                         items = providerItems,
@@ -272,7 +272,7 @@ internal fun ConfigPanel(
                         val extra = trimmed.takeIf { it.isNotEmpty() && it !in availableModels }
                         val options: List<String> = listOf("") + listOfNotNull(extra) + availableModels
                         val selIdx = options.indexOf(trimmed).coerceAtLeast(0)
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "选择模型",
                             summary = trimmed.ifBlank { "默认（$defaultModel）" },
                             items = options.map { it.ifBlank { "默认（$defaultModel）" } },
@@ -291,7 +291,7 @@ internal fun ConfigPanel(
                         val defaultFormat = AgentConfig(provider = provider).effectiveApiFormat
                         fun formatLabel(f: String) = AgentConfig.apiFormatLabel(f)
                         val formatIdx = formats.indexOf(effectiveFormat).coerceAtLeast(0)
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "接口格式",
                             summary = formatLabel(effectiveFormat),
                             items = formats.map { formatLabel(it) },
@@ -363,7 +363,7 @@ internal fun ConfigPanel(
                         }
                         if (thinkingEnabled) {
                             val efforts = AgentConfig.REASONING_EFFORTS
-                            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                            io.github.dzhz.ui.overlay.AppDropdownPreference(
                                 title = "思考强度",
                                 summary = when (reasoningEffort) {
                                     AgentConfig.REASONING_AUTO -> "自动（由服务端按模型默认档）"
@@ -413,9 +413,9 @@ internal fun ConfigPanel(
             val voiceOn = supportsVoice && voiceInputEnabled
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
-            Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+            Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "联网搜索",
                         summary = AgentConfig.searchEngineLabel(searchEngine),
                         items = searchEngineItems,
@@ -426,7 +426,7 @@ internal fun ConfigPanel(
                         }
                     )
                     if (host.supportsOfflineOcr) {
-                        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                        io.github.dzhz.ui.overlay.AppDropdownPreference(
                             title = "扫描件识别方式",
                             summary = if (localOcr) "本机离线识别，无需密钥" else "将扫描页或老式 doc/ppt 发送给 DeepSeek，需要 API Key",
                             items = listOf("本机离线识别", "DeepSeek 云端识别"),
@@ -435,7 +435,7 @@ internal fun ConfigPanel(
                         )
                     }
                     if (supportsVoice) {
-                        com.xjtu.toolbox.ui.components.SwitchPreference(
+                        io.github.dzhz.ui.lists.SwitchPreference(
                             title = "语音输入",
                             summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
@@ -507,11 +507,11 @@ internal fun ConfigPanel(
         }
         if (host.supportsMcp) {
             item {
-                Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+                Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("MCP 远程工具", style = MiuixTheme.textStyles.title3)
                         Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = MiuixTheme.textStyles.footnote1)
-                        com.xjtu.toolbox.ui.components.SwitchPreference(
+                        io.github.dzhz.ui.lists.SwitchPreference(
                             title = "启用 MCP", checked = mcpEnabled,
                             onCheckedChange = { mcpEnabled = it; saveNow() },
                         )
@@ -560,7 +560,7 @@ private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
-        Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+        Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
                 Text(
@@ -602,11 +602,11 @@ private fun AgentMemorySection(host: AgentHost) {
                             color = MiuixTheme.colorScheme.error,
                             modifier = Modifier.weight(1f),
                         )
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = "取消",
                             onClick = { confirmingClear = false },
                         )
-                        com.xjtu.toolbox.ui.components.TextLink(
+                        io.github.dzhz.ui.controls.TextLink(
                             text = "确认清空",
                             onClick = {
                                 memory.clear()
@@ -617,7 +617,7 @@ private fun AgentMemorySection(host: AgentHost) {
                         )
                     }
                 } else {
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "全部清空",
                         onClick = { confirmingClear = true },
                         color = MiuixTheme.colorScheme.error,

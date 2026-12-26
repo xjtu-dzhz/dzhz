@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.feedback.overScrollVertical
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,6 @@ class OverscrollGuardTest {
             .onEnter { dir -> dir.name != "build" }.filter { file -> file.extension == "kt" } }
             .filter { "top.yukonga.miuix.kmp.utils.overScrollVertical" in it.readText() }
             .map { it.name }.filterNot { it in setOf("EdgeOverscroll.kt", "OverscrollGuardTest.kt") }
-        assertEquals(emptyList(), direct, "改用 com.xjtu.toolbox.ui.components.overScrollVertical")
+        assertEquals(emptyList(), direct, "改用 io.github.dzhz.ui.feedback.overScrollVertical")
     }
 }

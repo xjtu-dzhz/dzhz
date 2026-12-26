@@ -3,7 +3,7 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import androidx.compose.animation.animateContentSize

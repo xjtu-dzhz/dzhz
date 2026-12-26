@@ -32,8 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.DaySlotBreaks
+import io.github.dzhz.ui.surface.AppCardColor
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -43,7 +42,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 其它使用（没排课但有人）：琥珀色，和空闲的主色、上课中的错误色都分得开。 */
 /** 「其它使用」（不是上课、但有人）：语义上的提醒色，跟随深浅主题。小岱的空闲教室卡同用这一个。 */
 internal val IN_USE_COLOR: Color
-    @androidx.compose.runtime.Composable get() = com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground
+    @androidx.compose.runtime.Composable get() = io.github.dzhz.ui.theme.SemanticColors.current.warning.foreground
 
 /** 一栋楼每节的空闲间数。 */
 internal class BuildingFree(val name: String, val total: Int, val free: List<Int>)
@@ -271,3 +270,6 @@ internal fun LiveMiniBar(rooms: List<LiveRoom>, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** 一天 11 节的分段处：第 4、8 节之后（上午 / 下午 / 晚上）。 */
+internal val DaySlotBreaks: Set<Int> = setOf(3, 7)

@@ -23,9 +23,9 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.glassNavStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import kotlin.test.Test
@@ -115,7 +115,7 @@ class DesktopShellRailJvmTest {
                 val w = label.boundsInRoot.width
                 assertTrue(
                     w in 16f..70f,
-                    "「${tab.label}」的文字宽度是 $w（侧栏内宽 80dp）—— 要么没画出来、要么被挤到换行/截断",
+                    "「${tab.label}」的文字宽度是 $w（胶囊宽 72dp）—— 要么没画出来、要么被挤到换行/截断",
                 )
             }
             // 侧栏是竖着排的：五格的纵坐标依次变大（底栏那一排五格会是同一个 y）
@@ -182,8 +182,7 @@ class DesktopShellRailJvmTest {
                 val box = assertNotNull(nodes.clickable(tab.label), "宽窗玻璃下找不到「${tab.label}」那一格").boundsInRoot
                 assertTrue(
                     box.left >= 0f && box.right <= railStripRight,
-                    "宽窗 + 玻璃下「${tab.label}」跑出侧栏了：left=${box.left} right=${box.right}" +
-                        "—— 宽屏本来就该把玻璃关掉（见 :shared:designsystem 的 glassNavStyle）",
+                    "宽窗 + 玻璃下「${tab.label}」跑出侧栏了：left=${box.left} right=${box.right}",
                 )
             }
         } finally {

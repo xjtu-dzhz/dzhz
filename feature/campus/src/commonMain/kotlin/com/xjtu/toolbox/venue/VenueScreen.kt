@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.venue
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.*
-import com.xjtu.toolbox.ui.components.drillTransform
+import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -30,28 +31,28 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.glass.LocalOnGlassBar
+import io.github.dzhz.ui.glass.LocalPageGlassPresent
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
@@ -143,7 +144,7 @@ fun VenueScreen(
     fun pay(order: OrderInfo) =
         onOpenBrowser(source.browserLoginUrl, source.paymentUrl(order.orderId))
 
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
     val venueGridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
     // 「场馆预订」「我的订单」两个顶层标签共用的选中回调：标签行点击、
@@ -181,7 +182,7 @@ fun VenueScreen(
         bottomContent = {
             CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) {
                 Column {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+                    io.github.dzhz.ui.page.DockedPageTabs(
                         tabs = listOf("场馆预订", "我的订单"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = onSelectTab,
@@ -218,13 +219,7 @@ fun VenueScreen(
             }
         }
         // 选时段时底部是确认预订的操作条，切换条先收起
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("场馆预订", "我的订单"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = onSelectTab,
-            visible = !(selectedTab == 0 && vm.page == VenuePage.SlotSelection),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -264,8 +259,8 @@ fun VenueScreen(
                         topPadding = body.top,
                     )
                 } else {
-                    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
-                    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
+                    val seeThrough = io.github.dzhz.ui.motion.drillSeeThrough()
+                    io.github.dzhz.ui.motion.SharedAnimatedContent(
                         targetState = vm.page,
                         modifier = Modifier.fillMaxSize(),
                         // 场馆列表 → 选时段是进下一层：和 App 子页面同一套标准推入
@@ -333,7 +328,7 @@ fun VenueScreen(
         // ─── 确认并滑动验证（合并原“确认预订”与“滑动验证”两步弹窗）───
         val host = captchaHost
         if (vm.showCaptcha && canBook && host != null) {
-            val captchaPageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+            val captchaPageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
             BackHandler(enabled = captchaPageVisible.value, onBack = vm::closeCaptcha)
             RoundDialog(
                 title = "确认并验证",
@@ -367,7 +362,7 @@ fun VenueScreen(
                             // 一条 SliderResult），桌面传 `DesktopSlideCaptchaHost`（同一条路径）
                             host.CaptchaView(captcha, vm::submitBooking)
                             Spacer(Modifier.height(8.dp))
-                            com.xjtu.toolbox.ui.components.TextLink(text = "换一张", onClick = vm::reloadCaptcha)
+                            io.github.dzhz.ui.controls.TextLink(text = "换一张", onClick = vm::reloadCaptcha)
                         }
                     }
                 }
@@ -388,7 +383,7 @@ fun VenueScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (result.success) {
-                        com.xjtu.toolbox.ui.components.DrawCheckmark(size = 56.dp)
+                        io.github.dzhz.ui.motion.DrawCheckmark(size = 56.dp)
                         Text(result.message, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                         if (result.orderId != null) {
                             Text("订单号: ${result.orderId}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -646,7 +641,7 @@ private fun VenueListContent(
     hintText: String,
     onDismissHint: () -> Unit,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
@@ -670,12 +665,12 @@ private fun VenueListContent(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize(),
-            contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+            contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
             spacing = 8.dp,
         ) {
             if (showHint) {
                 fullLineItem(key = "venue_hint") {
-                    com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+                    io.github.dzhz.ui.lists.TipCard(
                         visible = true,
                         title = "预订说明",
                         text = hintText,
@@ -735,7 +730,7 @@ private fun VenueCard(
                 }
             ),
         cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -803,7 +798,7 @@ private fun SlotSelectionContent(
     /** 本端能不能勾选时段（[VenueSource.canBook]）。 */
     selectable: Boolean,
     modifier: Modifier = Modifier,
-    scrollBehavior: CouiTopBarScrollBehavior,
+    scrollBehavior: GlassTopBarScrollBehavior,
     /** 玻璃顶栏（含标签行、日期条）的高度，放进列表顶部留白。日期条在顶栏里，见 VenueScreen。 */
     topPadding: Dp = 0.dp,
 ) {
@@ -830,7 +825,7 @@ private fun SlotSelectionContent(
                 AdaptiveCardGrid(
                     modifier = Modifier
                         .fillMaxSize(),
-                    contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+                    contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
                     spacing = 12.dp,
                 ) {
                     slotsByTime.forEach { (timeSlot, slots) ->
@@ -933,7 +928,7 @@ private fun TimeSlotGroup(
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // 时段 + 剩几块场地 + 价格

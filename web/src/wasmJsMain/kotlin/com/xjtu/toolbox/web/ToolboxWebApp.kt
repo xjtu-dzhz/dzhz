@@ -7,7 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.ProvideBottomPadding
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
@@ -101,14 +101,14 @@ import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
-import com.xjtu.toolbox.shell.ShellPidaiRailBubble
+import com.xjtu.toolbox.shell.ShellPidaiSideBubble
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.glassNavStyle
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.calculateIsWideLayout
+import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.withTimeoutOrNull
@@ -152,13 +152,12 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
-    val toast = remember { com.xjtu.toolbox.ui.components.AppToastState() }
+    val toast = remember { io.github.dzhz.ui.feedback.AppToastState() }
     // 提示要落在浮着的底栏上方
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
     // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
-    // 宽屏时期壳走侧栏，玻璃底栏不会出现，判据见 `:shared:designsystem` 的 `glassNavStyle`。
     val shellSettings = remember { SettingsStore() }
     var shellTick by remember { mutableIntStateOf(0) }
     val navBarStyle = remember(shellTick) { shellSettings.navBarStyle }
@@ -316,13 +315,14 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
             }),
             barBubble = { if (hasPidai) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
-            railOverlay = { if (hasPidai) ShellPidaiRailBubble(pidai, navState, it, openRoute) },
+            sideOverlay = { if (hasPidai) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai.dockAnchor,
             // 这一端的导航模型是**路由表**（`:core` 的路由里多数不属于底栏任何一格）⇒ 只画当前这一页，
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
             // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-            glassStyle = glassNavStyle(navBarStyle, wideLayout),
+            glassStyle = isGlassStyle(navBarStyle),
+            sideOnRight = remember(shellTick) { shellSettings.wideNavigationOnRight },
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),
             page = { opened, insets ->
@@ -385,7 +385,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
         }
         }
-        com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
+        io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
       }
     }
 }
@@ -528,7 +528,7 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 private fun WebLocalPage(
     route: AppRoute?, accounts: WebAccountPages,
     settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
-    backend: WebBackendState, toast: com.xjtu.toolbox.ui.components.AppToastState,
+    backend: WebBackendState, toast: io.github.dzhz.ui.feedback.AppToastState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -538,7 +538,7 @@ private fun WebLocalPage(
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
-            com.xjtu.toolbox.ui.components.AppToastHost(toast, bottomPadding = 24.dp)
+            io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = 24.dp)
         }
     }
 }

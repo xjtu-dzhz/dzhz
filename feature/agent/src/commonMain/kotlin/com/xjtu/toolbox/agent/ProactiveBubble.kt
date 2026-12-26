@@ -44,9 +44,9 @@ import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.glass.CouiGlassPanel
-import com.xjtu.toolbox.ui.glass.CouiPageBackdrop
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.glass.GlassPanel
+import io.github.dzhz.ui.glass.GlassPageBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -494,7 +494,7 @@ object ProactiveRules {
 /**
  * 屁岱主动气泡。
  *
- * 材质换成 COUI 浮层（[CouiGlassPanel]）：原来那套 kyant `drawBackdrop` + 自定义尖角形状
+ * 材质换成 COUI 浮层（[GlassPanel]）：原来那套 kyant `drawBackdrop` + 自定义尖角形状
  * 一起删掉了——COUI 的浮层只认圆角矩形（SDF），尖角画不了，所以气泡现在是一块圆角卡片，
  * 从自己底边中点弹出来。
  */
@@ -509,7 +509,7 @@ fun ProactiveBubbleView(
      * 玻璃采样源：页面内容那层（`LocalCouiGlassBarBackdrop` 转出来的）。
      * null（经典风格 / 非 Android）时退回主色实底——气泡承白字，兜底不能是纯白/黑。
      */
-    pageBackdrop: CouiPageBackdrop? = null,
+    pageBackdrop: GlassPageBackdrop? = null,
     modifier: Modifier = Modifier,
     /** 从哪一点弹出来、收回哪一点；默认自己底边中点，底栏上传小岱球所在的那一点。 */
     pivot: TransformOrigin = TransformOrigin(0.5f, 1f),
@@ -581,7 +581,7 @@ fun ProactiveBubbleView(
         // 玻璃之上还要叠一层够浓的主色，不然文字在模糊+高光背景上会花。深色模式下
         // 背景本身更暗，主色不用叠那么浓也能撑住对比度；浅色模式下背景更亮，要叠浓一点。
         val glassSurfaceTint = accent.copy(alpha = if (isDark) 0.72f else 0.85f)
-        CouiGlassPanel(
+        GlassPanel(
             pageBackdrop = pageBackdrop,
             modifier = Modifier
                 .wrapContentWidth()

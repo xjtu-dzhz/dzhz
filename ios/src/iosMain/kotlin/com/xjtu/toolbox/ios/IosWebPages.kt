@@ -30,11 +30,11 @@ import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryScreen
 import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryViewModel
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.officialservices.OfficialServicesSource
-import com.xjtu.toolbox.platform.BitmapLruCache
-import com.xjtu.toolbox.platform.decodeImageForWidth
+import io.github.dzhz.ui.platform.BitmapLruCache
+import io.github.dzhz.ui.platform.decodeImageForWidth
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
 import top.yukonga.miuix.kmp.basic.Icon
@@ -74,7 +74,7 @@ internal fun IosOfficialServicesPage(context: IosPageContext) {
             warmUpSso = { session.refreshWebSso() },
             resolveOffCampus = { session.isOffCampus(iosSettings.networkMode) { IosNetwork.online.value } },
             topBarActions = {
-                CouiToolbarActionButton(onClick = { open(SUPERAPP_HOME) }) {
+                GlassToolbarActionButton(onClick = { open(SUPERAPP_HOME) }) {
                     Icon(superAppGearIcon, contentDescription = "在浏览器打开移动交大", modifier = Modifier.size(22.dp))
                 }
             },

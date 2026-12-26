@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.game.go
 
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.appTonalTextButtonColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -70,19 +70,19 @@ import com.xjtu.toolbox.game.net.OnlineLobby
 import com.xjtu.toolbox.game.net.OnlineLobbyState
 import com.xjtu.toolbox.game.net.rememberOnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineMove
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.isWideLayout
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.adaptive.isWideLayout
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 围棋（同屏双人）。
@@ -561,7 +561,7 @@ private fun GoOnlineSection(
             onCancel = {},
             hostOptions = {
                 LobbyOptionRow("棋盘") {
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                    io.github.dzhz.ui.controls.AppSegmentedTabs(
                         tabs = ONLINE_GO_SIZES.map { "$it 路" },
                         selectedTabIndex = ONLINE_GO_SIZES.indexOf(match.hostSize).coerceAtLeast(0),
                         onTabSelected = { match.hostSize = ONLINE_GO_SIZES[it] },

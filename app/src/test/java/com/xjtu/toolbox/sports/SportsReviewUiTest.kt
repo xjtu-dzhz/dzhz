@@ -36,7 +36,7 @@ class SportsReviewUiTest {
         val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
         compose.setContent {
             MiuixTheme {
-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+                CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(vm, vm.destination, {})
                 }
             }
@@ -62,7 +62,7 @@ class SportsReviewUiTest {
         var current by mutableStateOf(first)
         compose.setContent {
             MiuixTheme {
-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+                CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(current, current.destination, {})
                 }
             }

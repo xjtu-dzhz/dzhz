@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme

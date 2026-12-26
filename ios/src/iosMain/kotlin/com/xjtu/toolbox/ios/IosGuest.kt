@@ -28,10 +28,10 @@ import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.settings.SettingsScreen
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.TextLink
 
 /** 没登录时：登录页、设置、已保存的账号，外加不联网的演示账号。 */
 @Composable

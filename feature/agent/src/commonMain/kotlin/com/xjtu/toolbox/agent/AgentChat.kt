@@ -5,17 +5,17 @@ package com.xjtu.toolbox.agent
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
-import com.xjtu.toolbox.ui.effect.BlurRevealText
-import com.xjtu.toolbox.ui.effect.StreamingText
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.effect.BlurRevealText
+import io.github.dzhz.ui.effect.StreamingText
+import io.github.dzhz.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
-import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import com.xjtu.toolbox.ui.components.reportBottomDock
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import io.github.dzhz.ui.background.LocalWallpaperBackdrop
+import io.github.dzhz.ui.background.pageBackgroundColor
+import io.github.dzhz.ui.page.reportBottomDock
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.scaleIn
@@ -77,11 +77,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.markdown.MarkdownText
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.markdown.MarkdownText
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
 internal fun ChatPanel(
@@ -97,7 +97,7 @@ internal fun ChatPanel(
     /** 「这一端的屁岱比手机朴素在哪」那段话（见 [AgentHost.gapNote]）：给文案就画在对话最上面，默认不画。 */
     gapNote: String? = null,
     padding: PaddingValues,
-    scrollBehavior: com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
     onNavigate: (AppRoute) -> Unit,
     onOpenConfig: () -> Unit,
     onPushPreferences: () -> Unit = onOpenConfig,
@@ -114,7 +114,7 @@ internal fun ChatPanel(
     var input by rememberSaveable { mutableStateOf("") }
     val panel = LocalAgentPanel.current
     val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current.value
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current.value
     var showSharedMaterials by remember(host.accountId) { mutableStateOf(false) }
     LaunchedEffect(host.accountId, AgentShareInbox.generation, pageVisible) {
         if (pageVisible && sharedMaterials != null && AgentShareInbox.pendingOpen) {
@@ -284,7 +284,7 @@ internal fun ChatPanel(
     // 与 GlassTopBar 全应用玻璃顶栏同一模式。系统壁纸的采样源本身只有一层 0.80 半透明底，
     // composer 输出会跟着 80% 不透——这是全应用玻璃件在系统壁纸下的既有观感，不是本页特例。
     // 没有壁纸时垫的仍是页面底色（surface），采样不透底，跟以前一样。
-    val couiChatBackdrop = if (glass) rememberCouiPageBackdrop(LocalWallpaperBackdrop.current) else null
+    val couiChatBackdrop = if (glass) rememberGlassPageBackdrop(LocalWallpaperBackdrop.current) else null
     var composerHeightPx by remember { mutableIntStateOf(0) }
     val composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() }
 
@@ -348,7 +348,7 @@ internal fun ChatPanel(
                 val lastUser = messages.lastOrNull { it.role == "user" }
                 // 对话会自动滚到底、换会话（都不经过嵌套滚动）：顶栏的按钮轮廓和折叠按列表实际位置来。
                 // 只有当前会话报：换会话时退场那一屏还在组合里，它晚一步离场会把顶栏摆回「在顶部」
-                if (live) com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+                if (live) io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -624,7 +624,7 @@ private fun ContextChip(
 /** 三个依次明灭的小圆点（共享的呼吸节奏，逐个错开相位），替代静态"思考中…"。 */
 @Composable
 private fun ThinkingDots() {
-    val phase = com.xjtu.toolbox.ui.components.rememberLoopPhase()
+    val phase = io.github.dzhz.ui.motion.rememberLoopPhase()
     val dotColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -634,7 +634,7 @@ private fun ThinkingDots() {
             Box(
                 Modifier
                     .size(7.dp)
-                    .graphicsLayer { alpha = com.xjtu.toolbox.ui.components.breath(phase.value, low = 0.25f, offset = i * 0.15f) }
+                    .graphicsLayer { alpha = io.github.dzhz.ui.motion.breath(phase.value, low = 0.25f, offset = i * 0.15f) }
                     .background(dotColor, RoundedCornerShape(50))
             )
         }
@@ -660,7 +660,7 @@ private fun PushFlash(active: Boolean, card: Boolean = false, content: @Composab
         Modifier
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(io.github.dzhz.ui.surface.AppCardColor)
             .padding(vertical = 6.dp)
     } else Modifier
     Box(
@@ -691,7 +691,7 @@ private fun AgentTraceCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = com.xjtu.toolbox.ui.components.AppInsetColor,
+        color = io.github.dzhz.ui.surface.AppInsetColor,
         modifier = modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()
@@ -941,7 +941,7 @@ private fun MessageBubble(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp))
                             // 统一使用 AppCardColor，与页面其余卡片保持同一层级
-                            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+                            .background(io.github.dzhz.ui.surface.AppCardColor)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
                         if (showThinking) {

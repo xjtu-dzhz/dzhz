@@ -111,6 +111,10 @@ class CredentialStore(context: Context) {
      * 主动选过经典（本地已存 "classic"）的人保持不变。选经典时底栏回到经典样式，
      * 所有玻璃点一起退回不透明——经典同时就是「性能模式」。
      */
+    var wideNavigationOnRight: Boolean
+        get() = settings.wideNavigationOnRight
+        set(value) { settings.wideNavigationOnRight = value }
+
     var navBarStyle: String
         get() = settings.navBarStyle
         set(value) { settings.navBarStyle = value }

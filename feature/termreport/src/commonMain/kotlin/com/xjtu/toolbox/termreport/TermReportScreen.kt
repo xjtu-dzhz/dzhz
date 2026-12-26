@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.termreport
 
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,7 +77,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -87,11 +87,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
@@ -756,7 +756,7 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
         active == null -> "正在准备…"
         else -> "正在读取${active.label}…"
     }
-    MorphDialog(
+    RoundDialog(
         show = true,
         title = "正在整理这学期的记录",
         onDismissRequest = onCancel,

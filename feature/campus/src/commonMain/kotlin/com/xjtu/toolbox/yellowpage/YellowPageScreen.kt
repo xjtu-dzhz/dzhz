@@ -1,16 +1,17 @@
 package com.xjtu.toolbox.yellowpage
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.searchRanked
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.PageScaffold
 
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.feedback.AppPullToRefresh
 import com.xjtu.toolbox.util.withXianAreaCode
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.feedback.FullPageState
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.motion.enterOnce
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -49,12 +50,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.platform.copyOnLongPress
+import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -62,7 +63,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 校园黄页。 */
 @Composable
@@ -73,7 +74,7 @@ fun YellowPageScreen(
 ) {
     val dial = rememberPhoneDialer()
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     var data by remember { mutableStateOf<YellowPageData?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -125,7 +126,7 @@ fun YellowPageScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
+            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { io.github.dzhz.ui.motion.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
             error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
                     "加载失败：$error",
@@ -134,7 +135,7 @@ fun YellowPageScreen(
                 )
             }
             // 宽屏机构卡分两三列（见 AdaptiveCardGrid）。卡片自带左右 16dp 外边距，列间距给 0。
-            else -> com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+            else -> io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical(),
@@ -143,7 +144,7 @@ fun YellowPageScreen(
                 horizontalSpacing = 0.dp,
             ) {
                 fullLineItem {
-                    com.xjtu.toolbox.ui.components.AppSearchBar(
+                    io.github.dzhz.ui.fields.AppSearchBar(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索 ${data?.departments?.size ?: 0} 个机构或电话号码",
@@ -156,7 +157,7 @@ fun YellowPageScreen(
                 val categories = data?.categories.orEmpty()
                 if (query.isBlank() && categories.isNotEmpty()) {
                     fullLineItem {
-                        com.xjtu.toolbox.ui.components.AppChipTabRow(
+                        io.github.dzhz.ui.controls.AppChipTabRow(
                             options = categories.map { it.id },
                             selected = selectedCategory,
                             onSelect = { selectedCategory = it },
@@ -186,7 +187,7 @@ fun YellowPageScreen(
                     itemsIndexed(shown, key = { _, it -> it.id }) { i, department ->
                         DepartmentCard(
                             // 换分类：留下的挪位，新出现的淡入
-                            modifier = Modifier.animateItem().enterOnce(i),
+                            modifier = Modifier.animateItem().enterOnce(),
                             department = department,
                             onDial = { number -> dial(number) }
                         )
@@ -213,7 +214,7 @@ private fun DepartmentCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(io.github.dzhz.ui.surface.AppCardColor)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text(

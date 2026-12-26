@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.PidaiComposer
 import com.xjtu.toolbox.ui.components.PidaiPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.reportBottomDock
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.page.reportBottomDock
 
 /**
  * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框。

@@ -39,18 +39,18 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.schedule.CourseColorPickerDialog
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.ui.components.AppWheelPicker
-import com.xjtu.toolbox.ui.components.AppDatePickerDialog
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppOptionGroup
-import com.xjtu.toolbox.ui.components.LayerColors
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.controls.AppWheelPicker
+import io.github.dzhz.ui.controls.AppDatePickerDialog
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.controls.AppOptionGroup
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.todayOnCampus
@@ -64,10 +64,10 @@ import kotlin.time.Instant
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 新待办默认几点截止：当天结束。用户只改日期时不用再动时间。 */
 private const val DEFAULT_DUE_HOUR = 23
@@ -425,7 +425,7 @@ internal fun EditDueDialog(
     var picking by remember { mutableStateOf(false) }
 
     BackHandler { onDismiss() }
-    MorphDialog(show = true, title = "改截止", summary = title, onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = "改截止", summary = title, onDismissRequest = onDismiss) {
         Column {
             SheetSection(
                 title = "截止",

@@ -10,16 +10,16 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
-import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
-import com.xjtu.toolbox.ui.glass.ReportScrollPosition
-import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.GlassToolbarTextButton
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.glass.rememberReportedScrollState
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.feedback.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -33,7 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
@@ -65,20 +65,20 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.sharedContainer
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.components.sharedReveal
-import com.xjtu.toolbox.ui.components.sharedBottomBar
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.motion.sharedContainer
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.motion.sharedReveal
+import io.github.dzhz.ui.motion.sharedBottomBar
 import androidx.compose.ui.graphics.RectangleShape
-import com.xjtu.toolbox.ui.components.ErrorState
+import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 编辑页正在写什么。 */
 sealed interface EditorTarget {
@@ -145,7 +145,7 @@ fun DiscussionDetailScreen(
     val canReply = !discussion.locked || discussion.canModerate
 
     // 评论区等进场的一镜到底播完再建：第一帧只画主帖，点开不会先卡一下
-    val visibility = com.xjtu.toolbox.ui.components.LocalSharedVisibilityScope.current
+    val visibility = io.github.dzhz.ui.motion.LocalSharedVisibilityScope.current
     var commentsReady by remember { mutableStateOf(visibility == null) }
     if (!commentsReady) LaunchedEffect(visibility) {
         snapshotFlow { visibility?.transition?.isRunning == true }.first { !it }
@@ -351,7 +351,7 @@ fun DiscussionDetailScreen(
                         when {
                             comments.failed && comments.items.isEmpty() ->
                                 ErrorState("回复加载失败", onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
-                            comments.failed -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = { loader.fetch(false) })
+                            comments.failed -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = { loader.fetch(false) })
                             comments.loading || !commentsReady -> CircularProgressIndicator(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 "还没有人回复，来抢沙发",
@@ -893,7 +893,7 @@ private fun CommunityEditor(
         onBack = close,
         actions = {
             // 顶栏文字动作：与右侧圆钮同一套 COUI 玻璃材质（原版 text 分支，40dp 高胶囊）
-            CouiToolbarTextButton(
+            GlassToolbarTextButton(
                 text = submitText,
                 onClick = submit,
                 enabled = canSubmit,

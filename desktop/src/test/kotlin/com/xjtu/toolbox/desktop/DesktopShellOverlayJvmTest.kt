@@ -28,11 +28,11 @@ import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.ui.LocalIsWideLayout
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import org.jetbrains.skia.Image
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,7 +140,7 @@ class DesktopShellOverlayJvmTest {
     @Composable
     private fun pageWithDialog() {
         Scaffold {
-            OverlayDialog(show = true, title = dialogTitleLabel, onDismissRequest = {}) {}
+            RoundDialog(show = true, title = dialogTitleLabel, onDismissRequest = {}) {}
         }
     }
 

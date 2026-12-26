@@ -9,7 +9,7 @@ import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.isAvailableInDemo
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.MobileRoutePolicy
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage

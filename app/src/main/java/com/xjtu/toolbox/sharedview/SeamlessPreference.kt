@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 
 /**
  * 设置里的「一镜到底（实验性）」：本机支不支持直接写在说明里；默认关，支持时可以打开，不支持时开关是灰的。

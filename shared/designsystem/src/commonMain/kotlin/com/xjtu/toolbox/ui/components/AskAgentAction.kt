@@ -3,7 +3,7 @@ package com.xjtu.toolbox.ui.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.runtime.Composable
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 
 /**
@@ -12,7 +12,7 @@ import top.yukonga.miuix.kmp.basic.Icon
  */
 @Composable
 fun AskAgentAction(summary: String, onConfirm: () -> Unit) {
-    CouiToolbarActionButton(onClick = onConfirm) {
+    GlassToolbarActionButton(onClick = onConfirm) {
         Icon(Icons.Default.SmartToy, contentDescription = "问小岱：$summary")
     }
 }

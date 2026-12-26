@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.schedule
 
 import androidx.compose.foundation.clickable
-import com.xjtu.toolbox.ui.components.EmptyState
+import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.ui.layout.layout
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
-import com.xjtu.toolbox.ui.components.stableLazyListKeys
+import io.github.dzhz.ui.lists.stableLazyListKeys
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
@@ -62,16 +62,16 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.overlay.LocalMorphSourceTracker
-import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
-import com.xjtu.toolbox.ui.overlay.Publish
-import com.xjtu.toolbox.ui.overlay.morphAnchor
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.morphViewport
-import com.xjtu.toolbox.ui.overlay.rememberMorphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
+import io.github.dzhz.ui.overlay.LocalMorphViewport
+import io.github.dzhz.ui.overlay.Publish
+import io.github.dzhz.ui.overlay.morphAnchor
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.morphViewport
+import io.github.dzhz.ui.overlay.rememberMorphSource
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.rememberMorphViewport
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -79,7 +79,7 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -308,7 +308,7 @@ fun TodayTimeline(
     val nowMinute = campusNow.time.toMinuteOfDay()
     // 顶栏毛玻璃 / 按钮轮廓按列表实际位置（短内容回弹时也对得上）
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+    io.github.dzhz.ui.glass.ReportScrollPosition(listState)
     // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
     val viewport = rememberMorphViewport()
     CompositionLocalProvider(LocalMorphViewport provides viewport) {
@@ -323,9 +323,9 @@ fun TodayTimeline(
             if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
             // 今天内要做、没有具体时刻的待办放最上面，圆圈直接勾掉
             if (untimedTodos.isNotEmpty()) {
-                item(key = "todo_label") { Box(Modifier.enterOnce(0)) { SectionLabel("今天要做") } }
+                item(key = "todo_label") { Box(Modifier.enterOnce()) { SectionLabel("今天要做") } }
                 itemsIndexed(untimedTodos, key = { _, t -> "todo_${t.id}" }) { i, t ->
-                    Box(Modifier.animateItem().enterOnce(1 + i)) {
+                    Box(Modifier.animateItem().enterOnce()) {
                         TodoRow(t, onCheck = { completeTodo(t) }, onClick = { todoSheets.open(t, null) })
                     }
                 }
@@ -333,16 +333,16 @@ fun TodayTimeline(
             val todoBase = if (untimedTodos.isEmpty()) 0 else untimedTodos.size + 1
             // 全天日程单独一组放在最上面，不占时间轴上的某个钟点
             if (allDayEntries.isNotEmpty()) {
-                item(key = "all_day_label") { Box(Modifier.enterOnce(todoBase)) { SectionLabel("全天") } }
+                item(key = "all_day_label") { Box(Modifier.enterOnce()) { SectionLabel("全天") } }
                 itemsIndexed(allDayEntries, key = { index, _ -> allDayKeys[index] }) { i, e ->
-                    Box(Modifier.enterOnce(todoBase + 1 + i)) { AllDayRow(e) { e.event?.let(onCalendarClick) } }
+                    Box(Modifier.enterOnce()) { AllDayRow(e) { e.event?.let(onCalendarClick) } }
                 }
             }
             val timedBase = todoBase + if (allDayEntries.isEmpty()) 0 else allDayEntries.size + 1
             if (entries.isEmpty() && untimedTodos.isEmpty()) {
                 // 今天没课也没考试没作业，但「接下来」有内容——给个小卡片交代一下，
                 // 别让页面看着像没加载出来。
-                item(key = "no_courses_today") { Box(Modifier.enterOnce(0)) { NoCourseTodayCard() } }
+                item(key = "no_courses_today") { Box(Modifier.enterOnce()) { NoCourseTodayCard() } }
             } else {
                 itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
                     // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
@@ -360,7 +360,7 @@ fun TodayTimeline(
                     } else {
                         null
                     }
-                    Box(Modifier.enterOnce(timedBase + i)) {
+                    Box(Modifier.enterOnce()) {
                         TimelineRow(
                             e, past, courseColors, onCourseClick, progress, onNavigate,
                             onTodoClick = { todoSheets.open(it, morphTracker?.tapping) },
@@ -374,9 +374,9 @@ fun TodayTimeline(
             }
             if (upcoming.isNotEmpty()) {
                 val base = (timedBase + timedEntries.size).coerceAtLeast(1)
-                item(key = "upcoming_label") { Box(Modifier.enterOnce(base)) { SectionLabel("接下来") } }
+                item(key = "upcoming_label") { Box(Modifier.enterOnce()) { SectionLabel("接下来") } }
                 itemsIndexed(upcoming, key = { index, _ -> upcomingKeys[index] }) { i, item ->
-                    Box(Modifier.enterOnce(base + 1 + i)) { UpcomingRow(item, onNavigate, onCalendarClick) }
+                    Box(Modifier.enterOnce()) { UpcomingRow(item, onNavigate, onCalendarClick) }
                 }
             }
             dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
@@ -440,11 +440,11 @@ private data class TimelineEntry(
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
 private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
-    PressableCard(
+    SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = SystemCalendarAccent.copy(alpha = 0.12f)),
+        color = SystemCalendarAccent.copy(alpha = 0.12f),
+        padding = PaddingValues(),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             AllDayBadge()
@@ -559,7 +559,7 @@ private fun TimelineRow(
         val cardColors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.12f * alpha))
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
         // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
-        val grown = com.xjtu.toolbox.ui.components.rememberRollingValue((progress ?: 0f).toDouble(), 700)
+        val grown = io.github.dzhz.ui.motion.rememberRollingValue((progress ?: 0f).toDouble(), 700)
         val body: @Composable () -> Unit = {
             TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
         }
@@ -716,11 +716,11 @@ private fun TodoCheck(accent: Color, title: String, onCheck: () -> Unit) {
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
 private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
-    PressableCard(
+    SolidCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = TodoAccent.copy(alpha = 0.12f)),
+        color = TodoAccent.copy(alpha = 0.12f),
         onClick = onClick,
+        padding = PaddingValues(),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             TodoCheck(TodoAccent, stripDatePrefix(todo.title), onCheck)
@@ -752,7 +752,7 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
     val todo = entry.item
     val link = remember(todo.content) { Regex("""https?://\S+""").find(todo.content)?.value }
     val note = remember(todo.content, link) { link?.let { todo.content.replace(it, "") }?.trim() ?: todo.content.trim() }
-    com.xjtu.toolbox.ui.overlay.MorphSheet(
+    io.github.dzhz.ui.overlay.ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
@@ -772,7 +772,7 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
         }
         if (link != null) {
             // 跳去原文：页面马上要换走，不演收起
-            com.xjtu.toolbox.ui.components.TextLink(
+            io.github.dzhz.ui.controls.TextLink(
                 text = "查看原文",
                 chevron = true,
                 onClick = { onDismiss(); onNavigate(AppRoute.Browser(link)) },
@@ -897,11 +897,11 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         UpcomingKind.HOMEWORK -> MiuixTheme.colorScheme.primary
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
-    PressableCard(
+    SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 12.dp,
-        colors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.10f)),
+        color = accent.copy(alpha = 0.10f),
+        padding = PaddingValues(),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -984,7 +984,7 @@ fun SemesterCourseList(
         return
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+    io.github.dzhz.ui.glass.ReportScrollPosition(listState)
     // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
     val viewport = rememberMorphViewport()
     CompositionLocalProvider(LocalMorphViewport provides viewport) {
@@ -1222,7 +1222,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
         Spacer(Modifier.height(12.dp))
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
+            colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
         ) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 perDay.forEachIndexed { i, n ->

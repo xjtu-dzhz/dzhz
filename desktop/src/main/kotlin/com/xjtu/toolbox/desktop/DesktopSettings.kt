@@ -43,7 +43,7 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,6 +81,7 @@ internal class DesktopSettingsHost(
         SettingsRow.DEFAULT_TAB,
         SettingsRow.SCHEDULE_ATTENDANCE,
         SettingsRow.NAV_STYLE,
+        SettingsRow.WIDE_NAVIGATION,
         SettingsRow.QUICK_ACTIONS,
         SettingsRow.BOTTOM_TABS,
         SettingsRow.NETWORK_MODE,

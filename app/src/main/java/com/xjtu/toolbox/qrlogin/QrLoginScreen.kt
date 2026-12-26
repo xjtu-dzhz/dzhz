@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.qrlogin
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.enterOnce
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.enterOnce
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,17 +35,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.FullScreenOverlay
+import io.github.dzhz.ui.overlay.FullScreenOverlay
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.parseLibrarySeatQr
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassPageTopAppBar
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.ThemedLoader
+import io.github.dzhz.ui.feedback.ThemedLoader
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -199,13 +199,13 @@ private fun QrLoginContent(
             Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
                 // 取景画面是相机流，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
                 // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩）。
-                CouiPageTopAppBar(
+                GlassPageTopAppBar(
                     title = "扫一扫",
                     color = MiuixTheme.colorScheme.background,
                     titleColor = MiuixTheme.colorScheme.onSurface,
                     pinned = true,
                     navigationIcon = {
-                        CouiToolbarActionButton(onClick = onBack) {
+                        GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
@@ -291,19 +291,19 @@ private fun QrLoginContent(
                             onBack()
                         }
                         // 对勾沿路径画出、外圈弹一下；文字随后依次上浮
-                        com.xjtu.toolbox.ui.components.DrawCheckmark(size = 72.dp)
+                        io.github.dzhz.ui.motion.DrawCheckmark(size = 72.dp)
                         Spacer(Modifier.height(16.dp))
                         Text(
                             "登录成功",
                             fontWeight = FontWeight.Bold,
                             color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.enterOnce(2),
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "电脑端已完成登录。",
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.enterOnce(3),
+                            modifier = Modifier.enterOnce(),
                         )
                         Spacer(Modifier.height(20.dp))
                         PillButton(
@@ -337,7 +337,7 @@ private fun QrLoginContent(
                                 primary = true,
                             )
                             Spacer(Modifier.height(8.dp))
-                            com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
+                            io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
                         } else {
                             PillButton(
                                 text = "返回",
@@ -362,7 +362,7 @@ private fun QrLoginContent(
                             primary = true,
                         )
                         Spacer(Modifier.height(8.dp))
-                        com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
+                        io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
                     }
 
                     is UiState.NeedPermission -> { }

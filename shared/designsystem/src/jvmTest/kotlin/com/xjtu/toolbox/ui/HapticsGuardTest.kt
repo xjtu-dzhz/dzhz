@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui
 
+import io.github.dzhz.ui.hapticsAllowed
+import io.github.dzhz.ui.rememberHaptics
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

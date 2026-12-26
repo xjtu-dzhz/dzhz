@@ -29,6 +29,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
         set(value) = store.putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value)
 
+    /** 宽屏的竖向导航停在右边；默认左边。 */
+    var wideNavigationOnRight: Boolean
+        get() = store.getBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, false)
+        set(value) = store.putBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, value)
+
     /** 界面风格：[NAV_STYLE_FLOATING] 玻璃（默认），[NAV_STYLE_CLASSIC] 经典。 */
     var navBarStyle: String
         get() = store.getString(KEY_NAV_BAR_STYLE) ?: NAV_STYLE_FLOATING
@@ -293,6 +298,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
         const val APP_SETTINGS_FILE = "app_settings"
+        private const val KEY_WIDE_NAVIGATION_ON_RIGHT = "wide_navigation_on_right"
         private const val KEY_EMPTY_ROOM_CDN_TIP = "empty_room_cdn_tip"
         const val HOME_LAYOUT_CLASSIC = "classic"
         const val HOME_LAYOUT_CARDS = "cards"

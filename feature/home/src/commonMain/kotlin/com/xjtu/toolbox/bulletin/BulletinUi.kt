@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.nav.cardSource
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
@@ -14,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.overlay.ElementSheet
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -32,11 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ChoiceList
-import com.xjtu.toolbox.ui.components.rememberChoiceState
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.ChoiceList
+import io.github.dzhz.ui.controls.rememberChoiceState
+import io.github.dzhz.ui.theme.SemanticColors
 import kotlin.time.Clock
 
 @Composable
@@ -236,9 +237,8 @@ fun BulletinNoticePanel(
                                                     // 不支持时 AppNavigator 压栈会消费它，走 Compose 转场。
                                                     origin.open(
                                                         AppRoute.NoticeDetail.of(bulletin).id,
-                                                        seamless = { onDetail(bulletin, it) },
                                                         face = snapshot,
-                                                    ) { onDetail(bulletin, null) }
+                                                    ) { onDetail(bulletin, origin.cardSource()) }
                                                 },
                                             ),
                                         )
@@ -340,9 +340,9 @@ fun BulletinLaunchDialog(
         else -> bulletinLevelLabel(bulletin.level)
     }
     val choice = rememberChoiceState(bulletin.id, bulletin.options, bulletin.allowMultiple)
-    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：启动时弹，没有触发它的元素，从底边滑上来。
+    // 画在主窗口根部的同窗口覆盖层里（ElementSheet）：启动时弹，没有触发它的元素，从底边滑上来。
     // 正文的滚动、导航条避让由弹层自己做
-    MorphSheet(
+    ElementSheet(
         visible = show.value && pending == null,
         onDismissRequest = { closeThen(onDismiss) },
         onDismissed = {

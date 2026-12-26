@@ -11,8 +11,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule

@@ -22,7 +22,7 @@ import com.xjtu.toolbox.termreport.ReportWebEvents
 import com.xjtu.toolbox.termreport.ReportWebPage
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.TermReportHost
-import com.xjtu.toolbox.ui.rememberHaptics
+import io.github.dzhz.ui.rememberHaptics
 import kotlin.coroutines.resume
 import kotlinx.cinterop.cValuesOf
 import kotlinx.cinterop.useContents

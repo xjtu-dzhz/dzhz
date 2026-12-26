@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.coupon
 
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.FullPageState
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,12 +46,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.platform.decodeImageFull
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.platform.decodeImageFull
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -57,9 +59,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 加餐券：四个分类的分段页签 + 瀑布流券卡 + 领取，翻页触底自动加载。 */
 @Composable
@@ -73,7 +75,7 @@ fun CouponScreen(
     val authExpiry = LocalAuthExpiry.current
     val vm: CouponViewModel = viewModel(key = "coupon") { CouponViewModel(source, com.xjtu.toolbox.cache.savedPages(source), onSummary) }
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.Coupon, onBack) } }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val selectedFilter = vm.filter
 
     PageScaffold(
@@ -82,7 +84,7 @@ fun CouponScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-            com.xjtu.toolbox.ui.components.DockedPageTabs(
+            io.github.dzhz.ui.page.DockedPageTabs(
                 tabs = CouponFilter.entries.map { it.label },
                 selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
                 onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
@@ -90,12 +92,7 @@ fun CouponScreen(
         },
     ) { page ->
         // 分类切换
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = CouponFilter.entries.map { it.label },
-            selectedTabIndex = CouponFilter.entries.indexOf(selectedFilter),
-            onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         // 宽屏不再整页限宽 720：券卡分两三列铺开，只有标签行还限宽居中
         Column(
             Modifier
@@ -115,7 +112,7 @@ fun CouponScreen(
                 // 列表只有当前分类那一份（切分类时重新请求），所以滑动途中露出来的相邻页先显示加载中，
                 // 停稳、定下分类以后 LaunchedEffect(selectedFilter) 去拉它的数据。
                 val filterIndex = CouponFilter.entries.indexOf(selectedFilter)
-                com.xjtu.toolbox.ui.components.AppTabPager(
+                io.github.dzhz.ui.page.AppTabPager(
                     pageCount = CouponFilter.entries.size,
                     selectedTabIndex = filterIndex,
                     onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
@@ -204,7 +201,7 @@ private fun CouponList(
     }
 
     // 宽屏券卡分两三列（见 AdaptiveCardGrid），汇总卡和翻页提示横跨全宽
-    com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+    io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
         state = listState,
         modifier = Modifier
             .fillMaxSize()

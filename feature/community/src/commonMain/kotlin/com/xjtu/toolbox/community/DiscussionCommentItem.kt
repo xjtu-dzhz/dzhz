@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.overlay.PreviewMenu
-import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
-import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -37,7 +37,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
+import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

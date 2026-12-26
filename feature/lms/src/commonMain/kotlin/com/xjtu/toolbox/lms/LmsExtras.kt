@@ -29,11 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.CouiIconMenu
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.GlassIconMenu
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 思源学堂的附加功能：各页顶栏菜单里一项，点开是一张只放这一个功能的半屏页。 */
@@ -76,14 +76,14 @@ internal fun activityExtras(source: LmsSource, activity: LmsActivity): List<LmsE
 internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOpen: (LmsExtra) -> Unit) {
     if (extras.isEmpty()) return
     if (!enabled) {
-        CouiToolbarActionButton(enabled = false, onClick = {}) {
+        GlassToolbarActionButton(enabled = false, onClick = {}) {
             Icon(Icons.Default.MoreVert, contentDescription = "更多功能")
         }
         return
     }
     var expanded by remember { mutableStateOf(false) }
     Box {
-        CouiIconMenu(
+        GlassIconMenu(
             expanded = expanded,
             onExpandedChange = { expanded = it },
             icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多功能", tint = MiuixTheme.colorScheme.onSurface) },
@@ -102,7 +102,7 @@ internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Co
     // 收起动画期间还要画着刚才那一项
     var shown by remember { mutableStateOf(extra) }
     if (extra != null) shown = extra
-    OverlayBottomSheet(
+    RoundSheet(
         show = extra != null,
         title = shown?.title,
         onDismissRequest = onDismiss,

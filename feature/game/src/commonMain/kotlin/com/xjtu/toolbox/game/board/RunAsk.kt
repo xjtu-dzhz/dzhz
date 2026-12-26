@@ -12,10 +12,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
  * 「这一局要不要上传」的持有者。一个游戏页面一个。
@@ -75,7 +75,7 @@ fun rememberRunAsker(game: String): RunAsker {
 @Composable
 fun RunAskDialog(asker: RunAsker) {
     val pending = asker.offer ?: return
-    MorphDialog(
+    RoundDialog(
         show = true,
         onDismissRequest = { asker.answer(upload = false) },
         title = when (pending.end) {

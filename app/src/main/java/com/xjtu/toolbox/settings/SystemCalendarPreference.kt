@@ -31,15 +31,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.calendar.SystemCalendar
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.util.readLimitedBytes
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.overlay.ElementSheet
 
 /**
  * 「日程里显示系统日历」（#462）及它的细项。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
@@ -83,7 +83,7 @@ internal fun SystemCalendarPreference() {
         }
     }
     SmallTitle("系统日历")
-    CouiSettingsCard {
+    SettingsCard {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
@@ -113,7 +113,7 @@ internal fun SystemCalendarPreference() {
     }
     if (calendars.size > 1) {
         SmallTitle("要显示的日历")
-        CouiSettingsCard {
+        SettingsCard {
             calendars.forEach { calendar ->
                 SwitchPreference(
                     title = calendar.name,
@@ -157,7 +157,7 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() 
     Column(Modifier.fillMaxWidth()) {
         SystemCalendarPreference()
         SmallTitle("导入和导出")
-        CouiSettingsCard {
+        SettingsCard {
             ArrowPreference(
                 title = "导入日历文件 (ICS)",
                 summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
@@ -175,7 +175,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
     // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
     // 正文的滚动、导航条避让由弹层自己做
     var visible by remember { mutableStateOf(true) }
-    MorphSheet(
+    ElementSheet(
         visible = visible,
         onDismissRequest = { visible = false },
         onDismissed = onDismiss,

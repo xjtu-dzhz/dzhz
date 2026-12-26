@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.sharedContainer
+import io.github.dzhz.ui.motion.sharedContainer
 
 /*
  * 思源里的「一镜到底」：课程卡的色带飞成课程页顶上的大色带，活动卡长成活动详情的信息卡。

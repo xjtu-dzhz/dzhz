@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.settings
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
@@ -78,11 +78,11 @@ import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderStore
 import com.xjtu.toolbox.notification.ScheduleWatchScheduler
 import com.xjtu.toolbox.notification.SourceCategory
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.schedule.ScheduleSource
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SwitchPreference
 import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
@@ -105,10 +105,10 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.RadioButton
-import com.xjtu.toolbox.ui.components.SmallTitle
+import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -696,7 +696,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
             )
         } else if (!isDevApp) {
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            io.github.dzhz.ui.overlay.AppDropdownPreference(
                 title = "下载线路",
                 items = AppUpdater.channelLabels,
                 selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
@@ -707,7 +707,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                     credentialStore.updateChannel = v
                 }
             )
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            io.github.dzhz.ui.overlay.AppDropdownPreference(
                 title = "更新版本类型",
                 summary = updateTrack.description,
                 items = tracks.map { it.label },
@@ -928,7 +928,7 @@ private fun NoticeSourceSheet(
         onDismiss()
     }
     BackHandler(enabled = show) { close() }
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show,
         title = "推送来源",
@@ -1016,7 +1016,7 @@ private fun NoticeSourceSheet(
 /** 设置页分组卡片的外壳（与共享屏的私有 `SettingsCard` 一致）。 */
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    com.xjtu.toolbox.ui.components.CouiSettingsCard(content = content)
+    io.github.dzhz.ui.lists.SettingsCard(content = content)
 }
 
 /** 清缓存时保留 cacheDir 下的 updates/：已经下载好、等着安装的更新包。 */

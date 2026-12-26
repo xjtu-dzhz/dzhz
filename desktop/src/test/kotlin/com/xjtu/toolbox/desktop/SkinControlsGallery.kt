@@ -1,14 +1,14 @@
 package com.xjtu.toolbox.desktop
 
-import com.xjtu.toolbox.ui.components.AppSlider
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.ClosedState
-import com.xjtu.toolbox.ui.components.AppToastState
-import com.xjtu.toolbox.ui.components.AppToastHost
+import io.github.dzhz.ui.controls.AppSlider
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.ClosedState
+import io.github.dzhz.ui.feedback.AppToastState
+import io.github.dzhz.ui.feedback.AppToastHost
 import androidx.compose.foundation.layout.height
-import com.xjtu.toolbox.ui.skin.propSize
+import io.github.dzhz.ui.skin.propSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,18 +31,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.CouiSettingsIcon
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.skin.drawSkinScene
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.controls.LinearProgressIndicator
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.skin.drawSkinScene
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -80,9 +80,9 @@ internal fun SkinControlsGallery() {
                 }
             }
         }
-        CouiSettingsCard {
-            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { CouiSettingsIcon(Icons.Default.DarkMode, colors.primary) })
-            SwitchPreference("消息角标", false, {}, startAction = { CouiSettingsIcon(Icons.Default.Notifications, colors.primary) })
+        SettingsCard {
+            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { SettingsIcon(Icons.Default.DarkMode, colors.primary) })
+            SwitchPreference("消息角标", false, {}, startAction = { SettingsIcon(Icons.Default.Notifications, colors.primary) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PillButton("预约", {}, Modifier.weight(1f), primary = true)
@@ -122,14 +122,14 @@ internal fun SkinControlsGallery() {
 @Composable
 internal fun SkinScenesGallery() {
     val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
-    val tone = com.xjtu.toolbox.ui.skin.LocalSkinTone.current ?: return
+    val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it.title }
     @Composable
     fun Cell(key: String, w: Int, h: Int, crowded: Boolean = false, alert: Boolean = false, frame: Boolean = false) {
         val scene = skin.scenes.getValue(key)
         Box(
             Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                val l = com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed, prop = scene.propSize)
+                val l = io.github.dzhz.ui.skin.sceneLayout(size.width, size.height, density, crowded, scene.bleed, prop = scene.propSize)
                 drawSkinScene(scene, tone, l, alert, solid = true)
                 if (frame) drawRect(
                     androidx.compose.ui.graphics.Color(0x33000000), size = androidx.compose.ui.geometry.Size(size.width - l.endReserve, size.height - l.bottomReserve),
@@ -162,7 +162,7 @@ internal fun SkinScenesGallery() {
 @Composable
 internal fun SkinSamplesGallery(part: Int) {
     val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
-    val tone = com.xjtu.toolbox.ui.skin.LocalSkinTone.current ?: return
+    val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it }
     androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         skin.scenes.keys.chunked(17)[part].forEach { key ->
@@ -172,7 +172,7 @@ internal fun SkinSamplesGallery(part: Int) {
                 for (row in listOf(listOf(2 to 2), listOf(1 to 1, 2 to 1))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((w, h) in row) Box(
                         Modifier.size((w * 84 + (w - 1) * 8).dp, (h * 84 + (h - 1) * 8).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).drawBehind {
-                            drawSkinScene(scene, tone, com.xjtu.toolbox.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed, prop = scene.propSize), false, solid = true)
+                            drawSkinScene(scene, tone, io.github.dzhz.ui.skin.sceneLayout(size.width, size.height, density, false, scene.bleed, prop = scene.propSize), false, solid = true)
                         },
                     ) {
                         Column(Modifier.padding(if (w * h == 1) 9.dp else 13.dp)) {

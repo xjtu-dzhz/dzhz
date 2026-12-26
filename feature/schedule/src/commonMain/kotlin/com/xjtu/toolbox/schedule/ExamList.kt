@@ -96,7 +96,7 @@ private fun ExamEndedGroup(
     top.yukonga.miuix.kmp.basic.Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-            color = com.xjtu.toolbox.ui.components.AppCardColor,
+            color = io.github.dzhz.ui.surface.AppCardColor,
         ),
     ) {
         Column {

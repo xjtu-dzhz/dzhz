@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -54,21 +55,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppPullToRefresh
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.RollingNumberText
-import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.pressHighlight
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.motion.RollingNumberText
+import io.github.dzhz.ui.motion.SkeletonList
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.motion.pressHighlight
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.CampusTimeZone
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
@@ -76,7 +77,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
 private val TWO_PANE_MIN_WIDTH = 600.dp
@@ -88,7 +89,7 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 fun BusScreen(source: BusSource, onBack: () -> Unit) {
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeparted by rememberSaveable { mutableStateOf(false) }
     val today = vm.dates.first()
@@ -158,7 +159,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                     ) {
                         if (!twoPane) {
                             fullLineItem(key = "filters") {
-                                Column(Modifier.enterOnce(0), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.enterOnce(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     BusFilters(vm, today, shown.size, narrowSearch = false)
                                 }
                             }
@@ -185,13 +186,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                                 // key 带上日期和分类：换了就是新的一组，错峰重新入场
                                 items(groups.size, key = { "${vm.date}_${vm.category}_${groups[it].first}" }) { index ->
                                     val (period, runs) = groups[index]
-                                    Box(Modifier.enterOnce(index + 1)) {
+                                    Box(Modifier.enterOnce()) {
                                         RunGroup(period, runs, nextKey, expanded, toggle)
                                     }
                                 }
                                 if (departed.isNotEmpty()) {
                                     fullLineItem(key = "departed_${vm.date}") {
-                                        Box(Modifier.enterOnce(groups.size + 1)) {
+                                        Box(Modifier.enterOnce()) {
                                             DepartedGroup(departed, showDeparted, { showDeparted = !showDeparted }, expanded, toggle)
                                         }
                                     }

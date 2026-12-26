@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.input.appCombinedClickable
+import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownMenu
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

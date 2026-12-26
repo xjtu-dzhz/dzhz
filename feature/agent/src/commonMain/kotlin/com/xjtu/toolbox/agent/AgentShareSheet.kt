@@ -31,9 +31,9 @@ import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.overlay.RoundSheet
 import kotlin.time.Clock
 
 @Composable
@@ -58,7 +58,7 @@ internal fun AgentShareSheet(
     val copy = rememberCopyText()
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    OverlayBottomSheet(show = true, title = "分享材料", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "分享材料", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(sendHint ?: "仅存本机，7 天后自动清理", style = MiuixTheme.textStyles.footnote1, color = summary,

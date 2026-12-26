@@ -4,7 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.WindowSize
 import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -162,41 +161,18 @@ class ShellModelTest {
 
     @Test
     fun `形态判据`() {
-        // 宽屏一律侧栏（界面风格是不是玻璃都一样）
-        assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Compact, glass = true))
-        assertEquals(ShellForm.RAIL, shellForm(isWide = true, windowSize = WindowSize.Expanded, glass = false))
-        // 手机竖屏 + 玻璃 = 玻璃胶囊；平板竖屏 + 玻璃 = miuix 悬浮胶囊
-        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = true))
-        assertEquals(ShellForm.FLOATING_PILL, shellForm(isWide = false, windowSize = WindowSize.Medium, glass = true))
-        // 经典风格：任何竖屏都是 miuix 经典底栏
-        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = false))
-        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Expanded, glass = false))
+        // 宽屏一律竖向胶囊，经典风格只是画成实底
+        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true, glass = true))
+        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true, glass = false))
+        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false, glass = true))
+        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, glass = false))
     }
 
     @Test
-    fun `底栏占位与槽位补偿`() {
-        val glassBar = ShellLayout(ShellForm.GLASS_BAR, glass = true, bottomInset = 24.dp)
-        assertTrue(glassBar.glassBarPresent)
-        // 占位取 COUI 下空隙上限 24dp + 导航条
-        assertEquals(GLASS_BAR_HEIGHT + 24.dp + 24.dp, glassBar.bottomBarReserve)
-        // 塞进 floatingToolbar 槽位时要扣掉 miuix 私有的 4dp
-        assertEquals(28.dp, glassBar.glassBarSlotBottomPadding)
-        assertEquals(0.dp, glassBar.bottomBarSlotOffsetY)
-
-        // 手势条（量不到导航条）：槽位空隙变成 20dp，占位仍是 24dp
-        val noInset = ShellLayout(ShellForm.GLASS_BAR, glass = true, bottomInset = 0.dp)
-        assertEquals(GLASS_BAR_HEIGHT + 24.dp, noInset.bottomBarReserve)
-        assertEquals(16.dp, noInset.glassBarSlotBottomPadding)
-
-        // 悬浮胶囊：本体 52 + 26 + inset（没有导航条时 36）
-        val pill = ShellLayout(ShellForm.FLOATING_PILL, glass = true, bottomInset = 24.dp)
-        assertEquals(FLOATING_BAR_HEIGHT + 26.dp + 24.dp, pill.bottomBarReserve)
-        assertEquals(4.dp, pill.bottomBarSlotOffsetY)
-        assertEquals(FLOATING_BAR_HEIGHT + 36.dp, ShellLayout(ShellForm.FLOATING_PILL, true, 0.dp).bottomBarReserve)
-
-        // 经典底栏由 Scaffold 的 bottomBar 让位、侧栏不吃浮空占位 ⇒ 都是 0
-        assertEquals(0.dp, ShellLayout(ShellForm.CLASSIC_BAR, false, 24.dp).bottomBarReserve)
-        assertEquals(0.dp, ShellLayout(ShellForm.RAIL, true, 24.dp).bottomBarReserve)
+    fun `只有浮着的底栏要页面留白`() {
+        assertEquals(GLASS_BAR_HEIGHT + 24.dp + 24.dp, ShellForm.GLASS_BAR.bottomReserve(24.dp))
+        assertEquals(0.dp, ShellForm.CLASSIC_BAR.bottomReserve(24.dp))
+        assertEquals(0.dp, ShellForm.SIDE_BAR.bottomReserve(24.dp))
     }
 
     // ── 冷启动弹层的优先级 ──

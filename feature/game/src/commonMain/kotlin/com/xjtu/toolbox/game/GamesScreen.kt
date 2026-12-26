@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game
 
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,11 +14,11 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.ui.components.GradientAppIcon
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.controls.GradientAppIcon
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.input.appSinkFeedback
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.foundation.layout.Arrangement
@@ -53,15 +55,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.rememberSeamlessOrigin
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.nav.rememberSeamlessOpen
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 小游戏合集页。
@@ -79,7 +82,7 @@ fun GamesScreen(
     /** 这一端能不能打开某个游戏；打不开的卡不画。 */
     canOpen: (AppRoute) -> Boolean = { true },
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     androidx.compose.runtime.LaunchedEffect(Unit) { GameSound.prepare() }
 
     // 返回本页时 remember 还在，战绩靠 GameStore.version 失效重读
@@ -162,7 +165,7 @@ fun GamesScreen(
         scrollBehavior = scrollBehavior,
         actions = {
             // 所有小游戏共用这一个音效开关
-            CouiToolbarActionButton(onClick = { GameSound.enabled = !GameSound.enabled }) {
+            GlassToolbarActionButton(onClick = { GameSound.enabled = !GameSound.enabled }) {
                 Icon(
                     if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                     contentDescription = if (GameSound.enabled) "关闭游戏音效" else "打开游戏音效",
@@ -179,7 +182,7 @@ fun GamesScreen(
                     .readableWidth()
                     .fillMaxSize()
                     .overScrollVertical()
-                    .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                    .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     .padding(horizontal = 16.dp),
             ) {
                 Spacer(Modifier.height(page.top + 8.dp))
@@ -262,7 +265,8 @@ private fun battleRecord(
 @Composable
 private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
     // ROM 支持时从这张卡一镜到底；不支持就普通打开，不做 Compose 放大
-    val origin = rememberSeamlessOrigin(26.dp, composeFallback = false)
+    val origin = rememberZoomOrigin(26.dp, zoom = false)
+    val seamless = rememberSeamlessOpen()
     val top = lerp(entry.color, Color.White, 0.18f)
     val bottom = lerp(entry.color, Color.Black, 0.18f)
     Box(
@@ -273,7 +277,7 @@ private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
-                onClick = { origin.open(entry.route, onClick) },
+                onClick = { seamless(origin, entry.route, fallback = onClick) },
             ),
     ) {
         Icon(
@@ -317,7 +321,8 @@ private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier
 @Composable
 private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
     // ROM 支持时从这一行一镜到底；不支持就普通打开，不做 Compose 放大
-    val origin = rememberSeamlessOrigin(18.dp, composeFallback = false)
+    val origin = rememberZoomOrigin(18.dp, zoom = false)
+    val seamless = rememberSeamlessOpen()
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
         Modifier
@@ -326,7 +331,7 @@ private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
-                onClick = { origin.open(entry.route, onClick) },
+                onClick = { seamless(origin, entry.route, fallback = onClick) },
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

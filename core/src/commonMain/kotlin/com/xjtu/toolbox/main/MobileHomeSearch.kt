@@ -33,19 +33,19 @@ import com.xjtu.toolbox.home.ServiceSearchContent
 import com.xjtu.toolbox.inbox.InboxBell
 import com.xjtu.toolbox.inbox.InboxUnreadBadge
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ZoomOrigin
-import com.xjtu.toolbox.nav.rememberZoomOrigin
-import com.xjtu.toolbox.ui.glass.LocalGlassHostTransform
-import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
-import com.xjtu.toolbox.ui.glass.coui.CouiToolbarStyle
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
-import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
-import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearchButton
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
-import com.xjtu.toolbox.ui.overlay.anchorCompanion
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.nav.ZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.glass.LocalGlassHostTransform
+import io.github.dzhz.ui.glass.ProvideGlassHostTransform
+import io.github.dzhz.ui.glass.live.GlassToolbarStyle
+import io.github.dzhz.ui.glass.live.GlassTopAppBarButtonDefaults
+import io.github.dzhz.ui.glass.live.GlassTopAppBarSearchState
+import io.github.dzhz.ui.glass.live.LocalGlassContentColor
+import io.github.dzhz.ui.glass.live.TopAppBarSearch
+import io.github.dzhz.ui.glass.live.TopAppBarSearchButton
+import io.github.dzhz.ui.glass.live.rememberGlassTopAppBarSearchState
+import io.github.dzhz.ui.overlay.anchorCompanion
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -54,8 +54,8 @@ internal class HomeSearch(
     expandedState: MutableState<Boolean>,
     queryState: MutableState<String>,
     cancelledState: MutableState<Boolean>,
-    val state: CouiTopAppBarSearchState,
-    val style: CouiToolbarStyle,
+    val state: GlassTopAppBarSearchState,
+    val style: GlassToolbarStyle,
     val keyboard: SoftwareKeyboardController?,
 ) {
     var expanded by expandedState
@@ -86,8 +86,8 @@ internal fun rememberHomeSearch(): HomeSearch {
         expandedState,
         queryState,
         cancelledState,
-        rememberCouiTopAppBarSearchState(expandedState.value),
-        CouiTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
+        rememberGlassTopAppBarSearchState(expandedState.value),
+        GlassTopAppBarButtonDefaults.style(dark = LocalIsDarkTheme.current, search = true),
         LocalSoftwareKeyboardController.current,
     )
 }
@@ -138,8 +138,8 @@ internal fun HomeSearchResults(top: Dp, search: HomeSearch, router: AppRouter, h
 
 @Composable
 internal fun MainHomeSearchBar(
-    state: CouiTopAppBarSearchState,
-    style: CouiToolbarStyle,
+    state: GlassTopAppBarSearchState,
+    style: GlassToolbarStyle,
     query: String,
     setQuery: (String) -> Unit,
     expanded: Boolean,
@@ -159,7 +159,7 @@ internal fun MainHomeSearchBar(
         action = {
             Text(
                 "取消",
-                color = LocalCouiContentColor.current,
+                color = LocalGlassContentColor.current,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -172,8 +172,8 @@ internal fun MainHomeSearchBar(
 @Composable
 internal fun HomeTopActions(
     onInbox: (ZoomOrigin) -> Unit,
-    searchState: CouiTopAppBarSearchState,
-    searchStyle: CouiToolbarStyle,
+    searchState: GlassTopAppBarSearchState,
+    searchStyle: GlassToolbarStyle,
     onSearchExpand: () -> Unit,
     /** 搜索是否处于展开态：动作区的布局宽度要在第一帧就让到位，见下面的注释。 */
     searching: Boolean,

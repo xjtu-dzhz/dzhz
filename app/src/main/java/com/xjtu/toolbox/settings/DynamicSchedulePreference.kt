@@ -30,10 +30,10 @@ import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
-import com.xjtu.toolbox.ui.components.SwitchPreference
+import io.github.dzhz.ui.lists.SmallTitle
+import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -80,7 +80,7 @@ internal fun DynamicSchedulePreference() {
         }
     }
     SmallTitle("动态通知")
-    CouiSettingsCard {
+    SettingsCard {
             SwitchPreference(
                 title = "动态课程与日程通知",
                 summary = "在通知栏显示当前或下节日程倒计时",
@@ -134,7 +134,7 @@ internal fun DynamicSchedulePreference() {
             }
     }
     SmallTitle("自动勿扰")
-    CouiSettingsCard {
+    SettingsCard {
             SwitchPreference(
                 title = "上课、在馆时自动开启勿扰",
                 summary = if (dndGranted) "上课及图书馆入座期间自动勿扰（亮屏时延后开启）"

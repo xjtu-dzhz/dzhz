@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,41 +56,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppInsetColor
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.rememberRetainedLazyListState
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.AppTabPager
+import io.github.dzhz.ui.controls.AppSegmentedTabs
+import io.github.dzhz.ui.page.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.rememberZoomOrigin
+import io.github.dzhz.ui.nav.rememberZoomOrigin
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 教材全文库那一屏（书架 + 五种字段检索 + 中图法分类树）。
@@ -127,13 +128,13 @@ fun Jiaocai1LibraryScreen(
     Jiaocai1UsageNotice(onDecline = onBack)
 
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(
         title = "教材全文",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+                    io.github.dzhz.ui.page.DockedPageTabs(
                         tabs = listOf("书架", "全文库"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
@@ -141,12 +142,7 @@ fun Jiaocai1LibraryScreen(
                 },
     ) { page ->
         // 书架 / 全文库
-        com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-            tabs = listOf("书架", "全文库"),
-            selectedTabIndex = selectedTab,
-            onTabSelected = { selectedTab = it },
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 
@@ -407,7 +403,7 @@ private fun ShelfCard(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
-                onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title), fallback = onOpen) },
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title)) { onOpen() } },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -544,7 +540,7 @@ private fun SearchTab(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
-                com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                io.github.dzhz.ui.controls.AppSegmentedTabs(
                     tabs = Jiaocai1SearchField.entries.map { it.label },
                     selectedTabIndex = field.ordinal,
                     onTabSelected = { onFieldChange(Jiaocai1SearchField.entries[it]) },
@@ -650,7 +646,7 @@ private fun SearchTab(
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点击重试", onClick = onLoadMore) }
+                            ) { io.github.dzhz.ui.controls.TextLink(text = "加载失败，点击重试", onClick = onLoadMore) }
                         } else {
                             LaunchedEffect(result.currentPage) { onLoadMore() }
                             Box(
@@ -681,7 +677,7 @@ private fun Jiaocai1BookCard(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
-                onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title), fallback = onClick) },
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title)) { onClick() } },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -783,7 +779,7 @@ private fun CoverThumb(
  * 书封圆角，也是书封 → 阅读器放大转场起点的圆角。
  *
  * 阅读器是独立路由（`AppRoute.Jiaocai1Reader`，`:app` 里注册成 `expand(...)` 转场），miuix-nav 不支持跨页
- * 共享元素，所以「一镜到底」走 [com.xjtu.toolbox.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
+ * 共享元素，所以「一镜到底」走 [io.github.dzhz.ui.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
  * 阅读器从封面长到全屏，返回再缩回封面（书架按最近阅读重排后，缩回的是它此刻所在的位置）。
  * 登记用的路由 id 必须与宿主 `onOpenBook` 压栈的那条一字不差（ssno + title 都参与 id）。
  * 桌面 / Web 不走 ExpandOrigins 的压栈钩子，登记了也不生效，照常打开。
@@ -831,12 +827,12 @@ private fun CategoryTab(
             )
             else -> {
                 // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
-                if (vm.categoryPath.isNotEmpty()) com.xjtu.toolbox.ui.components.PathCapsule(
+                if (vm.categoryPath.isNotEmpty()) io.github.dzhz.ui.surface.PathCapsule(
                     segments = listOf("全部分类") + vm.categoryPath.map { it.name },
                     onJump = { i -> vm.categoryPath = vm.categoryPath.take(i) },
                     modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-                com.xjtu.toolbox.ui.components.AppDrillContent(
+                io.github.dzhz.ui.motion.AppDrillContent(
                     targetState = vm.categoryPath,
                     depthOf = { it.size },
                     contentKey = { path -> path.joinToString("/") { it.id } },

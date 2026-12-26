@@ -70,7 +70,7 @@ fun MergeGameScreen(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     Scaffold(
         topBar = {
             // 游戏画面是 WebView，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，

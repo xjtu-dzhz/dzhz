@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,8 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Icon
 
 @Composable
@@ -25,7 +25,7 @@ internal fun ClearGameRecordButton(
 ) {
     var confirmedRecord by remember { mutableStateOf<LocalGameRecord?>(null) }
     val hasRecord = remember(record, GameStore.version) { GameStore.hasRecord(record) }
-    CouiToolbarActionButton(enabled = hasRecord, onClick = { confirmedRecord = record }) {
+    GlassToolbarActionButton(enabled = hasRecord, onClick = { confirmedRecord = record }) {
         Icon(Icons.Default.DeleteOutline, contentDescription = "清除历史记录")
     }
     val target = confirmedRecord ?: return

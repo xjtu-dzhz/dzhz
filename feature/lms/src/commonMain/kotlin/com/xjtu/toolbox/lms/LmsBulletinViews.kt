@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,12 +26,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
-import com.xjtu.toolbox.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.adaptive.readableWidth
+import io.github.dzhz.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -54,16 +55,15 @@ internal fun LmsBulletinCard(
     bulletin: LmsBulletin,
     onClick: () -> Unit,
 ) {
-    PressableCard(
+    SolidCard(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             // 点开时这张卡长成公告详情顶上的信息卡（一镜到底）
             .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
-        colors = CardDefaults.defaultColors(
-            color = com.xjtu.toolbox.ui.components.AppCardColor
-        )
+        color = io.github.dzhz.ui.surface.AppCardColor,
+        padding = PaddingValues(),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -144,7 +144,7 @@ internal fun BulletinDetailPage(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
 
     PageScaffold(
@@ -160,7 +160,7 @@ internal fun BulletinDetailPage(
 
         ) {
             LazyColumn(
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
+                state = io.github.dzhz.ui.glass.rememberReportedLazyListState(scrollBehavior),
                 modifier = Modifier
                     .fillMaxSize()
                     .readableWidth(),
@@ -184,7 +184,7 @@ internal fun BulletinDetailPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
-                        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+                        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
                     ) {
                         Box(Modifier.padding(16.dp)) {
                             if (bulletin.content.isNotBlank()) {
@@ -217,7 +217,7 @@ internal fun BulletinDetailPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
-                            colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+                            colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -267,7 +267,7 @@ internal fun BulletinDetailPage(
                                         }
                                     },
                                     enabled = !isDownloading,
-                                    colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                                    colors = io.github.dzhz.ui.surface.appTonalButtonColors(),
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
@@ -290,7 +290,7 @@ private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
         // 列表里那张公告卡（或那条消息）长成的（一镜到底）；在 LazyColumn 第一项，进页第一帧就在
         modifier = Modifier.fillMaxWidth()
             .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
-        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
+        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(

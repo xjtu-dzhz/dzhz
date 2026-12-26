@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.plugin
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.PressableCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -39,8 +40,8 @@ import com.xjtu.toolbox.plugin.api.UiProgressNode
 import com.xjtu.toolbox.plugin.api.UiRichTextNode
 import com.xjtu.toolbox.plugin.api.UiSwitchNode
 import com.xjtu.toolbox.plugin.api.UiTextColor
-import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.AppDropdownPreference
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.AppDropdownPreference
 import com.xjtu.toolbox.plugin.api.UiSelectNode
 import com.xjtu.toolbox.plugin.api.UiIconButtonNode
 import com.xjtu.toolbox.plugin.api.UiIconNode
@@ -62,7 +63,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
@@ -88,13 +89,13 @@ import com.xjtu.toolbox.plugin.api.UiRowNode
 import com.xjtu.toolbox.plugin.api.UiSpacerNode
 import com.xjtu.toolbox.plugin.api.UiTextNode
 import com.xjtu.toolbox.plugin.api.UiTextStyle
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.LoadingState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -234,11 +235,11 @@ internal fun PluginUiTree(
         )
 
         // 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
-        is UiCardNode -> PressableCard(
+        is UiCardNode -> SolidCard(
             modifier = modifier.fillMaxWidth(),
-            cornerRadius = 16.dp,
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+            color = MiuixTheme.colorScheme.surfaceVariant,
             onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
+            padding = PaddingValues(),
         ) {
             CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
                 // 撑满卡片宽度：否则内容列只有最宽子节点的宽度，里面的 End 对齐就只是对齐到那一小块

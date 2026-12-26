@@ -49,10 +49,10 @@ import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.browser.ClipboardSchoolLink
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.components.BottomDock
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.page.BottomDock
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.PidaiPanel
-import com.xjtu.toolbox.ui.components.reportBottomDock
+import io.github.dzhz.ui.page.reportBottomDock
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals

@@ -18,18 +18,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import io.github.xjtudzhz.pinyin.matchesSearch
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.AppSearchBar
-import com.xjtu.toolbox.ui.components.AppCheckRow
-import com.xjtu.toolbox.ui.components.AppOptionGroup
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.controls.AppOptionGroup
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 多选先保存在面板内，确认后只重新加载一次。搜索不受分类限制。来源入口在通知页顶栏右上角，当前来源写在副标题里。 */
@@ -50,7 +50,7 @@ internal fun NoticeSourceSheet(
     }
     val colors = MiuixTheme.colorScheme
     BackHandler(enabled = show) { onDismiss() }
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show,
         title = "通知来源",
@@ -128,7 +128,7 @@ internal fun NoticeRuleSheet(
     LaunchedEffect(show) { if (show) draft = rules }
     val colors = MiuixTheme.colorScheme
     BackHandler(enabled = show) { onDismiss() }
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show,
         title = "通知规则",

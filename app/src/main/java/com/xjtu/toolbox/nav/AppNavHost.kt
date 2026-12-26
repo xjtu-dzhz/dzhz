@@ -487,7 +487,7 @@ private class PageEnv(
                 CampusCardScreen(
                     source = demo.student.campusCard,
                     onBack = back,
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
                     onOpenCoupon = { router.open(AppRoute.Coupon) },
                     couponStat = { null },
                     savedState = { createSavedStateHandle() },
@@ -498,7 +498,7 @@ private class PageEnv(
                     source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
+                    glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
                     onOpenCoupon = { router.open(AppRoute.Coupon) },
                     mealReportExport = remember(cardContext) { com.xjtu.toolbox.card.appMealReportExport(cardContext) },
                     onCacheUpdated = { loginState.campusCardCacheVersion++ },

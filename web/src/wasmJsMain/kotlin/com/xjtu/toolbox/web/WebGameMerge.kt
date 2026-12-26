@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
-import com.xjtu.toolbox.ui.components.BackButton
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.controls.BackButton
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.browser.localStorage
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar

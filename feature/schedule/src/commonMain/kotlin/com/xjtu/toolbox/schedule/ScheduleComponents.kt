@@ -1,19 +1,19 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
-import com.xjtu.toolbox.ui.components.LocalPageWallpaper
-import com.xjtu.toolbox.ui.glass.LocalGlassStyle
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
-import com.xjtu.toolbox.ui.components.frostedCardFinish
+import io.github.dzhz.ui.background.LocalWallpaperFrost
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.glass.LocalGlassStyle
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.surface.frostedCardFinish
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
-import com.xjtu.toolbox.ui.components.liquidGlass
-import com.xjtu.toolbox.ui.components.softGlass
-import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
-import com.xjtu.toolbox.ui.components.wallpaperGlassFill
-import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
-import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
+import io.github.dzhz.ui.glass.LocalWallpaperGlass
+import io.github.dzhz.ui.glass.liquidGlass
+import io.github.dzhz.ui.glass.softGlass
+import io.github.dzhz.ui.glass.rememberWallpaperGlassLight
+import io.github.dzhz.ui.glass.wallpaperGlassFill
+import io.github.dzhz.ui.glass.wallpaperGlassRimAlpha
+import io.github.dzhz.ui.glass.wallpaperGlassSupported
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
@@ -34,7 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.xjtu.toolbox.ui.components.overScrollVertical
+import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
@@ -68,21 +68,21 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import com.xjtu.toolbox.ui.glass.CouiMenuScope
-import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
-import com.xjtu.toolbox.ui.overlay.PreviewMenu
-import com.xjtu.toolbox.ui.overlay.Publish
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.morphViewport
-import com.xjtu.toolbox.ui.overlay.previewMenuAnchor
-import com.xjtu.toolbox.ui.overlay.rememberMorphSource
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
-import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
-import com.xjtu.toolbox.ui.overlay.rememberPreviewMenu
-import com.xjtu.toolbox.ui.theme.CompactTypography
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.theme.SemanticColors
-import com.xjtu.toolbox.ui.theme.readableOn
+import io.github.dzhz.ui.glass.GlassMenuScope
+import io.github.dzhz.ui.overlay.LocalMorphViewport
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.overlay.Publish
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.morphViewport
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberMorphSource
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.rememberMorphViewport
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.theme.CompactTypography
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.theme.readableOn
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -201,7 +201,7 @@ fun ScheduleGrid(
     // 周网格按实际滚动位置告诉顶栏要不要起雾。顶部留白为 0 = 网格上面隔着钉住的横幅、自己裁在视口里，
     // 根本到不了顶栏下面：报负数，滚动和回弹都不起雾
     val underBar = topPadding > 0.dp
-    com.xjtu.toolbox.ui.glass.ReportScrollOffset({ if (underBar) scrollState.value.toFloat() else -1f })
+    io.github.dzhz.ui.glass.ReportScrollOffset({ if (underBar) scrollState.value.toFloat() else -1f })
     val courseColors = rememberCourseColors(allCourseNames)
     // 左轴标哪一套作息：默认跟这一周自己的令时；这一周跨了令时切换（5/1 起夏秋、10/1 起冬春）就按
     // "今天"所在令时标，另一套时间不同的节次在下面补一行。课块各按自己那天的作息对齐（见 WeekGridLayout）。
@@ -743,7 +743,7 @@ data class SlotMark(val color: Color? = null)
  * 长按一格：[preview] 是浮起来的那张大一点的（参数是这一格的颜色），[items] 是菜单。
  * [items] 的参数等同于点这一格，详情照样从这一格长出来。
  */
-class SlotMenu(val preview: @Composable (Color) -> Unit, val items: CouiMenuScope.(openDetail: () -> Unit) -> Unit)
+class SlotMenu(val preview: @Composable (Color) -> Unit, val items: GlassMenuScope.(openDetail: () -> Unit) -> Unit)
 
 /** 顶部横幅和课格共用同一份壁纸快照。色底叠在玻璃上，保留考试临近时的警示色。 */
 @Composable
@@ -773,7 +773,7 @@ private fun scheduleCardBacking(radius: Dp, systemFill: Color): Modifier? {
     if (wallpaper.system) {
         return if (reduced) null else Modifier.frostedCardFinish(radius, systemFill, rememberWallpaperGlassLight(dark), dark)
     }
-    val frost = LocalFrostedWallpaper.current
+    val frost = LocalWallpaperFrost.current
     val fill = if (frost != null) wallpaperGlassFill(dark) else Color.Transparent
     val glass = LocalWallpaperGlass.current
     return if (wallpaper.cardRefraction && !reduced && frost != null && glass != null && glass.ready && wallpaperGlassSupported) {
@@ -811,7 +811,7 @@ fun CourseCell(
     // 主题自带的背景很淡，课格照没有壁纸时画实色
     val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
     val customWallpaper = wallpaper != null && !wallpaper.system
-    val glassFill = if (LocalFrostedWallpaper.current != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val glassFill = if (LocalWallpaperFrost.current != null) wallpaperGlassFill(isDark) else Color.Transparent
     // 自定义壁纸下课格的课程色（#963：原来 0.19 / 0.24 在玻璃上太淡，认不出是哪门课）
     val courseTint = color.copy(alpha = if (isDark) 0.34f else 0.30f)
     val fillColor = when {

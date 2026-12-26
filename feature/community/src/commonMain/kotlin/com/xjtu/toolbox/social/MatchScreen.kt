@@ -2,13 +2,14 @@
 
 package com.xjtu.toolbox.social
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberReportedLazyListState
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.PageScaffold
 
 
-import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.glass.tabContentBottomPadding
+import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.platform.qrCodeModules
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -70,9 +71,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.schedule.XjtuTime
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.overlay.RoundDialog
-import com.xjtu.toolbox.ui.overlay.RoundSheet
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,13 +83,13 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.material.icons.Icons
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import com.xjtu.toolbox.ui.components.Switch
+import io.github.dzhz.ui.controls.LinearProgressIndicator
+import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
+import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.components.overScrollVertical
-import com.xjtu.toolbox.ui.glass.toPaddingValues
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 匹配交友。
@@ -114,7 +115,7 @@ fun MatchScreen(
     gapNote: String? = null,
 ) {
     val clipboard = LocalClipboardManager.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
 
     // 名字默认空着，不拿档案里的真名：码常被截图发到群里、表白墙，真名加课表等于把人定位到教室
     var nickname by remember { mutableStateOf("") }
@@ -208,12 +209,12 @@ fun MatchScreen(
         ) { page ->
             Box(Modifier.fillMaxSize()) {
                 if (loading) {
-                    com.xjtu.toolbox.ui.components.LoadingState(message = null, modifier = Modifier.fillMaxSize())
+                    io.github.dzhz.ui.feedback.LoadingState(message = null, modifier = Modifier.fillMaxSize())
                 } else {
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,
                         top = page.top + 8.dp,
-                        bottom = page.remaining.calculateBottomPadding() + 24.dp,
+                        bottom = 24.dp,
                     )
                     val resultItem: @Composable () -> Unit = {
                         result?.let { r ->
@@ -232,8 +233,8 @@ fun MatchScreen(
                     }
                     // 宽屏两栏：左边交换码（我的码、对方的码），右边是匹配结果。以前整页限宽 720 居中，
                     // 结果卡要往下滚过两张码才看得到，平板横屏左右各空一大块。
-                    val wide = com.xjtu.toolbox.ui.isWideLayout()
-                    val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+                    val wide = io.github.dzhz.ui.adaptive.isWideLayout()
+                    val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState(scrollBehavior)
                     // 窄屏结果排在两张码下面：算出来就滚过去，不然点完「算一算」屏幕上什么都没变
                     LaunchedEffect(result) {
                         if (!wide && result != null) {
@@ -605,7 +606,7 @@ private fun ShareSettingsDialog(
     val noDining = "还没读到消费记录，去校园卡页看一眼"
     val noIdentity = "学籍信息还没同步，联网后稍等再来"
 
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
     RoundSheet(
         halfFirst = false,
@@ -632,7 +633,7 @@ private fun ShareSettingsDialog(
                 // 拿哪个学期来比：默认本学期；想和老同学对一对以前的课表，可以换成历史学期。
                 // 只列本地有课表缓存的学期（在日程页翻到过的才有）。
                 if (local.availableTerms.size > 1) {
-                    com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                    io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "学期",
                         summary = termLabel,
                         items = local.availableTerms.map {
@@ -934,7 +935,7 @@ private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
 @Composable
 private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(initialName) }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
     RoundDialog(
         show = true,
@@ -986,12 +987,12 @@ private fun FriendListCard(termNames: Map<String, String>) {
                     )
                 }
                 if (pendingDeleteId == f.id) {
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "取消",
                         onClick = { pendingDeleteId = null },
                     )
                     Spacer(Modifier.width(12.dp))
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "确认删除",
                         onClick = {
                             FriendTimetables.delete(f.id)
@@ -1000,7 +1001,7 @@ private fun FriendListCard(termNames: Map<String, String>) {
                         color = MiuixTheme.colorScheme.error,
                     )
                 } else {
-                    com.xjtu.toolbox.ui.components.TextLink(
+                    io.github.dzhz.ui.controls.TextLink(
                         text = "删除",
                         onClick = { pendingDeleteId = f.id },
                         color = MiuixTheme.colorScheme.error,

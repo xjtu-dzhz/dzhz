@@ -18,8 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.testing.ComposeTestApplication
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import java.io.File
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.*

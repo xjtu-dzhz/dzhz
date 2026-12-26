@@ -26,9 +26,9 @@ import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.lists.PreferenceSpec
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -61,20 +61,20 @@ internal fun DesktopProfileScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
+                    .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
                     .profilePressOverlay { confirmingLogout = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.AutoMirrored.Filled.Logout, null,
-                        Modifier.size(CouiPreferenceSpec.iconSize),
+                        Modifier.size(PreferenceSpec.iconSize),
                         tint = MiuixTheme.colorScheme.error,
                     )
-                    Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
+                    Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                     Text(
                         "退出当前账号",
-                        fontSize = CouiPreferenceSpec.titleSize,
+                        fontSize = PreferenceSpec.titleSize,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.error,
                     )

@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +86,7 @@ internal class PlanPalette(
 
 @Composable
 internal fun rememberPlanPalette(): PlanPalette {
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
+    val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     val primary = MiuixTheme.colorScheme.primary
     return remember(dark, primary) {
         if (!dark) PlanPalette(

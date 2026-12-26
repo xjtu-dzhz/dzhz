@@ -23,9 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.overlay.MorphSheet
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.overlay.ElementSheet
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
- * 课程以外的几种详情弹层：考试、系统日历日程。和课程详情同一套（见 DetailSheets、MorphSheet）——
+ * 课程以外的几种详情弹层：考试、系统日历日程。和课程详情同一套（见 DetailSheets、ElementSheet）——
  * 从点开它的格子 / 卡片长出来，收起时缩回去；不是点元素打开的就从底边滑上来。
  */
 
@@ -63,7 +63,7 @@ internal fun ExamDetailSheet(
     val glyph = remember(name) { courseHeaderGlyph(name, agenda = false) }
     val countdown = examCountdownLabel(exam, nowOnCampus())
     val ended = ExamCountdown.phaseOf(exam, nowOnCampus()) == ExamCountdown.ExamPhase.ENDED
-    MorphSheet(
+    ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,
@@ -112,7 +112,7 @@ internal fun SystemCalendarEventSheet(
     onDismiss: () -> Unit,
 ) {
     val event = entry.item
-    MorphSheet(
+    ElementSheet(
         visible = entry.show.value,
         onDismissRequest = { entry.show.value = false },
         onDismissed = onDismiss,

@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.sports
 
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,15 +22,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.theme.SemanticColors
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.overlay.ElementAnchor
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.morphSource
-import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
-import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.morphSource
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
 
 /**
  * 卡片标题行：左标题，右侧可点的展开/收起。
@@ -107,7 +107,7 @@ internal fun RunOptionPicker(
             style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
         Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
-    MorphDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
+    RoundDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 options.forEach { (value, name) ->
@@ -173,7 +173,7 @@ internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onD
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
     }
-    MorphDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
+    RoundDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 RunInformationFields(listOf(SportsField("日期",

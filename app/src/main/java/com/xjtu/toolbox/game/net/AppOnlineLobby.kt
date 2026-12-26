@@ -37,11 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.qrlogin.QrScannerView
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -151,7 +151,7 @@ fun OnlineLobbyContent(
     val cancel = { state.reset(); onCancel() }
 
     // 开房 → 等人 → 扫码 → 出错几个阶段之间淡入淡出，不硬切
-    com.xjtu.toolbox.ui.components.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
+    io.github.dzhz.ui.motion.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -169,7 +169,7 @@ fun OnlineLobbyContent(
                 Spacer12()
                 // 开房的人定规则：先后手、以及各棋自己的参数（围棋路数）
                 LobbyOptionRow("先后手") {
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
+                    io.github.dzhz.ui.controls.AppSegmentedTabs(
                         tabs = listOf("我先走", "对方先走"),
                         selectedTabIndex = if (state.hostFirst) 0 else 1,
                         onTabSelected = { state.hostFirst = it == 0 },
@@ -200,7 +200,7 @@ fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消等待", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
@@ -221,7 +221,7 @@ fun OnlineLobbyContent(
                     )
                 }
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.JOIN_CONNECTING -> {
@@ -229,13 +229,13 @@ fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
-                com.xjtu.toolbox.ui.components.TextLink(text = "取消", onClick = cancel)
+                io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
-                com.xjtu.toolbox.ui.components.ErrorState(
+                io.github.dzhz.ui.feedback.ErrorState(
                     title = "没能连上", message = state.failReason, onRetry = { state.reset() }, compact = true,
-                    secondaryAction = { com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel) },
+                    secondaryAction = { io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel) },
                 )
             }
         }

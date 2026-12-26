@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.community
 
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.input.platformInputProfile
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,10 +57,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.glass.glassSource
+import io.github.dzhz.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon
@@ -72,7 +72,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /**
  * 社区各页的外壳：和其他二级页同一套可折叠大标题（玻璃风格下内容铺到顶栏下面做采样源）。
@@ -96,7 +96,7 @@ fun CommunityPage(
     edgeToEdgeBottom: Boolean = false,
     content: @Composable (top: Dp) -> Unit,
 ) {
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val tabRoot = root && LocalTabRoot.current
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
@@ -124,7 +124,7 @@ fun CommunityPage(
             Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(
                     LocalCommunityBarScroll provides scrollBehavior,
-                    com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+                    io.github.dzhz.ui.glass.LocalGlassScrollReporter provides scrollBehavior,
                 ) {
                     content(top)
                 }
@@ -141,7 +141,7 @@ internal fun navigationBarBottom(): Dp =
 
 /** 这一页顶栏的折叠状态：页内下拉刷新要它，才能先展开大标题、展开完才算下拉。 */
 internal val LocalCommunityBarScroll =
-    androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
+    androidx.compose.runtime.staticCompositionLocalOf<io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?> { null }
 
 /**
  * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成整个帖子页，
@@ -191,7 +191,7 @@ fun <S> AnimatedContentTransitionScope<S>.communitySlide(forward: Boolean): Cont
 /** 顶栏上的图标按钮：和首页右上角同一套 COUI 圆钮材质。 */
 @Composable
 fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    CouiToolbarActionButton(onClick = onClick, enabled = enabled) {
+    GlassToolbarActionButton(onClick = onClick, enabled = enabled) {
         Icon(icon, contentDescription = description, tint = MiuixTheme.colorScheme.onSurface)
     }
 }

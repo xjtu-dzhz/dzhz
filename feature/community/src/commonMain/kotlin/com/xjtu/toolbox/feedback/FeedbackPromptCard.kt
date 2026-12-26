@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.feedback
 
 import androidx.compose.ui.Alignment
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.components.TextLinkDefaults
-import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.platform.BackHandler
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,8 +28,8 @@ import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -39,7 +39,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * Sheet 滑掉就结束。节流规则仍在 [FeedbackStore.shouldPrompt]：每版本至多一次、
  * 两次至少隔两周、且用户真的用过一阵子。答了或划走都记账，不会再追问。
  *
- * 必须写在某个 Scaffold 的 content 里，OverlayBottomSheet 才找得到宿主。
+ * 必须写在某个 Scaffold 的 content 里，RoundSheet 才找得到宿主。
  * 延迟弹出，给启动公告 / 更新框先走，避免两层叠在一起。
  */
 @Composable
@@ -108,7 +108,7 @@ fun FeedbackPromptSheet(
     }
 
     BackHandler(enabled = show) { close() }
-    OverlayBottomSheet(
+    RoundSheet(
         halfFirst = false,
         show = show,
         title = "v${versionName} 用着还顺手吗？",

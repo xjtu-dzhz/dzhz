@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.components.PressableCard
-import com.xjtu.toolbox.ui.components.sharedText
-import com.xjtu.toolbox.ui.glass.PageScaffold
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.glass.rememberPageGlass
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.sharedText
+import io.github.dzhz.ui.glass.PageScaffold
 
 
 import com.xjtu.toolbox.platform.Log
@@ -30,20 +33,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.AppChipTabRow
-import com.xjtu.toolbox.ui.components.AppInsetColor
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
-import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
-import com.xjtu.toolbox.ui.adaptive.fullLineItem
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.controls.AppChipTabRow
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.motion.enterOnce
+import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
+import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
+import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -82,7 +85,7 @@ internal fun CourseListPage(
     LaunchedEffect(selectedSemester) { cache.selectedSemester = selectedSemester }
 
     val listState = rememberRetainedLazyStaggeredGridState("lms_courses")
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
 
@@ -176,7 +179,7 @@ internal fun CourseListPage(
                     ) {
                         if (showFirstUseHint) {
                             fullLineItem(key = "lms_hint") {
-                                com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+                                io.github.dzhz.ui.lists.TipCard(
                                     visible = true,
                                     title = "思源学堂提示",
                                     text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
@@ -204,7 +207,7 @@ internal fun CourseListPage(
                                     pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
                                         .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
                                     onOpenCourse = onCourseSelected,
-                                    modifier = Modifier.enterOnce(0),
+                                    modifier = Modifier.enterOnce(),
                                 )
                             }
                         }
@@ -225,7 +228,7 @@ internal fun CourseListPage(
                                 // 扫完作业重排时滑到新位置，不原地跳；入场先后按屏幕位置（见 enterOnce）
                                 modifier = Modifier
                                     .animateItem(fadeInSpec = null, fadeOutSpec = null)
-                                    .enterOnce(1 + index),
+                                    .enterOnce(),
                             ) { onCourseSelected(course) }
                         }
                     }
@@ -329,16 +332,16 @@ private fun LmsCourseTile(
 ) {
     val accent = lmsAccent(course)
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    PressableCard(
+    SolidCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
-        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
+        color = AppCardColor,
+        padding = PaddingValues(),
     ) {
         CourseBand(
             course,
             height = 64.dp,
-            shape = RoundedCornerShape(topStart = com.xjtu.toolbox.ui.theme.AppCorner.Card, topEnd = com.xjtu.toolbox.ui.theme.AppCorner.Card),
+            shape = RoundedCornerShape(topStart = Corners.Card, topEnd = Corners.Card),
             modifier = Modifier.fillMaxWidth().height(64.dp),
             glyphSize = 26.dp,
         )
@@ -366,7 +369,7 @@ private fun LmsCourseTile(
                 val due = pending.first().deadlineInstant()
                 val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
                 Row(
-                    Modifier.clip(RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Chip)).background(tint.copy(alpha = 0.12f))
+                    Modifier.clip(ContinuousRoundedShape(Corners.Block)).background(tint.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

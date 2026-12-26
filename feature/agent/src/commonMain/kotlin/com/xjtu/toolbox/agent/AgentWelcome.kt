@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
-import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.components.pressScale
+import io.github.dzhz.ui.page.ownsHorizontalDrag
+import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.motion.pressScale
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -210,7 +210,7 @@ private fun RecentChatRow(session: AgentSession, onClick: () -> Unit) {
             .fillMaxWidth()
             .pressScale(source, pressed = 0.98f)
             .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(io.github.dzhz.ui.surface.AppCardColor)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -312,7 +312,7 @@ private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit
                     .width(176.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(WELCOME_RADIUS))
-                    .background(com.xjtu.toolbox.ui.components.AppCardColor)
+                    .background(io.github.dzhz.ui.surface.AppCardColor)
                     // 右上角一团很淡的同色光，每张卡有自己的颜色，又不抢字
                     .drawBehind {
                         drawCircle(c.tint.copy(alpha = 0.08f), radius = 70.dp.toPx(), center = Offset(size.width, 0f))
@@ -420,10 +420,10 @@ private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
                 translationY = (1f - enter.value) * 12.dp.toPx()
             }
             .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor),
+            .background(io.github.dzhz.ui.surface.AppCardColor),
     ) {
         lines.forEachIndexed { i, line ->
-            if (i > 0) com.xjtu.toolbox.ui.components.RowDivider(startInset = 52.dp)
+            if (i > 0) io.github.dzhz.ui.lists.SectionDivider(startInset = 52.dp)
             val accent = if (line.warn) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Row(
@@ -552,7 +552,7 @@ private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> U
                 translationY = (1f - enter.value) * 12.dp.toPx()
             }
             .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(io.github.dzhz.ui.surface.AppCardColor)
             .padding(16.dp)
             .animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -650,7 +650,7 @@ private fun SectionTitle(text: String) {
 
 /** 进场动画：全 App 共用的那一份（见 ui/components/Motion.kt），按序号错开依次浮上来，只播一次。 */
 @Composable
-fun rememberEnter(index: Int) = com.xjtu.toolbox.ui.components.rememberEnterProgress(index)
+fun rememberEnter(index: Int) = io.github.dzhz.ui.motion.rememberEnterProgress(index)
 
 /** 没配模型：一张主色引导卡 + 一小段示范对话，先让人知道配好之后能干什么。 */
 @Composable

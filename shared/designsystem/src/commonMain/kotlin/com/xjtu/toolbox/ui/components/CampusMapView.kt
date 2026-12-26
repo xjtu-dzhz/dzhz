@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
-import com.xjtu.toolbox.ui.theme.AppFontFamily
+import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth

@@ -8,6 +8,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared:model"))
+            api(libs.dzhz.ui)
             // 把页内右滑发成系统返回手势（导航库本来就带着它）
             implementation(libs.navigationevent.compose)
         }

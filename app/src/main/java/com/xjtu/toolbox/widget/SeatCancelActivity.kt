@@ -20,8 +20,8 @@ import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.notification.LibraryActionReceiver
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.MorphDialog
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
  * 智能卡片「取消预约」的确认框：透明窗口盖在桌面上，不进 App。
@@ -59,12 +59,12 @@ class SeatCancelActivity : AppWindowActivity() {
         readSeat()
         setWindowContent {
             var show by remember { mutableStateOf(true) }
-            MorphDialog(
+            RoundDialog(
                 show = show,
                 title = "确认取消预约",
                 summary = seatCancelSummary(seat),
                 onDismissRequest = { show = false },
-                onDismissFinished = { finish() },
+                onClosed = { finish() },
             ) {
                 Row(Modifier.fillMaxWidth()) {
                     PillButton(text = "取消", onClick = { show = false }, modifier = Modifier.weight(1f))

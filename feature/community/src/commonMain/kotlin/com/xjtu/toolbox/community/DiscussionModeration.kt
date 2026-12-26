@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.community
 
 import androidx.compose.ui.graphics.Color
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.glass.CouiMenuScope
-import com.xjtu.toolbox.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.glass.GlassMenuScope
+import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,11 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.overlay.AppDropdownMenuItem
+import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+import io.github.dzhz.ui.surface.appDangerTextButtonColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 关闭原因（DiscussionCloseReason）。 */
@@ -94,7 +94,7 @@ fun MoreMenu(actions: List<MenuAction>) {
 fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
     actions.forEach { action ->
         if (action.options.isNotEmpty()) {
-            com.xjtu.toolbox.ui.components.AppDropdownSubMenu(title = action.label) {
+            io.github.dzhz.ui.overlay.AppDropdownSubMenu(title = action.label) {
                 action.options.forEach { (value, label) ->
                     AppDropdownMenuItem(
                         text = { Text(label, color = MiuixTheme.colorScheme.onSurface) },
@@ -115,7 +115,7 @@ fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
 }
 
 /** 把 [actions] 列进长按菜单；带 [MenuAction.options] 的展开成二级菜单。 */
-internal fun CouiMenuScope.menuActions(actions: List<MenuAction>, danger: Color) = actions.forEach { action ->
+internal fun GlassMenuScope.menuActions(actions: List<MenuAction>, danger: Color) = actions.forEach { action ->
     if (action.options.isEmpty()) option(action.label, iconTint = danger.takeIf { action.danger }, onClick = action.onClick)
     else submenu(action.label) { action.options.forEach { (value, label) -> option(label) { action.onPick(value) } } }
 }

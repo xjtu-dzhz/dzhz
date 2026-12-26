@@ -42,14 +42,14 @@ import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.MobileNavHost
 import com.xjtu.toolbox.nav.PageAsTab
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.ShellProactiveSource
-import com.xjtu.toolbox.ui.glass.glassNavStyle
+import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
@@ -100,7 +100,7 @@ internal fun IosMainShell(
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         ProvideMobileWindow(
             router = router,
-            glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
+            glassStyle = isGlassStyle(look.navBarStyle),
             reducedEffects = look.reducedEffects,
         ) {
             MobileWindowLayers(
@@ -175,7 +175,8 @@ private fun IosMainTabs(
         ),
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
-        glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
+        glassStyle = isGlassStyle(look.navBarStyle),
+        sideOnRight = look.wideNavigationOnRight,
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",
@@ -279,7 +280,7 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
         if (workspace.demo == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { IosAutoSync.runIfDue(workspace) }
     }
     if (workspace.demo == null) {
-        com.xjtu.toolbox.ui.VisiblePageEffect {
+        io.github.dzhz.ui.page.VisiblePageEffect {
             com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
         }
     }

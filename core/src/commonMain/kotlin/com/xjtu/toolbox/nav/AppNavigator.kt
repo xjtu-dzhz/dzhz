@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import io.github.dzhz.ui.nav.ExpandOrigins
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
 /**

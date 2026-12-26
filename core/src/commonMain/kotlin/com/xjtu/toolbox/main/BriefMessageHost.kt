@@ -15,8 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.platform.BriefMessages
-import com.xjtu.toolbox.ui.components.AppToastHost
-import com.xjtu.toolbox.ui.components.AppToastState
+import io.github.dzhz.ui.feedback.AppToastHost
+import io.github.dzhz.ui.feedback.AppToastState
 import kotlinx.coroutines.launch
 
 /** 主界面底栏离屏幕底边的高度：[MobileMainScreen] 每次排版写入，[BriefMessageHost] 读。底栏藏起来时是 0。 */

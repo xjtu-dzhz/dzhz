@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.xjtu.toolbox.schedule.ScheduleWallpaper.drawSchedule
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.components.PillButton
+import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import androidx.compose.ui.graphics.toArgb
@@ -52,8 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
-import com.xjtu.toolbox.ui.components.ImmersiveDialog
-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import io.github.dzhz.ui.overlay.ImmersiveDialog
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

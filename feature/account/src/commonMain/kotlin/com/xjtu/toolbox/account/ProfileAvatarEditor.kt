@@ -15,11 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.components.ImageCropContent
-import com.xjtu.toolbox.ui.components.PillButton
-import com.xjtu.toolbox.ui.overlay.MorphDialog
-import com.xjtu.toolbox.ui.overlay.RoundDialog
+import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.background.ImageCropContent
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -102,7 +101,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
         }
         val cancel = { selected = null }
         BackHandler { cancel() }
-        MorphDialog(show = true, title = "调整头像", onDismissRequest = cancel) {
+        RoundDialog(show = true, title = "调整头像", onDismissRequest = cancel) {
             val bitmap = source
             when {
                 failed -> Text("这张图片读不出来，换一张试试")
