@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -584,27 +585,10 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 // 刻意不投影（语义未证实），拿 0/0 冒充比不显示更糟。
                 val fillRatio = course.fillRatio
                 if (fillRatio != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val fillColor = when {
-                            fillRatio >= 0.95f -> Color(0xFFD32F2F)
-                            fillRatio >= 0.8f -> Color(0xFFE65100)
-                            fillRatio >= 0.5f -> Color(0xFFF9A825)
-                            else -> Color(0xFF2E7D32)
-                        }
-                        Text(
-                            "${course.enrollCount}/${course.capacity}",
-                            style = DzhzTheme.type.note,
-                            fontWeight = FontWeight.Medium,
-                            color = fillColor
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        // 容量条
-                        SegmentedBar(
-                            listOf(fillRatio to fillColor, (1f - fillRatio).coerceAtLeast(0f) to Color.Transparent),
-                            Modifier.width(40.dp),
-                            height = 4.dp,
-                        )
-                    }
+                    Text(
+                        "${course.enrollCount}/${course.capacity}", style = DzhzTheme.type.note,
+                        color = if (fillRatio >= 1f) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+                    )
                 }
             }
         }
@@ -712,8 +696,8 @@ private fun CourseDetailSheet(
                                     "剩余名额",
                                     "$remaining",
                                     when {
-                                        remaining <= 0 -> Color(0xFFD32F2F)
-                                        remaining <= 5 -> Color(0xFFE65100)
+                                        remaining <= 0 -> DzhzTheme.colors.danger
+                                        remaining <= 5 -> SemanticColors.current.warning.foreground
                                         else -> Color.Unspecified
                                     },
                                 )
@@ -806,8 +790,8 @@ private fun CapacityBar(course: SchoolCourse) {
     if (capacity <= 0) return
     val ratio = enrolled.toFloat() / capacity
     val tight = when {
-        ratio >= 0.95f -> Color(0xFFD32F2F)
-        ratio >= 0.8f -> Color(0xFFE65100)
+        ratio >= 0.95f -> DzhzTheme.colors.danger
+        ratio >= 0.8f -> SemanticColors.current.warning.foreground
         else -> DzhzTheme.colors.accent
     }
     val male = course.maleEnrollCount

@@ -9,7 +9,6 @@ import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.surface.SolidCard
@@ -21,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Group
@@ -34,11 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
-import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import kotlinx.coroutines.launch
 
 /** 公告主题强调色（暖橙金） */
 val LmsBulletinColor = Color(0xFFD97706)
@@ -139,7 +134,6 @@ internal fun BulletinDetailPage(
 
     PageScaffold(
         title = "公告详情",
-        largeTitle = bulletin.title.ifBlank { "公告详情" },
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -199,64 +193,7 @@ internal fun BulletinDetailPage(
                         SectionHeader("附件 (${bulletin.uploads.size})")
                     }
                     items(bulletin.uploads, key = { it.id }) { upload ->
-                        var isDownloading by remember { mutableStateOf(false) }
-                        SolidCard(modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = fileTypeIcon(upload.type),
-                                    contentDescription = null,
-                                    tint = DzhzTheme.colors.accent,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = upload.name,
-                                        fontSize = TextSizes.Small,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = upload.readableSize,
-                                        fontSize = TextSizes.Note,
-                                        color = DzhzTheme.colors.muted
-                                    )
-                                }
-                                // 本端落不下文件（serve 形态，见 `LmsSource.supportsDownload`）就不摆下载钮
-                                if (source.supportsDownload) Spacer(Modifier.width(8.dp))
-                                if (source.supportsDownload) PillButton({
-                                        if (isDownloading) return@PillButton
-                                        isDownloading = true
-                                        scope.launch {
-                                            try {
-                                                val res = source.saveDownload(
-                                                    LmsDownloadJob(name = upload.name, mimeType = upload.type, folder = "", upload = upload)
-                                                )
-                                                showBriefMessage(downloadToast(res))
-                                            } catch (e: Exception) {
-                                                showFailure("下载出错：${e.message}")
-                                            } finally {
-                                                isDownloading = false
-                                            }
-                                        }
-                                    }, tonal = true, enabled = !isDownloading) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(if (isDownloading) "保存中" else "下载")
-                                    }
-                                }
-                            }
-                        }
+                        UploadCard(upload, source)
                     }
                 }
             }

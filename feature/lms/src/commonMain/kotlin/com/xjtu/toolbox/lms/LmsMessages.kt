@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -9,7 +10,6 @@ import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.foundation.layout.*
@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.controls.AppChipTabRow
@@ -428,7 +427,7 @@ private fun EmptyLine(text: String) {
     )
 }
 
-/** 一行：左边分组图标，中间「说了什么 · 哪门课」，右边时间和未读点。 */
+/** 一行：左边分组图标，标题没看过的粗一点，下面一句「说了什么 · 哪门课 · 什么时候」。 */
 @Composable
 private fun MessageRow(
     icon: ImageVector,
@@ -440,31 +439,16 @@ private fun MessageRow(
     sharedKey: String?,
     onClick: () -> Unit,
 ) {
-    val cs = DzhzTheme.colors
     SolidCard(
         // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
         Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, RoundedCornerShape(Corners.Card)) else it },
         onClick = onClick,
         padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconTile(icon, tint, size = 34.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(headline, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
-                    if (unread) {
-                        Spacer(Modifier.width(6.dp))
-                        Dot(cs.danger, size = 7.dp)
-                    }
-                }
-                if (title.isNotBlank()) {
-                    Text(title, fontSize = TextSizes.Small, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                        color = cs.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Text(meta, fontSize = TextSizes.Note, color = cs.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        ListRow(
+            title.ifBlank { headline }, note = listOf(headline.takeIf { title.isNotBlank() }.orEmpty(), meta).filter { it.isNotBlank() }.joinToString(" · "),
+            leading = { IconTile(icon, tint, size = 40.dp) }, titleWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal, noteLines = 1, contentPadding = PaddingValues(0.dp),
+        )
     }
 }
 

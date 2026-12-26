@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.media.TouchChart
+import io.github.dzhz.ui.media.ChartPoint
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.controls.Icon
@@ -28,7 +30,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -47,12 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,15 +60,7 @@ import com.xjtu.toolbox.util.formatFixed
 @Composable
 private fun scoreColor(scoreItem: ScoreItem): Color {
     val passed = ScoreCalculator.isPassed(scoreItem)
-    // 跨模块取不到 smart cast（ScoreItem 在 :core，public API property 不能自动转非空）⇒ 落成本地 val
-    val value = scoreItem.scoreValue
-    return when {
-        !passed -> DzhzTheme.colors.danger
-        value != null && value >= 90 -> DzhzTheme.colors.accent
-        value != null && value >= 80 -> DzhzTheme.colors.accent
-        value == null -> DzhzTheme.colors.accent
-        else -> DzhzTheme.colors.ink
-    }
+    return if (passed) DzhzTheme.colors.ink else DzhzTheme.colors.danger
 }
 
 /** 分数下面那一小行：没过写原因，过了写绩点。 */
@@ -159,10 +147,7 @@ internal fun TermPanel(
         }
         SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth()) {
-                scores.forEachIndexed { index, item ->
-                    if (index > 0) {
-                        SectionDivider(startInset = 16.dp, endInset = 16.dp)
-                    }
+                scores.forEach { item ->
                     row(item)
                 }
             }
@@ -253,7 +238,7 @@ internal fun ScoreRow(
                 Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         scoreItem.score,
-                        style = DzhzTheme.type.title,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
                         color = color,
                         maxLines = 1,
@@ -367,45 +352,16 @@ private fun DetailSkeleton() {
     }
 }
 
-/**
- * 各学期 GPA 的走势细线（总览卡里，看全部学期时才有）：点是每学期，最后一个点标出数值。
- * [points] 按时间从早到晚。
- */
+/** 各学期 GPA 的走势（总览卡里，看全部学期时才有）：按住横着划，看每学期的数。[points] 按时间从早到晚。 */
 @Composable
-internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textColor: Color) {
+internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int) {
     if (points.size < 2) return
-    val line = DzhzTheme.colors.accent
-    val values = points.map { it.second }
-    val lo = values.min()
-    val hi = values.max()
-    val span = (hi - lo).takeIf { it > 0.05 } ?: 0.05
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(34.dp)) {
-            val pad = 5.dp.toPx()
-            val w = size.width - pad * 2
-            val h = size.height - pad * 2
-            val offsets = values.mapIndexed { i, v ->
-                Offset(pad + w * i / (values.size - 1), pad + h * (1f - ((v - lo) / span).toFloat()))
-            }
-            val path = Path().apply {
-                moveTo(offsets.first().x, offsets.first().y)
-                offsets.drop(1).forEach { lineTo(it.x, it.y) }
-            }
-            drawPath(path, line.copy(alpha = 0.55f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            offsets.forEachIndexed { i, o ->
-                val last = i == offsets.lastIndex
-                drawCircle(line, radius = if (last) 4.dp.toPx() else 2.5.dp.toPx(), center = o)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-            Text(points.first().first, style = DzhzTheme.type.note, color = textColor.copy(alpha = 0.5f))
-            Spacer(Modifier.weight(1f))
-            val ink = textColor.copy(alpha = 0.7f)
-            Text("${points.last().first} · ", style = DzhzTheme.type.note, color = ink)
-            PrivateContent(PrivateThings.Amounts, "${points.last().first}GPA", color = ink) {
-                Text(formatFixed(points.last().second, precision), style = DzhzTheme.type.note, color = ink)
-            }
-        }
+    val last = points.last()
+    PrivateContent(PrivateThings.Amounts, "各学期 GPA") {
+        TouchChart(
+            "各学期 GPA", "${last.first} ${formatFixed(last.second, precision)}", points.map { ChartPoint(it.first, it.second.toFloat()) },
+            { formatFixed(it.toDouble(), precision) }, Modifier.fillMaxWidth().padding(top = 14.dp), height = 88.dp,
+        )
     }
 }
 

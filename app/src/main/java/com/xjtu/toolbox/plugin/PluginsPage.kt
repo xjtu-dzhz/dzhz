@@ -65,7 +65,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -590,20 +589,20 @@ private fun PluginRow(
         record.toolsEnabled -> "已启用 · 允许小岱调用"
         else -> "已启用"
     }
-    // 停用的插件标题置灰加删除线，扫一眼就知道它现在不工作
+    // 停用的变灰，状态写在下面
     val dimmed = !record.enabled
     PressCard(onClick = onClick, modifier = modifier.fillMaxWidth(), zoomTo = AppRoute.PluginDetail(record.id).id) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = record.manifest.name,
-                    style = DzhzTheme.type.title,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.Medium,
                     color = if (dimmed) {
                         DzhzTheme.colors.muted
                     } else {
                         DzhzTheme.colors.ink
                     },
-                    textDecoration = if (dimmed) TextDecoration.LineThrough else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -1670,10 +1669,7 @@ internal fun DetailPage(
                 if (author != null) {
                     val avatar: (@Composable () -> Unit)? = record?.let { r ->
                         {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                AuthorAvatar(r)
-                                Spacer(Modifier.width(12.dp))
-                            }
+                            AuthorAvatar(r)
                         }
                     }
                     // 没留主页就只是一行信息，不画成灰掉的按钮
@@ -1706,8 +1702,8 @@ internal fun DetailPage(
                 SettingsCard {
                     PreferenceItem(
                     if (uninstalling) "正在卸载…" else "卸载插件",
-                    icon = { Icon(Icons.Default.Delete, null, Modifier.size(PreferenceSpec.iconSize), tint = DzhzTheme.colors.danger) },
-                    enabled = !uninstalling, onClick = { confirm = true },
+                    icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
+                    danger = true, enabled = !uninstalling, onClick = { confirm = true },
                 )
                 }
                 DetailNote("卸载后将清除插件及本地数据（网页登录态会保留）。")

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.schedule
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.FieldRow
@@ -204,7 +203,7 @@ private fun bookKey(book: TextbookItem): String =
 private fun TextbookRow(book: TextbookItem) {
     var expanded by remember(bookKey(book)) { mutableStateOf(false) }
     // 标题行和展开的详情同在一块里：展开的内容属于这本书，不该漂在块外面。
-    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         ListRow(
             book.textbookName.ifBlank { "未命名教材" },
             note = textbookSummary(book).orEmpty(),
@@ -254,7 +253,7 @@ private fun LinkRow(
     subtitle: String?,
     /** null = 这一行只是陈述事实，点不动（比如「本次考勤：正常」）。 */
     onClick: (() -> Unit)?,
-) = SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+) = SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
     ListRow(
         title,
         note = subtitle.orEmpty(),

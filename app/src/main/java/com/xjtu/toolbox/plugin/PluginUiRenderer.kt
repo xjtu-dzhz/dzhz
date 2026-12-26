@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.plugin
 
-import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -294,9 +293,7 @@ internal fun PluginUiTree(
             onCheckedChange = { checked -> onAction(node.actionId, if (checked) "true" else "false") },
         )
 
-        is UiKeyValueNode -> CompositionLocalProvider(LocalContentColor provides if (node.secondary) DzhzTheme.colors.muted else DzhzTheme.colors.ink) {
-            FieldRow(node.label, node.value, modifier.fillMaxWidth())
-        }
+        is UiKeyValueNode -> FieldRow(node.label, node.value, modifier.fillMaxWidth(), valueColor = if (node.secondary) DzhzTheme.colors.muted else Color.Unspecified)
 
         is UiProgressNode -> {
             val target = node.value.coerceIn(0f, 1f)

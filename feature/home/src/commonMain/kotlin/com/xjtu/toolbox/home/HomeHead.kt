@@ -2,6 +2,13 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibility
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -11,7 +18,6 @@ import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.ui.components.rememberHeadImage
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
 import io.github.dzhz.ui.board.BoardLook
-import io.github.dzhz.ui.head.HeadDivider
 import io.github.dzhz.ui.head.HeadLine
 import io.github.dzhz.ui.head.HeadLead
 import io.github.dzhz.ui.head.HeadCard
@@ -195,11 +201,15 @@ internal fun HeadSection(
             )
             else -> HomeGreeting(host, state, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 10.dp), lineHeight = 26.dp)
         }
-        val head = headline.head
-        if (head.lead != null || head.line != null) HomeHeadCard(
-            host, state, head, headline.tip, headline.now,
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp),
-        )
+        // 有事才有大卡：来的时候撑开、走的时候合上，下面的内容一直连着动。走的途中还画着刚才那件事
+        val now = headline.takeIf { it.head.lead != null || it.head.line != null }
+        val kept = remember { arrayOfNulls<Headline>(1) }
+        if (now != null) kept[0] = now
+        AnimatedVisibility(
+            now != null, enter = expandVertically(spring(1f, 320f), Alignment.Top) + fadeIn(tween(200)), exit = shrinkVertically(spring(1f, 320f), Alignment.Top) + fadeOut(tween(140)),
+        ) {
+            kept[0]?.let { HomeHeadCard(host, state, it.head, it.tip, it.now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
+        }
     }
 }
 
@@ -254,7 +264,6 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
                 arrow = lead.timeLabel == null && lead.route != null,
                 onLongClick = configure, onLongClickLabel = HEAD_CONFIGURE,
             )
-            if (headline.line != null) HeadDivider(head)
         }
         // 没有带时间的事时，最要紧的那件自己当主角：标题加一句来源；提示、贴士、「什么都没有」只占一行
         headline.line?.let { line ->

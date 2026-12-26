@@ -98,7 +98,7 @@ internal fun JiaocaiSearchContent(
         )
 
         if (!hasSearched && !isLoading) {
-            Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Column(Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text("搜索建议", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -325,7 +325,7 @@ private fun MyTextbooksSection(
 ) {
     val list = textbooks ?: return
     if (list.isEmpty()) {
-        SolidCard(Modifier.readableWidth().padding(16.dp).fillMaxWidth()) {
+        SolidCard(Modifier.readableWidth().padding(vertical = 6.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("本学期教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                 Text("暂无配书信息，可以按书名或课程搜索。", style = DzhzTheme.type.small)
@@ -334,8 +334,8 @@ private fun MyTextbooksSection(
         return
     }
 
-    Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text("本学期我的教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+    Column(Modifier.readableWidth().padding(vertical = 6.dp)) {
+        Text("本学期我的教材", Modifier.padding(start = 4.dp), style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { item ->

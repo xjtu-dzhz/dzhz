@@ -73,7 +73,6 @@ class PidaiPanelState {
         agent.keepDraft = false
         whisper = null
         tumble.snapTo(0f)
-        sheet.reset()
         agent.collapsed = true
     }
 

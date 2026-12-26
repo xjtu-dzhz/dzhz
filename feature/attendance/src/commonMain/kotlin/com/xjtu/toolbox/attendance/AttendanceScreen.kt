@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -48,7 +49,6 @@ import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.overScrollVertical
-import kotlinx.datetime.plus
 import com.xjtu.toolbox.cache.savedPages
 import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.nav.AppRoute
@@ -222,22 +222,19 @@ private fun RecordList(
         empty = { EmptyState(title = strings.emptyRecords, modifier = it) },
         topPadding = topPadding,
     ) {
-        itemsIndexed(records, key = { _, it -> it.sbh }) { i, record ->
-            SolidCard(Modifier.enterOnce()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(record.courseName, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        strings.recordDetail(record.date, record.startTime, record.endTime, record.status.localizedName(strings)),
-                        style = DzhzTheme.type.small,
-                        color = DzhzTheme.colors.muted
+        itemsIndexed(records.groupBy { it.date }.toList(), key = { _, day -> day.first }) { _, (date, day) ->
+            Column(Modifier.enterOnce()) {
+                Text(date, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                SolidCard(Modifier.fillMaxWidth()) {
+                    for (record in day) ListRow(
+                        record.courseName, note = listOf("${record.startTime}–${record.endTime}", record.location).filter { it.isNotBlank() }.joinToString(" · "),
+                        trailing = {
+                            // 正常的不抢眼，缺勤、迟到一眼看得见
+                            val status = record.status
+                            if (status == WaterType.NORMAL) Text(status.localizedName(strings), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
+                            else Tag(status.localizedName(strings), color = if (status == WaterType.ABSENCE) DzhzTheme.colors.danger else SemanticColors.current.warning.foreground)
+                        },
                     )
-                    if (record.location.isNotBlank()) {
-                        Text(
-                            record.location,
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.muted
-                        )
-                    }
                 }
             }
         }

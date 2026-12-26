@@ -1,22 +1,19 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import io.github.dzhz.ui.media.RingPart
+import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SectionDivider
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
@@ -112,28 +109,13 @@ internal fun SportsRunDashboard(
 private fun SportsRunRing(counts: SportsRunCounts) {
     val primary = DzhzTheme.colors.accent
     val secondary = SemanticColors.current.success.foreground
-    val diameter = (144f * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)).dp
-    Box(Modifier.size(diameter).semantics {
-        contentDescription = "乐跑环形统计，A类${counts.normal}次，B类${counts.b}次，${sportsPoints(counts.points)}分，目标40分"
-    }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 10.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            val top = Offset(inset, inset)
-            val denominator = maxOf(40f, counts.points.toFloat())
-            val a = (counts.normal / denominator).coerceIn(0f, 1f) * 360f
-            val b = (counts.b * .5f / denominator * 360f).coerceIn(0f, 360f - a)
-            drawArc(primary.copy(alpha = .08f), -90f, 360f, false, top, arcSize, style = Stroke(stroke))
-            if (a > 0) drawArc(primary, -90f, a, false, top, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
-            if (b > 0) drawArc(secondary, -90f + a, b, false, top, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("${sportsPoints(counts.points)} 分", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
-            Text("A 类 ${counts.normal} 次", style = DzhzTheme.type.note, color = primary)
-            Text("B 类 ${counts.b} 次", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-            Text("目标 40 分", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-        }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RingChart(
+            listOf(RingPart(counts.normal.toFloat(), primary, "A 类"), RingPart(counts.b * 0.5f, secondary, "B 类")),
+            "乐跑环形统计，A类${counts.normal}次，B类${counts.b}次，${sportsPoints(counts.points)}分，目标40分",
+            total = maxOf(40f, counts.points.toFloat()), title = "目标 40 分", size = 144.dp, format = { "${sportsPoints(it.toDouble())} 分" },
+        )
+        Legend(listOf(LegendItem("A 类 ${counts.normal} 次", primary), LegendItem("B 类 ${counts.b} 次", secondary)))
     }
 }
 

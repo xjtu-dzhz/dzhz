@@ -449,7 +449,7 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
 
 @Composable
 private fun AllDayBadge() {
-    Tag("全天", solid = true)
+    Tag("全天")
 }
 
 @Composable
@@ -519,17 +519,17 @@ private fun TimelineRow(
             val latestColor = rememberUpdatedState(cardColor)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
-                { SolidCard(Modifier.fillMaxSize(), color = latestColor.value, corner = Corners.Block) {} }
+                { SolidCard(Modifier.fillMaxSize(), color = latestColor.value, corner = Corners.Card) {} }
             }
             val content: @Composable BoxScope.() -> Unit = remember(source) {
                 { latestBody.value() }
             }
-            source.Publish(cornerRadius = Corners.Block, smoothCorners = true, background = background, content = content)
+            source.Publish(cornerRadius = Corners.Card, smoothCorners = true, background = background, content = content)
         }
         SolidCard(
             modifier = Modifier.weight(1f).morphAnchor(source),
             color = cardColor,
-            corner = Corners.Block,
+            corner = Corners.Card,
             onClick = source.clickHandler {
                 when {
                     e.course != null -> onCourseClick(e.course)
@@ -579,7 +579,7 @@ private fun TimelineCardBody(
                 EntryKind.COURSE -> null
             }
             if (badge != null) {
-                Tag(badge, color = accent, solid = true)
+                Tag(badge)
                 Spacer(Modifier.width(6.dp))
             }
             // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
@@ -903,7 +903,7 @@ fun SemesterCourseList(
             if (activeSchedules.isNotEmpty()) item(key = "semester_schedules_label") { SectionLabel("日程 · ${activeSchedules.size} 项") }
             items(activeSchedules, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
             if (ended.isNotEmpty()) item(key = "semester_ended_group") {
-                SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+                SolidCard(Modifier.fillMaxWidth(), corner = Corners.Card) {
                     EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded }) {
                         ended.forEach { row ->
                             SectionDivider(14.dp, 14.dp)
@@ -923,7 +923,7 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
     val source = rememberMorphSource()
     val latestRow = rememberUpdatedState(row to textbooks)
     val background: @Composable BoxScope.() -> Unit = remember(source) {
-        { SolidCard(Modifier.fillMaxSize(), corner = Corners.Menu) {} }
+        { SolidCard(Modifier.fillMaxSize(), corner = Corners.Card) {} }
     }
     val content: @Composable BoxScope.() -> Unit = remember(source) {
         {
@@ -931,10 +931,10 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
             SemesterRowContent(r, books)
         }
     }
-    source.Publish(cornerRadius = Corners.Menu, smoothCorners = true, background = background, content = content)
+    source.Publish(cornerRadius = Corners.Card, smoothCorners = true, background = background, content = content)
     SolidCard(
         modifier = Modifier.fillMaxWidth().morphAnchor(source),
-        corner = Corners.Menu,
+        corner = Corners.Card,
         onClick = source.clickHandler { onCourseClick(row.course) },
     ) {
         SemesterRowContent(row, textbooks)

@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.venue
 
-import androidx.compose.ui.draw.clip
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
-import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.controls.StripDay
+import io.github.dzhz.ui.controls.DayStrip
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.FillIcon
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -17,12 +19,9 @@ import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.*
 import io.github.dzhz.ui.motion.drillTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material.icons.Icons
@@ -31,8 +30,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -45,7 +42,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -686,7 +682,7 @@ private fun VenueListContent(
                     venue = venue,
                     isFavorite = venue.id in favoriteIds,
                     onClick = { onVenueSelected(venue) },
-                    onDoubleClick = { onToggleFavorite(venue) }
+                    onToggleFavorite = { onToggleFavorite(venue) }
                 )
             }
         }
@@ -700,38 +696,9 @@ private fun VenueCard(
     venue: Venue,
     isFavorite: Boolean,
     onClick: () -> Unit,
-    onDoubleClick: () -> Unit
+    onToggleFavorite: () -> Unit,
 ) {
-    var showFavoriteAnimation by remember { mutableStateOf(false) }
-    var isInitialComposition by remember { mutableStateOf(true) }
-
-    LaunchedEffect(isFavorite) {
-        if (isInitialComposition) {
-            isInitialComposition = false
-            return@LaunchedEffect
-        }
-        if (isFavorite) {
-            showFavoriteAnimation = true
-        }
-    }
-
-    val favoriteScale by animateFloatAsState(
-        targetValue = if (showFavoriteAnimation) 1.3f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        finishedListener = { showFavoriteAnimation = false }
-    )
-
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .clip(ContinuousRoundedShape(Corners.Card))
-            .appCombinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(sink = false),
-                onClick = onClick,
-                onDoubleClick = {
-                    onDoubleClick()
-                }
-            )) {
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -759,21 +726,7 @@ private fun VenueCard(
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = isFavorite,
-                enter = scaleIn(animationSpec = androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) + fadeIn(),
-                exit = scaleOut() + fadeOut()
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = "已收藏",
-                    modifier = Modifier
-                        .size(24.dp)
-                        // 在 graphicsLayer 里读：动画期间只重画图标，不让整张场馆卡重组
-                        .graphicsLayer { scaleX = favoriteScale; scaleY = favoriteScale },
-                    tint = Color(0xFFE91E63)
-                )
-            }
+            AppIconButton(onToggleFavorite) { FillIcon(SoftIcons.Star, isFavorite, if (isFavorite) "取消收藏" else "收藏") }
         }
     }
 }
@@ -894,16 +847,8 @@ private fun DateSelector(
         }
     }
 
-    // 分段胶囊：今天 / 明天 / 后天带日期，天数多时自己横向滚动
-    val labels = remember(dayNames, dates) {
-        dates.mapIndexed { i, d -> "${dayNames[i]} ${d.month.ordinal + 1}/${d.day}" }
-    }
-    AppSegmentedTabs(
-        tabs = labels,
-        selectedTabIndex = dates.indexOf(selectedDate).coerceAtLeast(0),
-        onTabSelected = { onDateChange(dates[it]) },
-        modifier = Modifier.padding(vertical = 4.dp),
-    )
+    val days = remember(dayNames, dates) { dates.mapIndexed { i, d -> StripDay(dayNames[i], "${d.day}", if (i == 0 || d.day == 1) "${d.month.ordinal + 1} 月" else "") } }
+    DayStrip(days, dates.indexOf(selectedDate).coerceAtLeast(0), { onDateChange(dates[it]) }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
 }
 
 

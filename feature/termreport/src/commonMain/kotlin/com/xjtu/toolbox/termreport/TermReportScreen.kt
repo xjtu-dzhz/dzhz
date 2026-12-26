@@ -7,7 +7,6 @@ import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.lists.Dot
-import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.TextLink
@@ -525,10 +524,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                             val stale = meta?.gradesComplete == false && progress?.takeIf { it.term.code == ended.code }?.complete == true
                             Big("${ended.name}\n的总结")
                             if (meta != null) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Tag("「${meta.title}」")
-                                    if (meta.summary.isNotBlank()) Tag(meta.summary)
-                                }
+                                Small(listOf("「${meta.title}」", meta.summary).filter { it.isNotBlank() }.joinToString("  "))
                             }
                             Body(if (stale) "成绩都出了，打开时会按最新成绩更新成完整的一份。" else "成绩出得晚也没关系，刷新一下就能补上。")
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -643,7 +639,6 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                                     else -> Small("还没看过 · 点开整理这学期的记录")
                                 }
                             }
-                            if (!isSaved) Tag("生成")
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
                         }
                     }

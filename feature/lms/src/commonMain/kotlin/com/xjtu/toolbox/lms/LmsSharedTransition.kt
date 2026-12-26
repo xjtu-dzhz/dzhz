@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
@@ -70,7 +69,7 @@ internal fun CourseBand(
     ) {
         // 光斑的位置按课名定，同一门课每次一样
         GlowSpots(accent, course.name, Modifier.matchParentSize())
-        IconTile(glyph, Color.White, Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp), size = glyphSize + 14.dp)
+        IconTile(glyph, accent, Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp), size = glyphSize + 14.dp)
         content()
     }
 }

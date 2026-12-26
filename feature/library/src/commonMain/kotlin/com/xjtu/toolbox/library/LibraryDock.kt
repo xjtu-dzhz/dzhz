@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -7,7 +10,6 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.SegmentedBar
-import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
@@ -191,7 +193,10 @@ internal fun LibraryDock(
                         val extraActions = (action as? DockAction.BookingActions)?.extra.orEmpty()
                         BookingRow(shownBooking, bookingActive, bookingTimer, extraActions, busy, onBookingAction)
                     } else {
-                        ErrorState("预约状态没查到", onRetry = onRetryBooking, retrying = bookingLoading, compact = true)
+                        NoticeBar(
+                            "预约状态没查到", tone = NoticeTone.Danger,
+                            trailing = { PillButton("重试", onRetryBooking, small = true, tonal = true, phase = if (bookingLoading) ButtonPhase.Busy else ButtonPhase.Idle) },
+                        )
                     }
                     SectionDivider(0.dp, 0.dp)
                 }

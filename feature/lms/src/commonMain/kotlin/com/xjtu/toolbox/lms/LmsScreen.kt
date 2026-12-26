@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -729,16 +730,16 @@ internal fun LmsActivityType.displayName(): String = when (this) {
     LmsActivityType.UNKNOWN -> "其他"
 }
 internal fun activityTypeVisual(type: LmsActivityType): Pair<ImageVector, Color> = when (type) {
-    LmsActivityType.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Color(0xFFE65100)
-    LmsActivityType.MATERIAL -> Icons.Default.Description to Color(0xFF1565C0)
-    LmsActivityType.LESSON -> Icons.Default.OndemandVideo to Color(0xFF512DA8)
-    LmsActivityType.LECTURE_LIVE -> Icons.Default.LiveTv to Color(0xFFC62828)
-    LmsActivityType.PAGE -> Icons.AutoMirrored.Filled.Article to Color(0xFF00796B)
-    LmsActivityType.FORUM -> Icons.Default.Forum to Color(0xFF6D4C41)
-    LmsActivityType.QUESTIONNAIRE -> Icons.Default.Quiz to Color(0xFFAD1457)
-    LmsActivityType.ONLINE_VIDEO -> Icons.Default.PlayCircle to Color(0xFF00838F)
-    LmsActivityType.EXAM -> Icons.Default.FactCheck to Color(0xFFD84315)
-    LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Color(0xFF757575)
+    LmsActivityType.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Brights.Amber
+    LmsActivityType.MATERIAL -> Icons.Default.Description to Brights.Blue
+    LmsActivityType.LESSON -> Icons.Default.OndemandVideo to Brights.Violet
+    LmsActivityType.LECTURE_LIVE -> Icons.Default.LiveTv to Brights.Rose
+    LmsActivityType.PAGE -> Icons.AutoMirrored.Filled.Article to Brights.Teal
+    LmsActivityType.FORUM -> Icons.Default.Forum to Brights.Slate
+    LmsActivityType.QUESTIONNAIRE -> Icons.Default.Quiz to Brights.Rose
+    LmsActivityType.ONLINE_VIDEO -> Icons.Default.PlayCircle to Brights.Teal
+    LmsActivityType.EXAM -> Icons.Default.FactCheck to Brights.Amber
+    LmsActivityType.UNKNOWN -> Icons.AutoMirrored.Filled.HelpOutline to Brights.Slate
 }
 internal fun downloadToast(result: LmsDownloadResult): String = when (result) {
     LmsDownloadResult.Ok -> "已保存到下载"

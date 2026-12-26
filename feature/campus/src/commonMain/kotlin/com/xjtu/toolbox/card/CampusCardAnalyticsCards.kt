@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.media.MiniBars
+import io.github.dzhz.ui.media.MiniBar
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -23,12 +29,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import kotlin.math.roundToInt
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,7 +71,7 @@ internal fun SpendingHeroCard(
     val primary = DzhzTheme.colors.accent
     val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth().appCardShadow(shape = shape, strong = true)) {
-Box {
+Box(Modifier.fillMaxWidth()) {
         HeroMesh(base = AppCardColor, accent = primary, modifier = Modifier.matchParentSize())
         Column(Modifier.padding(20.dp)) {
             Text(
@@ -96,7 +96,7 @@ Box {
             }
             if (facts.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                StatTiles(facts.map { (label, value) -> StatItem(label, value) })
+                StatTiles(facts.map { (label, value) -> StatItem(label, value) }, plain = true)
             }
             if (tags.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -138,47 +138,21 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
     val mealColors = linkedMapOf("早餐" to palette[3], "午餐" to palette[7], "晚餐" to palette[2], "夜宵" to palette[4])
     val max = hourly.max().toFloat()
     val peak = hourly.indices.maxBy { hourly[it] }
-    val grow = rememberRevealProgress(hourly, spec = tween(600, easing = FastOutSlowInEasing))
-    val idle = DzhzTheme.colors.muted.copy(alpha = 0.35f)
-    val track = DzhzTheme.colors.muted.copy(alpha = 0.06f)
-    val summary = DzhzTheme.colors.muted
+    val idle = DzhzTheme.colors.muted
+    var picked by remember(hourly) { mutableIntStateOf(-1) }
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Schedule, "一天的饭点", "最常 $peak 点刷卡")
+            AnalyticsHeader(Icons.Default.Schedule, "一天的饭点", if (picked >= 0) "$picked 点 · ${hourly[picked]} 笔" else "最常 $peak 点刷卡")
             Spacer(Modifier.height(16.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(92.dp)
-                    .drawBehind {
-                        val slot = size.width / 24f
-                        val barW = slot * 0.62f
-                        val r = CornerRadius(barW / 2f, barW / 2f)
-                        for (h in 0 until 24) {
-                            val x = h * slot + (slot - barW) / 2f
-                            // 左边先长、右边后长，整条曲线像是被从左往右描出来
-                            val local = ((grow.value - h / 24f * 0.45f) / 0.55f).coerceIn(0f, 1f)
-                            val full = if (hourly[h] == 0) 0f else (hourly[h] / max).coerceAtLeast(0.06f)
-                            val barH = size.height * full * local
-                            drawRoundRect(track, Offset(x, 0f), Size(barW, size.height), r)
-                            if (barH > 0f) {
-                                val c = mealSlotOf(h)?.let { mealColors[it] } ?: idle
-                                drawRoundRect(c, Offset(x, size.height - barH), Size(barW, barH), r)
-                            }
-                        }
-                    }
+            MiniBars(
+                hourly.mapIndexed { h, n -> MiniBar(listOf(n.toFloat() to (mealSlotOf(h)?.let { mealColors[it] } ?: idle)), if (h % 6 == 0) "$h" else "", "$h 点 $n 笔") },
+                max, height = 92.dp, isPicked = { it == picked }, onPick = { picked = if (it == picked) -1 else it },
             )
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("0", "6", "12", "18", "24").forEach {
-                    Text(it, style = DzhzTheme.type.note, color = summary)
-                }
-            }
             val present = mealColors.keys.filter { mealStats[it] != null }
             if (present.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                StatTiles(present.map { name -> mealStats.getValue(name).let { StatItem("$name · ${it.count} 天", "¥" + money1(it.avgAmount), mealColors.getValue(name)) } })
+                StatTiles(present.map { name -> mealStats.getValue(name).let { StatItem("$name · ${it.count} 天", "¥" + money1(it.avgAmount), mealColors.getValue(name)) } }, plain = true)
             }
         }
     }

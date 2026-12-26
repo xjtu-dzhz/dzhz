@@ -62,10 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -501,7 +498,7 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
             header = {
                 ProgressRing(node, size = 42.dp, stroke = 4.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(node.name, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold, color = cs.ink)
+                    Text(node.name, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = cs.ink)
                     Text(
                         (if (node.required > 0) "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分" else "已修 ${credits(node.earned)} 学分") +
                             node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
@@ -559,7 +556,7 @@ private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onTogg
             }
             Text(
                 node.name,
-                style = if (nested) DzhzTheme.type.note else DzhzTheme.type.small,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.ink,
                 modifier = Modifier.weight(1f),
@@ -568,19 +565,13 @@ private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onTogg
             Amount(node)
             if (node.hasBody) ExpandArrow(open, Modifier.padding(start = 4.dp))
         }
-        if (!nested && node.required > 0) SegmentBar(node.counted, node.pendingCredits, node.required, height = 4.dp)
     }
 }
 
-/** 展开的内容缩进一级，左边一条竖线连着上面的头部：一眼看出课属于哪个组。 */
+/** 展开的内容缩进一级，靠缩进看出课属于哪个组。 */
 @Composable
 private fun GroupBody(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
-    val line = DzhzTheme.colors.ink.copy(alpha = 0.1f)
-    Column(
-        Modifier.fillMaxWidth().padding(start = 18.dp, bottom = 6.dp).drawBehind {
-            drawLine(line, Offset(0f, 2.dp.toPx()), Offset(0f, size.height - 2.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
-        },
-    ) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, bottom = 6.dp)) {
         NodeBody(node, actions)
         node.children.sortedBy { it.satisfied }.forEach { child ->
             val open = child.hasBody && fold.isOpen(child)
@@ -718,16 +709,8 @@ private fun Amount(node: DegreeNode) {
         Text("已修 ${credits(node.earned)}", style = style, color = cs.muted)
         return
     }
-    Text(
-        "${credits(node.counted)}/${credits(node.required)}",
-        style = style,
-        fontWeight = if (node.satisfied) FontWeight.Medium else FontWeight.Normal,
-        color = if (node.satisfied) cs.accent else cs.muted,
-    )
-    if (!node.satisfied) {
-        Spacer(Modifier.width(6.dp))
-        Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.Bold, color = cs.ink)
-    }
+    if (node.satisfied) Text("已完成", style = style, color = cs.muted)
+    else Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.SemiBold, color = cs.ink)
 }
 
 @Composable
@@ -757,7 +740,7 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(c.name, style = DzhzTheme.type.note, color = if (passed) cs.ink else cs.muted, modifier = Modifier.weight(1f, fill = false))
+                Text(c.name, style = DzhzTheme.type.small, color = if (passed) cs.ink else cs.muted, modifier = Modifier.weight(1f, fill = false))
                 when {
                     c.userConfirmed -> Tag("手动")
                     c.matchedByName -> Tag("按课名")

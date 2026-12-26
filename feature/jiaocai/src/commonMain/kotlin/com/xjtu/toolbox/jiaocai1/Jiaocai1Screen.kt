@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
@@ -761,8 +762,7 @@ private fun CategoryRow(
 @Composable
 private fun CategoryMark(label: String, tinted: Boolean = false) {
     val ch = coverInitial(label)
-    val fg = if (tinted) DzhzTheme.colors.accent
-    else DzhzTheme.colors.onAccent
+    val fg = if (tinted) DzhzTheme.colors.accent else Brights.of(label)
     IconTile(fg, size = 36.dp) {
         Text(
             ch,

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -29,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
-import androidx.compose.ui.text.style.TextDecoration
 import okio.IOException
 
 /** 设备码登录：拿到一次性验证码，用户去 github.com/login/device 输入，这边轮询等授权。 */
@@ -132,12 +132,12 @@ fun GithubLoginScreen(
                             busy = false
                         }
                     },
-                    enabled = !busy,
+                    text = "用 GitHub 登录",
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (busy) LoadingArc(size = 18.dp) else Text("用 GitHub 登录", color = colors.onAccent)
-                }
+                    phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = "正在登录…",
+                )
                 else -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("在 GitHub 页面输入这个验证码", style = DzhzTheme.type.small, color = colors.muted)
@@ -245,12 +245,12 @@ private fun ManualTokenLogin(
                     }
                 }
             },
-            enabled = !busy,
+            text = "用 token 登录",
             primary = true,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (busy) LoadingArc(size = 18.dp) else Text("用 token 登录", color = colors.onAccent)
-        }
+            phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle,
+            busyText = "正在登录…",
+        )
         PillButton(
             text = "去 GitHub 创建一个 token",
             onClick = { uriHandler.openUri(GITHUB_NEW_TOKEN_URL) },

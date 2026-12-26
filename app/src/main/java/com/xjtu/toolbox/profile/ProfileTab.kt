@@ -1,15 +1,13 @@
 package com.xjtu.toolbox.profile
 
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.clickable
-import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
@@ -20,8 +18,6 @@ import io.github.dzhz.ui.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +39,6 @@ import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
@@ -444,38 +439,14 @@ internal fun ProfileTab(
                     }
                     Spacer(Modifier.height(18.dp))
                     PillButton(
-                        onClick = {
-                            if (username.isBlank() || password.isBlank()) {
-                                loginError = "请输入学号和密码"
-                                return@PillButton
-                            }
-                            loginAllSystems(username, password)
+                        "登录",
+                        {
+                            if (username.isBlank() || password.isBlank()) loginError = "请输入学号和密码"
+                            else loginAllSystems(username, password)
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !isLoggingIn,
-                        primary = true,
-                    ) {
-                        if (isLoggingIn) {
-                            LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = DzhzTheme.colors.onAccent)
-                            Spacer(Modifier.width(12.dp))
-                            Text(loginStage, color = DzhzTheme.colors.onAccent)
-                        } else {
-                            Text("登录", style = DzhzTheme.type.small.strong, color = DzhzTheme.colors.onAccent)
-                        }
-                    }
-                    if (isLoggingIn) {
-                        Spacer(Modifier.height(14.dp))
-                        val animatedProgress by animateFloatAsState(
-                            targetValue = loginProgress,
-                            animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            label = "loginProgress"
-                        )
-                        ProgressLine(
-                            progress = animatedProgress,
-                            modifier = Modifier.fillMaxWidth(),
-                            trackColor = DzhzTheme.colors.card
-                        )
-                    }
+                        Modifier.fillMaxWidth(), primary = true,
+                        phase = if (isLoggingIn) ButtonPhase.Busy else ButtonPhase.Idle, progress = { loginProgress }, busyText = loginStage,
+                    )
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
@@ -534,29 +505,7 @@ internal fun ProfileTab(
                 // 退出登录单独一张：危险操作不和日常入口挤在一组里
                 val showLogoutDialog = remember { mutableStateOf(false) }
                 ProfileMenuGroup(Modifier.enterOnce()) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
-                            .clickable(role = Role.Button) { showLogoutDialog.value = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Logout,
-                                null,
-                                Modifier.size(PreferenceSpec.iconSize),
-                                tint = DzhzTheme.colors.danger,
-                            )
-                            Spacer(Modifier.width(PreferenceSpec.iconSpacing))
-                            Text(
-                                "退出登录",
-                                fontSize = PreferenceSpec.titleSize,
-                                fontWeight = FontWeight.Medium,
-                                color = DzhzTheme.colors.danger,
-                            )
-                        }
-                    }
+                    PreferenceItem("退出登录", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { showLogoutDialog.value = true })
                 }
 
                 if (showLogoutDialog.value) {

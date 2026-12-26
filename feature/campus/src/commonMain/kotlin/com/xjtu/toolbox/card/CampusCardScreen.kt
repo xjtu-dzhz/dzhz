@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.theme.Brights
+import io.github.dzhz.ui.motion.RollText
+import io.github.dzhz.ui.media.MiniBars
+import io.github.dzhz.ui.media.MiniBar
 import io.github.dzhz.ui.controls.CountBadge
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -39,7 +43,6 @@ import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +57,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -660,7 +662,7 @@ private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
                     },
                     color,
                 )
-            },
+            }, plain = true,
         )
     }
 }
@@ -788,11 +790,11 @@ private fun TransactionTab(
                             Text(formatDateHeader(date),
                                 style = DzhzTheme.type.small,
                                 fontWeight = FontWeight.Medium,
-                                color = DzhzTheme.colors.accent)
+                                color = DzhzTheme.colors.muted)
                             if (dayTotal > 0) {
                                 Text("−¥" + money2(dayTotal),
                                     style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.danger.copy(alpha = 0.7f))
+                                    color = DzhzTheme.colors.muted)
                             }
                         }
                         TransactionRows(txList)
@@ -804,7 +806,7 @@ private fun TransactionTab(
             item {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     if (isLoadingMore) LoadingArc(size = 24.dp)
-                    else io.github.dzhz.ui.controls.TextLink(text = "加载更多", onClick = onLoadMore)
+                    else PillButton("加载更多", onLoadMore, small = true)
                 }
             }
         }
@@ -816,14 +818,8 @@ private fun TransactionTab(
     }
 }
 
-/** 一组流水，行间细线从文字起点开始（16 边距 + 40 图标 + 12 间距）。 */
 @Composable
-private fun TransactionRows(list: List<Transaction>) {
-    list.forEachIndexed { i, tx ->
-        if (i > 0) io.github.dzhz.ui.lists.SectionDivider(startInset = 68.dp, endInset = 16.dp)
-        TransactionItem(tx)
-    }
-}
+private fun TransactionRows(list: List<Transaction>) { for (tx in list) TransactionItem(tx) }
 
 @Composable
 private fun TransactionItem(tx: Transaction) {
@@ -831,7 +827,7 @@ private fun TransactionItem(tx: Transaction) {
     val icon = getTransactionIcon(tx)
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, if (isExpense) DzhzTheme.colors.danger else DzhzTheme.colors.accent, size = 40.dp)
+            IconTile(icon, Brights.of(icon.name), size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(tx.displayMerchant.ifBlank { tx.type.ifBlank { tx.description.ifBlank { "未知交易" } } },
@@ -843,9 +839,9 @@ private fun TransactionItem(tx: Transaction) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text((if (isExpense) "-" else "+") + "¥" + money2(abs(tx.amount)),
-                    style = DzhzTheme.type.small, fontWeight = FontWeight.Bold,
-                    color = if (isExpense) DzhzTheme.colors.danger
-                    else DzhzTheme.colors.accent)
+                    style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+                    // 支出是常态，用正文色；进账才上色
+                    color = if (isExpense) DzhzTheme.colors.ink else DzhzTheme.colors.accent)
                 val faint = DzhzTheme.colors.muted.copy(alpha = 0.6f)
                 PrivateContent(PrivateThings.Amounts, "交易后余额", color = faint) {
                     Text("余额 ¥" + money2(tx.balance), style = DzhzTheme.type.note, color = faint)
@@ -1056,7 +1052,7 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(if (foodSpend > 0) foodSpend else total))
             Spacer(Modifier.height(18.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var picked by remember(breakdown) { mutableIntStateOf(-1) }
                 var looked by remember(breakdown) { mutableIntStateOf(-1) }
                 RingChart(
@@ -1090,64 +1086,27 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
     val avg = if (inSchool.isEmpty()) null else inSchool.sumOf { it.totalSpend } / inSchool.size
     val peak = months.maxBy { it.totalSpend }
     val accent = DzhzTheme.colors.accent
-    val guide = DzhzTheme.colors.muted.copy(alpha = 0.5f)
-    val grow = io.github.dzhz.ui.motion.rememberRevealProgress(
-        months, spec = tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-    )
+    val quiet = accent.copy(alpha = 0.4f)
     // 月份多时隔几个标一次，最多 8 个
     val labelEvery = (months.size + 7) / 8
+    var picked by remember(months) { mutableIntStateOf(-1) }
+    val shown = months.getOrNull(picked)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.BarChart, "月度趋势", avg?.let { "在校月均 ¥" + money0(it) })
             Spacer(Modifier.height(18.dp))
-            Box(
-                Modifier.fillMaxWidth().height(120.dp).drawBehind {
-                    val slot = size.width / months.size
-                    val barW = minOf(slot * 0.58f, 26.dp.toPx())
-                    val radius = androidx.compose.ui.geometry.CornerRadius(minOf(barW / 2f, 6.dp.toPx()))
-                    months.forEachIndexed { i, m ->
-                        val h = (size.height * (m.totalSpend / max).toFloat() * grow.value).coerceAtLeast(if (m.totalSpend > 0) 2.dp.toPx() else 0f)
-                        drawRoundRect(
-                            color = if (m.spendDays >= 5) accent else accent.copy(alpha = 0.3f),
-                            topLeft = androidx.compose.ui.geometry.Offset(i * slot + (slot - barW) / 2f, size.height - h),
-                            size = androidx.compose.ui.geometry.Size(barW, h),
-                            cornerRadius = radius,
-                        )
-                    }
-                    avg?.let {
-                        val y = size.height * (1f - (it / max).toFloat())
-                        drawLine(
-                            guide, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                        )
-                    }
+            MiniBars(
+                months.mapIndexed { i, m ->
+                    MiniBar(listOf(m.totalSpend.toFloat() to if (m.spendDays >= 5) accent else quiet), if (i % labelEvery == 0) label(m) else "", "${label(m)} ¥${money0(m.totalSpend)}")
                 },
+                max.toFloat(), height = 120.dp, isPicked = { it == picked }, onPick = { picked = if (it == picked) -1 else it },
             )
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth()) {
-                // 标签居中对准柱子，可以溢出到旁边没标的格子里
-                months.forEachIndexed { i, m ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        if (i % labelEvery == 0) {
-                            Text(
-                                label(m), style = DzhzTheme.type.note,
-                                color = DzhzTheme.colors.muted,
-                                maxLines = 1, softWrap = false,
-                                modifier = Modifier.wrapContentWidth(unbounded = true),
-                            )
-                        }
-                    }
-                }
-            }
             Spacer(Modifier.height(12.dp))
-            Text(
-                "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" +
-                    (if (avg != null) " · 虚线为在校月均" else "") +
-                    (if (inSchool.size < months.size) " · 浅色为假期月" else ""),
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
+            RollText(
+                if (shown != null) "${label(shown)} ¥${money0(shown.totalSpend)} · 刷卡 ${shown.spendDays} 天"
+                else "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" + if (inSchool.size < months.size) " · 浅色为假期月" else "",
+                style = DzhzTheme.type.note, color = if (shown != null) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
             )
         }
     }

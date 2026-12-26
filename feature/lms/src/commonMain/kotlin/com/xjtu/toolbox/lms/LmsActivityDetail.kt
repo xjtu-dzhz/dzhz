@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.QuoteBlock
+import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Comment
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -558,7 +559,8 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                 modifier = Modifier.sharedText(activityTitleKey(activity.id)),
             )
             val timeLine = lmsActivityTimeLine(activity)
-            if (timeLine.isNotEmpty() && !timed) {
+            // 作业的截止写在下面那张卡里，这里不重复
+            if (timeLine.isNotEmpty() && !timed && activity.type != LmsActivityType.HOMEWORK) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.muted)
                     Spacer(Modifier.width(6.dp))
@@ -570,7 +572,6 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                 activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、")) }
                 if (activity.type == LmsActivityType.HOMEWORK) {
                     if (activity.submitByGroup) add("小组提交")
-                    if (activity.userSubmitCount > 0) add("已提交 ${activity.userSubmitCount} 次")
                     activity.hasScoreCount?.let { add("已批阅 $it 人") }
                     activity.averageScore?.let { add("平均 ${formatScore1f(it)}") }
                     activity.highestScore?.let { add("最高 ${formatScore1f(it)}") }
@@ -771,33 +772,12 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
     val deadline = activity.deadline
     SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Schedule,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = DzhzTheme.colors.accent,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (deadline.isNullOrBlank()) "未设置截止时间"
-                    else "截止 " + formatLmsTime(deadline),
-                    fontSize = TextSizes.Small,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(8.dp))
-                val remain = deadline?.let { remainingLabel(it) }
-                if (activity.isClosed) {
-                    Text("已关闭", fontSize = TextSizes.Note, color = DzhzTheme.colors.danger)
-                } else if (remain != null) {
-                    Text(
-                        remain,
-                        fontSize = TextSizes.Note,
-                        color = if (remain == "已过期") DzhzTheme.colors.danger
-                        else DzhzTheme.colors.accent,
-                    )
-                }
-            }
+            val remain = deadline?.let { remainingLabel(it) }
+            Text(
+                if (activity.isClosed) "已关闭" else remain ?: "未设置截止时间", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+                color = if (activity.isClosed || remain == "已过期") DzhzTheme.colors.danger else DzhzTheme.colors.ink,
+            )
+            if (!deadline.isNullOrBlank()) Text("截止 " + formatLmsTime(deadline), Modifier.padding(top = 2.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.small)
 
             val extras = buildList {
                 // 跨模块无法 smart cast：先落成本地 val
@@ -929,22 +909,22 @@ private fun SubmissionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 草稿要压过 status：上游 status 可能仍是 submitted，
-                    // 但 is_draft=true 意味着实际没交出去
-                    val statusColor = when {
-                        sub.isDraft -> Color(0xFFFF9800)
-                        sub.status == "graded" -> Color(0xFF4CAF50)
-                        sub.status == "submitted" -> DzhzTheme.colors.accent
-                        sub.status == "returned" -> Color(0xFFFF9800)
-                        else -> DzhzTheme.colors.muted
-                    }
-                    Text(sub.statusLabel, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, color = statusColor)
+                    // 草稿要压过 status：上游 status 可能仍是 submitted，但 is_draft=true 意味着实际没交出去
+                    Tag(
+                        sub.statusLabel,
+                        color = when {
+                            sub.isDraft || sub.status == "returned" -> SemanticColors.current.warning.foreground
+                            sub.status == "graded" -> SemanticColors.current.success.foreground
+                            sub.status == "submitted" -> DzhzTheme.colors.accent
+                            else -> Color.Unspecified
+                        },
+                    )
                     if (sub.isResubmitted) {
                         Spacer(Modifier.width(8.dp))
-                        Text("(重新提交)", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
+                        Text("重新提交", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                     }
                 }
-                Text(sub.scoreDisplay, fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
+                Text(sub.scoreDisplay, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             }
 
             val submittedAt = sub.submittedAt
@@ -960,11 +940,7 @@ private fun SubmissionCard(
 
             if (sub.instructorComment.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.AutoMirrored.Filled.Comment, null, Modifier.size(14.dp), tint = Color(0xFFFF9800))
-                    Spacer(Modifier.width(4.dp))
-                    Text("教师评语: ${sub.instructorComment}", fontSize = TextSizes.Note, color = Color(0xFFFF9800))
-                }
+                QuoteBlock { Text("教师评语", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted); Text(sub.instructorComment, style = DzhzTheme.type.small) }
             }
 
             // 批改附件
@@ -1000,14 +976,12 @@ private fun SubmissionCard(
                                         LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
                                     )
                                     downloadingMarked = false
-                                    showFailure(
-                                        when (result) {
-                                            LmsDownloadResult.Ok -> "批改版已保存到下载管理"
-                                            LmsDownloadResult.SavedWithoutRecord -> "批改版已保存，但未能写入下载记录"
-                                            LmsDownloadResult.Forbidden -> "活动已结束，学堂已关闭下载"
-                                            LmsDownloadResult.Failed -> "批改版下载失败"
-                                        }
-                                    )
+                                    when (result) {
+                                        LmsDownloadResult.Ok -> showBriefMessage("批改版已保存到下载管理")
+                                        LmsDownloadResult.SavedWithoutRecord -> showBriefMessage("批改版已保存，但未能写入下载记录")
+                                        LmsDownloadResult.Forbidden -> showFailure("活动已结束，学堂已关闭下载")
+                                        LmsDownloadResult.Failed -> showFailure("批改版下载失败")
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

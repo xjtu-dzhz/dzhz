@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.controls.SeatColors
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.FloatingTools
@@ -307,7 +308,8 @@ private fun SeatPlanView(
     val currentSelected by androidx.compose.runtime.rememberUpdatedState(selectedSeatId)
     val toggleFavorite by androidx.compose.runtime.rememberUpdatedState(onToggleFavorite)
     val primary = DzhzTheme.colors.accent
-    val favColor = DzhzTheme.colors.accent
+    // 收藏用自己的颜色，和选中的主色框分得开
+    val favColor = SeatColors.current.favorite
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     // 重绘细看时一屏上百个座位号，缓存要够大

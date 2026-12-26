@@ -1,18 +1,13 @@
 package com.xjtu.toolbox.ios
 
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.lists.SettingsIcon
+import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.runtime.Composable
@@ -21,9 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AccountProfileContent
@@ -33,7 +26,6 @@ import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showFailure
-import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
@@ -67,25 +59,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     ) {
         // 单独一张，不和日常入口挤在一组里
         ProfileMenuGroup {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
-                    .clickable(role = Role.Button) { confirming = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                val tint = DzhzTheme.colors.danger
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(PreferenceSpec.iconSize), tint = tint)
-                    Spacer(Modifier.width(PreferenceSpec.iconSpacing))
-                    Text(
-                        if (demo != null) "退出演示账号" else "退出当前账号",
-                        fontSize = PreferenceSpec.titleSize,
-                        fontWeight = FontWeight.Medium,
-                        color = tint,
-                    )
-                }
-            }
+            PreferenceItem(if (demo != null) "退出演示账号" else "退出当前账号", icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) }, danger = true, onClick = { confirming = true })
         }
     } }
 

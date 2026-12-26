@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import androidx.compose.ui.Alignment
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SectionDivider
@@ -10,8 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,7 +30,7 @@ internal fun LazyListScope.sportsFitnessStandards(
         item { SportsCard {
             val primary = DzhzTheme.colors.accent
             val summary = DzhzTheme.colors.muted
-            Text("各项目权重", style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+            Text("各项目权重", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             FITNESS_STANDARD_WEIGHTS.forEach { (name, weight) ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -47,20 +48,14 @@ internal fun LazyListScope.sportsFitnessStandards(
         item { SportsCard {
             val primary = DzhzTheme.colors.accent
             val summary = DzhzTheme.colors.muted
-            Text("体测等级", style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
-            val error = DzhzTheme.colors.danger
-            Canvas(Modifier.fillMaxWidth().height(12.dp).semantics { contentDescription = "60分及格，80分良好，90分优秀" }) {
-                val ranges = listOf(60f to error.copy(alpha = .65f), 20f to primary.copy(alpha = .4f),
-                    10f to primary.copy(alpha = .7f), 30f to primary)
-                var x = 0f
-                ranges.forEach { (width, color) ->
-                    val px = size.width * width / 120f
-                    drawRect(color, Offset(x, 0f), Size(px, size.height))
-                    x += px
-                }
-            }
-            listOf("优秀" to "90 分及以上", "良好" to "80–89.9 分", "及格" to "60–79.9 分", "不及格" to "低于 60 分").forEach { (label, range) ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("体测等级", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            val tones = SemanticColors.current
+            listOf(
+                Triple("优秀", "90 分及以上", tones.success.foreground), Triple("良好", "80–89.9 分", primary),
+                Triple("及格", "60–79.9 分", tones.warning.foreground), Triple("不及格", "低于 60 分", DzhzTheme.colors.danger),
+            ).forEach { (label, range, color) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Dot(color)
                     Text(label, Modifier.weight(1f), style = DzhzTheme.type.small)
                     Text(range, style = DzhzTheme.type.small)
                 }
@@ -91,7 +86,7 @@ internal fun LazyListScope.sportsFitnessStandards(
         } }
         item { FitnessBonusCalculator(sex, year, strength, run) }
         item { SportsCard {
-            Text("毕业成绩", style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+            Text("毕业成绩", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             Text("前三学年平均分 × 50% + 大四分数 × 50%", style = DzhzTheme.type.small)
             Text("毕业体测成绩低于 50 分者按结业或肄业处理。实际毕业分数可在「毕业分数」中查看学校返回的结果。",
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
@@ -109,7 +104,7 @@ private fun FitnessBonusCalculator(sex: FitnessStandardSex, year: FitnessStandar
     val valid = (base.isBlank() || baseValue != null) && (repetitions.isBlank() || repValue != null) && (time.isBlank() || seconds != null)
     val bonus = fitnessExtraPoints(sex, year, repValue, seconds)
     SportsCard {
-        Text("附加分试算", style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+        Text("附加分试算", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         TextField(base, { base = it }, label = "标准分（0–100，可选）", singleLine = true, modifier = Modifier.fillMaxWidth())
         TextField(repetitions, { repetitions = it }, label = "$strength 次数", singleLine = true, modifier = Modifier.fillMaxWidth())
         TextField(time, { time = it }, label = "$run 用时，如 3:13", singleLine = true, modifier = Modifier.fillMaxWidth())

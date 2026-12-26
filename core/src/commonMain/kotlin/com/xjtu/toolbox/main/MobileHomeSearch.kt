@@ -205,7 +205,7 @@ internal fun HomeTopActions(
                 TopAppBarSearchButton(
                     state = searchState,
                     style = searchStyle,
-                    onClick = onSearchExpand,
+                    onClick = { if (!searching) onSearchExpand() },
                     contentDescription = "搜索",
                 )
             }
@@ -230,7 +230,8 @@ internal fun HomeTopActions(
             Box {
                 ProvideGlassHostTransform(scale = shrink, alpha = shrink) {
                     HomeRoundAction(
-                        onClick = { onInbox(inboxSource) },
+                        // 点开搜索那一刻起就归搜索：缩小的途中还在原处，按到也不算
+                        onClick = { if (!searching) onInbox(inboxSource) },
                         source = inboxSource,
                     ) {
                         InboxBell(

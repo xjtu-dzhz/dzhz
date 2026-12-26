@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.controls.PictureChoices
 import androidx.compose.ui.unit.DpSize
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.theme.strong
@@ -12,7 +13,6 @@ import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.ButtonPhase
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.TextLink
@@ -642,8 +642,10 @@ private fun ComposerCard(
             Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 12.dp).animateContentSize(tween(200)),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 四类一条等宽分段：每段都有图标和名字，选中的那段整块填上它的颜色
-            AppSegmentedTabs(CATEGORIES.toList(), CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, Modifier.fillMaxWidth(), embedded = true)
+            // 填表里的一问，不是换页：图标在上、名字在下的四格，底色滑到选中的那格
+            PictureChoices(CATEGORIES, CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, columns = CATEGORIES.size) { i ->
+                styleOf(CATEGORIES[i]).let { Icon(it.icon, null, Modifier.size(24.dp), tint = it.color) }
+            }
             Text(style.prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(start = 4.dp))
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)) {

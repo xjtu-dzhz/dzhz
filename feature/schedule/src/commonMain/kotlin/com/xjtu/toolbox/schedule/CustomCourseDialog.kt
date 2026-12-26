@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -409,30 +410,34 @@ fun CustomCourseDialog(
                     color = DzhzTheme.colors.muted,
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WeekPresetChip("全部", !customWeeks && selectedWeeks == all, Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = all }
-                WeekPresetChip("单周", !customWeeks && selectedWeeks == odd && odd.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = odd }
-                WeekPresetChip("双周", !customWeeks && selectedWeeks == even && even.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = even }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WeekPresetChip("自选", customWeeks && !singleWeek, Modifier.weight(1f)) {
-                    customWeeks = true
-                    singleWeek = false
-                }
-                WeekPresetChip("选一周", customWeeks && singleWeek, Modifier.weight(1f)) {
-                    customWeeks = true
-                    singleWeek = true
-                    // 只留一周：原来选着好几周时收成最早那周，免得显示「选一周」却按多周保存
-                    selectedWeeks = selectedWeeks.minOrNull()?.let(::setOf) ?: emptySet()
-                }
-            }
+            AppSegmentedTabs(
+                listOf("全部", "单周", "双周", "自选", "一周"),
+                when {
+                    customWeeks -> if (singleWeek) 4 else 3
+                    selectedWeeks == odd && odd.isNotEmpty() && odd != all -> 1
+                    selectedWeeks == even && even.isNotEmpty() && even != all -> 2
+                    else -> 0
+                },
+                { pick ->
+                    customWeeks = pick >= 3
+                    singleWeek = pick == 4
+                    when (pick) {
+                        0 -> selectedWeeks = all
+                        1 -> selectedWeeks = odd
+                        2 -> selectedWeeks = even
+                        // 只留一周：原来选着好几周时收成最早那周，免得显示「一周」却按多周保存
+                        4 -> selectedWeeks = selectedWeeks.minOrNull()?.let(::setOf) ?: emptySet()
+                    }
+                },
+                Modifier.fillMaxWidth(), embedded = true, compact = true,
+            )
             androidx.compose.animation.AnimatedVisibility(customWeeks) {
                 GroupCard {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 只排某几周时先清空再点，省得从全选里一个个去掉
-                        if (!singleWeek) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WeekPresetChip("清空", false, Modifier.weight(1f)) { selectedWeeks = emptySet() }
-                            WeekPresetChip("全选", false, Modifier.weight(1f)) { selectedWeeks = all }
+                        if (!singleWeek) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextLink("清空", { selectedWeeks = emptySet() }, enabled = selectedWeeks.isNotEmpty())
+                            TextLink("全选", { selectedWeeks = all }, enabled = selectedWeeks != all)
                         }
                         WeekCheckboxGrid(totalWeeks = totalWeeks, selectedWeeks = selectedWeeks, onToggle = { week ->
                             selectedWeeks = when {
@@ -456,7 +461,7 @@ fun CustomCourseDialog(
             PillButton(
                 text = "删除",
                 onClick = { showDeleteConfirm.value = true },
-                danger = true,
+                danger = true, tonal = true,
                 modifier = Modifier.weight(1f)
             )
         }

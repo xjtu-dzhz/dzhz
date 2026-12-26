@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.coupon
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -14,7 +15,6 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.Image
@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.outlined.ConfirmationNumber
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -51,7 +50,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
@@ -336,8 +334,8 @@ private fun CouponRecordCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         coupon.voucherName,
-                        style = DzhzTheme.type.small.strong,
-                        fontWeight = FontWeight.Bold,
+                        style = DzhzTheme.type.body,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -355,9 +353,9 @@ private fun CouponRecordCard(
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         formatYuan(coupon.leftAmountFen),
-                        style = DzhzTheme.type.title,
-                        color = DzhzTheme.colors.accent,
-                        fontWeight = FontWeight.Bold
+                        style = DzhzTheme.type.body,
+                        color = DzhzTheme.colors.ink,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -377,17 +375,9 @@ private fun CouponRecordCard(
                 if (filter == CouponFilter.AVAILABLE && canReceive) {
                     Spacer(Modifier.height(10.dp))
                     PillButton(
-                        onClick = { onReceive(coupon) },
-                        enabled = !isReceiving && coupon.showCardId.isNotBlank(),
-                        primary = true,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isReceiving) {
-                            LoadingArc(size = 16.dp, strokeWidth = 2.dp)
-                        } else {
-                            Text("领取", color = DzhzTheme.colors.onAccent)
-                        }
-                    }
+                        "领取", { onReceive(coupon) }, Modifier.align(Alignment.End), small = true, tonal = true, enabled = coupon.showCardId.isNotBlank(),
+                        phase = if (isReceiving) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "领取中",
+                    )
                 }
             }
         }

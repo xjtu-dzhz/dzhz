@@ -3,7 +3,6 @@ package com.xjtu.toolbox.schedule
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -148,7 +147,7 @@ internal fun SystemCalendarEventSheet(
 /** 详情里那张信息卡（和课程详情的第一张同一种底色、圆角、行距）。 */
 @Composable
 private fun DetailFacts(content: @Composable ColumnScope.() -> Unit) {
-    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),

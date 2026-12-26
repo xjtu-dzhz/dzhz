@@ -640,7 +640,7 @@ fun GpaCard(
                 ),
                 Modifier.fillMaxWidth().clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "切换小数位", onClick = onPrecisionToggle), plain = true,
             )
-            GpaTrend(trend, precision, textColor)
+            GpaTrend(trend, precision)
             extraContent()
             onOpenTranscript?.let { TranscriptFooter(it, textColor) }
         }

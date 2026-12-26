@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -8,7 +10,6 @@ import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.surface.SolidCard
@@ -48,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -405,8 +405,7 @@ internal fun ActivityListPage(
                                         activity,
                                         courseName = course.name,
                                         shape = shape,
-                                        divider = divider,
-                                        submitted = cache.submitted(activity) == true,
+                                                                    submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
                                         onAskAgent = if (selecting) null else onAskAgent?.let { ask ->
@@ -437,8 +436,7 @@ internal fun ActivityListPage(
                                         activity,
                                         courseName = course.name,
                                         shape = shape,
-                                        divider = divider,
-                                        submitted = cache.submitted(activity) == true,
+                                                                    submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
                                         onAskAgent = if (selecting) null else onAskAgent?.let { ask ->
@@ -667,7 +665,6 @@ private fun LmsActivityCard(
             activity = activity,
             courseName = courseName,
             shape = shape,
-            divider = divider,
             submitted = submitted,
             selected = selected,
             enabled = enabled,
@@ -692,7 +689,6 @@ private fun LmsActivityCardBody(
     activity: LmsActivity,
     courseName: String,
     shape: Shape,
-    divider: Boolean,
     submitted: Boolean,
     selected: Boolean?,
     enabled: Boolean,
@@ -713,40 +709,26 @@ private fun LmsActivityCardBody(
             .background(LayerColors.card)
             .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        if (divider) SectionDivider(startInset = 68.dp, endInset = 0.dp)
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, color, size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, color = cs.ink,
-                    modifier = Modifier.sharedText(activityTitleKey(activity.id)),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
-                // 免得把作业的开放时间当成截止（#266）
-                val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
-                // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
-                val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
-                val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
-                else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
-                    ?.let { if (titleHasRange) it.substringBefore(' ') else it }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(activity.type.displayName(), fontSize = TextSizes.Note, color = color)
-                    time?.let { Text(it, fontSize = TextSizes.Note, color = cs.muted) }
-                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Tag("${activity.topicCount} 帖")
-                    when {
-                        submitted -> Tag("已提交", color = Color(0xFF16A34A))
-                        activity.isClosed -> Tag("已结束", color = cs.muted)
-                    }
-                }
-            }
-            if (selected != null) {
-                if (enabled) AppCheckbox(selected, null)
-            } else {
-                Icon(Icons.Default.ChevronRight, null, tint = cs.muted)
-            }
-        }
+        // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
+        // 免得把作业的开放时间当成截止（#266）
+        val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
+        // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
+        val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
+        val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
+        else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
+            ?.let { if (titleHasRange) it.substringBefore(' ') else it }
+        ListRow(
+            lmsShortTitle(activity.title, courseName, activity.type.displayName()),
+            note = listOfNotNull(activity.type.displayName(), time, "${activity.topicCount} 帖".takeIf { activity.type == LmsActivityType.FORUM && activity.topicCount > 0 }).joinToString(" · "),
+            leading = { IconTile(icon, color, size = 40.dp) },
+            trailing = {
+                if (submitted) Tag("已提交", color = SemanticColors.current.success.foreground) else if (activity.isClosed) Tag("已结束")
+                if (selected != null && enabled) AppCheckbox(selected, null)
+            },
+            chevron = selected == null, titleModifier = Modifier.sharedText(activityTitleKey(activity.id)),
+        )
     }
 }
+
 private fun Modifier.graphicsLayerAlpha(a: Float): Modifier =
     if (a >= 1f) this else this.then(Modifier.alpha(a))

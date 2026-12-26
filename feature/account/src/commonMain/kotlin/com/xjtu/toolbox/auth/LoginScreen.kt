@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -64,7 +64,7 @@ fun LoginScreen(
     val canSubmit = !busy && username.isNotBlank() && password.isNotEmpty()
 
     Box(
-        modifier = Modifier.fillMaxSize().background(cs.card).imePadding(),
+        modifier = Modifier.fillMaxSize().background(cs.page).imePadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -126,20 +126,10 @@ fun LoginScreen(
             }
 
             PillButton(
-                onClick = onSubmit,
-                enabled = canSubmit,
-                primary = true,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (busy) {
-                    LoadingArc(size = 18.dp, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    // 文案要说明「可能正在等短信验证码」：MFA 是弹窗，但用户可能没立刻看到
-                    Text("正在登录…", color = cs.onAccent)
-                } else {
-                    Text("登录", color = cs.onAccent)
-                }
-            }
+                "登录", onSubmit, Modifier.fillMaxWidth(), enabled = busy || canSubmit, primary = true,
+                // 文案要说明「可能正在等短信验证码」：MFA 是弹窗，但用户可能没立刻看到
+                phase = if (busy) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在登录…",
+            )
 
             if (onOpenSettings != null || onOpenAccounts != null) Row {
                 onOpenSettings?.let { TextLink(text = "设置", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }

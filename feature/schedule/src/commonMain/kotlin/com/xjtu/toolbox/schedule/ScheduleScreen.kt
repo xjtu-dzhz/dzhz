@@ -1645,14 +1645,7 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), Alignment.Center) {
-                        WallpaperPanel(corner = 16.dp) {
-                            Text(
-                                weekNote, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                                style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.ink,
-                            )
-                        }
-                    }
+                    NoticeBar(weekNote, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                 }
             }
         }
@@ -1940,7 +1933,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
     // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
     // 裸排在弹窗底色上时和下面的下钻入口分不开。
     // 底色不能用 surfaceVariant：miuix 深色主题里它和弹窗底色同为 #242424，卡片等于隐形。
-    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),

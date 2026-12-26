@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
-import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.lists.ExpandBody
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -9,7 +11,6 @@ import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -34,12 +35,10 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -50,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.ui.text.font.FontWeight
@@ -131,7 +129,7 @@ private fun getSmartTags(room: RoomInfo, currentPeriod: Int): List<Pair<String, 
         when {
             freePeriods >= 4 -> tags.add("空闲≥4节" to DzhzTheme.colors.accent)
             freePeriods >= 2 -> tags.add("空闲${freePeriods}节" to DzhzTheme.colors.accent)
-            else -> tags.add("本节空闲" to DzhzTheme.colors.fill)
+            else -> tags.add("本节空闲" to DzhzTheme.colors.accent)
         }
     }
 
@@ -1010,50 +1008,20 @@ private fun SmartRoomCard(
                 }
             }
 
-            // 收起时也给一条全天节次条：不用点开就能看出哪几节空
-            if (!expanded && room.status.isNotEmpty()) {
+            // 一条全天的节次条，不用点开就看得出哪几节空；点开变粗，下面标出节次
+            if (room.status.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
+                val thick by animateDpAsState(if (expanded) 14.dp else 5.dp, spring(1f, 420f))
                 io.github.dzhz.ui.media.SegmentStripe(
-                    lit = room.status.map { it == 0 },
-                    color = DzhzTheme.colors.accent,
-                    currentIndex = currentPeriod,
-                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
-                    height = 5.dp,
-                    breaks = slotBreaks(room.status.size),
+                    lit = room.status.map { it == 0 }, color = DzhzTheme.colors.accent, currentIndex = currentPeriod,
+                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f), height = thick, breaks = slotBreaks(room.status.size),
                 )
-            }
-            if (expanded) {
-                Spacer(Modifier.height(12.dp))
-                SectionDivider(0.dp, 0.dp)
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    room.status.forEachIndexed { index, value ->
-                        val isFree = value == 0
-                        val isCurrent = index == currentPeriod
-                        val bgColor = if (isFree) {
-                            DzhzTheme.colors.accent.copy(alpha = 0.12f)
-                        } else {
-                            DzhzTheme.colors.danger.copy(alpha = 0.12f)
-                        }
-                        val txtColor = if (isFree) {
-                            DzhzTheme.colors.accent
-                        } else {
-                            DzhzTheme.colors.danger
-                        }
-
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (isCurrent) DzhzTheme.colors.accent else bgColor), propagateMinConstraints = true) {
-                            Text(
-                                text = "${index + 1}",
-                                modifier = Modifier.padding(vertical = 7.dp),
-                                fontSize = TextSizes.Note,
-                                color = if (isCurrent) DzhzTheme.colors.onAccent else txtColor,
-                                textAlign = TextAlign.Center,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
+                ExpandBody(expanded) {
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        for (i in room.status.indices) Text(
+                            "${i + 1}", Modifier.weight(1f), if (i == currentPeriod) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                            style = DzhzTheme.type.note, fontWeight = if (i == currentPeriod) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }

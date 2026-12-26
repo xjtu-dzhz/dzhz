@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
+import androidx.compose.ui.text.style.TextAlign
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.motion.SegmentedBar
@@ -7,32 +10,20 @@ import io.github.dzhz.ui.media.MiniBars
 import io.github.dzhz.ui.media.MiniBar
 import io.github.dzhz.ui.media.HeatGrid
 import io.github.dzhz.ui.lists.ExpandRow
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /** 其它使用（没排课但有人）：琥珀色，和空闲的主色、上课中的错误色都分得开。 */
@@ -96,51 +87,10 @@ internal fun LiveStatusBar(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val muted = DzhzTheme.colors.muted
-    val segments = listOf(
-        Triple("空闲", free, DzhzTheme.colors.accent),
-        Triple("其它使用", inUse, IN_USE_COLOR),
-        Triple("上课中", inClass, DzhzTheme.colors.danger),
-        Triple(null, (total - free - inUse - inClass).coerceAtLeast(0), DzhzTheme.colors.outline.copy(alpha = 0.35f)),
-    ).filter { it.second > 0 }
-    if (segments.isEmpty()) return
-    // 太窄的段也要点得到、写得下数字
-    val minWeight = total * 0.1f
-    val weights = segments.map { maxOf(it.second.toFloat(), minWeight) }
-    val weightSum = weights.sum()
+    val kinds = listOf(Triple("空闲", free, DzhzTheme.colors.accent), Triple("其它使用", inUse, IN_USE_COLOR), Triple("上课中", inClass, DzhzTheme.colors.danger))
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(10.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            segments.forEachIndexed { i, (label, n, color) ->
-                val dimmed = selected != "全部" && label != selected
-                Box(
-                    Modifier
-                        .weight(weights[i])
-                        .fillMaxHeight()
-                        .background(color.copy(alpha = color.alpha * if (dimmed) 0.3f else 1f))
-                        .then(if (label != null) Modifier.clickable { onSelect(if (selected == label) "全部" else label) } else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (label != null && weights[i] / weightSum >= 0.24f) "$label $n" else "$n",
-                        style = DzhzTheme.type.note,
-                        fontWeight = FontWeight.Bold,
-                        color = if (label != null) Color.White else muted,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (selected == "全部") "共 $total 间，点一段只看这一类" else "只看「$selected」· 共 $total 间",
-                style = DzhzTheme.type.note,
-                color = muted,
-                modifier = Modifier.weight(1f),
-            )
-            if (selected != "全部") {
-                TextLink("显示全部", { onSelect("全部") })
-            }
-        }
+        StatTiles(kinds.map { (name, n, color) -> StatItem(name, "$n", color) }, selected = kinds.indexOfFirst { it.first == selected }, plain = true) { onSelect(if (it < 0) "全部" else kinds[it].first) }
+        Text("共 $total 间", Modifier.fillMaxWidth(), DzhzTheme.colors.muted, style = DzhzTheme.type.note, textAlign = TextAlign.Center)
     }
 }
 
