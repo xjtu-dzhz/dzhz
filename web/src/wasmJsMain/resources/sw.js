@@ -15,7 +15,7 @@ function isOlderShell(key) {
   return /^(0|[1-9]\d*)$/.test(suffix) && Number(suffix) < VERSION;
 }
 
-/** 首屏那几个文件（少一个不致命：allSettled，抓不到的留着下次在线时再抓）。 */
+/** 首屏静态资源。升级时先完整缓存，下载失败让旧 worker 继续提供离线访问。 */
 const SHELL = [
   './',
   'index.html',
@@ -23,14 +23,17 @@ const SHELL = [
   'boot.js',
   'toolbox-web.js',
   'canvas-crisp.js',
+  'pwa.js',
   'manifest.webmanifest',
 ];
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // addAll 整批成功才提交；不要在安装失败时激活空的子路径缓存或污染当前版本。
+    await cache.addAll(SHELL);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
