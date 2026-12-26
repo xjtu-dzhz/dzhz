@@ -14,7 +14,7 @@ class InboxAcknowledgeTest {
 
     @Test
     fun badgeMatchesDisplayedRowsAcrossTiesAndExpiry() {
-        val rows = List(120) { i -> msg("id$i", "标题${i % 5}", now - (i % 4) * hour, "c${i % 3}") }
+        val rows = List(120) { i -> msg("id$i", "标题${i % 5}", now - i % 4 * hour, "c${i % 3}") }
         for (messages in listOf(rows, rows.reversed(), rows.shuffled(kotlin.random.Random(41)))) {
             val data = InboxData(
                 messages = messages,

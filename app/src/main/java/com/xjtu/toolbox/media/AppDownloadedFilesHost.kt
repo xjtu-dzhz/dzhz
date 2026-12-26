@@ -6,9 +6,13 @@ import android.database.ContentObserver
 import android.provider.MediaStore
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -16,6 +20,7 @@ import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.media.matchesUpload
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private const val TAG = "AppDownloads"
@@ -26,20 +31,31 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
     private val appContext = context.applicationContext
 
     // 只在下载页订阅。先注册再发送首个快照，避免错过首屏加载期间的文件变动。
-    override val fileChanges = callbackFlow {
+    override fun fileChanges(taskChanges: Flow<Unit>): Flow<Unit> = callbackFlow {
         val resolver = appContext.contentResolver
         val observer = object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) { trySend(Unit) }
         }
-        resolver.registerContentObserver(MediaStore.Downloads.EXTERNAL_CONTENT_URI, true, observer)
+        val registered = try {
+            resolver.registerContentObserver(MediaStore.Downloads.EXTERNAL_CONTENT_URI, true, observer)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        // 无法观察目录时仍监听本地历史，并保留旧版跟随任务刷新的行为。
+        val fallback = if (registered) null else launch { taskChanges.collect { trySend(Unit) } }
         val history = launch { LmsDownloadStore.changes.collect { trySend(Unit) } }
         awaitClose {
             history.cancel()
-            resolver.unregisterContentObserver(observer)
+            fallback?.cancel()
+            if (registered) resolver.unregisterContentObserver(observer)
         }
     }.conflate()
 
     private class LookupBatch {
+        val lock = Mutex()
         var records: List<DownloadedFile>? = null
         var revision = -1L
     }
@@ -47,6 +63,10 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
     private val pending = AtomicReference(LookupBatch())
 
     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
+        var failed = false
+        val files = LmsDownloadStore.listForDownloadManager(appContext) { failed = true }
+        if (!failed) return@withContext files
+        delay(500)
         LmsDownloadStore.listForDownloadManager(appContext)
     }
 
@@ -56,7 +76,8 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
         // 同一轮组合中的附件先登记。开始读取前封批，后续打开、重试及下载后的查询都走新批次。
         yield()
         return withContext(Dispatchers.IO) {
-            synchronized(batch) {
+            batch.lock.withLock {
+                ensureActive()
                 if (pending.get() === batch) pending.compareAndSet(batch, LookupBatch())
                 val revision = LmsDownloadStore.changes.value
                 val records = batch.records?.takeIf { batch.revision == revision } ?: run {
@@ -67,6 +88,7 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
                     }
                 }
                 records.firstOrNull { record ->
+                    ensureActive()
                     record.matchesUpload(name, size) && fileStillThere(record.uri).also { available ->
                         // 文件缺失时历史会补位；权限错误也要允许下一次重新扫描。
                         if (!available) batch.records = null

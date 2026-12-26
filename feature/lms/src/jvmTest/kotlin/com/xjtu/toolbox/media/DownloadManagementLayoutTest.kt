@@ -217,8 +217,9 @@ class DownloadManagementLayoutTest {
     private class FixtureFiles(
         private var records: List<DownloadedFile>,
         private val ready: CompletableDeferred<Unit>,
-        override val fileChanges: MutableSharedFlow<Unit>? = null,
+        private val events: MutableSharedFlow<Unit>? = null,
     ) : DownloadedFilesHost {
+        override fun fileChanges(taskChanges: kotlinx.coroutines.flow.Flow<Unit>) = events
         var reads = 0
         val deleted = mutableListOf<String>()
         override suspend fun list(): List<DownloadedFile> {

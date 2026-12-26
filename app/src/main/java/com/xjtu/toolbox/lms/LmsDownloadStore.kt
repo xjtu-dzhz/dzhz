@@ -37,8 +37,8 @@ object LmsDownloadStore {
     internal fun attachmentList(context: Context, onScanFailure: () -> Unit): List<LmsDownloadRecord> =
         readDownloads(context, publishedOnly = false, includeOlderZyxf = false, onScanFailure = onScanFailure).orEmpty()
 
-    fun listForDownloadManager(context: Context): List<LmsDownloadRecord> =
-        readDownloads(context, publishedOnly = false, includeOlderZyxf = true).orEmpty()
+    fun listForDownloadManager(context: Context, onScanFailure: () -> Unit = {}): List<LmsDownloadRecord> =
+        readDownloads(context, publishedOnly = false, includeOlderZyxf = true, onScanFailure = onScanFailure).orEmpty()
 
     /** null 表示扫描失败，调用方应继续使用上一份结果。 */
     fun scanPublished(context: Context): List<LmsDownloadRecord>? =

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.media
 
+import kotlinx.coroutines.flow.Flow
+
 /**
  * 「文件类下载」（电子成绩单 / 思源课件 / 资料站文件）的宿主端口。
  *
@@ -10,7 +12,7 @@ package com.xjtu.toolbox.media
 interface DownloadedFilesHost {
 
     /** 提供独立的文件变更流时，订阅后先发一次；其他平台继续跟随任务刷新。 */
-    val fileChanges: kotlinx.coroutines.flow.Flow<Unit>? get() = null
+    fun fileChanges(taskChanges: Flow<Unit>): Flow<Unit>? = null
 
     /**
      * 这一屏此刻服务的是哪个账号（`null` = 本端只有一份，不随账号变）。

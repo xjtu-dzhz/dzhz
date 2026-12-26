@@ -79,8 +79,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -194,7 +192,7 @@ fun DownloadManagerScreen(
         }
     }
 
-    val independentFiles = remember(fileRefreshes) { files?.fileChanges }
+    val independentFiles = remember(fileRefreshes) { files?.fileChanges(host.changes) }
     LaunchedEffect(fileRefreshes) {
         if (independentFiles == null) fileRefreshes.trySend(Unit)
         fileRefreshes.receiveAsFlow().collect {
@@ -212,11 +210,7 @@ fun DownloadManagerScreen(
     }
 
     LaunchedEffect(fileRefreshes, independentFiles) {
-        independentFiles?.catch {
-            // 系统拒绝注册文件监听时，保留原先的联动刷新。
-            emit(Unit)
-            emitAll(host.changes)
-        }?.collect { fileRefreshes.trySend(Unit) }
+        independentFiles?.collect { fileRefreshes.trySend(Unit) }
     }
 
     LaunchedEffect(host) {

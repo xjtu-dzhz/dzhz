@@ -26,7 +26,7 @@ class DownloadScanTest {
         val opened = mutableListOf<Int>()
         val deleted = mutableSetOf<Int>()
         val denied = mutableSetOf<Int>()
-        var failQuery = false
+        var failNext = false
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): MatrixCursor? {
             assertEquals(Downloads.EXTERNAL_CONTENT_URI, uri)
@@ -34,7 +34,10 @@ class DownloadScanTest {
             assertEquals(listOf("Download/XJTUToolBox/", "Download/岱宗盒子/"), args!!.toList())
             assertEquals("${Downloads.DATE_ADDED} DESC", order)
             queries++
-            if (failQuery) return null
+            if (failNext) {
+                failNext = false
+                return null
+            }
             val cursor = object: MatrixCursor(projection) {
                 override fun onMove(oldPosition: Int, newPosition: Int): Boolean {
                     visited++
@@ -82,6 +85,14 @@ class DownloadScanTest {
         assertEquals(1, provider.queries)
         assertEquals(500, provider.visited)
         assertEquals(20, provider.opened.size)
+        provider.reset()
+        provider.failNext = true
+        val retried = listOf(50L, 60L).map { size ->
+            async(start = CoroutineStart.UNDISPATCHED) { host.findDownloaded("version.pdf", size)?.size }
+        }.awaitAll()
+        assertEquals(listOf(50L, 60L), retried)
+        assertEquals(2, provider.queries)
+        assertNotNull(host.findDownloaded("item7.pdf", 123))
         provider.deleted += 10
         assertNull(host.findDownloaded("item10.pdf", 100))
         assertNotNull(host.findDownloaded("item101.pdf", 1010))
@@ -89,5 +100,9 @@ class DownloadScanTest {
         assertTrue(host.findDownloaded("duplicate.pdf", 100)?.uri?.endsWith("/4") == true)
         provider.denied.clear()
         assertTrue(host.findDownloaded("duplicate.pdf", 100)?.uri?.endsWith("/3") == true)
+        provider.reset()
+        provider.failNext = true
+        assertTrue(host.list().isNotEmpty())
+        assertEquals(2, provider.queries)
     }
 }
