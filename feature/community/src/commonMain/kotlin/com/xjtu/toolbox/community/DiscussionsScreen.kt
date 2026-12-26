@@ -3,6 +3,15 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.media.PictureStrip
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey
+import coil3.compose.AsyncImagePainter
+import coil3.memory.MemoryCache
+import coil3.SingletonImageLoader
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.lists.ExpandArrow
@@ -31,7 +40,6 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -195,7 +203,7 @@ fun DiscussionsScreen(
                 if (wide) {
                     DiscussionSectionSidebar(
                         visibleSections.toSet(), state.sections, state.categoriesError, onSections, onRetryCategories,
-                        modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
+                        modifier = Modifier.width(208.dp).fillMaxHeight().padding(top = top),
                     )
                     VerticalSectionDivider(Modifier.fillMaxHeight().padding(top = top))
                 }
@@ -452,61 +460,25 @@ private fun DiscussionCard(
 
 /** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
 @Composable
-private fun DiscussionImageStrip(id: String, images: List<String>) {
-    val shown = images.take(3)
-    val overflow = (images.size - shown.size).coerceAtLeast(0)
-    if (shown.size == 1) {
-        DiscussionThumb(
-            url = shown[0],
-            modifier = Modifier.fillMaxWidth().height(176.dp).sharedContainer(PostShared.image(id, shown[0]), RoundedCornerShape(10.dp)),
-        )
-    } else {
-        val ratio = if (shown.size == 2) 4f / 3f else 1f
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            shown.forEachIndexed { index, url ->
-                // 「+N」盖在图上，跟着图一起飞
-                Box(Modifier.weight(1f).aspectRatio(ratio).sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp))) {
-                    DiscussionThumb(url = url, modifier = Modifier.fillMaxSize())
-                    if (index == shown.lastIndex && overflow > 0) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = 0.42f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "+$overflow",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+private fun DiscussionImageStrip(id: String, images: List<String>) = PictureStrip(images.size) { i, m ->
+    // 共享过渡挂在外面，「+N」画在 m 上，跟着图一起飞
+    DiscussionThumb(images[i], Modifier.sharedContainer(PostShared.image(id, images[i]), ContinuousRoundedShape(Corners.Menu)).then(m))
 }
 
 @Composable
 private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-    ) {
+    val context = LocalPlatformContext.current
+    // 详情正文里同一张图拿它当占位，一打开就有图
+    val key = markdownThumbCacheKey(url)
+    // 内存里已经有的一上来就是显示好的：从帖子页返回、列表滚回来都不闪。加载失败也算到位，露出下面的灰底
+    var settled by remember(url) { mutableStateOf(SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null) }
+    PictureBox(if (settled) PictureState.Ready else PictureState.Loading, modifier) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalPlatformContext.current)
-                .data(url)
-                // 详情正文里同一张图拿它当占位（见 markdownThumbCacheKey），一打开就有图
-                .memoryCacheKey(com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey(url))
-                .crossfade(true)
-                .build(),
+            model = remember(context, url) { ImageRequest.Builder(context).data(url).memoryCacheKey(key).build() },
             contentDescription = null,
+            onState = { if (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error) settled = true },
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surfaceContainerHigh),
         )
     }
 }

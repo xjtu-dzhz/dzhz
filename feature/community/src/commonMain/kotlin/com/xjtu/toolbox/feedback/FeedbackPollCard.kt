@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.PollOption
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -202,7 +203,7 @@ private fun PollResults(poll: Bulletin, mine: List<String>) {
 
 @Composable
 private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) =
-    PollOption(if (result != null) "$option（${result.votes} 票）" else option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false)
+    PollOption(option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false, note = if (result != null) "${result.votes} 票" else "")
 
 // ---------------------------------------------------------------- 往期
 
@@ -236,7 +237,7 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            ExpandArrow(expanded)
+            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
         }
         Text(verdict(poll), style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
         ExpandBody(expanded) {

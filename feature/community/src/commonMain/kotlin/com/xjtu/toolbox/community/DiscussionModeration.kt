@@ -28,7 +28,6 @@ import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.dzhz.ui.surface.appDangerTextButtonColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 关闭原因（DiscussionCloseReason）。 */
@@ -159,7 +158,7 @@ fun ConfirmDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字（[appDangerTextButtonColors]）。 */
+    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字。 */
     danger: Boolean = false,
 ) {
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {

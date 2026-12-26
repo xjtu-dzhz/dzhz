@@ -474,7 +474,8 @@ private fun PostImage(image: PostPart.Image) {
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
     // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不再从底色变清
-    var placeholder by remember(image.url) { mutableStateOf(false) }
+    val preview = githubPictures.hasPreview(image.url)
+    var placeholder by remember(image.url) { mutableStateOf(preview) }
     val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
     // 点开时从这张图长到满屏，关掉缩回来
     val anchor = rememberElementAnchor()
