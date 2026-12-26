@@ -100,7 +100,7 @@ private fun DegreeProgress.reconcileCount(): Int =
 /**
  * 学业进度。两种模式：
  * - 我的方案：方案树 + 按课程重算的学分，教务报告原值放进「对账」；
- * - 自选方案（临时预览或本机默认）：用个人成绩对照估算，没有教务报告。
+ * - 自选方案（临时预览或账号默认）：用个人成绩对照估算，没有教务报告。
  *
  * 版式：首屏总进度（已修 / 在修 / 还差三段）+ 各大类环形概览；下面每个模块一张卡，
  * 没达标的在前且默认展开，课程组是卡里的底色块，更深的层靠缩进和竖线挂在组下面。
@@ -384,7 +384,7 @@ private fun BrowseHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> U
                 val headline = if (remaining > 0) "预计还差 ${credits(remaining)}" else "预计已修满"
                 HeroCore(p, headline = headline, onChoose = onChoose, onJump = onJump)
             }
-            val status = if (vm.isDefaultPlan) "已设为本机默认" else "临时预览"
+            val status = if (vm.isDefaultPlan) "已设为账号默认" else "临时预览"
             val detail = if (vm.gradesMissing) "仅供查看课程要求" else "按个人成绩估算，不更改教务记录"
             Text(
                 "$status · $detail",
@@ -958,7 +958,9 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
     OverlayBottomSheet(show = true, title = "换培养方案", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                if (vm.canPersist) "点选后先预览，确认后可设为本机默认。" else "当前仅可临时预览，不会更改教务记录。",
+                if (vm.canPersist) {
+                    "点选后先预览。默认方案按账号保存，可通过 WebDAV 同步，不会更改教务记录。"
+                } else "当前仅可临时预览，不会更改教务记录。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = cs.onSurfaceVariantSummary,
             )
@@ -988,7 +990,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     vm.planResults.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("没有找到方案", compact = true)
                     else -> vm.planResults.forEach { plan ->
                         val subtitle = if (plan.code == vm.defaultPlan?.code) {
-                            listOf("本机默认", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
+                            listOf("账号默认", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
                         } else plan.college
                         PlanRow(plan.name, subtitle) {
                             vm.browse(plan)

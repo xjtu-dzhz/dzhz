@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -38,11 +39,15 @@ object DegreeConfirmations {
 }
 
 /** 自己的方案先显示上次的、再现查；别的方案每次现查。 */
-internal class DegreeViewModel(private val source: DegreeSource, pages: SavedPages? = null) : ViewModel() {
+internal class DegreeViewModel(
+    private val source: DegreeSource,
+    pages: SavedPages? = null,
+    planStore: (String) -> KeyValueStore = { keyValueStore(it) },
+) : ViewModel() {
     private val demo = source is DemoData
     private val epoch = AccountContext.switchEpoch
     private val account = degreeAccount(source)
-    private val preference = account?.let(::DegreePlanPreference)
+    private val preference = account?.let { DegreePlanPreference(it, planStore) }
     private val pages = pages.takeIf { account != null && !demo }
     private var mine: DegreeRaw? = null
     private var recalculateJob: Job? = null
@@ -146,10 +151,10 @@ internal class DegreeViewModel(private val source: DegreeSource, pages: SavedPag
 
     private fun persist(plan: DegreePlanSummary?): Boolean {
         if (preference == null || !current()) return false
-        try {
-            preference.save(plan)
-        } catch (_: Exception) {
-            notice = "本机没有保存成功，请重试"
+        if (!preference.save(plan)) {
+            // 回滚本身也可能失败，以实际能读回的选择为准。
+            defaultPlan = preference.load(fallback = defaultPlan)
+            notice = if (defaultPlan == plan) "存储异常，请重新打开页面确认默认方案" else "默认方案未保存，请重试"
             return false
         }
         defaultPlan = plan
@@ -163,7 +168,9 @@ internal class DegreeViewModel(private val source: DegreeSource, pages: SavedPag
 
     /** 桌面端换页会复用账号下的 ViewModel。重进时结束临时预览，首次进入避免重复请求。 */
     fun onPageEntered() {
-        val saved = defaultPlan
+        if (!current()) return
+        val saved = preference?.load(fallback = defaultPlan)
+        defaultPlan = saved
         if (viewingPlan == saved) return
         if (saved != null) browse(saved) else backToMine()
     }

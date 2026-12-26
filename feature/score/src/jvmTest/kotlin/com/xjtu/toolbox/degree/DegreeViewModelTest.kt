@@ -3,6 +3,8 @@ package com.xjtu.toolbox.degree
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.cache.SavedPages
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import java.nio.file.Files
@@ -10,11 +12,13 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -105,6 +109,126 @@ class DegreeViewModelTest {
     }
 
     @Test
+    fun 重进页面重新读取其他窗口替换和删除的默认方案() {
+        val retained = DegreeViewModel(source)
+        val other = DegreeViewModel(source)
+        other.browse(first)
+        other.saveAsDefault()
+        retained.onPageEntered()
+        assertEquals(first, retained.viewingPlan)
+        retained.backToMine()
+        other.browse(second)
+        other.saveAsDefault()
+        assertFalse(retained.browsing)
+        assertEquals(first, retained.defaultPlan)
+        retained.onPageEntered()
+        assertEquals(second, retained.defaultPlan)
+        assertEquals(second.code, retained.progress?.planCode)
+        other.clearDefault()
+        retained.onPageEntered()
+        assertNull(retained.defaultPlan)
+        assertEquals("mine", retained.progress?.planCode)
+    }
+
+    @Test
+    fun 暂时读取失败不当作删除且下次进入继续核对() {
+        var denied = false
+        val vm = DegreeViewModel(source, planStore = { name ->
+            if (denied) throw Throwable("cannot read")
+            keyValueStore(name)
+        })
+        vm.browse(first)
+        vm.saveAsDefault()
+        val other = DegreeViewModel(source)
+        vm.browse(second)
+        other.clearDefault()
+        assertEquals(second, vm.viewingPlan)
+        assertEquals(first, vm.defaultPlan)
+        denied = true
+        vm.onPageEntered()
+        assertEquals(first, vm.defaultPlan)
+        assertEquals(first, vm.viewingPlan)
+        denied = false
+        vm.onPageEntered()
+        assertNull(vm.defaultPlan)
+        assertFalse(vm.browsing)
+    }
+
+    @Test
+    fun 存储拒绝或时间戳失败可重试且恢复旧值() {
+        val store = FaultyStore(keyValueStore("test-plan"))
+        fun open() = DegreeViewModel(source, planStore = { store })
+        val vm = open()
+        vm.browse(first)
+        store.before = { throw Throwable("storage denied") }
+        vm.saveAsDefault()
+        assertNotNull(vm.notice)
+        assertNull(vm.defaultPlan)
+        assertNull(open().defaultPlan)
+        assertTrue(vm.canSaveDefault)
+        store.before = {}
+        vm.saveAsDefault()
+        assertNull(vm.notice)
+        assertEquals(first, vm.defaultPlan)
+
+        vm.browse(second)
+        // 模拟 Web 先写主键、再写时间戳失败，回滚时的时间戳写入也会失败。
+        store.after = { throw Throwable("stamp failed") }
+        vm.saveAsDefault()
+        assertNotNull(vm.notice)
+        assertEquals(first, vm.defaultPlan)
+        assertEquals(first, open().defaultPlan)
+        assertTrue(vm.canSaveDefault)
+        vm.clearDefault()
+        assertEquals(first, vm.defaultPlan)
+        assertEquals(first, open().defaultPlan)
+        assertEquals(second, vm.viewingPlan)
+        store.after = {}
+        vm.clearDefault()
+        assertFalse(vm.browsing)
+        assertNull(open().defaultPlan)
+    }
+
+    @Test
+    fun 无法回滚时与实际落盘的默认方案一致() {
+        val store = FaultyStore(keyValueStore("test-plan"))
+        fun open() = DegreeViewModel(source, planStore = { store })
+        val vm = open()
+        vm.browse(second)
+        store.after = {
+            store.before = { throw Throwable("rollback denied") }
+            throw Throwable("stamp failed")
+        }
+        vm.saveAsDefault()
+        assertNotNull(vm.notice)
+        assertEquals(second, vm.defaultPlan)
+        assertEquals(open().defaultPlan, vm.defaultPlan)
+        assertTrue(vm.isDefaultPlan)
+    }
+
+    @Test
+    fun 保存时不吞掉取消和严重错误() {
+        val store = FaultyStore(keyValueStore("test-plan"))
+        val vm = DegreeViewModel(source, planStore = { store })
+        vm.browse(first)
+        store.before = { throw CancellationException() }
+        assertFailsWith<CancellationException> { vm.saveAsDefault() }
+        store.before = { throw AssertionError() }
+        assertFailsWith<AssertionError> { vm.saveAsDefault() }
+        assertNull(vm.notice)
+    }
+
+    private class FaultyStore(private val delegate: KeyValueStore) : KeyValueStore by delegate {
+        var before: () -> Unit = {}
+        var after: () -> Unit = {}
+        override fun putStringDurably(key: String, value: String?) {
+            before()
+            delegate.putStringDurably(key, value)
+            after()
+        }
+    }
+
+    @Test
     fun 换号与演示互不继承且旧页面不能跨账号保存() {
         val old = DegreeViewModel(source)
         old.browse(first)
@@ -149,6 +273,7 @@ class DegreeViewModelTest {
         vm.browse(first)
         vm.undoConfirm("X")
         vm.recalculate()
+        assertNull(vm.notice)
         assertNull(vm.progress?.officialTaken)
         assertEquals("X", vm.progress?.unplaced?.single()?.code)
         assertEquals(mapOf("X" to "G"), DegreeConfirmations.load())
