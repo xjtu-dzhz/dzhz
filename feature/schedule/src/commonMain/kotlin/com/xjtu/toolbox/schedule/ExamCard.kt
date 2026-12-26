@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
 import com.xjtu.toolbox.ui.components.ExpiredStyle
+import com.xjtu.toolbox.ui.components.hasUserWallpaper
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
@@ -77,12 +78,12 @@ internal fun ExamCard(
     }
     val label = examCountdownLabel(exam, now)
     // 只有学期栏里的临近考试用透明底。弹窗、折叠组和普通实底考试卡都不采样页面壁纸。
-    val glass = onSchedulePage && !inGroup && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) &&
-        scheduleGlassWallpaper() != null
-    val style = if (glass) todayCardStyle(cardColor, scheme.onSurfaceVariantSummary, radius = 14.dp) else null
+    val onWallpaper = onSchedulePage && !inGroup && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) &&
+        hasUserWallpaper
+    val style = if (onWallpaper) todayCardStyle(cardColor, scheme.onSurfaceVariantSummary, radius = 14.dp) else null
     val secondary = style?.subtitle ?: scheme.onSurfaceVariantSummary
     // 倒计时和座位号保留警示底色，避免红字直接落在同色系壁纸上。
-    val warning = if (glass) SemanticColors.current.danger else null
+    val warning = if (onWallpaper) SemanticColors.current.danger else null
     val badgeInk = warning?.foreground ?: accent
 
     Card(

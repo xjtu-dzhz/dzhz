@@ -13,7 +13,7 @@ import com.xjtu.toolbox.ui.overlay.OverlayHost
 import com.xjtu.toolbox.ui.theme.ThemeRevealHost
 
 /**
- * 桌面和网页窗口的根部：覆盖层宿主（菜单、抽屉、对话框画在里面）包着整窗采样源（菜单的毛玻璃取它）。
+ * iOS、桌面和网页窗口的根部：覆盖层宿主（菜单、抽屉、对话框画在里面）包着整窗采样源（菜单的毛玻璃取它）。
  * 安卓在 `AppWindowActivity` 里自己搭，多了系统壁纸和帧率那几层。
  *
  * [glass]：页面用不用玻璃顶栏，见 [LocalGlassStyle]。软件渲染时菜单不采样，是实色面板。

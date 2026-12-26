@@ -79,7 +79,7 @@ class WeekGridGlassTest {
     }
 
     @Test
-    fun gridLabelsAndBothAllDayLanesStayReadableOnWallpaper() {
+    fun gridLabelsFriendCoursesAndBothAllDayLanesStayReadableOnWallpaper() {
         val dates = (13..19).map { LocalDate(2026, 4, it) }
         val exam = ExamSchedule.ALL_DAY_EXAM_PREFIX + "英语"
         val events = dates.take(3).associateWith { listOf("读书会", exam, "作业") }
@@ -89,7 +89,7 @@ class WeekGridGlassTest {
         SwingUtilities.invokeAndWait {
             val modes = listOf("dark" to Color(0xFF474869), "light" to Color(0xFFC0BBB4))
             for ((mode, wallpaper) in modes) for (glass in listOf(false, true)) {
-                val scene = ImageComposeScene(896, 408, Density(2f)) {
+                val scene = ImageComposeScene(896, 620, Density(2f)) {
                     XJTUToolBoxTheme(darkModeOverride = mode) {
                         CompositionLocalProvider(
                             LocalLifecycleOwner provides owner,
@@ -99,6 +99,8 @@ class WeekGridGlassTest {
                         ) {
                             Box(Modifier.fillMaxSize().background(wallpaper)) {
                                 ScheduleGrid(emptyList(), emptyList(), weekDates = dates, allDayEvents = events,
+                                    overlaySlots = listOf(CourseItem("物理", location = "东楼", dayOfWeek = 2,
+                                        startSection = 1, endSection = 2)),
                                     holidayNames = mapOf(dates.last() to "校庆"))
                             }
                         }
@@ -112,7 +114,7 @@ class WeekGridGlassTest {
                             else node.children.firstNotNullOfOrNull { find(it, label) }
                         Bitmap.makeFromImage(image).use { bitmap ->
                             // 每段文字的范围内背景是纯色，取最亮和最暗像素，避开字形抗锯齿的过渡色。
-                            for (label in listOf("4/13", "校庆", "全天", "读书会", exam, "+1", "08:00")) {
+                            for (label in listOf("4/13", "校庆", "全天", "读书会", exam, "+1", "08:00", "物理", "东楼")) {
                                 val bounds = assertNotNull(find(root, label), label).boundsInRoot
                                 var darkest = Color.White
                                 var lightest = Color.Black

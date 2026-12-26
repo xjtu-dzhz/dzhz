@@ -428,7 +428,9 @@ fun ScheduleGrid(
 
             // 好友课底层：浅底加课名，压在自己的课下面，只在自己空着的格子里露出来
             val friendPlaced = remember(layout) { layout.slots.filter { it.slot is FriendSlot } }
-            val friendInk = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            val friendInk = colors.onSurfaceVariantSummary
+            val friendTint = friendInk.copy(alpha = 0.10f)
+            val friendFill = if (onWallpaper) friendTint.compositeOver(colors.surfaceContainer) else friendTint
             fun Modifier.friendCell(placed: PlacedSlot): Modifier {
                 val top = yOf(placed.start)
                 return offset(x = leftColWidth + dayWidth * (placed.slot.slotDayOfWeek - 1), y = top)
@@ -443,7 +445,7 @@ fun ScheduleGrid(
                     Modifier
                         .friendCell(placed)
                         .clip(RoundedCornerShape(FRIEND_CORNER))
-                        .background(friendInk.copy(alpha = 0.10f))
+                        .background(friendFill)
                         .clickable { onOverlayClick(course) }
                         .padding(4.dp),
                 ) {
@@ -451,7 +453,7 @@ fun ScheduleGrid(
                         course.courseName,
                         fontSize = CompactTypography.fontSize,
                         lineHeight = CompactTypography.lineHeight,
-                        color = friendInk,
+                        color = axisTextColor,
                         maxLines = 4, overflow = TextOverflow.Ellipsis,
                     )
                     if (course.location.isNotBlank()) {
@@ -459,7 +461,7 @@ fun ScheduleGrid(
                             course.location,
                             fontSize = CompactTypography.fontSize,
                             lineHeight = CompactTypography.lineHeight,
-                            color = friendInk,
+                            color = axisTextColor,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }

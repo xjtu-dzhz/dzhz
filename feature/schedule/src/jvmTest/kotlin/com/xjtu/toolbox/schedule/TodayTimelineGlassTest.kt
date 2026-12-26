@@ -75,11 +75,10 @@ class TodayTimelineGlassTest {
                                 val plain = todayCardStyle(tint, Color.Blue)
                                 assertNull(plain.backing)
                                 assertEquals(tint, plain.color)
-                                assertEquals(Color.Blue, plain.subtitle)
-                                assertEquals(0.45f, plain.textAlpha(past = true))
-                                // 经典风格卡片不变，但左侧时刻直接画在壁纸上，也需要用正文色。
-                                val faded = Color.Gray.copy(alpha = 0.45f)
                                 val userWallpaper = wallpaper != null && wallpaper.skin == null
+                                assertEquals(if (userWallpaper) Color.Black else Color.Blue, plain.subtitle)
+                                assertEquals(if (userWallpaper) 0.88f else 0.45f, plain.textAlpha(past = true))
+                                val faded = Color.Gray.copy(alpha = 0.45f)
                                 assertEquals(if (userWallpaper) Color.Black else faded, schedulePageInk(faded))
                             }
                             TodayTimeline(
@@ -97,6 +96,9 @@ class TodayTimelineGlassTest {
                 }
             }
             check(false, custom)
+            check(false, system)
+            check(false, skin)
+            check(false, null)
             check(true, null)
             check(true, system)
             check(true, skin)

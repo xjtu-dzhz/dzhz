@@ -460,7 +460,10 @@ internal class TodayCardStyle(
 @Composable
 internal fun todayCardStyle(tint: Color, subtitle: Color, radius: Dp = 12.dp): TodayCardStyle {
     val wallpaper = scheduleGlassWallpaper()
-    if (wallpaper == null) return TodayCardStyle(null, tint, subtitle)
+    if (wallpaper == null) {
+        // 经典模式的卡片仍然透出用户壁纸。保留原色底，不创建玻璃采样层。
+        return TodayCardStyle(null, tint, subtitle, wallpaperInk = if (hasUserWallpaper) pageSummaryColor else null)
+    }
 
     // 壁纸遮罩只保证正文字色。副标题也用正文色，过去的条目只略微变淡。
     // 系统壁纸只画柔光，和已糊平的自定义壁纸一样，在条目色下补一次主题底，
@@ -506,15 +509,15 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
 
 @Composable
 private fun ScheduleBadge(label: String, accent: Color) {
-    // 小号白字压在半透明的亮色底上容易看不清，玻璃风格下按不透明的标签底选字色。
-    val glass = scheduleGlassWallpaper() != null
-    val background = accent.copy(alpha = if (glass) 1f else 0.9f)
+    // 共享用户壁纸时，按不透明的标签底选字色，避免小号白字压在亮色上。
+    val onWallpaper = hasUserWallpaper
+    val background = accent.copy(alpha = if (onWallpaper) 1f else 0.9f)
     Surface(shape = RoundedCornerShape(4.dp), color = background) {
         Text(
             label,
             Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
             style = MiuixTheme.textStyles.footnote2,
-            color = if (glass) readableOn(background, Color.White) else Color.White,
+            color = if (onWallpaper) readableOn(background, Color.White) else Color.White,
         )
     }
 }

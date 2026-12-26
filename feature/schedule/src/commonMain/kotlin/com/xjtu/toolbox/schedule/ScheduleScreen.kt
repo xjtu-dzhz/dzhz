@@ -2276,7 +2276,7 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
 
 @Composable
 private fun scheduleBannerInk(plain: Color): Color =
-    if (scheduleGlassWallpaper() != null) MiuixTheme.colorScheme.onSurface else plain
+    if (scheduleGlassWallpaper() != null) MiuixTheme.colorScheme.onSurface else schedulePageInk(plain)
 
 /** 采样底和系统壁纸的柔光底由 ScheduleBannerSurface 画，只给没有这两层的情况补底。 */
 @Composable
@@ -2343,7 +2343,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
     val wallpaper = scheduleGlassWallpaper()
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
     val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
-    val ink = if (wallpaper == null) accent else semantic.foreground
+    val ink = if (wallpaper == null) schedulePageInk(accent) else semantic.foreground
     // 彩色倒计时在同色系壁纸上也要有衬底。玻璃可采样时保留壁纸细节。
     val sampled = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current != null
     ScheduleBannerSurface(
@@ -2412,7 +2412,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                         color = when {
                             wallpaper != null && !wallpaper.system && !sampled -> ink
                             wallpaper != null -> MiuixTheme.colorScheme.onSurface
-                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            else -> schedulePageInk(MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         },
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

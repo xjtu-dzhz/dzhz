@@ -34,7 +34,7 @@ fun main() {
             content = {
                 GlassWindow(
                     glass = remember(appearanceTick) { glassNavStyle(settings.navBarStyle, isWide = false) },
-                    reducedEffects = remember(appearanceTick) { settings.reducedEffects },
+                    reducedEffects = remember(appearanceTick) { settings.effectiveReducedEffects },
                 ) {
                     ToolboxWebApp(onAppearanceChanged = { appearanceTick++ })
                 }
