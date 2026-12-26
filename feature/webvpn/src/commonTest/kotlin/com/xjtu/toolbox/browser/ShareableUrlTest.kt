@@ -75,6 +75,20 @@ class ShareableUrlTest {
         }
     }
 
+    @Test fun certificateLoginKeepsTheInitialLayoutWithoutEnablingDesktopOnAuthPages() {
+        val login = "https://dzpz.xjtu.edu.cn/wui/cas-entrance.jsp?path=%2Fworkflow"
+        val codec = FixtureCodec(mapOf(gateway to login))
+        val mode = BrowserDesktopMode(codec)
+        for (url in listOf(login, gateway)) {
+            assertTrue(BrowserPreferences.desktopByDefault(url, codec))
+            assertTrue(isBrowserAuthHop(shareableUrl(url, codec)))
+            assertNull(mode.choice(url))
+            assertFalse(mode.toggle(url))
+            assertEquals(APP_UA, mode.userAgent(url))
+        }
+        assertEquals(true, mode.choice("https://dzpz.xjtu.edu.cn/workflow"))
+    }
+
     @Test fun onlyRegularJwxtPagesSwitchUserAgent() {
         val jwxt = "https://JWXT.xjtu.edu.cn/jwapp/sys/homeapp/home/index.html"
         val mode = BrowserDesktopMode(FixtureCodec(mapOf(gateway to jwxt)))

@@ -52,10 +52,10 @@ object BrowserPreferences {
         "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "identity1.xjtu.edu.cn", "org.xjtu.edu.cn",
     )
 
-    /** 教务和电子凭证表单默认都按桌面宽度排版，登录中转页保持原状。 */
+    /** iOS 只在打开时读取一次原站的宽度偏好，是否跳过认证页由每次加载完成时判断。 */
     fun desktopByDefault(url: String, vpn: WebVpnCodec? = null): Boolean {
         val page = if (vpn == null) url else shareableUrl(url, vpn)
-        return desktopHost(page)?.let(::prefersDesktop) == true
+        return prefersDesktop(browserHost(page))
     }
 
     fun darkChoice(url: String, darkTheme: Boolean, enabled: Boolean): Boolean? =
