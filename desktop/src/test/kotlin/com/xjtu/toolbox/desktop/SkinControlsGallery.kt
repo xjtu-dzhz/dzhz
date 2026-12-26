@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
@@ -37,7 +38,6 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.skin.drawSkinScene
@@ -99,7 +99,7 @@ internal fun SkinControlsGallery() {
             AppFilterChip(true, {}, "未读")
             AppFilterChip(false, {}, "作业")
         }
-        LinearProgressIndicator(progress = 0.6f)
+        ProgressLine(progress = 0.6f)
         AppSlider(0.6f, {})
         Row {
             LoadingState(modifier = Modifier.weight(1f), compact = true)

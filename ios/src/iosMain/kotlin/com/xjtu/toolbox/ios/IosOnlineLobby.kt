@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +42,6 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.motion.AppSwitchContent
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import kotlinx.coroutines.launch
@@ -163,7 +163,7 @@ private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit
 
 @Composable
 private fun Waiting(status: String, cancelText: String, onCancel: () -> Unit) {
-    LinearProgressIndicator(Modifier.width(120.dp))
+    ProgressLine(progress = null, modifier = Modifier.width(120.dp))
     Gap(8)
     Text(status, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
     Gap(12)

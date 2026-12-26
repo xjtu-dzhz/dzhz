@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.net
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -41,7 +42,6 @@ import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -196,7 +196,7 @@ fun OnlineLobbyContent(
             LobbyStage.HOST_WAITING -> {
                 HostQrCard(state.qrText)
                 Spacer12()
-                LinearProgressIndicator(Modifier.width(120.dp))
+                ProgressLine(progress = null, modifier = Modifier.width(120.dp))
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
@@ -225,7 +225,7 @@ fun OnlineLobbyContent(
             }
 
             LobbyStage.JOIN_CONNECTING -> {
-                LinearProgressIndicator(Modifier.width(120.dp))
+                ProgressLine(progress = null, modifier = Modifier.width(120.dp))
                 Spacer(8.dp)
                 Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
                 Spacer12()
@@ -266,7 +266,7 @@ private fun HostQrCard(qrText: String?) {
             modifier = Modifier.size(232.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
         )
         else -> Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
-            LinearProgressIndicator(Modifier.width(80.dp))
+            ProgressLine(progress = null, modifier = Modifier.width(80.dp))
         }
     }
 }

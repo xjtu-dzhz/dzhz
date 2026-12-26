@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.surface.AppCardColor
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.FullPageState
@@ -79,8 +79,8 @@ fun VenueOrdersContent(
     /** 玻璃顶栏（含标签行）的高度，放进列表顶部留白。 */
     topPadding: Dp = 0.dp,
 ) {
-    AppPullToRefresh(
-        isRefreshing = isLoading && orders != null,
+    DropRefresh(
+        refreshing = isLoading && orders != null,
         onRefresh = onRefresh,
         scrollBehavior = scrollBehavior,
         topPadding = topPadding,

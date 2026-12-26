@@ -12,7 +12,7 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.SessionExpiredFailure
 
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -155,8 +155,8 @@ fun IclassfaceScreen(
                 changeDate(it)
             }
         )
-        AppPullToRefresh(
-            isRefreshing = isRefreshing,
+        DropRefresh(
+            refreshing = isRefreshing,
             onRefresh = { load(selectedDate, silent = true) },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,

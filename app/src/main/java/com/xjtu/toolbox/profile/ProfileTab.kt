@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -45,8 +46,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
@@ -471,12 +470,10 @@ internal fun ProfileTab(
                             animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                             label = "loginProgress"
                         )
-                        LinearProgressIndicator(
+                        ProgressLine(
                             progress = animatedProgress,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                backgroundColor = MiuixTheme.colorScheme.surfaceVariant
-                            )
+                            trackColor = MiuixTheme.colorScheme.surfaceVariant
                         )
                     }
                     Spacer(Modifier.height(12.dp))

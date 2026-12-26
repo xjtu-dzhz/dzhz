@@ -68,7 +68,7 @@ import com.xjtu.toolbox.ss.SsActivityStatus
 import com.xjtu.toolbox.ss.SsApplyMode
 import com.xjtu.toolbox.lms.htmlToPlainText
 import com.xjtu.toolbox.nav.AppRoute
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.page.DockedPageTabs
 import io.github.dzhz.ui.feedback.EmptyState
@@ -146,8 +146,8 @@ internal fun IosSsActivityScreen(
                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
                     val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
                     if (tabIndex == 0) {
-                        AppPullToRefresh(
-                            isRefreshing = vm.refreshing,
+                        DropRefresh(
+                            refreshing = vm.refreshing,
                             onRefresh = { vm.reload(silent = true) },
                             scrollBehavior = scrollBehavior,
                             topPadding = page.top,
@@ -155,8 +155,8 @@ internal fun IosSsActivityScreen(
                         ) { ActivityList(vm, listPadding, page.top) }
                     } else {
                         // 和「活动」页一样套下拉刷新：它同时把列表滚动接给顶栏，大标题才收得起来
-                        AppPullToRefresh(
-                            isRefreshing = vm.mineRefreshing,
+                        DropRefresh(
+                            refreshing = vm.mineRefreshing,
                             onRefresh = { vm.loadMine(refresh = true) },
                             scrollBehavior = scrollBehavior,
                             topPadding = page.top,
@@ -166,7 +166,7 @@ internal fun IosSsActivityScreen(
                 }
             }
         }
-        // 必须在 Scaffold 内容里：miuix 的 Overlay 只有 Scaffold 提供宿主，放外面不显示
+        // 必须在 Scaffold 内容里：对话框的宿主由页面骨架提供，放外面不显示
         ActivitySheet(vm, locate, openWeb)
     }
 }

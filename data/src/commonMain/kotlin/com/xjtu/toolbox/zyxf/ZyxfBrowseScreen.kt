@@ -15,7 +15,7 @@ import io.github.dzhz.ui.motion.sharedFade
 import io.github.dzhz.ui.motion.sharedText
 
 import io.github.dzhz.ui.controls.AppChipTabRow
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -226,8 +226,8 @@ fun ZyxfBrowseScreen(
             }
         }
 
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = {
                 refreshing = true
                 vm.reload()

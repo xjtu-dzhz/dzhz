@@ -50,7 +50,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.EmptyState
@@ -131,10 +131,10 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
                 }
-                AppPullToRefresh(
-                    isRefreshing = vm.isLoading && vm.runs != null,
+                DropRefresh(
+                    refreshing = vm.isLoading && vm.runs != null,
                     // 先显示着上次的时不自己转圈，顶栏那行字说明在更新
-                    indicateBackgroundLoad = vm.savedAt == null,
+                    showLoading = vm.savedAt == null,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
                     topPadding = page.top,

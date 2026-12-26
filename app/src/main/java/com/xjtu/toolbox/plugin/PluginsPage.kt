@@ -75,7 +75,7 @@ import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownOption
 import io.github.dzhz.ui.controls.AppFilterChip
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.lists.ArrowPreference
@@ -750,8 +750,8 @@ private fun MarketTab(
     ReportScrollPosition(listState, scrollBehavior)
     // 搜索筛选区固定是第一项，目录到位后提示条、精选都插在它下面，不会把人停着的首项顶出视口（#740）
 
-    AppPullToRefresh(
-        isRefreshing = refreshing,
+    DropRefresh(
+        refreshing = refreshing,
         onRefresh = {
             refreshing = true
             if (demo) refreshing = false else load(force = true)

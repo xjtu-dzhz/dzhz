@@ -7,7 +7,7 @@ import io.github.dzhz.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.util.searchRanked
 import io.github.dzhz.ui.glass.PageScaffold
 
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import com.xjtu.toolbox.util.withXianAreaCode
 import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.adaptive.fullLineItem
@@ -102,8 +102,8 @@ fun YellowPageScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = { scope.launch { load(force = true) } },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,

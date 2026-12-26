@@ -39,7 +39,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
@@ -650,8 +650,8 @@ private fun VenueListContent(
         venues.sortedByDescending { it.id in favoriteIds }
     }
 
-    AppPullToRefresh(
-        isRefreshing = isRefreshing,
+    DropRefresh(
+        refreshing = isRefreshing,
         onRefresh = onRefresh,
         scrollBehavior = scrollBehavior,
         topPadding = topPadding,
@@ -795,8 +795,8 @@ private fun SlotSelectionContent(
     topPadding: Dp = 0.dp,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        AppPullToRefresh(
-            isRefreshing = isRefreshing,
+        DropRefresh(
+            refreshing = isRefreshing,
             onRefresh = onRefresh,
             scrollBehavior = scrollBehavior,
             topPadding = topPadding,

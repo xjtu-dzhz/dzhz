@@ -8,7 +8,7 @@ import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.adaptive.readableWidth
@@ -97,8 +97,8 @@ fun CouponScreen(
                 
                 .fillMaxSize()
         ) {
-            AppPullToRefresh(
-                isRefreshing = vm.isRefreshing,
+            DropRefresh(
+                refreshing = vm.isRefreshing,
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来

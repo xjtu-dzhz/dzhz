@@ -17,7 +17,7 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -510,8 +510,8 @@ fun EmptyRoomScreen(
         // - 筛选压成一张紧凑的卡：第一行楼栋胶囊 + 日期，第二行节次和时间，下面一根滑条，最后一行快捷筛选；
         // - 整块筛选区作为列表的前几项跟着滚，往上一推，教室列表就占满整屏（也才能从玻璃顶栏下面滚过去）。
         // 滑条是横向拖动，放进纵向列表里不会和滚动、下拉刷新抢手势。
-        AppPullToRefresh(
-            isRefreshing = vm.isLoading && (if (isLive) vm.liveSnapshot != null else rooms.isNotEmpty()),
+        DropRefresh(
+            refreshing = vm.isLoading && (if (isLive) vm.liveSnapshot != null else rooms.isNotEmpty()),
             onRefresh = { vm.refresh() },
             scrollBehavior = scrollBehavior,
             topPadding = page.top,

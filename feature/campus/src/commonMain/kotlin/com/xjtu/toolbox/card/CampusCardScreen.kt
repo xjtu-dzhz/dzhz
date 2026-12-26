@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.media.RingPart
 import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.lists.LegendItem
@@ -30,7 +31,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.platform.BackHandler
@@ -87,7 +88,6 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -245,7 +245,8 @@ fun CampusCardScreen(
                 onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
             )
             if (vm.isReloadingRange) {
-                LinearProgressIndicator(
+                ProgressLine(
+                progress = null,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     height = 2.dp,
                 )
@@ -302,8 +303,8 @@ fun CampusCardScreen(
                         .fillMaxSize()
                         .then(if (isWide) Modifier else Modifier.readableWidth())
                 ) {
-                    AppPullToRefresh(
-                        isRefreshing = isPullRefreshing,
+                    DropRefresh(
+                        refreshing = isPullRefreshing,
                         onRefresh = {
                             isPullRefreshing = true
                             vm.load(silent = true)

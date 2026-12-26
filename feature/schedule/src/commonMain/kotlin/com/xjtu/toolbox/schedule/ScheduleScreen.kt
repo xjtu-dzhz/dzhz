@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.WallpaperPanel
 import io.github.dzhz.ui.schedule.WeekPreview
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -17,7 +20,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.background.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -33,7 +36,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.page.AppPageScaffold
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
@@ -44,8 +46,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.filled.GridView
 
 import androidx.compose.animation.togetherWith
@@ -53,7 +53,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Place
@@ -74,12 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -101,9 +94,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Duration.Companion.milliseconds
-import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
@@ -955,7 +945,8 @@ private fun ScheduleMainContent(
         )
     } else {
         if (showSwitching) {
-            LinearProgressIndicator(
+            ProgressLine(
+                progress = null,
                 modifier = Modifier.fillMaxWidth(),
                 height = 2.dp
             )
@@ -1116,10 +1107,10 @@ private fun WeekPage(
     val vm = s.vm
     val friendStore = s.host.friendTimetables
     val overlayFriend = d.overlayFriend
-    AppPullToRefresh(
-        isRefreshing = vm.isRefreshingFromNetwork,
+    DropRefresh(
+        refreshing = vm.isRefreshingFromNetwork,
         // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
-        indicateBackgroundLoad = false,
+        showLoading = false,
         // 考试倒计时横幅在每个 tab 上都常驻，下拉刷新时顺带把它也刷了。
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
@@ -1181,10 +1172,10 @@ private fun TodayPage(
     onNavigate: (AppRoute) -> Unit,
 ) {
     val vm = s.vm
-    AppPullToRefresh(
-        isRefreshing = vm.isRefreshingFromNetwork,
+    DropRefresh(
+        refreshing = vm.isRefreshingFromNetwork,
         // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
-        indicateBackgroundLoad = false,
+        showLoading = false,
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
         topPadding = refresh.topPadding,
@@ -1226,8 +1217,8 @@ private fun SemesterPage(
     refresh: PageRefresh,
 ) {
     val vm = s.vm
-    AppPullToRefresh(
-        isRefreshing = vm.textbooksRefreshing,
+    DropRefresh(
+        refreshing = vm.textbooksRefreshing,
         onRefresh = {
             vm.refreshExams()
             vm.reloadTextbooks()
@@ -1905,13 +1896,9 @@ private fun CourseDetailContent(
                     )
                     var pickColor by remember { mutableStateOf(false) }
                     val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .then(if (host.rememberCourseNames) Modifier.clickable { pickColor = true } else Modifier)
-                    )
+                    if (host.rememberCourseNames) {
+                        AppIconButton({ pickColor = true }, Modifier.semantics { contentDescription = "课程颜色" }) { Dot(color, size = 26.dp) }
+                    } else Dot(color, size = 26.dp)
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
                 // 课名下面一行：学分 · 课程性质（有哪个写哪个）

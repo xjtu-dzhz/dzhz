@@ -42,7 +42,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.page.AppPageScaffold
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.lists.SettingsCard
@@ -406,12 +406,12 @@ internal fun noPackageText(pull: PullRequest): String = when {
 @Composable
 private fun WatchPage(title: String, onBack: () -> Unit, refreshing: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
     CommunityPage(title = title, onBack = onBack, edgeToEdgeBottom = true) { top ->
-        AppPullToRefresh(
-            isRefreshing = refreshing,
+        DropRefresh(
+            refreshing = refreshing,
             onRefresh = onRefresh,
             scrollBehavior = LocalCommunityBarScroll.current,
             topPadding = top,
-            indicateBackgroundLoad = false,
+            showLoading = false,
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberReportedScrollState())) {
