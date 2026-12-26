@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
-import io.github.dzhz.ui.lists.InsightChip
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.lists.InsightHint
 import io.github.dzhz.ui.lists.InsightPanel
 import androidx.compose.foundation.layout.ColumnScope
@@ -176,11 +176,11 @@ private fun InsightFallback(state: InsightState, hint: String, idleAction: Strin
         state.outcome is InsightOutcome.Unavailable -> PidaiSetupHint()
         failed != null -> {
             InsightHint("这次没看成：${failed.message}")
-            InsightChip("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() })
+            PillButton("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() }, small = true, tonal = true)
         }
         else -> {
             if (hint.isNotBlank()) InsightHint(hint)
-            if (idleAction != null) InsightChip(idleAction, icon = Icons.Filled.AutoAwesome, emphasized = true, onClick = { state.refresh(force = false) })
+            if (idleAction != null) PillButton(idleAction, icon = Icons.Filled.AutoAwesome, onClick = { state.refresh(force = false) }, small = true, primary = true)
         }
     }
 }

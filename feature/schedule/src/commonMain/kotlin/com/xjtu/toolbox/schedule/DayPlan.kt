@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,6 @@ import io.github.dzhz.ui.overlay.AppDropdownOption
 import com.xjtu.toolbox.ui.components.CampusMapView
 import com.xjtu.toolbox.ui.components.MapMark
 import io.github.dzhz.ui.overlay.MenuMorph
-import io.github.dzhz.ui.lists.InsightChip
 import io.github.dzhz.ui.lists.InsightComposer
 import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
@@ -210,7 +210,7 @@ internal fun DayPlanPanel(
         },
         primary = { json ->
             val all = pending(json)
-            if (all.size > 1) InsightChip("全部加入 ${all.size}", icon = Icons.Filled.EventAvailable, emphasized = true, onClick = { add(all) })
+            if (all.size > 1) PillButton("全部加入 ${all.size}", icon = Icons.Filled.EventAvailable, onClick = { add(all) }, small = true, primary = true)
         },
     ) { json ->
         InsightSummary(json["summary"].safeStringOrNull())

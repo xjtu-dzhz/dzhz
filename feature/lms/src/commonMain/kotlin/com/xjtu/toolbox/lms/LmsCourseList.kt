@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -179,11 +180,11 @@ internal fun CourseListPage(
                     ) {
                         if (showFirstUseHint) {
                             fullLineItem(key = "lms_hint") {
-                                io.github.dzhz.ui.lists.TipCard(
+                                NoticeBar(
                                     visible = true,
                                     title = "思源学堂提示",
                                     text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
-                                    onDismiss = onDismissFirstUseHint,
+                                    onClose = onDismissFirstUseHint,
                                 )
                             }
                         }

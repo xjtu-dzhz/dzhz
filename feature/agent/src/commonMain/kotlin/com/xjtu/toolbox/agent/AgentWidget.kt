@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
-import io.github.dzhz.ui.lists.InsightChip
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -937,8 +938,8 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
         }
         if (onTool != null && pending.size > 1) {
             Row(Modifier.padding(top = 10.dp)) {
-                io.github.dzhz.ui.lists.InsightChip("全部加入（${pending.size}）", icon = Icons.Default.EventAvailable,
-                    onClick = { scope.launch { pending.forEach { addOne(it, false) } } })
+                PillButton("全部加入（${pending.size}）", icon = Icons.Default.EventAvailable,
+                    onClick = { scope.launch { pending.forEach { addOne(it, false) } } }, small = true, tonal = true)
             }
         }
     }
@@ -969,7 +970,7 @@ private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boole
         }
         if (onAdd != null) {
             val todoLabel = if (p.todo) "加入待办" else "加入日程"
-            io.github.dzhz.ui.lists.InsightChip(
+            PillButton(
                 when (state) {
                     PlanAddState.Added -> "已加入"
                     PlanAddState.Busy -> "加入中"
@@ -981,8 +982,7 @@ private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boole
                     else -> if (p.todo) Icons.Default.AddTask else Icons.Default.EventAvailable
                 },
                 enabled = state != PlanAddState.Added && state != PlanAddState.Busy,
-                onClick = { onAdd(state is PlanAddState.Conflict) },
-            )
+                onClick = { onAdd(state is PlanAddState.Conflict) }, small = true, tonal = true)
         }
     }
 }
@@ -1050,17 +1050,16 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
             modifier = Modifier.padding(top = 8.dp))
         if (onTool != null || done) {
             Row(Modifier.padding(top = 10.dp)) {
-                io.github.dzhz.ui.lists.InsightChip(
+                PillButton(
                     when {
                         done -> if (apply) "已报名" else "已取消"
                         submitting -> "提交中"
                         else -> if (apply) "确认报名" else "确认取消报名"
                     },
                     icon = if (done) Icons.Default.Check else Icons.Default.EventAvailable,
-                    emphasized = !done,
                     enabled = !done && !submitting && onTool != null,
                     onClick = {
-                        val run = onTool ?: return@InsightChip
+                        val run = onTool ?: return@PillButton
                         scope.launch {
                             // 报名提交了收不回：卡片滑出屏幕也等到结果记下
                             val failure = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -1070,8 +1069,7 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
                             }
                             state = if (failure == null) PlanAddState.Added else PlanAddState.Failed
                         }
-                    },
-                )
+                    }, small = true, primary = !done, tonal = done)
             }
         }
     }
@@ -1143,7 +1141,7 @@ private fun PostWidgetView(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 10.dp)) {
                 AgentPostCard.CATEGORIES.forEach { c ->
-                    io.github.dzhz.ui.lists.InsightChip(c, selected = category == c, onClick = { category = c })
+                    AppFilterChip(selected = category == c, onClick = { category = c }, label = c)
                 }
             }
         }
@@ -1155,10 +1153,10 @@ private fun PostWidgetView(
         if (onTool != null || done != null) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (done != null) {
-                    io.github.dzhz.ui.lists.InsightChip("查看帖子 #${done.number}", icon = Icons.Default.Check,
-                        onClick = { onNavigate(AppRoute.CommunityPost(done.number)) })
+                    PillButton("查看帖子 #${done.number}", icon = Icons.Default.Check,
+                        onClick = { onNavigate(AppRoute.CommunityPost(done.number)) }, small = true, tonal = true)
                 } else if (cancelled) {
-                    io.github.dzhz.ui.lists.InsightChip("已取消", icon = Icons.Default.Close, enabled = false, onClick = {})
+                    PillButton("已取消", icon = Icons.Default.Close, enabled = false, onClick = {}, small = true, tonal = true)
                 } else if (onTool != null) {
                     PostEditChips(
                         busy = state == PostState.Busy,
@@ -1220,15 +1218,13 @@ private fun PostEditChips(
     onToggleEdit: () -> Unit,
     onPublish: () -> Unit,
 ) {
-    io.github.dzhz.ui.lists.InsightChip("取消", icon = Icons.Default.Close, enabled = !busy, onClick = onCancel)
-    io.github.dzhz.ui.lists.InsightChip(if (editing) "改好了" else "修改", enabled = !busy, onClick = onToggleEdit)
-    io.github.dzhz.ui.lists.InsightChip(
+    PillButton("取消", icon = Icons.Default.Close, enabled = !busy, onClick = onCancel, small = true, tonal = true)
+    PillButton(if (editing) "改好了" else "修改", enabled = !busy, onClick = onToggleEdit, small = true, tonal = true)
+    PillButton(
         if (busy) "发布中" else "发布",
         icon = Icons.AutoMirrored.Filled.Send,
-        emphasized = true,
         enabled = !busy && canPublish,
-        onClick = onPublish,
-    )
+        onClick = onPublish, small = true, primary = true)
 }
 
 /** 调发帖工具并记下结果；返回发布后的状态。 */

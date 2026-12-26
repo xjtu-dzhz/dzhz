@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.PillButton
@@ -672,11 +673,11 @@ private fun VenueListContent(
         ) {
             if (showHint) {
                 fullLineItem(key = "venue_hint") {
-                    io.github.dzhz.ui.lists.TipCard(
+                    NoticeBar(
                         visible = true,
                         title = "预订说明",
                         text = hintText,
-                        onDismiss = onDismissHint,
+                        onClose = onDismissHint,
                     )
                 }
             }

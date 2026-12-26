@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.controls.AppFilterChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -27,7 +28,6 @@ import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.platform.keyValueStore
 import io.github.dzhz.ui.lists.InsightChipFlow
 import io.github.dzhz.ui.lists.InsightContextLine
-import io.github.dzhz.ui.lists.InsightFilterChip
 import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
@@ -99,10 +99,10 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
                 FilterLabel("主题")
                 InsightChipFlow {
                     NoticePicksPrefs.TOPICS.forEach { t ->
-                        InsightFilterChip(t, selected = t in topics, onClick = {
+                        AppFilterChip(selected = t in topics, onClick = {
                             topics = if (t in topics) topics - t else topics + t
                             NoticePicksPrefs.topics = topics
-                        })
+                        }, label = t, multi = true)
                     }
                 }
                 SourcePicker(sources) { sources = it; NoticePicksPrefs.sources = it }
@@ -171,7 +171,7 @@ private fun FilterLabel(text: String) {
 private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<NotificationSource>) -> Unit) {
     FilterLabel("来源")
     InsightChipFlow {
-        InsightFilterChip("按身份自动", selected = selected.isEmpty(), onClick = { onChange(emptySet()) })
+        AppFilterChip(selected = selected.isEmpty(), onClick = { onChange(emptySet()) }, label = "按身份自动", multi = true)
     }
     SourceCategory.entries.forEach { cat ->
         val list = NotificationSource.entries.filter { it.category == cat }
@@ -179,9 +179,9 @@ private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<Notif
         FilterLabel(cat.displayName)
         InsightChipFlow {
             list.forEach { s ->
-                InsightFilterChip(s.displayName, selected = s in selected, onClick = {
+                AppFilterChip(selected = s in selected, onClick = {
                     onChange(if (s in selected) selected - s else selected + s)
-                })
+                }, label = s.displayName, multi = true)
             }
         }
     }

@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.fields.AppSearchBar
-import io.github.dzhz.ui.controls.AppSuggestionChip
 import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
@@ -109,9 +108,10 @@ internal fun JiaocaiSearchContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("高等数学", "大学物理", "程序设计").forEach { suggestion ->
-                        AppSuggestionChip(
-                            label = suggestion,
-                            onClick = { vm.searchWith(suggestion) }
+                        PillButton(
+                            text = suggestion,
+                            onClick = { vm.searchWith(suggestion) },
+                            small = true,
                         )
                     }
                 }

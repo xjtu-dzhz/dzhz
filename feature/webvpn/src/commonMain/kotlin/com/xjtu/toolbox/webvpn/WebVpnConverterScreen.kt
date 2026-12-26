@@ -27,7 +27,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
-import io.github.dzhz.ui.controls.AppSuggestionChip
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -272,7 +271,7 @@ private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
             listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->
                 Text(title, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sites.forEach { site -> AppSuggestionChip(onClick = { onOpen(site) }, label = site.name) }
+                    sites.forEach { site -> PillButton(onClick = { onOpen(site) }, text = site.name, small = true) }
                 }
             }
         }

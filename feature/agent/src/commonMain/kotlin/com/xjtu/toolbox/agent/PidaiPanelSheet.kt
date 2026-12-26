@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
-import io.github.dzhz.ui.lists.InsightChip
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Box
@@ -88,7 +88,7 @@ fun PidaiPanelSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 有结果了才有东西可问
-            if (PidaiPageContext.panelChat() != null) InsightChip(panel.ask, onClick = { chat(panel.ask) })
+            if (PidaiPageContext.panelChat() != null) PillButton(panel.ask, onClick = { chat(panel.ask) }, small = true, tonal = true)
             InsightComposer(
                 value = draft,
                 onValueChange = { draft = it },

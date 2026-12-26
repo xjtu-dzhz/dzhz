@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.LoadingArc
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -1018,11 +1019,11 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
         if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
         if (s.source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
     }
-    io.github.dzhz.ui.lists.TipCard(
+    NoticeBar(
         visible = s.showHint && hintTips.isNotEmpty(),
         title = "图书馆使用提示",
         text = hintTips.joinToString("\n"),
-        onDismiss = {
+        onClose = {
             s.showHint = false
             onFirstUseHintRead()
         },

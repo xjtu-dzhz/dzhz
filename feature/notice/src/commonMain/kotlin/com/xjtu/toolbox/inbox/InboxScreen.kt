@@ -88,7 +88,6 @@ import io.github.dzhz.ui.feedback.AppPullToRefresh
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.controls.SelectionTile
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.foundation.layout.Arrangement

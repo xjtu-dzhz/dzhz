@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
@@ -25,7 +26,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.overlay.RoundSheet
 import androidx.compose.material.icons.filled.Tune
-import io.github.dzhz.ui.controls.SelectionTile
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.animateContentSize
@@ -812,12 +812,12 @@ fun EmptyRoomScreen(
 
                 if (tipVisible && sourceKind == RoomSource.CDN) {
                     fullLineItem(key = "cdn_tip") {
-                        io.github.dzhz.ui.lists.TipCard(
+                        NoticeBar(
                             visible = true,
                             title = "Cloudflare CDN 查询说明",
                             text = "无需登录，按课表生成，仅反映排课情况而非实时在座人数" +
                                 if (accountType == AccountType.POSTGRADUATE) "。" else "，查不到时可改用「直查教务」。",
-                            onDismiss = {
+                            onClose = {
                                 onCdnTipRead()
                                 cdnTipRead = true
                                 tipVisible = false
