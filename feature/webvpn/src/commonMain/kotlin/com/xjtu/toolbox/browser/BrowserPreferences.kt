@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.browser
 
-import androidx.compose.runtime.mutableStateMapOf
-import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.webvpn.WebVpnCodec
@@ -52,10 +50,11 @@ object BrowserPreferences {
         "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "identity1.xjtu.edu.cn", "org.xjtu.edu.cn",
     )
 
-    /** 教务和电子凭证表单默认都按桌面宽度排版，登录中转页保持原状。 */
+    /** Electronic certificates use a fixed desktop form. This is a rendering preference only. */
     fun desktopByDefault(url: String, vpn: WebVpnCodec? = null): Boolean {
-        val page = if (vpn == null) url else shareableUrl(url, vpn)
-        return desktopHost(page)?.let(::prefersDesktop) == true
+        val host = browserHost(if (vpn == null) url else shareableUrl(url, vpn))
+        val site = "dzpz.$CAMPUS_DOMAIN"
+        return host == site || host.endsWith(".$site")
     }
 
     fun darkChoice(url: String, darkTheme: Boolean, enabled: Boolean): Boolean? =
@@ -88,39 +87,6 @@ object BrowserPreferences {
 
     private fun overriddenHosts(): List<String> =
         sites.getString(hostsKey).orEmpty().split(',').filter { it.isNotBlank() }
-}
-
-private const val JWXT_HOST = "jwxt.xjtu.edu.cn"
-private const val DESKTOP_UA =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
-/** 认证中转和带票回调都不能切换模式或因切换而重载。 */
-private fun desktopHost(page: String): String? =
-    browserHost(page).takeIf { it.isNotEmpty() && !isBrowserAuthHop(page) }
-
-private fun prefersDesktop(host: String): Boolean =
-    host == JWXT_HOST || host == "dzpz.xjtu.edu.cn" || host.endsWith(".dzpz.xjtu.edu.cn")
-
-/** #1078：一次浏览里按原站记住手动选择。从目录进入、登录回来或切换 WebVPN 都按实际目标判断。 */
-class BrowserDesktopMode(private val vpn: WebVpnCodec) {
-    private val choices = mutableStateMapOf<String, Boolean>()
-
-    private fun enabledFor(host: String) = choices[host] ?: prefersDesktop(host)
-
-    /** null 表示不提供菜单项。 */
-    fun choice(url: String): Boolean? = desktopHost(shareableUrl(url, vpn))?.let(::enabledFor)
-
-    fun toggle(url: String): Boolean {
-        val host = desktopHost(shareableUrl(url, vpn)) ?: return false
-        choices[host] = !enabledFor(host)
-        return true
-    }
-
-    /** 统一认证的 TGC 绑定 APP_UA。只有教务普通页面需要换 UA，其他站点的桌面版仍只改宽度。 */
-    fun userAgent(url: String): String {
-        val host = desktopHost(shareableUrl(url, vpn))
-        return if (host == JWXT_HOST && enabledFor(host)) DESKTOP_UA else APP_UA
-    }
 }
 
 /** Never forward a sign-in page or an address with a known session field out of the browser. */
