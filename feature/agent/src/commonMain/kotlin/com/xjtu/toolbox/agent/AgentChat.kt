@@ -2,6 +2,26 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.feedback.TypingDots
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.Bubble
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.ClosableChip
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.LocalUiWords
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Box
@@ -10,7 +30,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import io.github.dzhz.ui.effect.BlurRevealText
 import io.github.dzhz.ui.effect.StreamingText
-import io.github.dzhz.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
@@ -19,8 +38,6 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 import io.github.dzhz.ui.page.reportBottomDock
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -42,20 +59,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -466,36 +477,19 @@ internal fun ChatPanel(
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
         if (!config.isConfigured && vm.messages.isNotEmpty()) {
-            Box(Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenConfig() }.clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)), propagateMinConstraints = true) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "先填一下模型",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
-                            host.configHint,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+            NoticeBar(
+                // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
+                host.configHint,
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(ContinuousRoundedShape(Corners.Menu))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpenConfig() },
+                tone = NoticeTone.Info, title = "先填一下模型",
+            ) {
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(end = 8.dp).size(18.dp),
+                )
             }
         }
 
@@ -595,50 +589,16 @@ private fun ContextChip(
     closeDescription: String,
     onClose: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.AttachFile,
-    /** 放在收着的输入栏里：让开卡片的上沿和圆角，底色按卡片的来，不投影。 */
+    /** 放在收着的输入栏里：让开卡片的上沿和圆角，不投影。 */
     bare: Boolean = false,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    // 实底：半透明会被下面的气泡透花
-    val chip = androidx.compose.ui.graphics.lerp(if (bare) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface, primary, 0.16f)
-    Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp)
-            .shadow(if (bare) 0.dp else 6.dp, RoundedCornerShape(50), ambientColor = primary.copy(alpha = 0.25f), spotColor = primary.copy(alpha = 0.25f))
-            .clip(RoundedCornerShape(50))
-            .background(chip)
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, color = primary, fontWeight = FontWeight.Medium, maxLines = 1)
-        Spacer(Modifier.width(4.dp))
-        Box(
-            Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Default.Close, contentDescription = closeDescription, tint = primary, modifier = Modifier.size(15.dp))
-        }
-    }
-}
-
-/** 三个依次明灭的小圆点（共享的呼吸节奏，逐个错开相位），替代静态"思考中…"。 */
-@Composable
-private fun ThinkingDots() {
-    val phase = io.github.dzhz.ui.motion.rememberLoopPhase()
-    val dotColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        repeat(3) { i ->
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .graphicsLayer { alpha = io.github.dzhz.ui.motion.breath(phase.value, low = 0.25f, offset = i * 0.15f) }
-                    .background(dotColor, RoundedCornerShape(50))
-            )
-        }
+    // 叉的读屏文字说清楚叉掉的是什么
+    CompositionLocalProvider(LocalUiWords provides LocalUiWords.current.copy(close = closeDescription)) {
+        ClosableChip(
+            text, onClose,
+            Modifier.padding(start = 16.dp, end = 16.dp, top = if (bare) 12.dp else 0.dp, bottom = if (bare) 2.dp else 8.dp),
+            icon = icon, floating = !bare,
+        )
     }
 }
 
@@ -657,21 +617,17 @@ private fun PushFlash(active: Boolean, card: Boolean = false, content: @Composab
         }
     }
     val color = MiuixTheme.colorScheme.primary
-    val cardModifier = if (card) {
-        Modifier
-            .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(io.github.dzhz.ui.surface.AppCardColor)
-            .padding(vertical = 6.dp)
-    } else Modifier
-    Box(
-        Modifier.fillMaxWidth().then(cardModifier).drawBehind {
-            if (alpha.value > 0f) drawRoundRect(
-                color.copy(alpha = alpha.value),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
-            )
-        }
-    ) { content() }
+    val flashing: @Composable () -> Unit = {
+        Box(
+            Modifier.fillMaxWidth().drawBehind {
+                if (alpha.value > 0f) drawRoundRect(
+                    color.copy(alpha = alpha.value),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+                )
+            }
+        ) { content() }
+    }
+    if (card) SolidCard(Modifier.padding(vertical = 6.dp).fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) { flashing() } else flashing()
 }
 
 /** 思考、工具调用共用的过程小卡：收起时一行摘要，点开看全部。 */
@@ -690,45 +646,35 @@ private fun AgentTraceCard(
     trailing: @Composable () -> Unit = {},
     details: @Composable () -> Unit = {},
 ) {
-    Box(modifier
-            .widthIn(max = 340.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier).clip(RoundedCornerShape(12.dp)).background(io.github.dzhz.ui.surface.AppInsetColor), propagateMinConstraints = true) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                leading()
-                Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
-                if (!expanded && live && summary.isNotBlank()) {
-                    StreamingText(
-                        summary,
-                        Modifier.weight(1f),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.footnote1,
-                    )
-                } else if (!expanded && summary.isNotBlank()) {
-                    Text(
-                        summary,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else Spacer(Modifier.weight(1f))
-                trailing()
-                if (expandable) {
-                    Icon(
-                        if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (expanded) "收起$label" else "展开$label",
-                        modifier = Modifier.size(16.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-            AnimatedVisibility(visible = expanded && expandable) {
-                Column(Modifier.padding(top = 6.dp)) { details() }
-            }
+    SolidCard(
+        modifier.widthIn(max = 340.dp).fillMaxWidth(), onClick = onToggle.takeIf { expandable },
+        color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            leading()
+            Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
+            if (!expanded && live && summary.isNotBlank()) {
+                StreamingText(
+                    summary,
+                    Modifier.weight(1f),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.footnote1,
+                )
+            } else if (!expanded && summary.isNotBlank()) {
+                Text(
+                    summary,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else Spacer(Modifier.weight(1f))
+            trailing()
+            if (expandable) ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起$label" else "展开$label" })
+        }
+        ExpandBody(expanded && expandable) {
+            Column(Modifier.padding(top = 6.dp)) { details() }
         }
     }
 }
@@ -749,8 +695,8 @@ private fun ReasoningBar(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         trailing = {
-            Box(Modifier.width(31.dp).height(10.dp), contentAlignment = Alignment.Center) {
-                if (streaming) ThinkingDots()
+            Box(Modifier.width(31.dp).height(14.dp), contentAlignment = Alignment.Center) {
+                if (streaming) TypingDots()
             }
         },
         details = {
@@ -893,20 +839,13 @@ private fun MessageBubble(
                 }
                 // 只发图不打字时不画空气泡——一个空的蓝色圆角块看着像渲染坏了。
                 if (msg.content.isNotBlank()) {
-                    Box(Modifier
-                            .widthIn(max = 300.dp)
-                            .clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp))
-                            .then(
-                                if (canEdit) Modifier.appCombinedClickable(
-                                    onClick = {},
-                                    onLongClick = onEdit,
-                                ) else Modifier
-                            ).clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp)).background(MiuixTheme.colorScheme.primary), propagateMinConstraints = true) {
-                        val body = @Composable {
-                            UserText(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
-                        }
-                        // 能改的那条长按是编辑，其余的长按选字
-                        if (canEdit) body() else SelectionContainer { body() }
+                    Bubble(
+                        Modifier.widthIn(max = 300.dp), tail = BubbleTail.TopEnd, color = MiuixTheme.colorScheme.primary,
+                        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        // 能改的那条长按是编辑，其余的长按选字：气泡自己不接手势，让给里面
+                        onLongClick = onEdit.takeIf { canEdit },
+                    ) {
+                        if (canEdit) UserText(msg, Modifier) else SelectionContainer { UserText(msg, Modifier) }
                     }
                 }
             }
@@ -919,65 +858,49 @@ private fun MessageBubble(
                 val showThinking = showReasoning && msg.reasoningContent.isNotBlank() || streaming && msg.content.isBlank()
                 // 思考、工具、正文收进一个满宽的白底气泡（不像用户那条限宽），卡片和跳转按钮放在气泡外
                 if (showThinking || toolEvents.isNotEmpty() || msg.content.isNotBlank() || onPushPreferences != null) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp))
-                            // 统一使用 AppCardColor，与页面其余卡片保持同一层级
-                            .background(io.github.dzhz.ui.surface.AppCardColor)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    ) {
-                        if (showThinking) {
-                            ReasoningBar(
-                                text = if (showReasoning) msg.reasoningContent else "",
-                                streaming = streaming,
-                                onNavigate = onNavigate,
-                                images = host.images,
-                            )
-                            if (msg.content.isNotBlank() && toolEvents.isEmpty()) Spacer(Modifier.height(10.dp))
-                        }
-                        if (toolEvents.isNotEmpty()) {
-                            ToolCallNote(
-                                toolEvents,
-                                Modifier.padding(
-                                    top = if (showThinking) 6.dp else 0.dp,
-                                    bottom = if (msg.content.isNotBlank()) 10.dp else 0.dp,
-                                ),
-                            )
-                        }
-                        if (msg.content.isNotBlank()) {
-                            // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
-                            SelectionContainer {
-                                MarkdownText(
-                                    text = msg.content,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
+                    Bubble(Modifier.fillMaxWidth(), tail = BubbleTail.TopStart, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
+                            if (showThinking) {
+                                ReasoningBar(
+                                    text = if (showReasoning) msg.reasoningContent else "",
+                                    streaming = streaming,
+                                    onNavigate = onNavigate,
                                     images = host.images,
-                                    onLink = { url ->
-                                        onNavigate(AppRoute.Browser(url))
-                                    },
-                                    reveal = generating,
+                                )
+                                if (msg.content.isNotBlank() && toolEvents.isEmpty()) Spacer(Modifier.height(10.dp))
+                            }
+                            if (toolEvents.isNotEmpty()) {
+                                ToolCallNote(
+                                    toolEvents,
+                                    Modifier.padding(
+                                        top = if (showThinking) 6.dp else 0.dp,
+                                        bottom = if (msg.content.isNotBlank()) 10.dp else 0.dp,
+                                    ),
                                 )
                             }
-                            if (!generating) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    contentDescription = "复制整条回复",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { copyText(msg.content) }
-                                        .padding(8.dp)
-                                        .size(16.dp),
-                                )
+                            if (msg.content.isNotBlank()) {
+                                // 长按选字，选多少复制多少（#1144）；整条复制走下面的按钮
+                                SelectionContainer {
+                                    MarkdownText(
+                                        text = msg.content,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        images = host.images,
+                                        onLink = { url ->
+                                            onNavigate(AppRoute.Browser(url))
+                                        },
+                                        reveal = generating,
+                                    )
+                                }
+                                if (!generating) {
+                                    AppIconButton({ copyText(msg.content) }, Modifier.align(Alignment.End)) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "复制整条回复", modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
-                        }
-                        onPushPreferences?.let { open ->
-                            Text("减少此类推送…", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp))
-                                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp))
+                            onPushPreferences?.let { open ->
+                                TextLink("减少此类推送…", open, Modifier.padding(top = 4.dp))
+                            }
                         }
                     }
                 }
@@ -1001,31 +924,9 @@ private fun MessageBubble(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // 跳转按钮：主题色淡底 + 箭头，一看就是「点了去那一页」，和普通标签区分开
+                        // 跳转按钮：主题色淡底，一看就是能点的，和普通标签区分开
                         msg.navSuggestions.forEach { (label, route) ->
-                            val accent = MiuixTheme.colorScheme.primary
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(accent.copy(alpha = 0.10f))
-                                    .clickable { appRouteOf(route)?.let(onNavigate) }
-                                    .padding(start = 12.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    label,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    fontWeight = FontWeight.Medium,
-                                    color = accent,
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
+                            PillButton(label, { appRouteOf(route)?.let(onNavigate) }, small = true, tonal = true)
                         }
                     }
                 }

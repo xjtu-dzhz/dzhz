@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.input.appCombinedClickable
@@ -19,8 +20,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -157,7 +155,6 @@ private class BelowEnd(private val gap: Int, private val margin: Int) : PopupPos
 
 @Composable
 private fun MenuHeader(count: Int, onNewChat: () -> Unit) {
-    val accent = MiuixTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("历史对话", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
@@ -167,18 +164,7 @@ private fun MenuHeader(count: Int, onNewChat: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.12f))
-                .clickable(onClick = onNewChat)
-                .padding(start = 10.dp, end = 13.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-            Text("新对话", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = accent)
-        }
+        PillButton("新对话", onNewChat, small = true, tonal = true, icon = Icons.Default.Add)
     }
 }
 

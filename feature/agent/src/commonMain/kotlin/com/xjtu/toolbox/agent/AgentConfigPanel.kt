@@ -2,6 +2,10 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
@@ -32,7 +36,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
@@ -313,40 +316,23 @@ internal fun ConfigPanel(
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
-                        if (!relayWarningDismissed) {
-                            Text(
-                                "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.error
-                            )
+                        NoticeBar(
+                            "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
+                            visible = !relayWarningDismissed, tone = NoticeTone.Warning,
+                        ) {
                             TextLink("不再提示", {
-                                                                relayWarningDismissed = true
-                                                                uiPrefs.putBoolean("relay_warning_dismissed", true)
-                                                            })
+                                relayWarningDismissed = true
+                                uiPrefs.putBoolean("relay_warning_dismissed", true)
+                            })
                         }
                     }
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK) {
                         Text("思考", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("思考模式", style = MiuixTheme.textStyles.body1)
-                                Text(
-                                    "提升复杂查询和多步工具调用的准确性",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                            Switch(
-                                checked = thinkingEnabled,
-                                onCheckedChange = {
-                                    thinkingEnabled = it
-                                    saveNow()
-                                }
-                            )
-                        }
+                        SwitchPreference(
+                            title = "思考模式", checked = thinkingEnabled,
+                            summary = "提升复杂查询和多步工具调用的准确性",
+                            onCheckedChange = { thinkingEnabled = it; saveNow() },
+                        )
                         if (thinkingEnabled) {
                             val efforts = AgentConfig.REASONING_EFFORTS
                             io.github.dzhz.ui.overlay.AppDropdownPreference(
@@ -364,26 +350,11 @@ internal fun ConfigPanel(
                                     saveNow()
                                 }
                             )
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("显示思考过程", style = MiuixTheme.textStyles.body1)
-                                    Text(
-                                        "在回答上方以折叠栏展示",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                                Switch(
-                                    checked = showReasoning,
-                                    onCheckedChange = {
-                                        showReasoning = it
-                                        saveNow()
-                                    }
-                                )
-                            }
+                            SwitchPreference(
+                                title = "显示思考过程", checked = showReasoning,
+                                summary = "在回答上方以折叠栏展示",
+                                onCheckedChange = { showReasoning = it; saveNow() },
+                            )
                         }
                     }
                 }
@@ -555,23 +526,14 @@ private fun AgentMemorySection(host: AgentHost) {
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
                 memories.forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(k, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                            Text(
-                                v,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        AppIconButton(onClick = {
-                                memory.forget(k)
-                                memories = memory.all()
-                            }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                    }
+                    ListRow(
+                        k, note = v, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE, contentPadding = PaddingValues(vertical = 4.dp),
+                        trailing = {
+                            AppIconButton({ memory.forget(k); memories = memory.all() }, danger = true) {
+                                Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp))
+                            }
+                        },
+                    )
                 }
                 var confirmingClear by remember { mutableStateOf(false) }
                 if (confirmingClear) {

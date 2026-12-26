@@ -1,9 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
@@ -15,8 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -87,20 +84,16 @@ private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) 
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SportsSectionTitle(group.title)
         SolidCard(Modifier.fillMaxWidth()) {
-            group.services.forEachIndexed { index, service ->
-                if (index > 0) SectionDivider(68.dp, 16.dp)
-                Row(Modifier.fillMaxWidth()
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(service.icon, group.color, size = 40.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(service.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                        Text(service.summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    Icon(Icons.Outlined.ChevronRight, null,
-                        Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
+            group.services.forEach { service ->
+                ListRow(
+                    service.title,
+                    note = service.summary,
+                    leading = { IconTile(service.icon, group.color, size = 40.dp) },
+                    chevron = true, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
+                    onClickLabel = "打开${service.title}",
+                    // 读取学校菜单时点不动，但不变淡：读取很短，变淡只会闪一下
+                    onClick = service.onOpen.takeIf { enabled },
+                )
             }
         }
     }

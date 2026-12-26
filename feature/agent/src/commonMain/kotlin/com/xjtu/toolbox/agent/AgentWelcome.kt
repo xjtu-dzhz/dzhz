@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.lists.EntryCard
@@ -8,11 +11,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.page.ownsHorizontalDrag
-import io.github.dzhz.ui.input.appSinkFeedback
-import io.github.dzhz.ui.motion.pressScale
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -54,9 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -190,9 +185,6 @@ internal fun AgentWelcome(
 /** 首屏各板块之间的统一间距。 */
 private val SECTION_GAP = 22.dp
 
-/** 首屏卡片统一圆角。 */
-private val WELCOME_RADIUS = 22.dp
-
 /** 首屏最上面的一条：接着上次的对话聊。 */
 @Composable
 private fun RecentChatRow(session: AgentSession, onClick: () -> Unit) =
@@ -256,24 +248,16 @@ private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit
     ) {
         chains.forEachIndexed { i, c ->
             val enter = rememberEnter(i + 2)
-            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            Column(
+            SolidCard(
                 Modifier
                     .graphicsLayer {
                         alpha = enter.value
                         translationY = (1f - enter.value) * 12.dp.toPx()
                     }
-                    .pressScale(source, pressed = 0.96f)
                     .width(176.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(WELCOME_RADIUS))
-                    .background(io.github.dzhz.ui.surface.AppCardColor)
-                    // 右上角一团很淡的同色光，每张卡有自己的颜色，又不抢字
-                    .drawBehind {
-                        drawCircle(c.tint.copy(alpha = 0.08f), radius = 70.dp.toPx(), center = Offset(size.width, 0f))
-                    }
-                    .clickable(interactionSource = source, indication = null) { onAsk(c.question) }
-                    .padding(14.dp),
+                    .fillMaxHeight(),
+                onClick = { onAsk(c.question) },
+                padding = PaddingValues(14.dp),
             ) {
                 IconTile(c.icon, c.tint, size = 30.dp)
                 Spacer(Modifier.height(10.dp))
@@ -364,57 +348,29 @@ private fun buildBrief(f: WelcomeFacts, now: LocalDateTime): List<BriefLine> {
 /** 「此刻」：一张纸面卡，几行真实数据，点一行就把对应的问题发出去。 */
 @Composable
 private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
-    val ink = MiuixTheme.colorScheme.onSurface
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val enter = rememberEnter(1)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = enter.value
-                translationY = (1f - enter.value) * 12.dp.toPx()
-            }
-            .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(io.github.dzhz.ui.surface.AppCardColor),
+    SolidCard(
+        Modifier.fillMaxWidth().graphicsLayer {
+            alpha = enter.value
+            translationY = (1f - enter.value) * 12.dp.toPx()
+        },
     ) {
-        lines.forEachIndexed { i, line ->
-            if (i > 0) io.github.dzhz.ui.lists.SectionDivider(startInset = 52.dp)
-            val accent = if (line.warn) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(interactionSource = source, indication = appSinkFeedback()) {
-                        line.open?.invoke() ?: onAsk(line.question)
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(line.icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(14.dp))
-                // 标签列固定 52dp（三行长标签要对齐），字号放大后放不下就给省略号（#622）
-                Text(
-                    line.label,
-                    fontSize = 13.sp,
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(52.dp),
-                )
-                Text(
-                    line.value,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (line.warn) accent else ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "问小岱",
-                    tint = muted.copy(alpha = 0.5f), modifier = Modifier.size(15.dp),
-                )
-            }
+        lines.forEach { line ->
+            ListRow(
+                line.value,
+                overline = if (line.warn) "" else line.label,
+                overlineAccent = if (line.warn) line.label else "",
+                leading = {
+                    Icon(
+                        line.icon, contentDescription = null, modifier = Modifier.size(20.dp),
+                        tint = if (line.warn) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
+                    )
+                },
+                titleLines = 1,
+                chevron = true,
+                onClickLabel = "问小岱",
+                onClick = { line.open?.invoke() ?: onAsk(line.question) },
+            )
         }
     }
 }
@@ -485,70 +441,49 @@ private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> U
     var showAll by remember { mutableStateOf(false) }
     val groups = ABILITIES.map { g -> g to g.items.filter { it.needs == null || it.needs in honored } }
 
+    // 点一下把例句填进输入框
     @Composable
-    fun Chip(a: Ability, tint: Color) {
-        Text(
-            a.label,
-            fontSize = 13.sp,
-            color = ink,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(tint.copy(alpha = 0.09f))
-                .clickable { onFill(a.example) }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        )
-    }
+    fun Chip(a: Ability) = PillButton(a.label, { onFill(a.example) }, small = true)
 
-    Column(
-        Modifier
-            .fillMaxWidth()
+    SolidCard(
+        Modifier.fillMaxWidth()
             .graphicsLayer {
                 alpha = enter.value
                 translationY = (1f - enter.value) * 12.dp.toPx()
             }
-            .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(io.github.dzhz.ui.surface.AppCardColor)
-            .padding(16.dp)
             .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        padding = PaddingValues(16.dp),
     ) {
-        if (!showAll) {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                groups.forEach { (g, items) -> items.take(3).forEach { Chip(it, g.tint) } }
-            }
-        } else {
-            groups.forEach { (group, items) ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(group.icon, group.tint, size = 22.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(group.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items.forEach { Chip(it, group.tint) }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (!showAll) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    groups.forEach { (_, items) -> items.take(3).forEach { Chip(it) } }
+                }
+            } else {
+                groups.forEach { (group, items) ->
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(group.icon, group.tint, size = 22.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(group.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items.forEach { Chip(it) }
+                        }
                     }
                 }
             }
+            TextLink(if (showAll) "收起" else "全部能力", { showAll = !showAll })
         }
-        Text(
-            if (showAll) "收起" else "全部能力",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { showAll = !showAll }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-        )
     }
 }
 
@@ -622,16 +557,11 @@ private fun SetupCard(onOpenConfig: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         DemoBubble("明早 8:00 有课，在主楼。要我 7 点叫你起床吗？", mine = false, onPrimary = onPrimary)
         Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(onPrimary)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("去配置", fontWeight = FontWeight.SemiBold, color = primary, fontSize = 14.sp)
+        // 整张卡都能点，这里只是说明点了去哪
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("去配置", fontWeight = FontWeight.SemiBold, color = onPrimary, fontSize = 14.sp)
             Spacer(Modifier.width(4.dp))
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = primary, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = onPrimary, modifier = Modifier.size(16.dp))
         }
     }
 }

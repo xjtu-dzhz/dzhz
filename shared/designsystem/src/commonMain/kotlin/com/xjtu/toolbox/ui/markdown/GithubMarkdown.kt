@@ -1,20 +1,30 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.elementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.media.PictureViewer
+import io.github.dzhz.ui.lists.QuoteBlock
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
-import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.markdown.CodeBlock
 import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.markdown.MathBlock
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,14 +33,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -57,8 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
@@ -70,7 +72,6 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
-import io.github.dzhz.ui.media.ZoomableBox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -135,7 +136,7 @@ fun GithubMarkdown(
     val quoteBackground = colors.onSurface.copy(alpha = 0.05f)
     val components = markdownComponents(
         blockQuote = { model ->
-            Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(quoteBackground)) {
+            Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(quoteBackground)) {
                 MarkdownBlockQuote(model.content, model.node, model.typography.quote)
             }
         },
@@ -161,15 +162,14 @@ fun GithubMarkdown(
         TextPart(single.markdown, modifier)
         return
     }
-    val bar = typography.quote.color
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { part ->
             when (part) {
                 is PostPart.Text -> TextPart(part.markdown, Modifier.fillMaxWidth())
                 is PostPart.Image -> PostImage(part)
-                is PostPart.QuotedImages -> QuoteCard(quoteBackground, bar) { part.images.forEach { PostImage(it) } }
+                is PostPart.QuotedImages -> QuoteBlock(Modifier.padding(vertical = 2.dp)) { part.images.forEach { PostImage(it) } }
                 is PostPart.Details ->
-                    if (part.quoted) QuoteCard(quoteBackground, bar) { DetailsBlock(part, color, textStyle) }
+                    if (part.quoted) QuoteBlock(Modifier.padding(vertical = 2.dp)) { DetailsBlock(part, color, textStyle) }
                     else DetailsBlock(part, color, textStyle)
                 is PostPart.Math -> MathBlock(part.tex, part.raw, color, quoteBackground)
             }
@@ -369,32 +369,20 @@ private fun appendImagePart(parts: MutableList<PostPart>, image: PostPart.Image,
 @Composable
 private fun DetailsBlock(details: PostPart.Details, color: Color, textStyle: TextStyle) {
     var expanded by remember(details) { mutableStateOf(details.open) }
-    val angle by animateFloatAsState(if (expanded) 90f else 0f)
-    val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.onSurface.copy(alpha = 0.04f))
-            .animateContentSize(),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = angle },
-            )
-            Spacer(Modifier.width(6.dp))
+            // 标题也是 Markdown，能带链接和代码，不能当一行普通文字
             GithubMarkdown(details.summary, Modifier.weight(1f), color, textStyle)
+            Spacer(Modifier.width(6.dp))
+            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
         }
-        if (expanded && details.body.isNotBlank()) {
+        ExpandBody(expanded && details.body.isNotBlank()) {
             GithubMarkdown(details.body, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), color, textStyle)
         }
     }
@@ -473,24 +461,6 @@ private fun HighlightedCodeFence(model: MarkdownComponentModel, background: Colo
     CodeBlock(code, Modifier.padding(vertical = 4.dp), info, background, style = model.typography.code)
 }
 
-/** 引用里的图片、折叠块：和 [MarkdownBlockQuote] 同一张浅底卡片、同一条左侧竖线。 */
-@Composable
-private fun QuoteCard(background: Color, bar: Color, content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(background)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    val x = 4.dp.toPx()
-                    drawLine(bar, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 2.dp.toPx())
-                }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content,
-        )
-    }
-}
-
 private enum class ImageStatus { LOADING, FAILED, READY }
 
 /**
@@ -514,8 +484,11 @@ private fun PostImage(image: PostPart.Image) {
     // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不转圈
     var placeholder by remember(image.url) { mutableStateOf(false) }
     val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
+    // 点开时从这张图长到满屏，关掉缩回来
+    val anchor = rememberElementAnchor()
     Box(
         Modifier
+            .elementAnchor(anchor)
             .postImageFrame(image.width, ratio, extra)
             .clickable(enabled = supported && status != ImageStatus.LOADING) {
                 if (status == ImageStatus.FAILED) { status = ImageStatus.LOADING; attempt++ } else viewing = true
@@ -535,7 +508,7 @@ private fun PostImage(image: PostPart.Image) {
         }
         PostImageOverlay(status, supported, placeholder, image.url)
     }
-    if (viewing) ImageViewer(image.url, image.alt, onDismiss = { viewing = false })
+    if (supported) ImageViewer(viewing, image.url, image.alt, decodeWidth, ratio, anchor, onDismiss = { viewing = false })
 }
 
 private fun knownAspectRatio(width: Int?, height: Int?): Float? {
@@ -576,21 +549,16 @@ private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholde
     }
 }
 
-/** 正文图片全屏查看：双指缩放、双击放大，没放大时单击或点左上角关闭。 */
+/** 正文图片全屏查看：从图上长出来，双指缩放、双击放大，没放大时单击、下拉或点关闭都收回去。 */
 @Composable
-private fun ImageViewer(url: String, alt: String, onDismiss: () -> Unit) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                githubPictures.Render(url, alt.ifBlank { null }, zoom, width = null)
-            }
-            AppIconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-            }
-        }
+private fun ImageViewer(
+    open: Boolean, url: String, alt: String, thumbWidth: Int, ratio: Float?, anchor: ElementAnchor, onDismiss: () -> Unit,
+) {
+    PictureViewer(open, onDismiss, description = alt.ifBlank { "图片" }, anchor = { anchor }, ratio = { ratio }) { _, zoom ->
+        // 原图到之前先用正文里那张垫着，放大的过程不会是一片黑
+        var ready by remember(url) { mutableStateOf(false) }
+        if (!ready) githubPictures.Render(url, null, zoom, thumbWidth)
+        githubPictures.Render(url, null, zoom, width = null, onReady = { ready = true })
     }
 }
 

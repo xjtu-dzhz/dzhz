@@ -1,18 +1,18 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
@@ -138,12 +138,12 @@ private fun MaterialCard(
             Text("当前模型不支持图片，请先切换模型", style = MiuixTheme.textStyles.footnote2, color = summary)
         }
         if (hints.isNotEmpty()) Row(
-            Modifier.clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Checkbox) { confirmed = !confirmed }
+            Modifier.clip(ContinuousRoundedShape(Corners.Block))
+                .toggleable(confirmed, role = Role.Checkbox) { confirmed = it }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppCheckbox(confirmed, { confirmed = it })
+            AppCheckbox(confirmed, null)
             Spacer(Modifier.width(6.dp))
             Text("含${hints.joinToString("、")}，确认交给当前 AI 服务商", style = MiuixTheme.textStyles.footnote2,
                 color = if (confirmed) summary else MiuixTheme.colorScheme.error)
@@ -155,7 +155,7 @@ private fun MaterialCard(
                 editing = !editing
             }
             Spacer(Modifier.weight(1f))
-            SendChip("发给小岱", enabled = allowed) { onSend(text) }
+            PillButton("发给小岱", { onSend(text) }, primary = true, small = true, enabled = allowed)
         }
     }
 }
@@ -167,20 +167,6 @@ private fun CardIcon(icon: ImageVector, label: String, enabled: Boolean = true, 
         Icon(icon, label, modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = if (enabled) 1f else .35f))
     }
-}
-
-@Composable
-private fun SendChip(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val primary = MiuixTheme.colorScheme.primary
-    val alpha = if (enabled) 1f else .4f
-    Text(
-        label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onPrimary.copy(alpha = alpha),
-        modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(primary.copy(alpha = alpha))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
 }
 
 private fun shareTimeLabel(epochMs: Long): String {

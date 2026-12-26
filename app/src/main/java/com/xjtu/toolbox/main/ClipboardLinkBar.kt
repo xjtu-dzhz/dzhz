@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.overlay.AboveOverlays
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -342,19 +343,8 @@ internal fun BottomActionPillBar(
                         }
                     }
                     // 关闭的叉：独立于文字区，点了只关掉消息条，不触发主动作
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clickable(role = Role.Button, onClick = close)
-                            .semantics { contentDescription = closeDescription },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    AppIconButton(close, Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = closeDescription, modifier = Modifier.size(18.dp))
                     }
                 }
             }

@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.officialservices
 
+import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.FieldRow
+import androidx.compose.material.icons.filled.Phone
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
@@ -653,18 +658,16 @@ private fun ServiceDetail(
             }
             if (s.contact.isNotBlank()) {
                 val shown = s.contact.displayDirectoryContact()
-                // 取不出号码时就不把号码画成可点的蓝色（toDialableTel 的约定）。
+                // 取不出号码时就不给拨号图标、也不能点（toDialableTel 的约定）。
                 val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("联系电话", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
-                    Text(
-                        shown,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (first != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        modifier = if (first != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
-                    )
-                }
+                FieldRow(
+                    "联系电话", shown,
+                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
+                    trailing = if (first == null) null else ({
+                        Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
+                    }),
+                )
             }
         }
         Spacer(Modifier.height(18.dp))

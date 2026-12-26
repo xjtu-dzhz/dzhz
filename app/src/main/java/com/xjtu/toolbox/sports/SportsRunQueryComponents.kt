@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -9,8 +10,6 @@ import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -73,7 +72,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
                 if (b > 0) RunCountBadge(SportsRunKind.B, b)
                 if (a == 0 && b == 0) Text("${rows.size} 条", style = MiuixTheme.textStyles.footnote1, color = summary)
             }
-            rows.forEachIndexed { index, record -> RunRecordItem(record, divider = index < rows.lastIndex) { onDetail(record) } }
+            rows.forEach { record -> RunRecordItem(record) { onDetail(record) } }
         }
     }
 }
@@ -134,27 +133,20 @@ internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) 
 }
 
 @Composable
-internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onDetail: () -> Unit) {
+internal fun RunRecordItem(record: SportsRunRecord, onDetail: () -> Unit) {
     var summary by remember(record) { mutableStateOf(false) }
     val remote = record.detailAvailable && record.id.isNotBlank() && record.year.isNotBlank()
     // 记录摘要从这一行长出来、关掉时缩回去。行本身没底色和圆角，底是所在月卡的；
     // 月卡上下各留了 8dp、上面还有标题行，行不贴卡片圆角，轮廓按直角给
     val anchor = rememberElementAnchor()
-    Column(Modifier.morphSource(anchor, containerColor = AppCardColor).fillMaxWidth()
-        .clickable(role = Role.Button) { if (remote) onDetail() else summary = true }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RunClassLabel(record.kind)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(record.dayLabel.ifBlank { record.title }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                val details = record.fields.filter { it.label != "类型" }.joinToString(" · ") { it.value }
-                if (details.isNotBlank()) Text(details, style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        if (divider) SectionDivider(64.dp, 16.dp)
-    }
+    ListRow(
+        record.dayLabel.ifBlank { record.title },
+        Modifier.morphSource(anchor, containerColor = AppCardColor),
+        note = record.fields.filter { it.label != "类型" }.joinToString(" · ") { it.value },
+        leading = { RunClassLabel(record.kind) },
+        chevron = true, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
+        onClick = { if (remote) onDetail() else summary = true },
+    )
     RoundDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

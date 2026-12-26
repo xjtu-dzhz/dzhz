@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Tag
@@ -358,51 +361,20 @@ internal fun PluginUiTree(
 
         is UiListItemNode -> {
             val clickable = node.actionId.isNotEmpty()
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (clickable) {
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = appSinkFeedback(),
-                                    onClick = { onAction(node.actionId, null) },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = node.title,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (node.subtitle.isNotEmpty()) {
-                        Text(
-                            text = node.subtitle,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (node.trailing.isNotEmpty()) {
+            ListRow(
+                node.title,
+                if (clickable) modifier.clip(ContinuousRoundedShape(Corners.Block)) else modifier,
+                note = node.subtitle,
+                trailing = if (node.trailing.isEmpty()) null else ({
                     Text(
                         text = node.trailing,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                }
-            }
+                }),
+                contentPadding = PaddingValues(vertical = 10.dp),
+                onClick = if (clickable) ({ onAction(node.actionId, null) }) else null,
+            )
         }
 
         is UiFieldNode -> TextField(

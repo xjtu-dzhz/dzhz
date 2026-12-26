@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.feedback.AppPullToRefresh
@@ -17,7 +18,6 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.drillSeeThrough
 import io.github.dzhz.ui.page.DockedPageTabs
-import io.github.dzhz.ui.surface.AppCardColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import io.github.dzhz.ui.controls.PillButton
@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,14 +39,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -315,23 +311,11 @@ internal fun SportsCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Unit, enabled: Boolean = true, icon: ImageVector? = null) {
-    SolidCard(
-        onClick = onClick.takeIf { enabled },
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)),
-        color = AppCardColor,
-        padding = PaddingValues(),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                IconTile(icon, MiuixTheme.colorScheme.primary, size = 40.dp)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                if (summary.isNotBlank()) Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            if (enabled) Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
+    SolidCard(Modifier.fillMaxWidth(), onClick = onClick.takeIf { enabled }) {
+        ListRow(
+            title, note = summary, chevron = enabled, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
+            leading = if (icon == null) null else ({ IconTile(icon, MiuixTheme.colorScheme.primary, size = 40.dp) }),
+        )
     }
 }
 
@@ -342,13 +326,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
         SolidCard(Modifier.fillMaxWidth()) {
             Column {
                 if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
-                fields.forEachIndexed { index, field ->
-                    if (index > 0) SectionDivider(16.dp, 16.dp)
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text(field.value, style = MiuixTheme.textStyles.body2)
-                    }
-                }
+                fields.forEach { FieldRow(it.label, it.value, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), stacked = true) }
             }
         }
     }

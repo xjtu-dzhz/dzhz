@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Tag
@@ -23,7 +24,6 @@ import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1305,38 +1305,26 @@ fun BrowserScreen(
             ) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
                     picker.options.forEach { option ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    externalBrowserPicker = null
-                                    if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
-                                        com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
-                                    }
-                                }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val icon = option.icon
-                            if (icon != null) {
-                                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
-                            } else {
-                                Icon(
+                        ListRow(
+                            option.label,
+                            leading = {
+                                val icon = option.icon
+                                if (icon != null) Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                                else Icon(
                                     Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(32.dp),
                                 )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Text(
-                                option.label,
-                                style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                            },
+                            titleLines = 1,
+                            onClick = {
+                                externalBrowserPicker = null
+                                if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
+                                    com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                }
+                            },
+                        )
                     }
                 }
             }
