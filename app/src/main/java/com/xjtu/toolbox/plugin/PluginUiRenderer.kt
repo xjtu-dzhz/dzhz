@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -110,7 +112,7 @@ import io.github.dzhz.ui.fields.TextField
  * 把插件返回的界面树画出来。
  *
  * 这里是插件系统**唯一**碰 Compose 的地方，而且只碰宿主的 Compose——插件那边一个类都没有。
- * 所有组件都用盒子自己的（miuix + designsystem），所以插件页面和 App 内页看起来是一套东西，
+ * 所有组件都用盒子自己的，所以插件页面和 App 内页看起来是一套东西，
  * 深色模式、莫奈取色、字阶也都自动跟着走，插件不用管。
  */
 @Composable
@@ -273,14 +275,10 @@ internal fun PluginUiTree(
                 onClick = { onAction(node.actionId, null) },
                 enabled = node.enabled,
                 modifier = buttonModifier,
+                primary = true, tonal = true,
             )
 
-            UiButtonStyle.Plain -> PillButton(
-                text = node.label,
-                onClick = { onAction(node.actionId, null) },
-                enabled = node.enabled,
-                modifier = buttonModifier,
-            )
+            UiButtonStyle.Plain -> TextLink(node.label, { onAction(node.actionId, null) }, buttonModifier, enabled = node.enabled, contentPadding = TextLinkDefaults.TouchPadding)
             }
         }
 

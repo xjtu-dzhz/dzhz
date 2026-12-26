@@ -322,10 +322,6 @@ fun VenueScreen(
         }
         }
 
-        // 弹窗必须写在 Scaffold 的 content 里：miuix 0.9.3 的 Overlay* 默认
-        // renderInRootScaffold=true，靠 Scaffold 提供的 LocalDialogStates 注册、
-        // 由 Scaffold 内部的 MiuixPopupHost 渲染。放在 Scaffold 外面（与它平级）时
-        // 拿到的是静态默认空列表，弹窗会被静默丢弃——不报错、不崩溃、就是不显示。
 
         // ─── 确认并滑动验证（合并原“确认预订”与“滑动验证”两步弹窗）───
         val host = captchaHost

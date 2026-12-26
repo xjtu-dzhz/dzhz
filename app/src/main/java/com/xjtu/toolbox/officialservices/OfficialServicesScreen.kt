@@ -238,7 +238,6 @@ fun OfficialServicesScreen(
                 }
             }
 
-        // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
         ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
         ServiceInfoSheet(
             detail,

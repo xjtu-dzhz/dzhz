@@ -403,14 +403,9 @@ private fun LibraryPageContent(
 ) {
     val vm = s.vm
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
-    // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
-    // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
-    // 正是"换座/取消点了没反应、请求从未发出"的真因。
-    // 本页 Scaffold 里的弹窗，在底栏上作子页时会被悬浮底栏盖住（#476）：一律垫出底栏那一截
-    val aboveTabBar = Modifier.tabContentBottomPadding()
-    ScanSeatDialog(s, pageVisible.value, aboveTabBar)
-    SeatConfirmDialog(s, pageVisible.value, aboveTabBar)
-    ConfirmActionDialog(s, pageVisible.value, aboveTabBar)
+    ScanSeatDialog(s, pageVisible.value)
+    SeatConfirmDialog(s, pageVisible.value)
+    ConfirmActionDialog(s, pageVisible.value)
     LibraryAreaSheet(s, pageVisible.value)
 
     // 下拉指示器只跟随真实的下拉手势：进入页面 / 切换区域等程序触发的加载
@@ -430,7 +425,7 @@ private fun LibraryPageContent(
  * 只读端（canBook=false）不给这个框：它只有一个「预约」按钮，那按钮必失败。
  */
 @Composable
-private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean) {
     val vm = s.vm
     val ss = vm.scanSeat
     BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
@@ -498,7 +493,7 @@ private fun SwapNoteText(note: String) {
  * 座位在当前数据里核对上之前「确认」不能点；核对发现已被占就直说，免得白跑一趟请求。
  */
 @Composable
-private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean) {
     val vm = s.vm
     val c = vm.seatConfirm
     BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
@@ -534,7 +529,7 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
 }
 
 @Composable
-private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean) {
     val cd = s.confirmDialog
     BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     val leaveLabel = cd?.leaveLabel

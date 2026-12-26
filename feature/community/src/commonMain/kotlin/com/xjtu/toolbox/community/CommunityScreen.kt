@@ -33,8 +33,6 @@ fun CommunityScreen(
     /** 非空时直接打开这一帖，从帖子返回即退出社区。 */
     discussionNumber: Int? = null,
 ) {
-    // MIUIX 的 OverlayDialog 只在某个 Scaffold 底下才渲染得出来：账号弹窗、删除确认、放弃编辑这些
-    // 都写在各页 Scaffold 的外面，这一层外壳让弹窗铺满全屏，同时沿用全局壁纸的底色规则。
     AppPageScaffold { CommunityContent(session, deviceAuth, onBack, discussionNumber) }
 }
 

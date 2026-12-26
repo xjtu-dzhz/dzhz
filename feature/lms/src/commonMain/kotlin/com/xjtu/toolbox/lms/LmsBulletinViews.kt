@@ -13,7 +13,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
@@ -140,9 +139,7 @@ internal fun BulletinDetailPage(
                         Spacer(Modifier.height(8.dp))
                         SectionHeader("附件 (${bulletin.uploads.size})")
                     }
-                    items(bulletin.uploads, key = { it.id }) { upload ->
-                        UploadCard(upload, source)
-                    }
+                    item(key = "uploads") { UploadList(bulletin.uploads) { UploadRow(it, source) } }
                 }
             }
         }

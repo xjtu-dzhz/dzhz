@@ -67,7 +67,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.GridView
@@ -301,9 +300,6 @@ fun FacultyScreen(
             }
         }
 
-        // ⚠️ 筛选弹窗必须写在 Scaffold 的内容 lambda **里面**：RoundSheet 要在祖先里找到
-        // Scaffold 宿主才能渲染，放外面会静默地什么都不显示。show 必须由外部布尔驱动（false→true）。
-        // 收起途中仍是刚才那一种，标题和选项不会空掉
         var lastPicker by remember { mutableStateOf(PickerTarget.COLLEGE) }
         picker?.let { lastPicker = it }
         val pickerTarget = lastPicker
@@ -520,7 +516,7 @@ private const val KEY_AS_LIST = "as_list"
 /** 筛选胶囊：没选时写类别名，选了写出选中的值（主题色），末尾 ▾ 表示能点开选。 */
 @Composable
 private fun FilterChip(label: String, value: String?, trailing: Boolean = true, onClick: () -> Unit) =
-    AppFilterChip(value != null, onClick, value ?: label, Modifier.widthIn(max = 220.dp), trailingIcon = if (trailing) ({ Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp)) }) else null)
+    AppFilterChip(value != null, onClick, value ?: label, Modifier.widthIn(max = 220.dp), opensMenu = trailing)
 
 // ==================== 详情 ====================
 

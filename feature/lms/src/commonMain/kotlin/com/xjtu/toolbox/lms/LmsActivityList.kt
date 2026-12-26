@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.SemanticColors
@@ -62,7 +65,6 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -485,8 +487,8 @@ private fun BatchDownloadDialog(
         summary = "存到「${pathLabel}课程名/」",
         onDismissRequest = onDismiss,
     ) {
-        Column {
-            BatchOptionRow("按活动分文件夹", "关掉就全放在课程文件夹里", perActivity) { perActivity = it }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BatchOptionRow("按活动分文件夹", "不选则全部放在课程文件夹", perActivity) { perActivity = it }
             BatchOptionRow("课件与作业附件", "老师上传的文件", uploads) { uploads = it }
             if (hasHomework) {
                 BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
@@ -495,32 +497,19 @@ private fun BatchDownloadDialog(
             if (hasLesson && supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
-            Spacer(Modifier.height(16.dp))
-            Row {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                PillButton(
-                    text = "开始下载",
-                    onClick = {
-                        onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue))
-                    },
-                    enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            Spacer(Modifier.height(4.dp))
+            DialogButtons(
+                "开始下载",
+                { onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue)) },
+                cancel = "取消", onCancel = onDismiss,
+                enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
+            )
         }
     }
 }
 @Composable
 private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = DzhzTheme.type.small)
-            Text(summary, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    ChoiceTile(title, checked, multiple = true, { onChange(!checked) }, Modifier.fillMaxWidth(), note = summary)
 }
 @Composable
 private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) {
@@ -538,7 +527,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("正在下载 ${state.done}/${state.total}" + if (state.failed > 0) "，失败 ${state.failed}" else "",
                             style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        io.github.dzhz.ui.controls.TextLink(text = "停止", onClick = { LmsBatchDownload.cancel() })
+                        PillButton("停止", { LmsBatchDownload.cancel() }, small = true)
                     }
                     Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = DzhzTheme.colors.muted)

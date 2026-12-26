@@ -67,7 +67,7 @@ internal fun shiftedScheduleEnd(startMinute: Int, duration: Int): Int =
     (startMinute + duration).coerceAtMost(PICK_END_HOUR * 60)
 
 /**
- * 自定义日程编辑弹窗 (MIUIX 风格)
+ * 自定义日程编辑弹窗
  * @param existing 编辑已有课程时传入，为 null 表示新增
  * @param termCode 当前学期代码
  * @param onSave 保存回调

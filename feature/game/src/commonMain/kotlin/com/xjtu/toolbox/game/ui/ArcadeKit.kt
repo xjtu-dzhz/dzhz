@@ -113,7 +113,7 @@ fun LeaveButton(inProgress: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 暂停菜单：继续 / 重新开始 / 退出。配色默认跟 Miuix 主题，街机类游戏传自己的。 */
+/** 暂停菜单：继续 / 重新开始 / 退出。配色默认跟应用主题，街机类游戏传自己的。 */
 @Composable
 fun PauseMenu(
     subtitle: String,

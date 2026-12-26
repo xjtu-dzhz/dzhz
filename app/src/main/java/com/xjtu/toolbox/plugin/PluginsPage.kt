@@ -1686,9 +1686,6 @@ internal fun DetailPage(
                 DetailNote("卸载后将清除插件及本地数据（网页登录态会保留）。")
             }
 
-            // 确认弹窗必须挂在本页这个 Scaffold 的内容里：miuix 的 Overlay 系列靠 Scaffold
-            // 提供的 MiuixPopupHost 渲染，写在 Scaffold 外面会 fallback 到最外层 Scaffold，
-            // 被当前页面盖住——表现就是「点了卸载没反应」。
             if (confirm) {
                 com.xjtu.toolbox.community.ConfirmDialog(
                     title = "卸载「$name」？",

@@ -221,12 +221,6 @@ fun AccountManagerScreen(
 
             Spacer(Modifier.height(28.dp))
 
-            // ── 四个账号操作弹窗 ──
-            //
-            // 必须写在 Scaffold 的 content 内：miuix 0.9.3 起 Overlay* 注册进
-            // LocalDialogStates，而该 CompositionLocal 只有 Scaffold 提供。
-            // 写在 Scaffold 外拿到的是静态默认空列表，无宿主渲染，静默不显示。
-    // ── 新增账号弹窗 ──
     if (showAddSheet) {
         AddAccountDialog(
             onDismiss = { showAddSheet = false },

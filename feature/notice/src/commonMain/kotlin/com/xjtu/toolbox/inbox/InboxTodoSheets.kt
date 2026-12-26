@@ -1,24 +1,19 @@
 package com.xjtu.toolbox.inbox
 
 import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SwatchRow
-import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -29,11 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.schedule.CourseColorPickerDialog
@@ -83,29 +76,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
     var course by remember { mutableStateOf<String?>(null) }
     val courses = remember { com.xjtu.toolbox.schedule.ScheduleColorSeen.names().distinct().sorted() }
     var importance by remember { mutableIntStateOf(InboxRules.IMPORTANCE_NONE) }
-    var day by remember { mutableStateOf(today) }
-    var hour by remember { mutableIntStateOf(DEFAULT_DUE_HOUR) }
-    var minute by remember { mutableIntStateOf(DEFAULT_DUE_MINUTE) }
-    var noDue by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
-    var editingTime by remember { mutableStateOf(false) }
-
-    // 截止的快捷选项：今天、明天、后天、本周日；挑过别的日子就把它也列进来
-    val quickDays = remember(today) {
-        listOf(
-            "今天" to today,
-            "明天" to today.plus(1, DateTimeUnit.DAY),
-            "后天" to today.plus(2, DateTimeUnit.DAY),
-            "本周日" to today.plus(7 - today.dayOfWeek.isoDayNumber, DateTimeUnit.DAY),
-        ).distinctBy { it.second }
-    }
-    val dayChoices = quickDays.map { it.first } +
-        listOfNotNull(shortDate(day).takeIf { quickDays.none { q -> q.second == day } }) +
-        listOf("选择日期…", "不设截止")
-    val dayIndex = when {
-        noDue -> dayChoices.lastIndex
-        else -> quickDays.indexOfFirst { it.second == day }.takeIf { it >= 0 } ?: quickDays.size
-    }
+    val due = remember { DueChoice(today, today, DEFAULT_DUE_HOUR, DEFAULT_DUE_MINUTE, none = false) }
 
     RoundSheet(
         halfFirst = false,
@@ -137,48 +108,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppOptionGroup {
-                    AppDropdownPreference(
-                        title = "截止",
-                        summary = if (noDue) null else dateText(day, termStart),
-                        items = dayChoices,
-                        selectedIndex = dayIndex,
-                        onSelectedIndexChange = { index ->
-                            when {
-                                index == dayChoices.lastIndex -> noDue = true
-                                index == dayChoices.lastIndex - 1 -> picking = true
-                                index < quickDays.size -> {
-                                    noDue = false
-                                    day = quickDays[index].second
-                                }
-                                else -> noDue = false
-                            }
-                        },
-                    )
-                    AnimatedVisibility(visible = !noDue) {
-                        Column {
-                            PreferenceItem(
-                                title = "时间",
-                                trailing = {
-                                    Text(
-                                        "${formatTwoDigits(hour)}:${formatTwoDigits(minute)}",
-                                        style = DzhzTheme.type.small,
-                                        color = if (editingTime) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                                    )
-                                },
-                                onClick = { editingTime = !editingTime },
-                            )
-                            AnimatedVisibility(visible = editingTime) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 48.dp).padding(bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    AppWheelPicker(hour, { hour = it }, 0..23, "小时", Modifier.weight(1f))
-                                    Text(":", style = DzhzTheme.type.title, color = DzhzTheme.colors.muted)
-                                    AppWheelPicker(minute, { minute = it }, 0..59, "分钟", Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
+                    DueRows(due, termStart)
                     AppDropdownPreference(
                         title = "重要程度",
                         items = IMPORTANCE_CHOICES.map { it.first },
@@ -207,7 +137,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                     val todo = SelfTodoStore.create(
                         title = title,
                         content = note,
-                        dueDate = if (noDue) null else SelfTodoRules.dueAt(day, hour, minute),
+                        dueDate = due.value,
                         colorArgb = colorArgb,
                         course = course,
                     )
@@ -224,19 +154,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
         }
     }
 
-    AppDatePickerDialog(
-        show = picking,
-        title = "截止日期",
-        date = day,
-        minDate = today,
-        maxDate = today.plus(MAX_DAYS_AHEAD, DateTimeUnit.DAY),
-        onDismiss = { picking = false },
-        onConfirm = { picked ->
-            day = picked
-            noDue = false
-            picking = false
-        },
-    )
+    DueDatePicker(due)
 }
 
 /** 「11月20日 周五」：菜单里放得下的短日期。 */
@@ -294,60 +212,85 @@ internal fun dateText(date: LocalDate, termStart: LocalDate?): String {
     return "${date.monthNumber}月${date.dayOfMonth}日 · $prefix${weekdayZh(date.dayOfWeek.isoDayNumber)}"
 }
 
-/**
- * 日期 + 时间两行，新建抽屉和「改截止」共用：日期点开系统日历（桌面 / Web 是填 `YYYY-MM-DD`），
- * 时、分是两个 miuix 轮盘。
- *
- * [enabled] 为 false（选了「不设截止」）时整块变淡、轮盘不可见，免得以为还能改。
- */
+/** 截止的选择，新建和修改共用一份。[value] 是存下去的写法，null 是不设截止。 */
+private class DueChoice(val today: LocalDate, day: LocalDate, hour: Int, minute: Int, none: Boolean) {
+    var day by mutableStateOf(day)
+    var hour by mutableIntStateOf(hour)
+    var minute by mutableIntStateOf(minute)
+    var none by mutableStateOf(none)
+    var picking by mutableStateOf(false)
+    val value get() = if (none) null else SelfTodoRules.dueAt(day, hour, minute)
+}
+
+/** 截止两行：日期从下拉里挑（今天、明天、本周日、选择日期、不设截止），时间点开出滚轮。 */
 @Composable
-private fun DueEditor(
-    day: LocalDate,
-    termStart: LocalDate?,
-    hour: Int,
-    minute: Int,
-    enabled: Boolean,
-    onPickDate: () -> Unit,
-    onHour: (Int) -> Unit,
-    onMinute: (Int) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        PreferenceItem(title = "日期", value = dateText(day, termStart), showChevron = true, enabled = enabled, onClick = onPickDate)
-        Row(
-            modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "时间",
-                style = DzhzTheme.type.body,
-                color = DzhzTheme.colors.ink,
-                modifier = Modifier.width(52.dp),
+private fun DueRows(due: DueChoice, termStart: LocalDate?) {
+    var editingTime by remember { mutableStateOf(false) }
+    val quickDays = remember(due.today) {
+        listOf(
+            "今天" to due.today,
+            "明天" to due.today.plus(1, DateTimeUnit.DAY),
+            "后天" to due.today.plus(2, DateTimeUnit.DAY),
+            "本周日" to due.today.plus(7 - due.today.dayOfWeek.isoDayNumber, DateTimeUnit.DAY),
+        ).distinctBy { it.second }
+    }
+    val choices = quickDays.map { it.first } +
+        listOfNotNull(shortDate(due.day).takeIf { quickDays.none { q -> q.second == due.day } }) +
+        listOf("选择日期…", "不设截止")
+    AppDropdownPreference(
+        title = "截止",
+        summary = if (due.none) null else dateText(due.day, termStart),
+        items = choices,
+        selectedIndex = if (due.none) choices.lastIndex else quickDays.indexOfFirst { it.second == due.day }.takeIf { it >= 0 } ?: quickDays.size,
+        onSelectedIndexChange = { index ->
+            when {
+                index == choices.lastIndex -> due.none = true
+                index == choices.lastIndex - 1 -> due.picking = true
+                else -> {
+                    due.none = false
+                    quickDays.getOrNull(index)?.let { due.day = it.second }
+                }
+            }
+        },
+    )
+    AnimatedVisibility(visible = !due.none) {
+        Column {
+            PreferenceItem(
+                title = "时间",
+                trailing = {
+                    Text(
+                        "${formatTwoDigits(due.hour)}:${formatTwoDigits(due.minute)}",
+                        style = DzhzTheme.type.small,
+                        color = if (editingTime) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                    )
+                },
+                onClick = { editingTime = !editingTime },
             )
-            AppWheelPicker(
-                value = hour,
-                onValueChange = onHour,
-                range = 0..23,
-                label = "小时",
-                enabled = enabled,
-                modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0f),
-            )
-            Text(
-                ":",
-                style = DzhzTheme.type.title,
-                color = DzhzTheme.colors.muted,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
-            AppWheelPicker(
-                value = minute,
-                onValueChange = onMinute,
-                range = 0..59,
-                label = "分钟",
-                enabled = enabled,
-                modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0f),
-            )
+            AnimatedVisibility(visible = editingTime) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppWheelPicker(due.hour, { due.hour = it }, 0..23, "小时", Modifier.weight(1f))
+                    Text(":", style = DzhzTheme.type.title, color = DzhzTheme.colors.muted)
+                    AppWheelPicker(due.minute, { due.minute = it }, 0..59, "分钟", Modifier.weight(1f))
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun DueDatePicker(due: DueChoice) = AppDatePickerDialog(
+    show = due.picking,
+    title = "截止日期",
+    date = due.day,
+    minDate = due.today,
+    maxDate = due.today.plus(MAX_DAYS_AHEAD, DateTimeUnit.DAY),
+    onDismiss = { due.picking = false },
+    onConfirm = { picked ->
+        due.day = picked
+        due.none = false
+        due.picking = false
+    },
+)
 
 /**
  * 改一条自建待办的截止（长按抽屉里的「改截止」）。
@@ -369,62 +312,25 @@ internal fun EditDueDialog(
         currentDue?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone) }
     }
     // 原来的截止已经过了就不沿用那一天（日期选择器也不让选过去）
-    var day by remember(current, today) { mutableStateOf(current?.date?.takeIf { it >= today } ?: today) }
-    var hour by remember(current) { mutableIntStateOf(current?.hour ?: DEFAULT_DUE_HOUR) }
-    var minute by remember(current) { mutableIntStateOf(current?.minute ?: DEFAULT_DUE_MINUTE) }
-    var noDue by remember(currentDue) { mutableStateOf(currentDue == null) }
-    var picking by remember { mutableStateOf(false) }
+    val due = remember(current, today) {
+        DueChoice(today, current?.date?.takeIf { it >= today } ?: today, current?.hour ?: DEFAULT_DUE_HOUR, current?.minute ?: DEFAULT_DUE_MINUTE, none = currentDue == null)
+    }
 
     BackHandler { onDismiss() }
     RoundDialog(show = true, title = "改截止", summary = title, onDismissRequest = onDismiss) {
         Column {
-            SheetSection(
-                title = "截止",
-                trailing = if (noDue) "不设截止" else "${dateText(day, termStart)} ${formatTwoDigits(hour)}:${formatTwoDigits(minute)}",
-            )
-            SheetCard {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DueEditor(
-                        day = day,
-                        termStart = termStart,
-                        hour = hour,
-                        minute = minute,
-                        enabled = !noDue,
-                        onPickDate = { picking = true },
-                        onHour = { hour = it },
-                        onMinute = { minute = it },
-                    )
-                    AppSegmentedTabs(
-                        tabs = listOf("按时截止", "不设截止"),
-                        selectedTabIndex = if (noDue) 1 else 0,
-                        onTabSelected = { noDue = it == 1 },
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        compact = true,
-                    )
-                }
-            }
+            AppOptionGroup { DueRows(due, termStart) }
             Spacer(Modifier.height(16.dp))
             DialogButtons(
                 "保存",
-                { onConfirm(if (noDue) null else SelfTodoRules.dueAt(day, hour, minute)) },
+                { onConfirm(due.value) },
                 cancel = "取消",
                 onCancel = onDismiss,
             )
         }
     }
 
-    AppDatePickerDialog(
-        show = picking,
-        title = "截止日期",
-        date = day,
-        minDate = today,
-        maxDate = today.plus(MAX_DAYS_AHEAD, DateTimeUnit.DAY),
-        onDismiss = { picking = false },
-        onConfirm = { picked ->
-            day = picked
-            picking = false
-        },
-    )
+    DueDatePicker(due)
 }
 
 /**
@@ -441,12 +347,7 @@ internal fun TodoColorField(current: Int?, onPick: (Int?) -> Unit) {
     Spacer(Modifier.height(4.dp))
     TodoSwatches(current, onPick)
     Spacer(Modifier.height(4.dp))
-    Text(
-        if (empty) "色片取自课程颜色，日程里还没有课；调色盘可以自己挑"
-        else "色片取自课程颜色；想要别的颜色用调色盘",
-        style = DzhzTheme.type.note,
-        color = DzhzTheme.colors.muted,
-    )
+    if (empty) Text("日程中没有课程，可用调色盘选择颜色", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 /** 长按抽屉里的重要程度：四档单选。只影响角标与通知措辞，不参与排序。 */
@@ -461,29 +362,3 @@ internal fun ImportanceRow(level: Int, onPick: (Int) -> Unit) {
         compact = true,
     )
 }
-
-/** 分区标题：左边名称，右边一句实时摘要。和日程面板同一个样子。 */
-@Composable
-private fun SheetSection(title: String, trailing: String? = null) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            style = DzhzTheme.type.small.strong,
-            fontWeight = FontWeight.SemiBold,
-            color = DzhzTheme.colors.ink,
-        )
-        if (trailing != null) {
-            Spacer(Modifier.weight(1f))
-            Text(trailing, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-        }
-    }
-}
-
-/**
- * 抽屉里的分组块，和日程面板的 GroupCard 一致。
- */
-@Composable
-private fun SheetCard(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(top = 4.dp, bottom = 12.dp), content = content)

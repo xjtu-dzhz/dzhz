@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.StatItem
+import io.github.dzhz.ui.lists.StatTiles
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.QuoteBlock
@@ -337,15 +341,13 @@ internal fun ActivityDetailPage(
                         // 附件
                         if (d.uploads.isNotEmpty()) {
                             item(key = "uploads_header") { SectionHeader("附件 (${d.uploads.size})") }
-                            items(d.uploads, key = { "upload_${it.id}" }) { upload ->
-                                UploadCard(upload, uploadSource, activityClosed = d.isClosed, files = files)
+                            item(key = "uploads") {
+                                UploadList(d.uploads) { UploadRow(it, uploadSource, activityClosed = d.isClosed, files = files) }
                             }
                         }
 
                         // 作业信息 + 提交记录
                         if (d.type == LmsActivityType.HOMEWORK) {
-                            item(key = "hw_meta") { HomeworkMetaCard(d) }
-
                             // 「去提交作业」：只把学堂官方的 h5 提交页打开，本 App 不实现提交本身
                             // （选附件、填正文、点提交都在官方页里）。活动已结束时不给这个入口 ——
                             // 学堂自己在那一侧也会拒，画一个点了只会报错的按钮没有任何意义。
@@ -558,7 +560,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                 modifier = Modifier.sharedText(activityTitleKey(activity.id)),
             )
             val timeLine = lmsActivityTimeLine(activity)
-            // 作业的截止写在下面那张卡里，这里不重复
+            if (activity.type == LmsActivityType.HOMEWORK) HomeworkDue(activity)
             if (timeLine.isNotEmpty() && !timed && activity.type != LmsActivityType.HOMEWORK) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.muted)
@@ -566,21 +568,20 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                     Text(timeLine, fontSize = TextSizes.Note, color = cs.muted)
                 }
             }
-            val facts = buildList {
-                activity.liveRoomName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、")) }
-                if (activity.type == LmsActivityType.HOMEWORK) {
-                    if (activity.submitByGroup) add("小组提交")
-                    activity.hasScoreCount?.let { add("已批阅 $it 人") }
-                    activity.averageScore?.let { add("平均 ${formatScore1f(it)}") }
-                    activity.highestScore?.let { add("最高 ${formatScore1f(it)}") }
-                    activity.lowestScore?.let { add("最低 ${formatScore1f(it)}") }
-                }
-            }
-            if (facts.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    facts.forEach { Tag(it) }
-                }
+            val facts = listOfNotNull(
+                activity.liveRoomName?.takeIf { it.isNotBlank() },
+                activity.liveInstructorNames.takeIf { it.isNotEmpty() }?.joinToString("、"),
+                "小组提交".takeIf { activity.type == LmsActivityType.HOMEWORK && activity.submitByGroup },
+            )
+            if (facts.isNotEmpty()) Text(facts.joinToString("，"), style = DzhzTheme.type.small, color = cs.muted)
+            if (activity.type == LmsActivityType.HOMEWORK) {
+                val scores = listOfNotNull(
+                    activity.averageScore?.let { StatItem("平均", formatScore1f(it)) },
+                    activity.highestScore?.let { StatItem("最高", formatScore1f(it)) },
+                    activity.lowestScore?.let { StatItem("最低", formatScore1f(it)) },
+                    activity.hasScoreCount?.let { StatItem("已批阅", "$it 人") },
+                )
+                if (scores.isNotEmpty()) StatTiles(scores, Modifier.fillMaxWidth(), plain = true)
             }
         }
     }
@@ -604,8 +605,14 @@ private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
     }
 }
 
+/** 一组附件一张卡，里面每个附件一行 [UploadRow]。 */
 @Composable
-internal fun UploadCard(
+internal fun UploadList(uploads: List<LmsUpload>, row: @Composable (LmsUpload) -> Unit) =
+    SolidCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(vertical = 4.dp)) { uploads.forEach { androidx.compose.runtime.key(it.id) { row(it) } } } }
+
+/** 一个附件：点整行预览、下载，下过的直接打开。 */
+@Composable
+internal fun UploadRow(
     upload: LmsUpload,
     /** 取数与落盘。 */
     source: LmsSource? = null,
@@ -619,6 +626,7 @@ internal fun UploadCard(
      * 打开走的正是「我的-下载管理」里那一格的同一条路。
      */
     files: DownloadedFilesHost? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
 ) {
     val isImage = upload.type.startsWith("image", ignoreCase = true)
     var previewBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -673,17 +681,31 @@ internal fun UploadCard(
         onDismiss = { previewBitmap = null },
     )
 
-    SolidCard(
-        onClick = {
+    val done = SemanticColors.current.success.foreground
+    ListRow(
+        upload.name,
+        note = if (saved != null) "已下载" else upload.readableSize,
+        contentPadding = contentPadding,
+        leading = { IconTile(fileTypeIcon(upload.type), DzhzTheme.colors.accent) },
+        trailing = {
+            when {
+                isDownloading || (!lookupDone && saved == null) -> LoadingArc(size = 20.dp, strokeWidth = 2.dp)
+                saved != null -> Icon(Icons.Default.OpenInNew, "打开", Modifier.size(20.dp), tint = done)
+                // 只有真能取到文件时才画图标
+                source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload) ->
+                    Icon(if (isImage) Icons.Default.ZoomIn else Icons.Default.Download, if (isImage) "预览" else "下载", Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
+            }
+        },
+        onClick = click@{
             // 已经下过：点一下就打开，既不重复下载，也不受「活动已结束，学堂关了下载」影响
             // —— 文件早就在本机了，跟学堂关不关没关系。
             saved?.let { already ->
                 files?.open(already)
-                return@SolidCard
+                return@click
             }
             if (activityClosed) {
                 showBriefMessage("活动已结束，学堂已关闭下载")
-                return@SolidCard
+                return@click
             }
             if (isImage && source != null) {
                 val wantWidth = previewWidthPx
@@ -696,43 +718,9 @@ internal fun UploadCard(
                 save()
             }
         },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        padding = PaddingValues(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(fileTypeIcon(upload.type), null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(upload.name, fontSize = TextSizes.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // 下过的那份写一句「已下载」，比只换个图标更明白：点它是打开，不是再下一份
-                if (saved != null) {
-                    Text("已下载", fontSize = TextSizes.Note, color = Color(0xFF22C55E))
-                } else if (upload.readableSize.isNotEmpty()) {
-                    Text(upload.readableSize, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
-                }
-            }
-            if (isDownloading) {
-                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
-            } else if (saved != null) {
-                // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
-                Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
-            } else if (source != null && (if (isImage) source.supportsImagePreview else source.supportsDownload)) {
-                // 只有真能取字节时才画那个图标：取不到还画一个下载/放大图标，就是许一个点了不会动的东西
-                // （serve 形态不端附件的三个地址）
-                Icon(
-                    if (isImage) Icons.Default.ZoomIn else Icons.Default.Download,
-                    null, tint = DzhzTheme.colors.accent
-                )
-            } else if (!lookupDone) {
-                // 还在查「是不是已经下过」，先转一下，别把下载图标亮出来骗人点
-                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
-            }
-        }
-    }
+    )
 }
+
 /** 附件图片的全屏预览：黑底，双指缩放 / 双击放大，往下拖或点底部的叉关闭，旁边是「保存」（没下过、本端能下时）。 */
 @Composable
 private fun UploadImagePreview(
@@ -760,45 +748,26 @@ private fun UploadImagePreview(
     }
 }
 
-/**
- * 作业基本信息：截止时间、剩余时间、提交次数、取分规则。
- *
- * 这些字段上游一直有（deadline / submit_times / score_rule 等），此前没解析也没展示，
- * 学生看不到「什么时候截止、还能交几次」——恰恰是最该先看到的东西。
- */
+/** 作业的截止、剩余时间和还能交几次。 */
 @Composable
-internal fun HomeworkMetaCard(activity: LmsActivity) {
+private fun HomeworkDue(activity: LmsActivity) {
     val deadline = activity.deadline
-    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            val remain = deadline?.let { remainingLabel(it) }
-            Text(
-                if (activity.isClosed) "已关闭" else remain ?: "未设置截止时间", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
-                color = if (activity.isClosed || remain == "已过期") DzhzTheme.colors.danger else DzhzTheme.colors.ink,
-            )
-            if (!deadline.isNullOrBlank()) Text("截止 " + formatLmsTime(deadline), Modifier.padding(top = 2.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.small)
-
-            val extras = buildList {
-                // 跨模块无法 smart cast：先落成本地 val
-                val submitTimes = activity.submitTimes
-                when {
-                    activity.nonSubmitTimes -> add("提交次数不限")
-                    submitTimes != null && submitTimes > 0 -> add("最多提交 $submitTimes 次")
-                }
-                if (activity.userSubmitCount > 0) add("已提交 " + activity.userSubmitCount + " 次")
-                // 只留跟"我还能不能交、交过几次"直接相关的。
-                // 取分规则/可撤回/提交形式这类对学生是套话，占位置不提供决策依据。
-            }
-            if (extras.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    extras.joinToString(" · "),
-                    fontSize = TextSizes.Note,
-                    color = DzhzTheme.colors.muted,
-                )
-            }
-        }
-    }
+    val remain = deadline?.let { remainingLabel(it) }
+    val submitTimes = activity.submitTimes
+    val times = listOfNotNull(
+        when {
+            activity.nonSubmitTimes -> "提交次数不限"
+            submitTimes != null && submitTimes > 0 -> "最多提交 $submitTimes 次"
+            else -> null
+        },
+        "已提交 ${activity.userSubmitCount} 次".takeIf { activity.userSubmitCount > 0 },
+    )
+    Text(
+        if (activity.isClosed) "已关闭" else remain ?: "未设置截止时间", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold,
+        color = if (activity.isClosed || remain == "已过期") DzhzTheme.colors.danger else DzhzTheme.colors.ink,
+    )
+    if (!deadline.isNullOrBlank()) Text("截止 " + formatLmsTime(deadline), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
+    if (times.isNotEmpty()) Text(times.joinToString("，"), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
 }
 /** 没有任何提交记录时的明确说明，避免和「加载失败」混淆 */
 @Composable
@@ -878,7 +847,7 @@ private fun SubmissionCard(
     sub: LmsSubmissionItem,
     source: LmsSource?,
     activityClosed: Boolean = false,
-    /** 已下载文件的登记表：附件卡据此把「再下一份」改成「打开」。见 [UploadCard]。 */
+    /** 已下载文件的登记表：附件卡据此把「再下一份」改成「打开」。见 [UploadRow]。 */
     files: DownloadedFilesHost? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -930,7 +899,7 @@ private fun SubmissionCard(
                 Spacer(Modifier.height(8.dp))
                 Text("批改附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 correctUploads.forEach { upload ->
-                    UploadCard(upload, source, activityClosed = activityClosed, files = files)
+                    UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                 }
             }
 
@@ -939,15 +908,15 @@ private fun SubmissionCard(
                 Spacer(Modifier.height(8.dp))
                 Text("提交附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 sub.uploads.forEach { upload ->
-                    UploadCard(upload, source, activityClosed = activityClosed, files = files)
+                    UploadRow(upload, source, activityClosed = activityClosed, files = files, contentPadding = PaddingValues(vertical = 6.dp))
                     // 「下载批改版」要真能把文件落下来（`attachmentUrl` 只有 `:data` 那条链给得出）：
                     // 本端没有下载那一档时（serve 形态，source 为 null）连这个按钮都不画
                     val jobSource = source
                     if (upload.attachmentUrl.isNotEmpty() && jobSource != null) {
                         var downloadingMarked by remember { mutableStateOf(false) }
-                        io.github.dzhz.ui.controls.TextLink(
-                            text = if (downloadingMarked) "正在下载批改版…" else "下载批改版",
-                            enabled = !downloadingMarked,
+                        PillButton(
+                            text = "下载批改版", small = true, busyText = "正在下载…",
+                            phase = if (downloadingMarked) ButtonPhase.Busy else ButtonPhase.Idle,
                             onClick = {
                                 downloadingMarked = true
                                 scope.launch {
@@ -965,7 +934,6 @@ private fun SubmissionCard(
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

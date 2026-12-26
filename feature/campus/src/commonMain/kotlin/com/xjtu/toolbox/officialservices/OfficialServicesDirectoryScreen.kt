@@ -323,7 +323,6 @@ fun OfficialServicesDirectoryScreen(
                     }
                 }
 
-                // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
                 val shownZone = zone ?: preview?.takeIf { previewAsZone && loaded != null }
                 val shownDetail = detail ?: preview?.takeIf { !previewAsZone && loaded != null }
                 ZoneServicesSheet(shownZone, onDismiss = {

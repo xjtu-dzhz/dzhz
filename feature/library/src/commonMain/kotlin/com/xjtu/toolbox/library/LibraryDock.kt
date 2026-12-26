@@ -423,7 +423,6 @@ internal class AreaRow(val code: String, val name: String, val stats: AreaStats?
  * - 那一层还在拉时旧内容淡着留在原处，不清空、也不加进度条；
  * - 切换按钮常驻：这一层没有整层图时就在框里说一声，给「看列表」，不自己跳走。
  *
- * 必须放在 Scaffold 的内容 lambda 里（miuix 弹窗要在祖先里找到宿主）。
  */
 @Composable
 internal fun AreaPickerSheet(

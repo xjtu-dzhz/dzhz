@@ -1,17 +1,20 @@
 package com.xjtu.toolbox.termreport
 
+import kotlinx.datetime.number
+import kotlin.math.roundToInt
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.media.ChartPoint
+import io.github.dzhz.ui.media.TouchChart
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.WordWall
 import io.github.dzhz.ui.lists.WallWord
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -19,9 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,10 +85,11 @@ fun ProjectStoryBody(
     }
 
     if (p.stars.isNotEmpty()) {
-        SmallTitle("星星 · ${p.stars.size} 颗")
+        SmallTitle("星星")
         StoryCard {
-            StarCurve(p.stars.map(LocalDate::parse), born, maxOf(asOf, LocalDate.parse(p.stars.last())))
-            Para(p.starMilestones().joinToString("　") { (n, d) -> "第 $n 颗 · ${d.md()}" })
+            val points = remember(p.stars) { starsByMonth(p.stars.map(LocalDate::parse), born, maxOf(asOf, LocalDate.parse(p.stars.last()))) }
+            TouchChart("星星", "共 ${p.stars.size} 颗", points, { "${it.roundToInt()} 颗" }, fromZero = true)
+            Column { p.starMilestones().forEach { (n, d) -> FieldRow("第 $n 颗", d.md()) } }
         }
     }
 
@@ -178,30 +179,10 @@ private fun NameWall(people: List<ProjectStory.Person>, places: (String) -> List
     }
 }
 
-/** Star 累计曲线：横轴从 [from] 到 [until]，台阶式往上走。 */
-@Composable
-private fun StarCurve(dates: List<LocalDate>, from: LocalDate, until: LocalDate) {
-    val color = DzhzTheme.colors.accent
-    Canvas(Modifier.fillMaxWidth().height(110.dp)) {
-        val span = (until.toEpochDays() - from.toEpochDays()).coerceAtLeast(1).toFloat()
-        val top = 8.dp.toPx()
-        fun x(d: LocalDate) = (d.toEpochDays() - from.toEpochDays()) / span * size.width
-        fun y(n: Int) = size.height - n.toFloat() / dates.size * (size.height - top)
-        val line = Path().apply {
-            moveTo(0f, size.height)
-            dates.forEachIndexed { i, d ->
-                lineTo(x(d), y(i))
-                lineTo(x(d), y(i + 1))
-            }
-            lineTo(size.width, y(dates.size))
-        }
-        val area = Path().apply {
-            addPath(line)
-            lineTo(size.width, size.height)
-            close()
-        }
-        drawPath(area, color.copy(alpha = 0.14f))
-        drawPath(line, color, style = Stroke(width = 2.5.dp.toPx()))
-        drawCircle(color, radius = 4.dp.toPx(), center = Offset(x(dates.last()), y(dates.size)))
+/** 每个月底累计有几颗，从 [from] 那个月到 [until] 那个月。 */
+private fun starsByMonth(dates: List<LocalDate>, from: LocalDate, until: LocalDate): List<ChartPoint> {
+    val first = from.year * 12 + from.month.number - 1
+    return (first..until.year * 12 + until.month.number - 1).map { month ->
+        ChartPoint("${month / 12} 年 ${month % 12 + 1} 月", dates.count { it.year * 12 + it.month.number - 1 <= month }.toFloat())
     }
 }

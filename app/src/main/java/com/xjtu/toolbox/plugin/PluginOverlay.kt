@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.lists.ExpandRow
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalUriHandler
-import com.xjtu.toolbox.community.ConfirmDialog
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import android.os.Handler
 import android.os.Looper
@@ -271,44 +271,20 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                     onBack = onBack,
                     actions = {
                         // 「加到主页 / 已在主页」：这一页在清单里允许当快捷方式（默认允许）才出现。
-                        // 加过就是对号，点一下问要不要移除；没加是加号，点一下问要不要加。
+                        // 加过是对号，没加是加号，点一下就切换。
                         val pageMeta = pages.firstOrNull { it.id == currentPageId }
                         if (record != null && pageMeta != null && pageMeta.shortcut) {
                             val service = remember(record, pageMeta) { pluginPageService(record, pageMeta) }
                             val onHome = rememberOnHome(service.route.id)
-                            var askAdd by remember { mutableStateOf(false) }
-                            var askRemove by remember { mutableStateOf(false) }
                             GlassToolbarActionButton(
-                                onClick = { if (onHome) askRemove = true else askAdd = true },
+                                onClick = {
+                                    if (onHome) HomeShortcuts.remove(context, service.route.id) else HomeShortcuts.add(context, service)
+                                    showBriefMessage(if (onHome) "已从主页移除" else "已加到主页")
+                                },
                             ) {
                                 Icon(
                                     if (onHome) Icons.Default.Check else Icons.Default.Add,
                                     contentDescription = if (onHome) "已在主页" else "加到主页",
-                                )
-                            }
-                            if (askAdd) {
-                                ConfirmDialog(
-                                    title = "加到主页？",
-                                    summary = "首页的「插件」组里会放一个「${service.title}」的快捷方式。",
-                                    confirm = "添加",
-                                    onConfirm = {
-                                        askAdd = false
-                                        HomeShortcuts.add(context, service)
-                                    },
-                                    onDismiss = { askAdd = false },
-                                )
-                            }
-                            if (askRemove) {
-                                ConfirmDialog(
-                                    title = "从主页移除？",
-                                    summary = "仅移除首页快捷方式，不影响插件数据。",
-                                    confirm = "移除",
-                                    onConfirm = {
-                                        askRemove = false
-                                        HomeShortcuts.remove(context, service.route.id)
-                                    },
-                                    onDismiss = { askRemove = false },
-                                    danger = true,
                                 )
                             }
                         }

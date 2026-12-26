@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -428,7 +430,7 @@ private fun TextbookAnnotationBar(
     val widths = pen.widthsFor(tool)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         editor?.error?.let {
-            Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = DzhzTheme.colors.danger)
+            NoticeBar(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
         }
         // 笔色由插件给，多了一屏放不下，横着滑
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {

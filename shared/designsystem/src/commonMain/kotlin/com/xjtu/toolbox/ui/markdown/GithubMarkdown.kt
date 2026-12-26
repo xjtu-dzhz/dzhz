@@ -24,7 +24,6 @@ import io.github.dzhz.ui.markdown.MathBlock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
@@ -76,7 +74,7 @@ import com.xjtu.toolbox.community.GithubRefKind
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
- * 用 mikepenz/multiplatform-markdown-renderer，颜色和字号取自 MIUIX 主题，图片经 Coil 加载。
+ * 用 mikepenz/multiplatform-markdown-renderer，颜色和字号取自应用主题，图片经 Coil 加载。
  * 小岱的流式回答和公式走 [MarkdownText]。
  *
  * [textStyle] 比 body1 小时标题不放大、只加粗（公告条这类小字场合）。

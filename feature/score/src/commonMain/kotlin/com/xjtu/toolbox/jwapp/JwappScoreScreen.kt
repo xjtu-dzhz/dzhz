@@ -271,7 +271,6 @@ fun JwappScoreScreen(
     ) { page -> PrivacyGroup {
         // GPA 映射表弹窗
         GpaMappingDialog(show = showGpaTips)
-        // miuix 的抽屉要挂在 Scaffold 底下才画得出来
         ReportSheet(
             show = showReport,
             termName = termList.firstOrNull { it.first == latestTerm }?.second.orEmpty(),

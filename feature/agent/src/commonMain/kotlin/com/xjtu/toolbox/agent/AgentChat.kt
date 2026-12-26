@@ -38,7 +38,6 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 import io.github.dzhz.ui.page.reportBottomDock
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -60,7 +59,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
@@ -88,7 +86,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.markdown.MarkdownText
@@ -476,14 +473,7 @@ internal fun ChatPanel(
                 // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
                 host.configHint,
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                tone = NoticeTone.Info, title = "先填一下模型", trailing = {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = DzhzTheme.colors.muted,
-                    modifier = Modifier.padding(end = 8.dp).size(18.dp),
-                )
-            }, onClick = { onOpenConfig() })
+                tone = NoticeTone.Info, title = "尚未配置模型", onClick = { onOpenConfig() })
         }
 
         // 「问小岱」带进来的页面内容：输入栏上方一颗标签，发送时随消息带给模型；叉掉就只发输入框里的话

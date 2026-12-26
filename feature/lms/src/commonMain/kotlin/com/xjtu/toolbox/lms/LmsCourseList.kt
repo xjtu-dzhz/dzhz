@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
-import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
@@ -286,30 +285,11 @@ private fun DueOverviewCard(
 private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse: (LmsCourseSummary) -> Unit) {
     val due = activity.deadlineInstant()
     val soon = due?.isWithinDay() == true
-    SolidCard(
-        Modifier.fillMaxWidth(),
+    ListRow(
+        activity.title, note = course.name, marker = lmsAccent(course), titleLines = 1, noteLines = 1, contentPadding = PaddingValues(vertical = 6.dp),
+        trailing = due?.let { { Text(dueLabel(it), style = DzhzTheme.type.note, color = if (soon) DzhzTheme.colors.danger else DzhzTheme.colors.muted) } },
         onClick = { onOpenCourse(course) },
-        color = AppInsetColor, corner = Corners.Block,
-        padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(lmsAccent(course), size = 8.dp)
-            Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
-                Text(activity.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(course.name, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            due?.let {
-                Text(
-                    dueLabel(it),
-                    style = DzhzTheme.type.note,
-                    fontWeight = if (soon) FontWeight.Bold else FontWeight.Normal,
-                    color = if (soon) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
-                )
-            }
-        }
-    }
+    )
 }
 
 /**
@@ -360,8 +340,8 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(10.dp))
             if (pending.isNotEmpty()) {
                 val due = pending.first().deadlineInstant()
-                val tint = if (due?.isWithinDay() == true) DzhzTheme.colors.danger else accent
-                Tag("${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""), color = tint)
+                val text = "${pending.size} 项待交" + (due?.let { "，${dueLabel(it)}截止" } ?: "")
+                if (due?.isWithinDay() == true) Tag(text, color = DzhzTheme.colors.danger) else Tag(text)
             } else {
                 Text(
                     listOfNotNull(

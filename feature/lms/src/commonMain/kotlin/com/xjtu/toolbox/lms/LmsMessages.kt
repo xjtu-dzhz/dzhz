@@ -1,15 +1,15 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.page.DockedPageTabs
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ListRow
-import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.EntryCard
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.Log
-import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.Job
@@ -329,7 +328,15 @@ internal fun LmsMessagesPage(
     }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior) { page ->
+    PageScaffold(title = "学堂消息", onBack = onBack, scrollBehavior = scrollBehavior, bottomContent = {
+        DockedPageTabs(
+            MessagesTab.entries.map { t ->
+                val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
+                if (n > 0) "${t.title} $n" else t.title
+            },
+            tab.ordinal, { opening?.cancel(); state.tab = MessagesTab.entries[it] },
+        )
+    }) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
                 loading && state.notifications == null -> LoadingState("加载学堂消息…", modifier = Modifier.align(Alignment.Center))
@@ -340,20 +347,6 @@ internal fun LmsMessagesPage(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "tabs") {
-                        AppChipTabRow(
-                            options = MessagesTab.entries,
-                            selected = tab,
-                            onSelect = {
-                                opening?.cancel()
-                                state.tab = it
-                            },
-                            label = { t ->
-                                val n = if (t == MessagesTab.Notifications) state.unreadNotifications else state.unreadBulletins.size
-                                if (n > 0) "${t.title} $n" else t.title
-                            },
-                        )
-                    }
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
                         MessagesTab.Notifications -> notificationItems(state, more, ::openNotification)
@@ -401,29 +394,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 @Composable
 private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
     LaunchedEffect(cursor) { if (error == null) onLoad() }
-    TextLink(
-        when {
-            loading -> "加载中…"
-            error != null -> "$error，点此重试"
-            else -> "加载更多"
-        },
-        onLoad,
-        Modifier.fillMaxWidth(),
-        enabled = !loading,
-        color = if (error != null) DzhzTheme.colors.danger else DzhzTheme.colors.accent,
-        contentPadding = TextLinkDefaults.TouchPadding,
-    )
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+        if (error != null) PillButton("$error，重试", onLoad, small = true, enabled = !loading) else LoadingArc(size = 20.dp)
+    }
 }
 
 @Composable
 private fun EmptyLine(text: String) {
-    Text(
-        text,
-        fontSize = TextSizes.Small,
-        color = DzhzTheme.colors.muted,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-    )
+    EmptyState(text, compact = true)
 }
 
 /** 一行：左边分组图标，标题没看过的粗一点，下面一句「说了什么 · 哪门课 · 什么时候」。 */

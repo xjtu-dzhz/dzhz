@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
  * 仲英学辅资料站的原生浏览页。
  *
  * 取代原来把整个 zyxf.top 塞进 WebView 的做法：列表、检索、下载都走它的公开只读接口
- * （[ZyxfApi]），排版用 MIUIX，和应用其余部分一致。
+ * （[ZyxfApi]），排版和应用其余部分一致。
  *
  * ### 一条纪律：不预取
  * 资料站的签名链**按 IP 限流**（每分钟 60 次、每小时 240 次）。网页版天然安全，
@@ -480,7 +480,7 @@ fun ZyxfTopBarSortChips(
  *
  * 用带颜色的扩展名方块而不是给每种类型画一个图标：资料站上就那么几类
  * （pdf / ppt / doc / xls / 压缩包），颜色已经足够一眼分辨，
- * 而引二十个图标既臃肿又和 MIUIX 的线性图标风格打架。
+ * 而引二十个图标既臃肿又和其余线性图标不一致。
  */
 internal fun extTone(ext: String): Pair<Long, String> {
     val e = ext.lowercase().removePrefix(".")

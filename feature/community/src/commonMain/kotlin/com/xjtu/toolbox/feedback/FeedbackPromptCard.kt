@@ -40,7 +40,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
  * Sheet 滑掉就结束。节流规则仍在 [FeedbackStore.shouldPrompt]：每版本至多一次、
  * 两次至少隔两周、且用户真的用过一阵子。答了或划走都记账，不会再追问。
  *
- * 必须写在某个 Scaffold 的 content 里，RoundSheet 才找得到宿主。
  * 延迟弹出，给启动公告 / 更新框先走，避免两层叠在一起。
  */
 @Composable

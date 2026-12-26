@@ -395,9 +395,7 @@ internal fun LmsForumTopicDetailPage(
                 // 附件列表（图片可弹窗放大预览，文件可下载）
                 if (topic.uploads.isNotEmpty()) {
                     item(key = "uploads_header") { SectionHeader("附件 (${topic.uploads.size})") }
-                    items(topic.uploads, key = { "topic_upload_${it.id}" }) { upload ->
-                        UploadCard(upload, source)
-                    }
+                    item(key = "uploads") { UploadList(topic.uploads) { UploadRow(it, source) } }
                 }
 
                 // 楼层回复部分
