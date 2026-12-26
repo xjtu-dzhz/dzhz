@@ -3,6 +3,10 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.platform.secureKeyValueStore
+import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
@@ -138,6 +142,8 @@ internal data class AccountsData(
     /** `true` = 这一端写在**明文 HTTP** 上，四条写端点会 403（见文件头「HTTPS 是硬前提」）。 */
     val readOnly: Boolean,
     val accounts: List<AccountDto>,
+    /** 仅用于浏览器本地数据分区。打码的 id 可能重名，不能用作持久化键。 */
+    val activeScheduleKey: String?,
 )
 
 /** 一行账号。 */
@@ -217,6 +223,7 @@ private fun accountsSnapshot(session: ServeSession, store: AccountStore, httpsEn
         authenticated = authenticated,
         // 写侧要 HTTPS：没开就如实说「这一端只读」
         readOnly = !httpsEnabled,
+        activeScheduleKey = activeId?.takeIf { authenticated && it.isNotBlank() }?.let(::scheduleKey),
         accounts = rows.map {
             AccountDto(
                 id = maskedAccountId(it.accountId),
@@ -227,6 +234,22 @@ private fun accountsSnapshot(session: ServeSession, store: AccountStore, httpsEn
         },
     )
 }
+
+/** 每个 Serve 数据目录一枚独立随机密钥，轮换访问令牌不影响日程。无法持久化时不发临时标识。 */
+@Synchronized
+internal fun scheduleKey(accountId: String): String? = runCatching {
+    val store = secureKeyValueStore(AccessToken.STORE_NAME)
+    val key = "web_schedule_secret"
+    // 钥匙环暂时打不开旧值时保留它，避免重新发一批键后原有日程失联。
+    val secret = if (store.contains(key)) {
+        store.getString(key)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+    } else {
+        AccessToken.newToken().also { store.putStringDurably(key, it) }
+    }
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(secret.encodeToByteArray(), mac.algorithm))
+    Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(accountId.encodeToByteArray()))
+}.getOrNull()
 
 /** 内部一行：真实 accountId 只在进程内用，**永不**进响应（响应里走 [maskedAccountId]）。 */
 private data class Row(val accountId: String, val accountTypeKey: String, val lastUsedAt: Long)

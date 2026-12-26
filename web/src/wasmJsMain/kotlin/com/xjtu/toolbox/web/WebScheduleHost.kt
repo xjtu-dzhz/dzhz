@@ -8,7 +8,6 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseLinkAccess
-import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.HolidaySource
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
@@ -39,6 +38,7 @@ import kotlinx.serialization.json.JsonObject
 internal class WebScheduleHost(
     private val client: HttpClient,
     private val mode: ApiMode,
+    owner: WebScheduleOwner? = null,
 ) : ScheduleHost {
 
     /**
@@ -46,7 +46,7 @@ internal class WebScheduleHost(
      * 座位数在 CAMPUS_API 形态下也不是空实现：算的是 [CampusEmptyRoomApi.seatCount] 的 `cachedRooms` 那一档。
      */
     override val honored: Set<ScheduleCapability> = buildSet {
-        add(ScheduleCapability.CUSTOM_COURSE_EDIT)
+        if (owner != null) add(ScheduleCapability.CUSTOM_COURSE_EDIT)
         // 调课/停课的气泡：一条自己的提醒写进 `:core` 的收纳（见类 KDoc 与 [postScheduleChange]）
         add(ScheduleCapability.SCHEDULE_CHANGE_BUBBLE)
         add(ScheduleCapability.SEAT_COUNT)
@@ -78,12 +78,12 @@ internal class WebScheduleHost(
     override fun cache(accountId: String?): ScheduleCacheStore =
         KeyValueScheduleCacheStore(keyValueStore(SCHEDULE_CACHE_STORE))
 
-    override val customCourses: CustomCourseStore =
+    override val customCourses: KeyValueCustomCourseStore =
         KeyValueCustomCourseStore(keyValueStore(CUSTOM_COURSE_STORE))
 
-    /** 这一端没有账号：`accountId` / `studentId` 都给空串（`:app` 那边是登录态里的学号）。 */
+    /** 无法确定身份时不读取旧版空账号日程，也不开放编辑。 */
     override val login: ScheduleLogin = object : ScheduleLogin {
-        override val accountId: String = ""
+        override val accountId: String = owner?.key ?: "web:unavailable"
         override val studentId: String = ""
         /** `true`：本端能不能取数由服务端答（campus-api 的会话 / serve 的令牌）。 */
         override val hasCredentials: Boolean = true

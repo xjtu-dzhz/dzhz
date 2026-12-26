@@ -4,6 +4,8 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /** 桌面那份自建日程：读不全时不能拿空表把原文盖掉。 */
 class KeyValueCustomCourseStoreTest {
@@ -69,5 +71,40 @@ class KeyValueCustomCourseStoreTest {
 
         assertEquals("{not json", prefs.getString(KeyValueCustomCourseStore.BROKEN_KEY))
         assertEquals(listOf("物理（假）"), store.getByTerm("a", "t").map { it.courseName })
+    }
+
+    @Test
+    fun claimOnlyConfirmedUnassignedRowsAndKeepOtherFields() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        val id = store.insert(course("旧日程").copy(accountId = ""))
+        store.insert(course("他人日程").copy(accountId = "other"))
+        val key = KeyValueCustomCourseStore.KEY
+        prefs.putString(key, prefs.getString(key)!!.replaceFirst("{", """{"future":42,"""))
+        val expected = store.snapshotForAppend("")
+        assertTrue(store.getByTerm("current", "t").isEmpty())
+        val raw = prefs.getString(key)
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("current", expected) { false } }
+        assertEquals(raw, prefs.getString(key))
+        store.claimUnassigned("current", expected) { true }
+        assertEquals(id, store.getByTerm("current", "t").single().id)
+        assertEquals("他人日程", store.getByTerm("other", "t").single().courseName)
+        assertTrue(store.getAll("").isEmpty())
+        assertTrue(""""future":42""" in prefs.getString(key)!!)
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("other", expected) { true } }
+    }
+
+    @Test
+    fun doNotClaimNewlyArrivedRowsOrOverwriteMalformedData() = runTest {
+        val prefs = MapPrefs()
+        val store = KeyValueCustomCourseStore(prefs)
+        store.insert(course("旧一").copy(accountId = ""))
+        val expected = store.snapshotForAppend("")
+        store.insert(course("旧二").copy(accountId = ""))
+        assertFailsWith<IllegalStateException> { store.claimUnassigned("current", expected) { true } }
+        assertEquals(2, store.getAll("").size)
+        prefs.putString(KeyValueCustomCourseStore.KEY, "[{}]")
+        assertFailsWith<IllegalArgumentException> { store.claimUnassigned("current", expected) { true } }
+        assertEquals("[{}]", prefs.getString(KeyValueCustomCourseStore.KEY))
     }
 }

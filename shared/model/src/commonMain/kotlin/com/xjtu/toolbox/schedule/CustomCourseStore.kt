@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -98,6 +99,25 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
 
     suspend fun snapshotForAppend(accountId: String): List<CustomCourse> = lock.withLock {
         strictSnapshot().second.filter { it.accountId == accountId }
+    }
+
+    /** 只在用户确认后为无归属的旧日程认领账号。保留 ID、未来版本字段和其他账号的所有行。 */
+    suspend fun claimUnassigned(
+        accountId: String,
+        expected: List<CustomCourse>,
+        current: () -> Boolean,
+    ) = lock.withLock {
+        require(accountId.isNotBlank() && expected.isNotEmpty())
+        val (raw, rows) = strictSnapshot()
+        check(rows.filter { it.accountId.isEmpty() } == expected) { "待归属的日程已变化" }
+        val claimed = JsonArray(raw.mapIndexed { index, row ->
+            if (rows[index].accountId.isEmpty()) JsonObject(row.jsonObject + ("accountId" to JsonPrimitive(accountId)))
+            else row
+        })
+        currentCoroutineContext().ensureActive()
+        check(current()) { "当前账号已变化" }
+        store.putStringDurably(KEY, claimed.toString())
+        version.value++
     }
 
     suspend fun appendIfUnchanged(

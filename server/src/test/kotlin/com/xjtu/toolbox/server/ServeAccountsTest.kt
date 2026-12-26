@@ -15,6 +15,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonNull
@@ -95,6 +97,7 @@ class ServeAccountsTest {
             assertEquals(ApiEnvelope.CODE_OK, envelopeCode(response))
             val data = envelopeData(response)
             assertEquals(false, data.optBoolean("authenticated"))
+            assertNull(data.optString("activeScheduleKey"))
             assertEquals(true, data.optBoolean("readOnly"), "本端没有写端点 ⇒ 能力开关如实报只读")
             assertTrue(data.arrOf("accounts").isEmpty(), "空表就是空表，不编一行出来")
         }
@@ -117,6 +120,7 @@ class ServeAccountsTest {
             val data = envelopeData(response)
             assertEquals(true, data.optBoolean("authenticated"), "落盘凭据在 ⇒ 冷启动恢复过，算有会话")
 
+            assertEquals(assertNotNull(scheduleKey(AccountsFixture.STUDENT_NO)), data.optString("activeScheduleKey"))
             val rows = data.arrOf("accounts").map { it.jsonObject }
             assertEquals(2, rows.size, "表里那一条 + serve 当前会话那一条")
 
@@ -150,6 +154,24 @@ class ServeAccountsTest {
             for (key in listOf("password", "nickname", "fpVisitorId", "rsaPublicKey")) {
                 assertFalse(response.body().contains("\"$key\""), "响应里不该有 $key 这个键")
             }
+        }
+    }
+
+    @Test
+    fun scheduleKeySeparatesMaskedCollisionsAndServerDirectories() {
+        val first = "20230000aa"
+        val second = "2023zz00aa"
+        assertEquals(maskedAccountId(first), maskedAccountId(second))
+        val original = dataRootOverride
+        try {
+            dataRootOverride = Files.createTempDirectory("schedule-a").toFile()
+            val key = assertNotNull(scheduleKey(first))
+            assertNotEquals(key, assertNotNull(scheduleKey(second)))
+            assertEquals(key, scheduleKey(first))
+            dataRootOverride = Files.createTempDirectory("schedule-b").toFile()
+            assertNotEquals(key, assertNotNull(scheduleKey(first)))
+        } finally {
+            dataRootOverride = original
         }
     }
 
