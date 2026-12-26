@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.ReportScrollPosition
@@ -119,10 +121,9 @@ fun LibraryScreen(
         vm.events.collect { appAuthExpiry.onAuthExpired(AppRoute.Library, onBack) }
     }
 
-    // 预约结果自动消失
     LaunchedEffect(vm.bookingResult) {
         val result = vm.bookingResult ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(if (result.success) 4000L else 6000L)
+        if (result.success) showBriefMessage(result.message) else showFailure(result.message)
         vm.bookingResult = null
     }
 
@@ -441,13 +442,6 @@ private fun LibraryPageContent(
     // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
     Box(Modifier.fillMaxSize()) {
         LibraryBody(s, topPadding, onFirstUseHintRead, reAuthenticate)
-        // 预约 / 操作结果只在这里出一次，点一下收起。底部（或右侧）是那张卡，结果从顶栏下面出
-        ResultBanner(
-            result = vm.bookingResult,
-            onDismiss = { vm.bookingResult = null },
-            fromTop = true,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
-        )
     }
 }
 
@@ -1036,35 +1030,6 @@ private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> U
         },
         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
     )
-}
-
-@Composable
-private fun ResultBanner(result: BookResult?, onDismiss: () -> Unit, modifier: Modifier = Modifier, fromTop: Boolean = false) {
-    // 退场动画期间 result 已经是 null，文字和颜色沿用最后一次的
-    var last by remember { mutableStateOf(result) }
-    if (result != null) last = result
-    AnimatedVisibility(
-        visible = result != null,
-        enter = slideInVertically { if (fromTop) -it else it } + fadeIn(),
-        exit = slideOutVertically { if (fromTop) -it else it } + fadeOut(),
-        modifier = modifier.then(if (fromTop) Modifier else Modifier.navigationBarsPadding()).padding(16.dp).widthIn(max = 480.dp),
-    ) {
-        val r = last ?: return@AnimatedVisibility
-        Text(
-            r.message,
-            style = MiuixTheme.textStyles.body2,
-            color = if (r.success) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onErrorContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .squircleSurface(
-                    color = if (r.success) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.errorContainer,
-                    cornerRadius = 16.dp,
-                )
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onDismiss)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        )
-    }
 }
 
 // ══════ SeatChip ══════

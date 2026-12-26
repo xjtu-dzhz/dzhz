@@ -55,7 +55,7 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.ThemeReveal
 import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -308,7 +308,7 @@ fun SettingsScreen(
                 startAction = { SettingsIcon(Icons.Default.Language, cBlue) },
                 onSelectedIndexChange = { idx ->
                     if (!AppLocale.setPreference(languageValues[idx])) {
-                        showBriefMessage(commonStrings.saveFailed)
+                        showFailure(commonStrings.saveFailed)
                     }
                 },
             )

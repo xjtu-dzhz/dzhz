@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ExportIcsPreference
 import com.xjtu.toolbox.schedule.SystemCalendarSource
 import io.github.dzhz.ui.lists.ArrowPreference
@@ -38,7 +39,7 @@ internal fun IosScheduleCalendarPanel(onIcs: (String) -> Unit, onExport: (() -> 
             onDismiss()
             onIcs(text)
         },
-        onError = ::showBriefMessage,
+        onError = ::showFailure,
     )
     Column(Modifier.fillMaxWidth()) {
         IosCalendarOverlayPreferences()
@@ -86,7 +87,7 @@ internal fun IosCalendarOverlayPreferences() {
                 return@launch
             }
             granted = IosCalendar.requestPermission()
-            if (granted) commit(true) else showBriefMessage("没有日历权限，无法显示系统日程")
+            if (granted) commit(true) else showFailure("没有日历权限，无法显示系统日程")
         }
     }
 

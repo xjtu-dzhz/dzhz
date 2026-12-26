@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -175,7 +176,7 @@ internal fun ActivityDetailPage(
                 showBriefMessage(if (n > 0) "已加入下载队列" else "本端不支持排队下载")
             }.onFailure {
                 Log.e(TAG, "enqueue lms download failed", it)
-                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "加入下载"))
+                showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "加入下载"))
             }
         }
     }
@@ -360,7 +361,7 @@ internal fun ActivityDetailPage(
                                             } catch (e: kotlinx.coroutines.CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                showBriefMessage(e.message ?: "提交失败")
+                                                showFailure(e.message ?: "提交失败")
                                             } finally {
                                                 submitting = false
                                             }
@@ -664,7 +665,7 @@ internal fun UploadCard(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, what))
+                showFailure(com.xjtu.toolbox.error.FriendlyError.of(e, what))
             } finally {
                 isDownloading = false
             }
@@ -709,7 +710,7 @@ internal fun UploadCard(
                 runOnce("预览") {
                     val bytes = source.uploadBytes(upload)
                     previewBitmap = bytes?.let { decodeImageForWidth(it, wantWidth) }
-                    if (previewBitmap == null) showBriefMessage("无法预览")
+                    if (previewBitmap == null) showFailure("无法预览")
                 }
             } else if (source?.supportsDownload == true) {
                 save()
@@ -1023,7 +1024,7 @@ private fun SubmissionCard(
                                         LmsDownloadJob(name = markedName, mimeType = upload.type, folder = "", url = upload.attachmentUrl)
                                     )
                                     downloadingMarked = false
-                                    showBriefMessage(
+                                    showFailure(
                                         when (result) {
                                             LmsDownloadResult.Ok -> "批改版已保存到下载管理"
                                             LmsDownloadResult.SavedWithoutRecord -> "批改版已保存，但未能写入下载记录"

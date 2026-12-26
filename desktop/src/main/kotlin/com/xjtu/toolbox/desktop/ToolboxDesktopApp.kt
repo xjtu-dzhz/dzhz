@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -257,11 +258,11 @@ internal fun ToolboxDesktopApp(
     GlassWindow(glass = isGlassStyle(navBarStyle)) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
-    val toast = remember { io.github.dzhz.ui.feedback.AppToastState() }
-    // 提示要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
+    val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+    // 撤销条要落在浮着的底栏上方；登录页没有底栏，页面离开时清零
     val messageClearance = remember { mutableStateOf(0.dp) }
-    DisposableEffect(toast) {
-        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
+    DisposableEffect(banner) {
+        BriefMessages.sink = { brief -> scope.launch { banner.show(brief) } }
         onDispose { BriefMessages.sink = null }
     }
     var eulaAccepted by remember { mutableStateOf(desktopSettings.eulaAccepted) }
@@ -291,7 +292,7 @@ internal fun ToolboxDesktopApp(
 
     if (demo == null) DesktopSessionDialogs(auth, bulletins)
     }
-    io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = messageClearance.value + 24.dp)
+    io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = messageClearance.value + 24.dp)
     }
 }
 }
@@ -423,7 +424,7 @@ private fun DesktopMainShell(
                         },
                         onLogout = {
                             if (demo == null) auth.logout()
-                            else if (!options.leave()) com.xjtu.toolbox.platform.showBriefMessage("保存失败，请重试")
+                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure("保存失败，请重试")
                         },
                     )
                     null -> Unit

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.platform.Brief
+import com.xjtu.toolbox.platform.showBrief
 import androidx.compose.ui.layout.positionInWindow
 import io.github.dzhz.ui.overlay.LocalOverlayHost
 import com.xjtu.toolbox.nav.rememberSeamlessOpen
@@ -47,7 +49,6 @@ import io.github.dzhz.ui.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
 import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.platform.BackHandler
-import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.BarBubbleSlot
 import com.xjtu.toolbox.shell.ShellAccountBadge
@@ -432,7 +433,7 @@ private fun MainBackHandler(search: HomeSearch, tabs: MainTabState, canExit: Boo
             tabs.back() -> Unit
             canExit -> {
                 prompted = true
-                showBriefMessage("再按一次返回退出")
+                showBrief(Brief.Countdown("再按一次返回退出", EXIT_PROMPT_MS))
             }
         }
     }

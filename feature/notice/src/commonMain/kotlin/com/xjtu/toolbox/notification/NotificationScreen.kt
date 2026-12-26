@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.PageScaffold
@@ -17,13 +18,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.feedback.AppSnackbarHost
-import io.github.dzhz.ui.feedback.showReplacing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.SnackbarResult
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -71,8 +67,6 @@ fun NotificationScreen(
     var showRuleSheet by remember { mutableStateOf(false) }
     var showBlockWordSheet by remember { mutableStateOf(false) }
     var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
         when {
@@ -138,7 +132,6 @@ fun NotificationScreen(
     // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
     val sources = vm.selectedSources
     PageScaffold(
-        snackbarHost = { AppSnackbarHost(snackbar) },
         title = "通知公告",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -179,7 +172,7 @@ fun NotificationScreen(
             onSave = vm::saveRules,
         )
         blockWordNotice?.let { notice ->
-            NoticeBlockWordHost(vm, notice, showBlockWordSheet, snackbar, scope) { showBlockWordSheet = false }
+            NoticeBlockWordHost(vm, notice, showBlockWordSheet) { showBlockWordSheet = false }
         }
         // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
         Column(Modifier.fillMaxSize()) {
@@ -236,8 +229,6 @@ private fun NoticeBlockWordHost(
     vm: NotificationViewModel,
     notice: Notification,
     show: Boolean,
-    snackbar: SnackbarHostState,
-    scope: kotlinx.coroutines.CoroutineScope,
     onDismiss: () -> Unit,
 ) {
     NoticeBlockWordSheet(
@@ -248,18 +239,8 @@ private fun NoticeBlockWordHost(
         onConfirm = { words ->
             onDismiss()
             val addition = vm.blockWords(notice.source, words)
-            scope.launch {
-                if (addition == null) {
-                    showBriefMessage("这些词已在屏蔽列表中")
-                } else {
-                    val result = snackbar.showReplacing(
-                        "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
-                        actionLabel = "撤销",
-                        duration = SnackbarDuration.Short,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) vm.undoBlockedWords(addition)
-                }
-            }
+            if (addition == null) showBriefMessage("这些词已在屏蔽列表中")
+            else showUndo("已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词") { vm.undoBlockedWords(addition) }
         },
     )
 }

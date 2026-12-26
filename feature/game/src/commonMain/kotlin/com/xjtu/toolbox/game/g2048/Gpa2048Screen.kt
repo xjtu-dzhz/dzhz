@@ -57,7 +57,6 @@ import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.ui.ClearBestScoreButton
-import com.xjtu.toolbox.game.ui.rememberBestScoreReset
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -72,7 +71,6 @@ import com.xjtu.toolbox.game.ui.ScoreCard
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.feedback.AppSnackbarHost
 import io.github.dzhz.ui.rememberHaptics
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.formatFixed
@@ -232,7 +230,6 @@ fun Gpa2048Screen(onBack: () -> Unit) {
         if (state.isOver) onBack() else asker.leave(state.score, onBack)
     }
     BackHandler(enabled = confirmRestart) { confirmRestart = false }
-    val bestScoreReset = rememberBestScoreReset()
 
     PageScaffold(
         title = "GPA 2048",
@@ -245,11 +242,10 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
                         }
                     }
-                    ClearBestScoreButton(LocalGameRecord.G2048, bestScoreReset, enabled = !inProgress) {
+                    ClearBestScoreButton(LocalGameRecord.G2048, enabled = !inProgress) {
                         best = GameStore.bestScore(GameIds.G2048)
                     }
                 },
-        snackbarHost = { AppSnackbarHost(bestScoreReset.snackbar) },
     ) { page ->
         Column(
             Modifier

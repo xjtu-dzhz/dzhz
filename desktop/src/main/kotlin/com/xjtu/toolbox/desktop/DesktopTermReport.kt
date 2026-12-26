@@ -238,7 +238,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 PillButton("重新打开", onClick = { open(o.term, o.code, o.html) }, primary = true)
                 PillButton(text = "保存为 HTML 文件", onClick = {
                     val saving = DesktopFileDialogs.saveBytes("保存学期总结", "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
-                    com.xjtu.toolbox.platform.showBriefMessage(
+                    com.xjtu.toolbox.platform.showFailure(
                         when {
                             saving.isFailure -> "保存失败：文件写不进去，换个位置或文件名再试"
                             else -> saving.getOrNull()?.let { "已保存到 ${it.path}" } ?: "已取消保存"

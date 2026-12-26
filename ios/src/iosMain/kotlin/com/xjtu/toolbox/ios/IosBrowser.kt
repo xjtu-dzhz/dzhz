@@ -23,7 +23,7 @@ import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.rememberShareLink
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
@@ -57,7 +57,7 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
 
     fun useLink(action: (String) -> Unit) {
         val link = page.publicLink()
-        if (link != null) action(link) else showBriefMessage("当前网页地址无法转发")
+        if (link != null) action(link) else showFailure("当前网页地址无法转发")
     }
 
     Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {

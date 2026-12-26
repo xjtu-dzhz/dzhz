@@ -18,17 +18,17 @@ private fun Modifier.pageBackdropBase(color: Color): Modifier = drawWithContent 
 
 /** 当前页那一层：画哪几页由 [ShellPageHost] 说。换页的样子和手势在组件库的 [TabPageHost]。 */
 @Composable
-internal fun ShellTabHost(
+fun ShellTabHost(
     nav: ShellNavState,
-    pageHost: ShellPageHost,
-    modifier: Modifier,
+    pageHost: ShellPageHost = ShellPageHost.VISITED_TABS,
+    modifier: Modifier = Modifier,
     /** 换页时两页交接；false 时直接换（侧栏）。 */
-    animated: Boolean,
+    animated: Boolean = true,
     /** 此刻能不能左右滑着换页。 */
-    swipeEnabled: Boolean,
-    overWallpaper: Boolean,
+    swipeEnabled: Boolean = animated,
+    overWallpaper: Boolean = false,
     /** 所有页后面先铺一层底色。跟随系统壁纸时不铺：不透明，会把窗口后面的壁纸整个盖住。 */
-    solidBackdrop: Boolean,
+    solidBackdrop: Boolean = true,
     content: @Composable (ShellPage) -> Unit,
 ) {
     val base = modifier.fillMaxSize().pageBackdropBase(if (solidBackdrop) MiuixTheme.colorScheme.surface else Color.Transparent)

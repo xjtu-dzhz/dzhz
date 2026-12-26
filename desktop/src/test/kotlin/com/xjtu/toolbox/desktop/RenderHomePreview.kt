@@ -189,7 +189,7 @@ fun main(args: Array<String>) {
             listOf(
                 Preview("home-head-theme$tail", 780, 1740, density = 2f, dark = dark, skin = it.id),
                 Preview("skin-controls-theme$tail", 780, 2700, density = 2f, dark = dark, skin = it.id),
-            ) + if (it.scenes.isEmpty()) emptyList() else listOf(Preview("skin-controls-scenes-theme$tail", 1560, 2360, density = 2f, dark = dark, skin = it.id))
+            ) + if (it.look.scenes.isEmpty()) emptyList() else listOf(Preview("skin-controls-scenes-theme$tail", 1560, 2360, density = 2f, dark = dark, skin = it.id))
         }
     }
     for (spec in themed ?: listOf(

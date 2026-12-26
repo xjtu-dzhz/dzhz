@@ -30,7 +30,7 @@ import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.main.AndroidAgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
 import com.xjtu.toolbox.plugin.PluginReaderPresentation
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
@@ -79,7 +79,7 @@ internal fun AndroidTextbookAgentLayout(
                 return@ask
             }
             if (path == null) {
-                showBriefMessage("当前页图读取失败，请稍后重试")
+                showFailure("当前页图读取失败，请稍后重试")
                 return@ask
             }
             val useSidebar = wideNow && assistant.presentation == PluginReaderPresentation.SidebarOnWide

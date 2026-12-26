@@ -42,7 +42,7 @@ class SchoolLinksScreenUiTest {
 
     private val briefs = mutableListOf<String>()
 
-    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it } }
+    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it.text } }
     @After fun releaseBriefs() { BriefMessages.sink = null }
 
     private fun setScreen(

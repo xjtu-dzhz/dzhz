@@ -1,11 +1,13 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ProvideBottomPadding
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.delay
@@ -152,8 +154,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     }
     val navigate = WebRouteHistory(target, demo, ::canNavigate) { target = it }
     val archiveActions = remember { WebArchiveActions() }
-    val toast = remember { io.github.dzhz.ui.feedback.AppToastState() }
-    // 提示要落在浮着的底栏上方
+    val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+    // 撤销条要落在浮着的底栏上方
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
@@ -166,7 +168,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         onAppearanceChanged()
     }
     DisposableEffect(Unit) {
-        BriefMessages.sink = { message -> scope.launch { toast.show(message) } }
+        BriefMessages.sink = { brief -> scope.launch { banner.show(brief) } }
         onDispose { BriefMessages.sink = null }
     }
     DisposableEffect(mode, demo) {
@@ -253,7 +255,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     if (demo == null && (guestRoute != null || backend == null)) {
         WebLocalPage(guestRoute, accountsState, shellSettings,
             guestSettings.withDeveloperOptions(options, forced),
-            backendState, toast, openGuestSettings, openGuestAccounts, closeGuest)
+            backendState, banner, openGuestSettings, openGuestAccounts, closeGuest)
         return
     }
     // Offline samples use the same sidebar and routes as a Serve-backed installation.
@@ -385,7 +387,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         }
         }
         }
-        io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = messageClearance + 24.dp)
+        io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = messageClearance + 24.dp)
       }
     }
 }
@@ -439,7 +441,7 @@ private fun WebRouteHistory(
             syncedTarget = currentTarget
             poppedTarget = null
             restoring = false
-            if (hadQueuedNavigation) showBriefMessage("浏览器未能恢复历史位置，请重试")
+            if (hadQueuedNavigation) showFailure("浏览器未能恢复历史位置，请重试")
         }
     }
     LaunchedEffect(target, restoring) {
@@ -528,7 +530,7 @@ private fun rememberWebBackend(client: HttpClient, session: WebServeSession): We
 private fun WebLocalPage(
     route: AppRoute?, accounts: WebAccountPages,
     settings: SettingsStore, settingsHost: com.xjtu.toolbox.settings.SettingsHost,
-    backend: WebBackendState, toast: io.github.dzhz.ui.feedback.AppToastState,
+    backend: WebBackendState, banner: io.github.dzhz.ui.overlay.BannerState,
     onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit, onBack: () -> Unit,
 ) {
     CompositionLocalProvider(LocalIsWideLayout provides calculateIsWideLayout()) {
@@ -538,7 +540,7 @@ private fun WebLocalPage(
                 route == AppRoute.Accounts -> accounts.Content(onBack, onOpenSettings)
                 else -> WebConnectionScreen(backend.failed, onRetry = { backend.attempt++ }, onOpenSettings, onOpenAccounts)
             }
-            io.github.dzhz.ui.feedback.AppToastHost(toast, bottomPadding = 24.dp)
+            io.github.dzhz.ui.overlay.BannerHost(banner, bottomPadding = 24.dp)
         }
     }
 }

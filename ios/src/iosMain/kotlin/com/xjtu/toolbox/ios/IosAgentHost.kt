@@ -37,6 +37,7 @@ import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.venue.VenueAgentTools
 import kotlinx.coroutines.CancellationException
@@ -95,7 +96,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
     override fun saveConfig(config: AgentConfig) {
         if (this.config == null) loadConfig()
         if (this.config == null) {
-            showBriefMessage("暂时无法访问钥匙串，设置未保存")
+            showFailure("暂时无法访问钥匙串，设置未保存")
             return
         }
         workspace.publishIfCurrent {

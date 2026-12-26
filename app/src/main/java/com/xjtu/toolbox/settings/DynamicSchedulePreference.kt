@@ -76,7 +76,7 @@ internal fun DynamicSchedulePreference() {
     }
     fun openSettings(intent: Intent) {
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            com.xjtu.toolbox.platform.showBriefMessage("无法打开系统设置，请在应用信息中调整")
+            com.xjtu.toolbox.platform.showFailure("无法打开系统设置，请在应用信息中调整")
         }
     }
     SmallTitle("动态通知")

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.glass.GlassWindow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,8 +47,6 @@ class DesktopShellOverlayJvmTest {
     /** 经典底栏（miuix `NavigationBar`）那一条的高度：520×900 的证据图里量到的是 y=836..900。 */
     private val classicBarHeight = 64f
 
-    /** miuix `DialogDefaults.outsideMargin.height`：弹窗底离宿主底 12dp。 */
-    private val dialogOutsideMargin = 12f
 
     private val dialogTitleLabel = "测试弹窗"
 
@@ -110,7 +109,7 @@ class DesktopShellOverlayJvmTest {
                     LocalIsWideLayout provides false,
                 ) {
                     // 钉成浅色：像素探针找的是白卡片；跟系统走的话，Windows 深色模式下卡片是暗的，一行都量不到。
-                    XJTUToolBoxTheme(darkModeOverride = "light") { content() }
+                    XJTUToolBoxTheme(darkModeOverride = "light") { GlassWindow(glass = false) { content() } }
                 }
             }
         }
@@ -161,7 +160,7 @@ class DesktopShellOverlayJvmTest {
     }
 
     @Test
-    fun `页里的弹窗挂在壳这个根 Scaffold 上：铺到窗口底、压在底栏上`() {
+    fun `页里的弹窗按整个窗口居中，不是按底栏上面那块`() {
         val probe = probe { shellWithDialog() }
         println("PROBE[shell] 底栏第一格=${probe.bar} 弹窗标题=${probe.dialogTitle}")
         println("PROBE[shell] 弹窗卡片 rows=${probe.cardRows.first}..${probe.cardRows.last}")
@@ -178,11 +177,6 @@ class DesktopShellOverlayJvmTest {
 
         val card = probe.cardRows
         val cardBottom = card.last + 1f
-        assertTrue(
-            cardBottom > bar.top,
-            "弹窗卡片底是 $cardBottom、页框底是 ${bar.top} —— 卡片没压在底栏那一条上，" +
-                "说明它被页框裁了（那就不是「挂在根 Scaffold 上」）",
-        )
         // 两侧互为对照：语义树里那个标题就落在像素量出来的那张卡里
         assertTrue(
             title.top >= card.first - 1f && title.bottom <= cardBottom + 1f,
@@ -190,12 +184,8 @@ class DesktopShellOverlayJvmTest {
                 "两边量的不是同一个东西？",
         )
 
-        assertEquals(
-            900f - dialogOutsideMargin,
-            cardBottom,
-            4f,
-            "弹窗卡片底应当锚在窗口底（900−12=888），实际是 $cardBottom",
-        )
+        // 页面只到底栏上沿：挂在页面里的话中心会高出三十来个像素
+        assertEquals(450f, (card.first + cardBottom) / 2f, 8f, "弹窗没有按窗口居中：rows=${card.first}..${card.last}")
     }
 
 }

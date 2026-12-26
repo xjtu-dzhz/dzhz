@@ -79,7 +79,7 @@ internal fun SystemCalendarPreference() {
                     )
                 }
             }
-            else -> com.xjtu.toolbox.platform.showBriefMessage("没有日历权限，读不到系统日程")
+            else -> com.xjtu.toolbox.platform.showFailure("没有日历权限，读不到系统日程")
         }
     }
     SmallTitle("系统日历")
@@ -150,7 +150,7 @@ internal fun SystemCalendarAndroidExtras(onIcs: (String) -> Unit, onExport: (() 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "读取日历文件"))
+                com.xjtu.toolbox.platform.showFailure(FriendlyError.of(e, "读取日历文件"))
             }
         }
     }

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.lists.SmallTitle
 import androidx.compose.ui.unit.DpSize
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownOption
@@ -1355,7 +1356,7 @@ internal fun PluginDetailScreen(
         onToggleVpn = { on ->
             if (!demo && record != null) scope.launch {
                 runCatching { manager.setVpnEnabled(record.id, on) }
-                    .onFailure { showBriefMessage(it.message ?: "WebVPN 开关保存失败，请重试") }
+                    .onFailure { showFailure(it.message ?: "WebVPN 开关保存失败，请重试") }
             }
         },
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
@@ -1385,7 +1386,7 @@ internal fun PluginDetailScreen(
                             }
                             .onFailure {
                                 uninstalling = false
-                                showBriefMessage(it.message ?: "卸载失败，请重试")
+                                showFailure(it.message ?: "卸载失败，请重试")
                             }
                     }
                 }

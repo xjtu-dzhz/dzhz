@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.background
@@ -104,11 +105,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SnackbarDuration
-import io.github.dzhz.ui.feedback.AppSnackbarHost
-import io.github.dzhz.ui.feedback.showReplacing
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.SnackbarResult
 import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -212,16 +208,7 @@ fun InboxScreen(
         if (tab == 0 && todoIds.isNotEmpty()) InboxStore.markTodosSeen(todoIds)
     }
 
-    val snackbar = remember { SnackbarHostState() }
     val swipe = data.swipe
-
-    /** 滑掉一条之后给个「撤销」，几秒内点了就还原；连着滑时新提示顶掉旧的。 */
-    fun offerUndo(message: String, undo: () -> Unit) {
-        scope.launch {
-            val result = snackbar.showReplacing(message, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) undo()
-        }
-    }
 
     fun swipeTodo(item: InboxItem, action: InboxSwipeAction) {
         val selfId = SelfTodoRules.todoIdOf(item.id)
@@ -229,16 +216,16 @@ fun InboxScreen(
         when {
             action == InboxSwipeAction.IGNORE && selfId == null -> {
                 InboxStore.ignoreTodo(item.id)
-                offerUndo("已忽略") { InboxStore.unignoreTodo(item.id) }
+                showUndo("已忽略") { InboxStore.unignoreTodo(item.id) }
             }
             snapshot == null -> Unit
             action == InboxSwipeAction.COMPLETE -> {
                 SelfTodoStore.complete(snapshot.id)
-                offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                showUndo("已完成") { SelfTodoStore.restore(snapshot) }
             }
             action == InboxSwipeAction.DELETE -> {
                 val importance = SelfTodoStore.delete(snapshot.id)
-                offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
             }
         }
     }
@@ -247,7 +234,7 @@ fun InboxScreen(
         when (action) {
             InboxSwipeAction.CLEAR -> {
                 val readBefore = InboxStore.clearMessages(ids)
-                offerUndo("已清除") { InboxStore.unclearMessages(ids, readBefore) }
+                showUndo("已清除") { InboxStore.unclearMessages(ids, readBefore) }
             }
             InboxSwipeAction.READ -> InboxStore.markRead(ids)
             else -> Unit
@@ -257,7 +244,7 @@ fun InboxScreen(
     /** 关掉这一类，等同于收纳设置里关开关，那里也能再打开。 */
     fun muteCategory(category: String) {
         InboxStore.setEnabled(category, false)
-        offerUndo("不再接收「${InboxCategories.label(category)}」") { InboxStore.setEnabled(category, true) }
+        showUndo("不再接收「${InboxCategories.label(category)}」") { InboxStore.setEnabled(category, true) }
     }
 
     fun refresh() = scope.launch {
@@ -334,7 +321,6 @@ fun InboxScreen(
         scrollBehavior = scrollBehavior,
         // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
         // 用户也就点不到撤销。底部让位骨架会加，这里只管把宿主交上去。
-        snackbarHost = { AppSnackbarHost(snackbar) },
         actions = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -427,12 +413,12 @@ fun InboxScreen(
                                                     add(RowAction("标为完成", Icons.Outlined.TaskAlt) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         SelfTodoStore.complete(selfId)
-                                                        if (snapshot != null) offerUndo("已完成") { SelfTodoStore.restore(snapshot) }
+                                                        if (snapshot != null) showUndo("已完成") { SelfTodoStore.restore(snapshot) }
                                                     })
                                                     add(RowAction("删除", Icons.Outlined.Delete, danger = true) {
                                                         val snapshot = SelfTodoStore.all().firstOrNull { t -> t.id == selfId }
                                                         val importance = SelfTodoStore.delete(selfId)
-                                                        if (snapshot != null) offerUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
+                                                        if (snapshot != null) showUndo("已删除") { SelfTodoStore.restore(snapshot, importance) }
                                                     })
                                                 } else add(RowAction("忽略这条待办", Icons.Outlined.VisibilityOff) { InboxStore.ignoreTodo(it.id) })
                                             },

@@ -29,6 +29,7 @@ import androidx.compose.foundation.Image
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -260,7 +261,7 @@ internal fun BulletinDetailPage(
                                                 )
                                                 showBriefMessage(downloadToast(res))
                                             } catch (e: Exception) {
-                                                showBriefMessage("下载出错：${e.message}")
+                                                showFailure("下载出错：${e.message}")
                                             } finally {
                                                 isDownloading = false
                                             }

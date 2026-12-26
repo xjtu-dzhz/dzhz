@@ -47,7 +47,7 @@ import com.xjtu.toolbox.nav.MobileNavHost
 import com.xjtu.toolbox.nav.PageAsTab
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.skin.AppSkins
@@ -257,7 +257,7 @@ private fun IosLinkEffect(router: AppRouter) {
         IosLinks.consume(url)
         val link = XjtuDeepLink.parse(url)
         if (link == null) {
-            showBriefMessage("无法识别该链接")
+            showFailure("无法识别该链接")
             return@LaunchedEffect
         }
         // 只预填，不自动发送

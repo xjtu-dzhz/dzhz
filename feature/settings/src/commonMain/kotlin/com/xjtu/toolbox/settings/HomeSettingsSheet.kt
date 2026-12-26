@@ -63,6 +63,7 @@ import com.xjtu.toolbox.home.HomeLayoutStore
 import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.rememberSaveTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.abs
@@ -161,7 +162,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
             val parsed = BoardCodec.decode(text)
             if (parsed == null) showBriefMessage("这个文件不是岱宗盒子的布局") else pendingImport = parsed
         },
-        onError = { showBriefMessage(it.ifEmpty { "读不出这个文件" }) },
+        onError = { showFailure(it.ifEmpty { "读不出这个文件" }) },
     )
 
     // 抽屉关掉时把「连续值也改过了」告诉首页（滑条不逐帧 bump，见 notifyChanged 的说明）。

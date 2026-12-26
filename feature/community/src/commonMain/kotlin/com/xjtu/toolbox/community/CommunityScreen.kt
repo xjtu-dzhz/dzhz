@@ -17,7 +17,7 @@ import io.github.dzhz.ui.motion.sharedPage
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
 /**
@@ -114,7 +114,7 @@ private fun CommunityForum(
         val number = discussionNumber ?: return@LaunchedEffect
         repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
             .onSuccess { open = it }
-            .onFailure { showBriefMessage("帖子加载失败，已打开社区列表") }
+            .onFailure { showFailure("帖子加载失败，已打开社区列表") }
     }
     val closeDetail: () -> Unit = {
         // 关掉的帖子不留状态，下次打开从头看

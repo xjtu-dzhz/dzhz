@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.Corners
@@ -178,7 +179,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (current()) showBriefMessage(FriendlyError.of(error, "读取系统日历列表"))
+                if (current()) showFailure(FriendlyError.of(error, "读取系统日历列表"))
             } finally {
                 loadingCalendars = false
             }
@@ -254,7 +255,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                showBriefMessage(FriendlyError.of(error, "修改日历颜色"))
+                showFailure(FriendlyError.of(error, "修改日历颜色"))
             }
         }
     }
@@ -768,7 +769,7 @@ internal class ScheduleCalendarSync(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                if (isCurrent()) showBriefMessage(FriendlyError.of(error, "同步系统日历"))
+                if (isCurrent()) showFailure(FriendlyError.of(error, "同步系统日历"))
             } finally {
                 busy = false
             }

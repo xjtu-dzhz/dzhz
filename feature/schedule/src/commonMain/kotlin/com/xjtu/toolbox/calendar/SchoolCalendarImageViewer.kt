@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.media.ZoomableBox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -148,13 +149,13 @@ internal fun SchoolCalendarImageViewer(
                                 when (save(loaded.image, loaded.bytes)) {
                                     CalendarImageSaveResult.Saved -> showBriefMessage("已保存到下载管理")
                                     CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage("文件已保存，下载记录写入失败")
-                                    CalendarImageSaveResult.Failed -> showBriefMessage("保存失败")
+                                    CalendarImageSaveResult.Failed -> showFailure("保存失败")
                                     CalendarImageSaveResult.Cancelled -> Unit
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
-                                showBriefMessage("保存失败")
+                                showFailure("保存失败")
                             } finally {
                                 saving = false
                             }

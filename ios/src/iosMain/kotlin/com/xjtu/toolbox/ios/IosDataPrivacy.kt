@@ -32,6 +32,7 @@ import com.xjtu.toolbox.community.ConfirmDialog
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
@@ -114,7 +115,7 @@ private class RowTask(private val scope: CoroutineScope) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                showBriefMessage(FriendlyError.of(e, action))
+                showFailure(FriendlyError.of(e, action))
             } finally {
                 busy = false
             }
@@ -143,7 +144,7 @@ private fun ExportRow(
                 val zip = withContext(Dispatchers.IO) { prepare() }
                 when {
                     zip == null -> showBriefMessage("没有可导出的内容")
-                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showBriefMessage("无法打开分享面板")
+                    !shareIosBytes("$fileName-${dateStamp()}.zip", zip) -> showFailure("无法打开分享面板")
                 }
             }
         },
@@ -198,7 +199,7 @@ private fun ArchiveImportRow(workspace: IosWorkspace?, scope: CoroutineScope, on
                     val result = withContext(Dispatchers.IO) { archive.apply(plan) }
                     // 没有完全撤回时本机也可能变了，成败都让界面重读
                     onChanged()
-                    showBriefMessage(
+                    showFailure(
                         when (result) {
                             is ImportResult.Ok -> ArchiveImportPrompt.resultMessage(result)
                             is ImportResult.Failed -> "导入失败：${result.reason}"

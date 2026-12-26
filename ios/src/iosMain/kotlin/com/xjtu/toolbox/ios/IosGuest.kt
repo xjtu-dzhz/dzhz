@@ -29,7 +29,7 @@ import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.BackHandler
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.SettingsScreen
 import io.github.dzhz.ui.controls.TextLink
 
@@ -112,7 +112,7 @@ private fun IosLogin(accounts: IosAccounts, options: DemoAccountSettings, open: 
         )
         TextLink(
             text = "进入演示账号",
-            onClick = { if (!options.add() || !options.select()) showBriefMessage("保存失败，请重试") },
+            onClick = { if (!options.add() || !options.select()) showFailure("保存失败，请重试") },
             enabled = !login.busy,
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
         )

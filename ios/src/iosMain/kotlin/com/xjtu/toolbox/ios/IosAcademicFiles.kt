@@ -10,6 +10,7 @@ import com.xjtu.toolbox.campus.schoolCalendarBytes
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -90,7 +91,7 @@ internal suspend fun saveWallpaperToPhotos(image: ImageBitmap, name: String): Bo
         Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)?.bytes?.toNSData()
     }
     val saved = data != null && addToPhotos(data)
-    if (!saved) showBriefMessage("保存失败")
+    if (!saved) showFailure("保存失败")
     return saved
 }
 

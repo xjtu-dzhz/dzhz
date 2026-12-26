@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.prwatch
 
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -254,7 +255,7 @@ private fun PullPage(
     LaunchedEffect(round, signedIn) {
         loading = true
         // 列表刚拉过，第一次进来不用再查一遍 PR 本身
-        if (round > 0) loadPart("加载 PR", onError = ::showBriefMessage) {
+        if (round > 0) loadPart("加载 PR", onError = ::showFailure) {
             val fresh = source.pull(first.number)
             // 有了新提交，旧提交的检查不能再挂在它名下
             if (fresh.headSha != pull.headSha) checks = null

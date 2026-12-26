@@ -79,6 +79,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -213,7 +214,7 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                     if (viewer.viewing == null) display(null)
                     error = "没找到这个学期"
                     // 查看器（刷新路径）里没有错误位，单独提示失败原因。
-                    showBriefMessage("没找到这个学期，暂时无法刷新")
+                    showFailure("没找到这个学期，暂时无法刷新")
                     return@launch
                 }
                 var pendingFill: List<FillStep>? = null
@@ -843,7 +844,7 @@ private fun ReportViewer(
             playing = musicOn,
             onStateChange = { musicState = it },
             onFailed = {
-                if (musicOn && musicManual) showBriefMessage("背景音乐加载失败，请稍后重试")
+                if (musicOn && musicManual) showFailure("背景音乐加载失败，请稍后重试")
                 musicOn = false
                 musicState = MusicState.OFF
             },
@@ -979,8 +980,8 @@ private fun ReportViewer(
                                         val album = v.title
                                         val r = w.exportAll(album) { done, total -> exportProgress = done to total }
                                         when {
-                                            r.saved == 0 -> showBriefMessage("图片没存下来，再试一次")
-                                            r.failedPages.isNotEmpty() -> showBriefMessage(
+                                            r.saved == 0 -> showFailure("图片没存下来，再试一次")
+                                            r.failedPages.isNotEmpty() -> showFailure(
                                                 "已保存 ${r.saved} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
                                             )
                                             else -> showBriefMessage("已保存 ${r.saved} 张到相册「岱宗盒子 / $album」")

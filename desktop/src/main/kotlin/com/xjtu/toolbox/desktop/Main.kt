@@ -20,6 +20,7 @@ import com.xjtu.toolbox.desktop.media.openWithSystemProgram
 import com.xjtu.toolbox.desktop.notify.DesktopReminderService
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
@@ -271,7 +272,7 @@ internal fun openInBrowser(url: String) {
         runCatching {
             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(url), null)
         }
-        showBriefMessage("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
+        showFailure("没能打开浏览器，链接已复制，请粘贴到浏览器打开")
     }
 }
 

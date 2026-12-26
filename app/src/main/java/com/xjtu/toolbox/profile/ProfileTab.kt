@@ -4,6 +4,7 @@ import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -595,7 +596,7 @@ internal fun ProfileTab(
                                 onClick = {
                                     showLogoutDialog.value = false
                                     if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                    else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
+                                    else if (!DemoOptions.exit(ctx)) showFailure("保存失败，请重试")
                                 },
                                 modifier = Modifier.weight(1f),
                                 danger = true

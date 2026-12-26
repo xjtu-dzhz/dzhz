@@ -496,7 +496,7 @@ private fun DataPrivacySection(
                     runCatching { AppArchiveUx.copyImportToPreview(context, uri) }.getOrNull()
                 }
                 if (preview == null) {
-                    com.xjtu.toolbox.platform.showBriefMessage("没能读取这份文件")
+                    com.xjtu.toolbox.platform.showFailure("没能读取这份文件")
                 } else {
                     mergeImportPlan = null
                     mirrorImportPlan = null
@@ -556,7 +556,7 @@ private fun DataPrivacySection(
                 scope.launch {
                     val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchiveBinary(context) }.getOrNull() }
                     if (archive == null) {
-                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
+                        com.xjtu.toolbox.platform.showFailure("导出失败")
                     } else {
                         // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
                         pendingExportArchive = archive
@@ -660,7 +660,7 @@ private fun DataPrivacySection(
                             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                             withContext(Dispatchers.Main) {
                                 cacheSizeText = newSize
-                                com.xjtu.toolbox.platform.showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
+                                if (cleared) com.xjtu.toolbox.platform.showBriefMessage("缓存已清除") else com.xjtu.toolbox.platform.showFailure("清除失败")
                             }
                         }
                     },
@@ -817,7 +817,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             }
                         },
                         onFailure = {
-                            com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
+                            com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                         }
                     )
                 }
@@ -854,7 +854,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             result.fold(
                                 onSuccess = { devAppUpdate = it },
                                 onFailure = {
-                                    com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
+                                    com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
                                 }
                             )
                         }

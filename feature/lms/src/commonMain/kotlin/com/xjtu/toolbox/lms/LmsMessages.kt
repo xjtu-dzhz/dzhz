@@ -315,7 +315,7 @@ internal fun LmsMessagesPage(
             }
             ensureActive()
             if (detail != null) onOpenBulletin(detail) else {
-                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                com.xjtu.toolbox.platform.showFailure("未能打开这条公告，请在公告列表中查找")
                 state.tab = MessagesTab.Bulletins
             }
         }

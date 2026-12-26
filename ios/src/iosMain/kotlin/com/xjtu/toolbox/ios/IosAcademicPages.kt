@@ -43,6 +43,7 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
@@ -146,7 +147,7 @@ private class IosTranscriptSaver(private val files: IosFiles) : TranscriptSaveSi
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
-            showBriefMessage("保存失败，请检查剩余空间")
+            showFailure("保存失败，请检查剩余空间")
             return
         }
         files.shareUri(saved.uri)

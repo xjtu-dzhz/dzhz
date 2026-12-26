@@ -12,6 +12,7 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.ui.components.*
 
@@ -66,7 +67,7 @@ fun SettingsHost.withDeveloperOptions(
             page ?: { back -> DeveloperOptions(options, forced == true, back) }
         } else null
         override val onDevOptionsUnlocked: (() -> Unit)? = if (forced == null) {
-            { showBriefMessage(if (options.unlock()) "开发者选项已打开" else "保存失败，请重试") }
+            { if (options.unlock()) showBriefMessage("开发者选项已打开") else showFailure("保存失败，请重试") }
         } else null
     }
 
@@ -105,7 +106,7 @@ fun DeveloperOptions(
     var master by remember { mutableStateOf(forced || options.enabled) }
     var confirming by remember { mutableStateOf(false) }
     fun close() {
-        if (master || options.disable()) onBack() else showBriefMessage("保存失败，请重试")
+        if (master || options.disable()) onBack() else showFailure("保存失败，请重试")
     }
     BackHandler { if (confirming) confirming = false else close() }
     SettingsSubPage(title = "开发者选项", onBack = ::close) {
@@ -130,7 +131,7 @@ fun DeveloperOptions(
                 if (options.add()) {
                     confirming = false
                     showBriefMessage("已添加，可在账号管理中切换")
-                } else showBriefMessage("保存失败，请重试")
+                } else showFailure("保存失败，请重试")
             },
         )
     }

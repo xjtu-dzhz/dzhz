@@ -5,8 +5,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ClosedState
-import io.github.dzhz.ui.feedback.AppToastState
-import io.github.dzhz.ui.feedback.AppToastHost
 import androidx.compose.foundation.layout.height
 import io.github.dzhz.ui.skin.propSize
 import androidx.compose.foundation.layout.Arrangement
@@ -111,9 +109,9 @@ internal fun SkinControlsGallery() {
             ErrorState("无法连接到服务器，请检查网络", {}, Modifier.weight(1f), compact = true)
             ClosedState("还没到预约时间", "每天 8:40 开放", Modifier.weight(1f), compact = true, onRefresh = {})
         }
-        val toast = remember { AppToastState() }
-        LaunchedEffect(Unit) { toast.show("已加到首页", durationMs = 60_000) }
-        Box(Modifier.fillMaxWidth().height(56.dp)) { AppToastHost(toast, bottomPadding = 0.dp) }
+        val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
+        LaunchedEffect(Unit) { banner.show("已加到首页") }
+        Box(Modifier.fillMaxWidth().height(56.dp)) { io.github.dzhz.ui.overlay.BannerHost(banner) }
     }
 }
 
@@ -121,7 +119,7 @@ internal fun SkinControlsGallery() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SkinScenesGallery() {
-    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
+    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current?.look ?: return
     val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it.title }
     @Composable
@@ -161,7 +159,7 @@ internal fun SkinScenesGallery() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SkinSamplesGallery(part: Int) {
-    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current ?: return
+    val skin = com.xjtu.toolbox.ui.skin.AppSkins.current?.look ?: return
     val tone = io.github.dzhz.ui.skin.LocalSkinTone.current ?: return
     val titles = com.xjtu.toolbox.home.AppServices.all.associate { it.route.id.substringBefore('?') to it }
     androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

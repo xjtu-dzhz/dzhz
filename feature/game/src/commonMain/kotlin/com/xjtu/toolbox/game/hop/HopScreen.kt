@@ -56,8 +56,6 @@ import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.ui.ClearBestScoreButton
-import com.xjtu.toolbox.game.ui.rememberBestScoreReset
-import io.github.dzhz.ui.feedback.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -294,8 +292,6 @@ fun HopScreen(
         best = maxOf(best, game.score)
         boardAsk = Leaderboard.report(GameIds.HOP, game.score)
     }
-
-    val bestScoreReset = rememberBestScoreReset()
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier
@@ -453,7 +449,6 @@ fun HopScreen(
                 )
                 ClearBestScoreButton(
                     LocalGameRecord.HOP,
-                    bestScoreReset,
                     enabled = !inProgress,
                     button = { enabled, onClick ->
                         Icon(
@@ -557,7 +552,6 @@ fun HopScreen(
                 accent = ACCENT, panel = panel, ink = ink,
             )
         }
-        AppSnackbarHost(bestScoreReset.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
     LeaderboardAskDialog(boardAsk) { boardAsk = null }

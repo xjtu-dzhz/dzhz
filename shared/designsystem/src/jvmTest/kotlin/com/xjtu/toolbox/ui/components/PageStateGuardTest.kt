@@ -5,7 +5,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.MorphingLoader
 import io.github.dzhz.ui.feedback.ThemedLoader
-import io.github.dzhz.ui.feedback.showReplacing
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +17,7 @@ import kotlin.test.assertTrue
  * - 自己定义 `EmptyState` / `ErrorState` / `LoadingState` 这类组件；
  * - 整块加载自己放 `InfiniteProgressIndicator`、`MorphingLoader` 或不写尺寸的 `CircularProgressIndicator`
  *   （按钮里、列表底部的小圈写明 `size` 就行）；
- * - 直接 `Toast.makeText`，或弹不带操作的 Snackbar（要「撤销」按钮时用 `showReplacing`）；
+ * - 直接 `Toast.makeText`，或自己弹 MIUIX 的 Snackbar（能撤销的用 `showUndo`）；
  * - 手写「暂无××」「没有找到××」「加载失败」这种文字。这条靠关键词认，换个说法就漏，只能算提醒。
  */
 class PageStateGuardTest {
@@ -45,8 +44,8 @@ class PageStateGuardTest {
             ok = { code, at -> Regex("""\bsize\s*[=(]|\.size\(""").containsMatchIn(call(code, at.range.last)) },
         ),
         Rule(
-            "短提示走 showBriefMessage；带按钮的用 showReplacing",
-            Regex("""\bToast\.makeText\s*\(|\bshowSnackbar\s*\("""),
+            "短提示走 showBriefMessage / showFailure，能撤销的用 showUndo",
+            Regex("""\bToast\.makeText\s*\(|\bshowSnackbar\s*\(|\bSnackbarHost\s*\("""),
             mapOf(
                 "platform/Toast.android.kt" to "App 不在前台时的兜底",
             ),
@@ -105,7 +104,7 @@ class PageStateGuardTest {
             )
             CircularProgressIndicator(Modifier.size(16.dp))
             showBriefMessage("好了")
-            snackbar.showReplacing("已删除", actionLabel = "撤销")
+            showUndo("已删除") { restore() }
             // Text("暂无数据") 写在注释里不算
         """.trimIndent()
         assertEquals(emptyList(), offenders(good).map { it.second })

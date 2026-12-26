@@ -460,7 +460,7 @@ fun BrowserScreen(
                     },
                 )
             }
-            com.xjtu.toolbox.platform.showBriefMessage(if (ok != null) "已保存 ${ok.name}" else "下载失败")
+            if (ok != null) com.xjtu.toolbox.platform.showBriefMessage("已保存 ${ok.name}") else com.xjtu.toolbox.platform.showFailure("下载失败")
         }
     }
 
@@ -1214,7 +1214,7 @@ fun BrowserScreen(
 
                     setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                         if (url.startsWith("blob:")) {
-                            com.xjtu.toolbox.platform.showBriefMessage("无法保存此链接，请用系统浏览器打开")
+                            com.xjtu.toolbox.platform.showFailure("无法保存此链接，请用系统浏览器打开")
                             return@setDownloadListener
                         }
                         val name = runCatching {

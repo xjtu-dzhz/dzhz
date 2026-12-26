@@ -63,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -553,7 +554,7 @@ internal fun ChatPanel(
             onPickImage = {
                 // 压好落盘那一步在宿主那边（`:app` = AgentVision.attach）：选中的图直接给本地路径。
                 imagePicker.pick((AgentVision.MAX_IMAGES_PER_MESSAGE - keptImages - attachments.size - vm.draftImages.size).coerceAtLeast(0)) { added ->
-                    if (added.isEmpty()) showBriefMessage("图片读取失败")
+                    if (added.isEmpty()) showFailure("图片读取失败")
                     else {
                         val room = (AgentVision.MAX_IMAGES_PER_MESSAGE - keptImages - vm.draftImages.size - attachments.size).coerceAtLeast(0)
                         attachments = attachments + added.take(room)

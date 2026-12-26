@@ -42,7 +42,6 @@ import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.feedback.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.*
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -97,7 +96,6 @@ fun SchoolCourseScreen(
             r.courses.take(25).forEach { append("- ${line(it)}\n") }
         }
     }
-    val snackbarState = remember { SnackbarHostState() }
 
     fun currentQuery() = SchoolCourseQuery(
         termCode = selectedTermCode,
@@ -140,7 +138,6 @@ fun SchoolCourseScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         // 收藏 / 加入课表的提示靠它弹出来
-        snackbarHost = { AppSnackbarHost(snackbarState) },
     ) { page ->
         if (vm.isInitializing) {
             LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(top = page.top))

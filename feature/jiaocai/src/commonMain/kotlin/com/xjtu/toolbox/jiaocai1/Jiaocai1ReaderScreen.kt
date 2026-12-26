@@ -300,7 +300,7 @@ private fun ReaderContent(
                                 } catch (failure: CancellationException) {
                                     throw failure
                                 } catch (_: Exception) {
-                                    com.xjtu.toolbox.platform.showBriefMessage("当前页图读取失败，请稍后重试")
+                                    com.xjtu.toolbox.platform.showFailure("当前页图读取失败，请稍后重试")
                                 } finally {
                                     preparingPage = false
                                 }

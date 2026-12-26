@@ -63,7 +63,7 @@ import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.platform.toPngBytes
 import com.xjtu.toolbox.schedule.ScheduleCache
 import io.github.dzhz.ui.feedback.EmptyState
@@ -128,7 +128,7 @@ internal fun IosCampusCardPage(context: IosPageContext) {
 /** 海报交给系统分享面板，「存储图像」和发给别人都在里面。 */
 private val mealReportExport = MealReportExport("保存或分享") { image ->
     val png = withContext(Dispatchers.Default) { image.toPngBytes() }
-    if (png == null || !shareIosBytes("干饭人账单.png", png)) showBriefMessage("图片导出失败")
+    if (png == null || !shareIosBytes("干饭人账单.png", png)) showFailure("图片导出失败")
 }
 
 /** 付款码：盖在当前页上的一张卡，不进返回栈。演示账号由跳转那一步拦下。 */

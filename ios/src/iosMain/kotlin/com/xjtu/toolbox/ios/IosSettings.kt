@@ -16,7 +16,7 @@ import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.readBundledText
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ChangelogSource
@@ -114,7 +114,7 @@ internal fun applyNetworkMode(accounts: IosAccounts) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            showBriefMessage(FriendlyError.of(e, "切换连接方式"))
+            showFailure(FriendlyError.of(e, "切换连接方式"))
         }
     }
 }

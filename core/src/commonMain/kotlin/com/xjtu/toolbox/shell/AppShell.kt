@@ -196,7 +196,8 @@ fun AppShell(
                         }
                         if (!away) Box(
                             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 20.dp)
-                                .offset(y = -(reserve - 8.dp) - if (barAccessory != null) PERCH_HEIGHT else 0.dp),
+                                // 小岱整只站在栏上，气泡从它头顶起；没有小岱时贴着栏
+                                .offset(y = if (barAccessory != null) -(reserve + PERCH_HEIGHT) else -(reserve - 8.dp)),
                         ) { barBubble?.invoke(handles) }
                     }
                     if (side) {

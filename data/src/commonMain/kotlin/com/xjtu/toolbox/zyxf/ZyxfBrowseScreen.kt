@@ -16,6 +16,7 @@ import io.github.dzhz.ui.feedback.AppPullToRefresh
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -162,7 +163,7 @@ fun ZyxfBrowseScreen(
     val entryActions = ZyxfEntryActions(
         stateOf = vm::stateFor,
         location = vm::location,
-        onTodo = { showBriefMessage(if (vm.addTodo(it)) "已加入待办" else "没加上") },
+        onTodo = { if (vm.addTodo(it)) showBriefMessage("已加入待办") else showFailure("没加上") },
         onDownload = { vm.download(it) },
         locate = ::locateDownload,
         onShare = if (vm.canShare) vm::share else null,

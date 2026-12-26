@@ -464,7 +464,7 @@ fun LmsScreen(
             } catch (_: Exception) { null }
             currentPage = if (activity != null) LmsPage.ActivityDetail(hit, activity) else LmsPage.ActivityList(hit)
             if (activity == null) {
-                com.xjtu.toolbox.platform.showBriefMessage("未能打开这项作业，请在课程中查找或刷新后重试")
+                com.xjtu.toolbox.platform.showFailure("未能打开这项作业，请在课程中查找或刷新后重试")
             }
         }
         if (hit != null) entryPage = currentPage
@@ -507,7 +507,7 @@ fun LmsScreen(
         } else {
             if (id != null) {
                 cache.messages.tab = MessagesTab.Bulletins
-                com.xjtu.toolbox.platform.showBriefMessage("未能打开这条公告，请在公告列表中查找")
+                com.xjtu.toolbox.platform.showFailure("未能打开这条公告，请在公告列表中查找")
             }
             currentPage = LmsPage.Messages
         }

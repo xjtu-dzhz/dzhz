@@ -102,7 +102,6 @@ class ShellTabSwipeJvmTest {
             XJTUToolBoxTheme {
                 ShellTabHost(
                     ShellNavState(tabs, { tabs.tabs[at].target }, { at = tabs.indexOf(it.id) }),
-                    swipe = true,
                 ) { page ->
                     val id = page.tab!!.id
                     seen[id] = LocalPageVisible.current.value

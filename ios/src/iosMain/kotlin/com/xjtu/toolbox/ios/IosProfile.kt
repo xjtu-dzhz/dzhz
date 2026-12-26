@@ -28,7 +28,7 @@ import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -113,7 +113,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
 }
 
 private fun leaveDemo(workspace: IosWorkspace) {
-    if (!workspace.options.leave()) showBriefMessage("保存失败，请重试")
+    if (!workspace.options.leave()) showFailure("保存失败，请重试")
 }
 
 private fun logout(workspace: IosWorkspace) {
@@ -123,7 +123,7 @@ private fun logout(workspace: IosWorkspace) {
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
-            showBriefMessage(FriendlyError.of(failure, "退出"))
+            showFailure(FriendlyError.of(failure, "退出"))
         }
     }
 }
