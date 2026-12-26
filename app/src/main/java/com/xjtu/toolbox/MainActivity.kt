@@ -261,8 +261,8 @@ class MainActivity : AppWindowActivity() {
             launchedFromHistory = launchedFromHistory,
             isInternalOrAlias = isInternalOrAlias,
             systemCallerPackage = resolveSystemCallerPackage(),
-            appIdExtra = intent.getStringExtra(Browser.EXTRA_APPLICATION_ID),
-            extraReferrer = com.xjtu.toolbox.browser.parseExtraReferrer(readExtraReferrerUri(intent)),
+            appIdExtra = runCatching { intent.getStringExtra(Browser.EXTRA_APPLICATION_ID) }.getOrNull(),
+            extraReferrer = com.xjtu.toolbox.browser.parseExtraReferrer(runCatching { readExtraReferrerUri(intent) }.getOrNull()),
         )
         return when (decision) {
             com.xjtu.toolbox.browser.ExternalBrowserBounce.PassThrough -> false

@@ -209,6 +209,7 @@ internal fun BottomActionPillBar(
     onDismissed: () -> Unit,
 ) {
     var visible by remember(displayKey) { mutableStateOf(false) }
+    val latestKey by rememberUpdatedState(displayKey)
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -226,12 +227,14 @@ internal fun BottomActionPillBar(
         delay(180)
         currentOnDismissed()
     }
-    // 手动关掉（× 或横滑）：先播退场动画再清，和自动收起的节奏一致
+    // 手动关掉（× 或横滑）：绑定到被关闭那一条的键和回调，避免 180ms 退场期间的新提示被误关
     val close: () -> Unit = {
+        val dismissedKey = displayKey
+        val dismissedAction = currentOnDismissed
         scope.launch {
-            visible = false
+            if (latestKey == dismissedKey) visible = false
             delay(180)
-            currentOnDismissed()
+            if (latestKey == dismissedKey) dismissedAction()
         }
     }
 
