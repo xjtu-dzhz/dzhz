@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.plugin.api.UiAlign
 import com.xjtu.toolbox.plugin.api.UiFlowRowNode
@@ -35,7 +37,6 @@ import com.xjtu.toolbox.plugin.api.UiWeightNode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -71,7 +72,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -183,16 +183,16 @@ internal fun PluginUiTree(
             text = node.text,
             modifier = if (node.actionId.isNotEmpty()) {
                 modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(ContinuousRoundedShape(Corners.Block))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback(),
+                        indication = appSinkFeedback(sink = false),
                         onClick = { onAction(node.actionId, null) },
                     )
             } else {
                 modifier
             },
-            style = node.style.toMiuixStyle(),
+            style = node.style.toTextStyle(),
             color = resolveTextColor(
                 color = node.color,
                 argb = node.argb,
@@ -239,7 +239,7 @@ internal fun PluginUiTree(
                 }
             },
             modifier = modifier,
-            style = node.style.toMiuixStyle(),
+            style = node.style.toTextStyle(),
             textAlign = LocalUiTextAlign.current.toTextAlign(),
         )
 
@@ -294,26 +294,8 @@ internal fun PluginUiTree(
             onCheckedChange = { checked -> onAction(node.actionId, if (checked) "true" else "false") },
         )
 
-        is UiKeyValueNode -> Row(
-            modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = node.label,
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.ink,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = node.value,
-                style = DzhzTheme.type.small,
-                color = if (node.secondary) {
-                    DzhzTheme.colors.muted
-                } else {
-                    DzhzTheme.colors.ink
-                },
-            )
+        is UiKeyValueNode -> CompositionLocalProvider(LocalContentColor provides if (node.secondary) DzhzTheme.colors.muted else DzhzTheme.colors.ink) {
+            FieldRow(node.label, node.value, modifier.fillMaxWidth())
         }
 
         is UiProgressNode -> {
@@ -359,7 +341,7 @@ internal fun PluginUiTree(
         is UiBadgeNode -> {
             val foreground = when (node.tone) {
                 UiBadgeTone.Accent -> DzhzTheme.colors.accent
-                UiBadgeTone.Warning -> WarningColor
+                UiBadgeTone.Warning -> SemanticColors.current.warning.foreground
                 UiBadgeTone.Neutral -> Color.Unspecified
             }
             Tag(node.text, modifier, color = foreground)
@@ -529,12 +511,6 @@ private fun FlowRowLayout(
     }
 }
 
-/** 提示色（徽章、进度条、警告文字共用）。 */
-private val SuccessColor = Color(0xFF3FA45B)
-
-/** 警告色。 */
-private val WarningColor = Color(0xFFE08A00)
-
 /** 按插件给的颜色枚举/ARGB 解析出实际颜色；都没给就跟主题走。 */
 @Composable
 private fun resolveTextColor(
@@ -549,8 +525,8 @@ private fun resolveTextColor(
         UiTextColor.Default -> DzhzTheme.colors.ink
         UiTextColor.Secondary -> DzhzTheme.colors.muted
         UiTextColor.Primary -> DzhzTheme.colors.accent
-        UiTextColor.Success -> SuccessColor
-        UiTextColor.Warning -> WarningColor
+        UiTextColor.Success -> SemanticColors.current.success.foreground
+        UiTextColor.Warning -> SemanticColors.current.warning.foreground
         UiTextColor.Error -> DzhzTheme.colors.danger
         null -> if (secondary) {
             DzhzTheme.colors.muted
@@ -570,7 +546,7 @@ private fun textDecorationOf(underline: Boolean, strikeThrough: Boolean): TextDe
 }
 
 @Composable
-private fun UiTextStyle.toMiuixStyle(): TextStyle = when (this) {
+private fun UiTextStyle.toTextStyle(): TextStyle = when (this) {
     UiTextStyle.Display -> DzhzTheme.type.large
     UiTextStyle.Title -> DzhzTheme.type.large
     UiTextStyle.Section -> DzhzTheme.type.title

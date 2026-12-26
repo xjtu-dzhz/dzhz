@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -27,7 +28,6 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -505,91 +504,29 @@ private fun AccountRow(
     onDelete: () -> Unit,
 ) {
     val rowEnabled = enabled && !busy
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 82.dp)
-            .clickable(enabled = rowEnabled && !isActive) { onSwitch() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AccountAvatar(
-            account = account,
-            isActive = isActive,
-            size = 50,
-            accountPhoto = accountPhoto
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    accountTitle(account),
-                    style = DzhzTheme.type.small.strong,
-                    fontWeight = FontWeight.Bold,
-                    color = DzhzTheme.colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (account.isDemoAccount) {
-                    Spacer(Modifier.width(8.dp))
-                    Tag("演示")
-                }
-                if (isActive) {
-                    Spacer(Modifier.width(8.dp))
-                    Tag("当前", color = DzhzTheme.colors.accent)
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                displayAccountId(account),
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(3.dp))
+    ListRow(
+        accountTitle(account), note = displayAccountId(account), titleLines = 1, noteLines = 1,
+        leading = { AccountAvatar(account = account, isActive = isActive, size = 50, accountPhoto = accountPhoto) },
+        below = {
             Text(
                 "${account.accountType.displayName} · ${lastUsedText(account.lastUsedAt)}",
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-        }
-        Spacer(Modifier.width(10.dp))
-        if (busy) {
-            LoadingArc(size = 24.dp, strokeWidth = 2.dp)
-        } else {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!isActive) {
-                    AccountIconAction(
-                        icon = Icons.Default.SwapHoriz,
-                        contentDescription = "切换账号",
-                        tint = DzhzTheme.colors.accent,
-                        enabled = rowEnabled,
-                        onClick = onSwitch
-                    )
-                }
-                if (canManage && !account.isDemoAccount) AccountIconAction(
-                    icon = Icons.Default.Edit,
-                    contentDescription = "修改密码",
-                    enabled = rowEnabled,
-                    onClick = onEditPassword
-                )
-                if (canManage) AccountIconAction(
-                    icon = Icons.Default.Delete,
-                    contentDescription = "删除账号",
-                    danger = true,
-                    enabled = rowEnabled,
-                    onClick = onDelete
-                )
+        },
+        trailing = {
+            if (account.isDemoAccount) Tag("演示")
+            if (isActive) Tag("当前", color = DzhzTheme.colors.accent)
+            if (busy) LoadingArc(size = 24.dp, strokeWidth = 2.dp)
+            else Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!isActive) AccountIconAction(Icons.Default.SwapHoriz, "切换账号", tint = DzhzTheme.colors.accent, enabled = rowEnabled, onClick = onSwitch)
+                if (canManage && !account.isDemoAccount) AccountIconAction(Icons.Default.Edit, "修改密码", enabled = rowEnabled, onClick = onEditPassword)
+                if (canManage) AccountIconAction(Icons.Default.Delete, "删除账号", danger = true, enabled = rowEnabled, onClick = onDelete)
             }
-        }
-    }
+        },
+        onClickLabel = "切换到这个账号",
+        // 正在用的、正在切换的点不动，样子不变
+        onClick = if (rowEnabled && !isActive) onSwitch else null,
+    )
 }
 
 @Composable
