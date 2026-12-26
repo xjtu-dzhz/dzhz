@@ -611,13 +611,14 @@ private fun TimelineRow(
         // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
         val source = rememberMorphSource()
         if (e.course != null || e.exam != null || e.event != null || e.todo != null) {
-            val latestBacking = rememberUpdatedState(style.backing)
             val latestColors = rememberUpdatedState(cardColors)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
                 {
+                    // OverlayLayer 继承页面壁纸。转场时原卡仍在画被顶栏遮住的部分，不能共用玻璃的采样坐标。
+                    val backing = scheduleCardBacking(12.dp, Color.Transparent)
                     Card(
-                        Modifier.fillMaxSize().then(latestBacking.value ?: Modifier),
+                        Modifier.fillMaxSize().then(backing ?: Modifier),
                         cornerRadius = 12.dp,
                         colors = latestColors.value,
                     ) {}

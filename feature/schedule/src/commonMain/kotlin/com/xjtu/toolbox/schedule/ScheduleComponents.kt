@@ -832,10 +832,9 @@ fun CourseCell(
     val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
-    val backing = scheduleCardBacking(radius, fillColor)
     val look = CourseCellLook(
         name = name, location = location, weekInfo = weekInfo, spanSections = spanSections, tag = tag, badge = badge,
-        textColor = textColor, customWallpaper = customWallpaper, flat = flat, backing = backing, courseTint = courseTint,
+        textColor = textColor, customWallpaper = customWallpaper, flat = flat, radius = radius, fillColor = fillColor,
     )
     // 课格能长成课程详情弹层（手机上，见 MorphSheet）：底和内容拆成两份，课格自己用这两份画，
     // 交给弹层的也是这两份——弹层在课格那一端画出来和课格逐像素一样，长大时底跟着块重排、内容淡去、课名一路飞到色块标题。
@@ -888,20 +887,20 @@ private class CourseCellLook(
     val customWallpaper: Boolean,
     /** 没有壁纸玻璃时的实色底 + 描边。 */
     val flat: Modifier,
-    /** 壁纸玻璃（有它时不画 [flat]）。 */
-    val backing: Modifier?,
-    val courseTint: Color,
+    val radius: Dp,
+    val fillColor: Color,
 )
 
 /** 课格的底（铺满父级、不裁圆角，外框由课格或弹层裁）。 */
 @Composable
 private fun BoxScope.CourseCellBackground(look: CourseCellLook) {
-    val backing = look.backing
+    // 课格与转场各组合一次玻璃底，分别记录自己的 LayoutCoordinates。
+    val backing = scheduleCardBacking(look.radius, look.fillColor)
     if (backing == null) {
         Spacer(Modifier.matchParentSize().then(look.flat))
     } else {
         Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-        if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.courseTint))
+        if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.fillColor))
     }
 }
 
