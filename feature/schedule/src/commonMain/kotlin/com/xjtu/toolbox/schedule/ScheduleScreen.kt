@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -54,7 +56,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -597,16 +598,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
                 if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else "",
             onDismissRequest = dismiss,
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "取消", onClick = dismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "导入",
-                    onClick = vm::importIcs,
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons("导入", vm::importIcs, cancel = "取消", onCancel = dismiss)
         }
     }
 }
@@ -1346,10 +1338,10 @@ private fun ExamListSheet(
                     )
                 }
             } else {
-                LazyColumn(
-                    Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                PageList(
+                    modifier = Modifier.padding(horizontal = 16.dp),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     examListItems(examData, endedExpanded, { endedExpanded = !endedExpanded })
                 }

@@ -2,9 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandRow
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -88,7 +86,6 @@ private fun ExamEndedGroup(
     SolidCard(Modifier.fillMaxWidth()) {
         EndedToggleRow("已考完的考试 · ${exams.size} 场", expanded = expanded, onToggle = onToggle) {
             exams.forEach { exam ->
-                SectionDivider(16.dp, 16.dp)
                 ExamCard(exam, now, inGroup = true)
             }
         }
@@ -97,7 +94,7 @@ private fun ExamEndedGroup(
 
 /**
  * 已结束的一组收起来的卡头（已考完的考试、学期栏里已结束的课）。[label] 写明是什么结束了，
- * 右侧给出能做的动作（查看 / 收起）；展开的条目接在它下面同一张卡里。
+ * 展开的条目接在它下面同一张卡里。
  */
 @Composable
 internal fun EndedToggleRow(label: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
@@ -106,9 +103,6 @@ internal fun EndedToggleRow(label: String, expanded: Boolean, onToggle: () -> Un
         label, expanded, onToggle,
         leading = {
             Icon(Icons.Default.TaskAlt, contentDescription = null, tint = DzhzTheme.colors.muted, modifier = Modifier.size(20.dp))
-        },
-        trailing = {
-            Text(if (expanded) "收起" else "查看", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
         },
         content = content,
     )

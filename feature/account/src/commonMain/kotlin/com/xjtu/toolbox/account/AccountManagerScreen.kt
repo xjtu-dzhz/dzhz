@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.theme.strong
@@ -625,23 +626,19 @@ private fun AddAccountDialog(
             error?.let {
                 Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             }
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "登录并添加",
-                    onClick = {
-                        if (username.isBlank() || password.isBlank()) {
-                            error = "请输入学号和密码"
-                            haptics.error()
-                            return@PillButton
-                        }
-                        onSubmit(username.trim(), password, AccountType.UNDERGRADUATE)
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+            DialogButtons(
+                "登录并添加",
+                {
+                    if (username.isBlank() || password.isBlank()) {
+                        error = "请输入学号和密码"
+                        haptics.error()
+                        return@DialogButtons
+                    }
+                    onSubmit(username.trim(), password, AccountType.UNDERGRADUATE)
+                },
+                cancel = "取消",
+                onCancel = onDismiss,
+            )
         }
     }
 }
@@ -658,16 +655,7 @@ private fun SwitchConfirmDialog(
         summary = "切换到 ${target.nickname ?: target.accountId}，当前账号的数据会保留",
         onDismissRequest = onDismiss
     ) {
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = "切换",
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                primary = true
-            )
-        }
+        DialogButtons("切换", onConfirm, cancel = "取消", onCancel = onDismiss)
     }
 }
 
@@ -703,19 +691,15 @@ private fun EditPasswordDialog(
                 }
             )
             error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note) }
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "保存",
-                    onClick = {
-                        if (pwd.isBlank()) { error = "密码不能为空"; return@PillButton }
-                        onSubmit(pwd)
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+            DialogButtons(
+                "保存",
+                {
+                    if (pwd.isBlank()) { error = "密码不能为空"; return@DialogButtons }
+                    onSubmit(pwd)
+                },
+                cancel = "取消",
+                onCancel = onDismiss,
+            )
         }
     }
 }
@@ -737,16 +721,7 @@ private fun DeleteConfirmDialog(
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!target.isDemoAccount) ChoiceTile("同时删除本地缓存", deleteCache, multiple = true, onClick = { onCacheToggle(!deleteCache) })
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "删除",
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f),
-                    danger = true,
-                )
-            }
+            DialogButtons("删除", onConfirm, cancel = "取消", onCancel = onDismiss, danger = true)
         }
     }
 }

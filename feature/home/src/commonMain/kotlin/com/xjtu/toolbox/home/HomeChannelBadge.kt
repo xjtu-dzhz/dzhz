@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.home
 
-import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.input.appCombinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -31,7 +33,7 @@ fun HomeChannelBadgePill(
     val (core, build) = splitChannelVersion(badge.version)
     val text = badge.label ?: if (compact) badge.channel else "${badge.channel} $core" + if (build != null) " · $build" else ""
     // 正式版没有徽章，画出来的都是测试渠道
-    if (onClick == null) Tag(text, modifier, solid = true) else PillButton(text, onClick, modifier, primary = true, tonal = true, small = true)
+    Tag(text, if (onClick == null) modifier else modifier.clip(CircleShape).appCombinedClickable(onClick = onClick))
 }
 
 /** `6.6.6-dev.19` → (`6.6.6`, `19`)；`-dev.local` 的序号写「本地」；没有渠道后缀 → (原样, null)。 */

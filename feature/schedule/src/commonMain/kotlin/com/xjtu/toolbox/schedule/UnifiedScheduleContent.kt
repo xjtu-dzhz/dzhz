@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.PageList
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -10,7 +12,6 @@ import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.ui.layout.layout
@@ -38,10 +39,8 @@ import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -75,7 +74,6 @@ import io.github.dzhz.ui.overlay.rememberMorphSource
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.overlay.rememberMorphViewport
 import io.github.dzhz.ui.theme.SemanticColors
-import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -308,8 +306,8 @@ fun TodayTimeline(
     // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
     val viewport = rememberMorphViewport()
     CompositionLocalProvider(LocalMorphViewport provides viewport) {
-        LazyColumn(
-            Modifier.fillMaxSize().morphViewport(viewport, top = topPadding, bottom = bottomPadding).overScrollVertical(),
+        PageList(
+            modifier = Modifier.morphViewport(viewport, top = topPadding, bottom = bottomPadding),
             state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
@@ -879,8 +877,8 @@ fun SemesterCourseList(
     // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
     val viewport = rememberMorphViewport()
     CompositionLocalProvider(LocalMorphViewport provides viewport) {
-        LazyColumn(
-            Modifier.fillMaxSize().morphViewport(viewport, top = topPadding, bottom = bottomPadding).overScrollVertical(),
+        PageList(
+            modifier = Modifier.morphViewport(viewport, top = topPadding, bottom = bottomPadding),
             state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
@@ -906,7 +904,6 @@ fun SemesterCourseList(
                 SolidCard(Modifier.fillMaxWidth(), corner = Corners.Card) {
                     EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded }) {
                         ended.forEach { row ->
-                            SectionDivider(14.dp, 14.dp)
                             EndedSemesterRow(row, textbooks, onCourseClick)
                         }
                     }
@@ -1005,15 +1002,12 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
         if (books.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.EditCalendar, null, Modifier.size(14.dp),
-                    tint = DzhzTheme.colors.accent,
-                )
+                Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(14.dp), tint = DzhzTheme.colors.muted)
                 Spacer(Modifier.width(5.dp))
                 Text(
                     books.joinToString("；") { it.textbookName },
                     style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.accent,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

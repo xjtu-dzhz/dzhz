@@ -1,10 +1,7 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.PillButton
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.runtime.Composable
@@ -12,8 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -49,9 +44,6 @@ internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: (
         summary = summary,
         onDismissRequest = onDismiss,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
-            PillButton(text = "清除", modifier = Modifier.weight(1f), danger = true, onClick = onClear)
-        }
+        DialogButtons("清除", onClear, cancel = "取消", onCancel = onDismiss, danger = true)
     }
 }

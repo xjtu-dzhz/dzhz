@@ -1,15 +1,14 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
@@ -36,7 +35,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 评教列表的共享壳：两个 Tab（未评/已评）+ 课程卡。 */
 @Composable
@@ -86,16 +84,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                 summary = "将为 ${vm.unfinished.size} 门课程全部提交好评${vm.confirmText}",
                 onDismissRequest = { confirming = false }
             ) {
-                Row(Modifier.fillMaxWidth()) {
-                    PillButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    PillButton(
-                        text = "确定",
-                        onClick = { confirming = false; vm.autoJudgeAll() },
-                        modifier = Modifier.weight(1f),
-                        primary = true
-                    )
-                }
+                DialogButtons("确定", { confirming = false; vm.autoJudgeAll() }, cancel = "取消", onCancel = { confirming = false })
             }
 
             DropRefresh(
@@ -126,9 +115,9 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                             }
                         } else {
                             io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-                                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                                modifier = Modifier.fillMaxSize(),
                                 spacing = 10.dp,
-                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp))
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp)
                             ) {
                                 // 一键好评是「未评」列表的第一项，跟着列表滚
                                 // 一键好评是「未评」列表的第一项，跟着列表滚。
@@ -158,18 +147,16 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
 private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
     Column(Modifier.readableWidth().fillMaxWidth().padding(bottom = 2.dp)) {
         PillButton(
-            if (vm.isAutoJudging) "评教中…" else "一键全部好评",
+            "一键全部好评",
             onClick = { if (!vm.isAutoJudging) onClick() },
-            modifier = Modifier.fillMaxWidth(0.84f).height(44.dp).align(Alignment.CenterHorizontally),
-            enabled = !vm.isAutoJudging,
+            modifier = Modifier.fillMaxWidth(),
             primary = true,
+            phase = if (vm.isAutoJudging) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "评教中",
+            progress = if (vm.isAutoJudging && vm.total > 0) ({ vm.progress.toFloat() / vm.total }) else null,
             icon = Icons.Default.ThumbUp,
         )
         if (!vm.isAutoJudging && vm.autoJudgeMessage.isEmpty()) return@Column
         Spacer(Modifier.height(8.dp))
-        if (vm.isAutoJudging && vm.total > 0) {
-            ProgressLine(vm.progress.toFloat() / vm.total, Modifier.fillMaxWidth())
-        }
         if (vm.autoJudgeMessage.isNotEmpty()) {
             NoticeBar(vm.autoJudgeMessage, Modifier.padding(top = 4.dp), onClose = if (vm.isAutoJudging) null else ({ vm.autoJudgeMessage = "" }))
         }
@@ -187,7 +174,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
             Column(Modifier.weight(1f)) {
                 Text(card.course, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
-                Text("教师: ${card.teacher}", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                Text(card.teacher, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 card.deadline?.let { deadline ->
                     val days = com.xjtu.toolbox.util.todayOnCampus().daysUntil(deadline)
                     // 没评且一周内截止的标红提醒
@@ -204,14 +191,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                         fontWeight = if (urgent) FontWeight.Medium else FontWeight.Normal,
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (card.tag.isNotBlank()) {
-                        Tag(card.tag)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Tag(if (finished) "已评" else "待评", color = if (finished) DzhzTheme.colors.accent else DzhzTheme.colors.muted)
-                }
+                if (card.tag.isNotBlank()) Tag(card.tag, Modifier.padding(top = 4.dp))
             }
             if (finished && onUndo != null) {
                 PillButton("撤回评教", onUndo, tonal = true, small = true, phase = if (undoing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "撤回中…")

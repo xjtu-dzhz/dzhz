@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.GroupRowShape
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -53,7 +53,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 仲英学辅资料站的原生浏览页。
@@ -273,20 +272,9 @@ fun ZyxfBrowseScreen(
                     else io.github.dzhz.ui.page.LocalEnterAnimations.current
                 CompositionLocalProvider(io.github.dzhz.ui.page.LocalEnterAnimations provides enterSignal) {
                 Box(Modifier.fillMaxSize().background(pageBackgroundColor)) {
-                    LazyColumn(
+                    PageList(
+                        modifier = Modifier.then(scrollBehavior?.let {Modifier.nestedScroll(it.nestedScrollConnection)} ?: Modifier),
                         state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                scrollBehavior?.let {
-                                    Modifier.nestedScroll(it.nestedScrollConnection)
-                                } ?: Modifier
-                            )
-                            .overScrollVertical(),
-                        // 底部留白必须走列表的 contentPadding，不能垫在外层 Column 上：
-                        // 外层是「先铺底色、再 padding」，垫上去等于在悬浮底栏下面留了一整条
-                        // 死的纯色带（底栏高 + 导航条，实测 80dp 上下），看着就是「底部一条很宽的状态栏」。
-                        // 放进 contentPadding 则是列表能滚过去、玻璃底栏下面透出的是真内容。
                         contentPadding = PaddingValues(
                             top = contentTopPadding,
                             bottom = 16.dp + contentPadding.calculateBottomPadding(),

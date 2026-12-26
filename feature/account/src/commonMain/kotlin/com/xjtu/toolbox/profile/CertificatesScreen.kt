@@ -1,12 +1,11 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -26,7 +25,6 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 一张证明材料：去哪开（[route]），一行说明（[subtitle]）。
@@ -115,9 +113,8 @@ fun CertificatesScreen(
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scroll)
     PageScaffold(title = "证明材料", onBack = onBack, scrollBehavior = scroll) { page ->
-        LazyColumn(
+        PageList(
             state = listState,
-            modifier = Modifier.fillMaxSize().overScrollVertical(),
             contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

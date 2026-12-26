@@ -24,7 +24,6 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingArc
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.PageScaffold
 
@@ -85,7 +84,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 private fun credits(value: Double): String =
     if (value == kotlin.math.floor(value)) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString()
@@ -193,11 +191,9 @@ fun DegreeScreen(
                         }
                     }
                     AdaptiveCardGrid(
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        modifier = Modifier.fillMaxSize(),
                         state = gridState,
-                        contentPadding = io.github.dzhz.ui.glass.tabContentPadding(
-                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp)
-                        ),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp),
                         spacing = 12.dp,
                     ) {
                         fullLineItem(key = "hero_${progress.planCode}") {

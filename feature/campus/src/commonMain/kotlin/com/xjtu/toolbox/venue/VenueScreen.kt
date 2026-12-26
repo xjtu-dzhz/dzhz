@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.StripDay
 import io.github.dzhz.ui.controls.DayStrip
 import io.github.dzhz.ui.controls.SoftIcons
@@ -9,7 +10,6 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SlotPicker
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
@@ -473,12 +473,7 @@ fun VenueScreen(
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
-                        Text(
-                            order.statusText,
-                            style = DzhzTheme.type.note,
-                            color = cs.accent,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        VenueOrderStatus(order)
                     }
                     // 场地明细一块：每行「日期 时段 场地」+ 价格，合计压在下面
                     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
@@ -495,10 +490,9 @@ fun VenueScreen(
                                 }
                             }
                         }
-                        SectionDivider(startInset = 0.dp, endInset = 0.dp)
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("合计", modifier = Modifier.weight(1f), style = DzhzTheme.type.small, color = cs.muted)
-                            Text("¥${money2(order.price)}", style = DzhzTheme.type.body, color = cs.accent, fontWeight = FontWeight.Bold)
+                            Text("¥${money2(order.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                         }
     }
 }
@@ -509,62 +503,9 @@ fun VenueScreen(
                         color = cs.muted,
                     )
                     Spacer(Modifier.height(4.dp))
-                    var confirmCancelInDetail by remember(order.orderId) { mutableStateOf(false) }
-                    if (confirmCancelInDetail) {
-                        Text(
-                            "确定取消订单 ${order.orderId}？已支付金额将在 3 个工作日内按规则退回。",
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.danger,
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        if (confirmCancelInDetail) {
-                            PillButton(
-                                text = "再想想",
-                                onClick = { confirmCancelInDetail = false },
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            PillButton(
-                                text = "确认取消",
-                                onClick = {
-                                    orderDetail = null
-                                    vm.cancelOrder(order)
-                                },
-                                modifier = Modifier.weight(1f),
-                                danger = true,
-                            )
-                        } else {
-                            if (canPay) {
-                                PillButton(
-                                    text = "去支付",
-                                    onClick = {
-                                        orderDetail = null
-                                        pay(order)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    primary = true
-                                )
-                            }
-                            if (canPay && canCancel) {
-                                Spacer(Modifier.width(20.dp))
-                            }
-                            if (canCancel) {
-                                PillButton(
-                                    text = "取消订单",
-                                    onClick = { confirmCancelInDetail = true },
-                                    modifier = Modifier.weight(1f),
-                                    danger = true, tonal = true
-                                )
-                            }
-                            if (!canPay && !canCancel) {
-                                PillButton(
-                                    text = "关闭",
-                                    onClick = { orderDetail = null },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (canCancel) PillButton("取消订单", { orderDetail = null; cancelTarget = order }, Modifier.weight(1f), danger = true, tonal = true)
+                        if (canPay) PillButton("去支付", { orderDetail = null; pay(order) }, Modifier.weight(1f), primary = true)
                     }
                 }
             }
@@ -572,40 +513,11 @@ fun VenueScreen(
 
         // ─── 取消确认 ───
         cancelTarget?.let { order ->
-            BackHandler { if (!vm.orderActionLoading) cancelTarget = null }
             RoundDialog(
-                title = "取消订单",
-                show = true,
-                onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null }
+                show = true, title = "取消订单 ${order.orderId}？", summary = "已支付金额按系统规则原路退回，一般需要 3 个工作日。",
+                onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null },
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        "确定要取消订单 ${order.orderId} 吗？",
-                        style = DzhzTheme.type.small
-                    )
-                    Text(
-                        "已支付金额将按系统规则原路退回，一般需要 3 个工作日。",
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted
-                    )
-                    Row(Modifier.fillMaxWidth()) {
-                        PillButton(
-                            text = "再想想",
-                            onClick = { cancelTarget = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(20.dp))
-                        PillButton(
-                            text = "确认取消",
-                            onClick = { cancelTarget = null; vm.cancelOrder(order) },
-                            modifier = Modifier.weight(1f),
-                            danger = true, tonal = true
-                        )
-                    }
-                }
+                DialogButtons("取消订单", { cancelTarget = null; vm.cancelOrder(order) }, cancel = "返回", onCancel = { cancelTarget = null }, danger = true)
             }
         }
     }
@@ -662,9 +574,8 @@ private fun VenueListContent(
         // 宽屏场馆卡分两三列（见 AdaptiveCardGrid）
         else -> AdaptiveCardGrid(
             state = gridState,
-            modifier = Modifier
-                .fillMaxSize(),
-            contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
             spacing = 8.dp,
         ) {
             if (showHint) {
@@ -771,9 +682,8 @@ private fun SlotSelectionContent(
 
                 // 宽屏一个时间段一张卡，分两三列（见 AdaptiveCardGrid）
                 AdaptiveCardGrid(
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
                     spacing = 12.dp,
                 ) {
                     slotsByTime.forEach { (timeSlot, slots) ->

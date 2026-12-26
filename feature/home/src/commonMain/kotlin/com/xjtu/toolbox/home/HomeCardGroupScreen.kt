@@ -136,8 +136,8 @@ fun HomeCardGroupScreen(
         },
         addMenu = { group ->
             // 全目录都列：组里已经有的功能照样可以再加一张
-            TilePickerPanel(
-                expanded = board.editing.addTo?.id == group.id,
+            TilePickerSheet(
+                show = board.editing.addTo?.id == group.id,
                 candidates = catalog,
                 onDismiss = { board.editing.addTo = null },
                 onPick = { service ->

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -10,12 +11,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.theme.Corners
 import androidx.compose.foundation.layout.Box
-import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -143,17 +141,14 @@ internal fun BulletinDetailPage(
 
 
         ) {
-            LazyColumn(
-                state = io.github.dzhz.ui.glass.rememberReportedLazyListState(scrollBehavior),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .readableWidth(),
-                contentPadding = tabContentPadding(PaddingValues(
+            PageList(
+                modifier = Modifier.readableWidth(),
+                contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
                     top = page.top + 12.dp,
                     bottom = 24.dp
-                ))
+                ),
             ) {
                 // 基本信息卡
                 item(key = "info") {

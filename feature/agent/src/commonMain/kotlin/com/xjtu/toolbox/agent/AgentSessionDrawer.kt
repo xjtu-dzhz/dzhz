@@ -2,18 +2,15 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
-import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -30,10 +27,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -44,8 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +99,6 @@ internal fun SessionMenu(
                     .floatingSurface(shape, elevation = 20.dp).clip(shape),
             ) {
                 MenuHeader(count = sessions.count { it.id != AgentPushFocus.SESSION_ID }, onNewChat = onNewChat)
-                SectionDivider(16.dp, 16.dp)
                 // 每一行依次淡入上浮，像从按钮那儿一条条落下来
                 val appear = remember { Animatable(0f) }
                 LaunchedEffect(Unit) { appear.animateTo(1f, tween(420)) }
@@ -176,11 +168,7 @@ private fun LazyListScope.sessionItems(
     val model = buildSessionList(sessions, Clock.System.now().toEpochMilliseconds())
     if (model.isEmpty) {
         item(key = "empty") {
-            Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.History, contentDescription = null, tint = DzhzTheme.colors.muted.copy(alpha = 0.5f), modifier = Modifier.size(30.dp))
-                Spacer(Modifier.height(8.dp))
-                Text("聊过的会出现在这里", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-            }
+            EmptyState("还没有对话", compact = true)
         }
         return
     }
@@ -222,15 +210,7 @@ private fun LazyListScope.sessionItems(
     }
 }
 
-/** 会话的小方块用的几种颜色，按 id 挑一种，同一条对话每次都是同一个色。 */
-private val SWATCHES = listOf(
-    Color(0xFF3B82F6), Color(0xFF14B8A6), Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFF8B5CF6), Color(0xFF22C55E),
-)
-
-/**
- * 一条会话：左边是标题首字的彩色圆角方块（推送记录用图标），中间标题和时间，当前这条浅主色底、右边打勾。
- * 没有 [onLongClick] 就不响应长按。
- */
+/** 一条会话：标题和时间，正开着的那条垫一层淡底。没有 [onLongClick] 就不响应长按。 */
 @Composable
 private fun SessionRow(
     session: AgentSession,
@@ -240,30 +220,18 @@ private fun SessionRow(
     onLongClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
-    val scheme = DzhzTheme.colors
-    val accent = scheme.accent
-    val bg by animateColorAsState(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent, tween(200), label = "sessionRowBg")
-    val swatch = if (icon != null) accent else SWATCHES[(session.id.hashCode() and Int.MAX_VALUE) % SWATCHES.size]
-    CompositionLocalProvider(LocalContentColor provides if (isCurrent) accent else scheme.ink) {
-        ListRow(
-            session.title,
-            modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(bg),
-            note = formatSessionTime(session.updatedAt),
-            noteColor = scheme.muted,
-            leading = {
-                IconTile(swatch, size = 34.dp) {
-                    if (icon != null) Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
-                    else Text(session.title.trim().take(1).ifEmpty { "·" }, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = swatch)
-                }
-            },
-            trailing = if (isCurrent) ({ Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp)) }) else null,
-            titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-            titleLines = 1,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            onClick = onSelect,
-            onLongClick = onLongClick,
-        )
-    }
+    val fill by animateColorAsState(if (isCurrent) DzhzTheme.colors.fill else Color.Transparent, tween(200), label = "sessionRow")
+    ListRow(
+        session.title,
+        modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(fill),
+        note = formatSessionTime(session.updatedAt),
+        leading = icon?.let { { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted) } },
+        titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+        titleLines = 1,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        onClick = onSelect,
+        onLongClick = onLongClick,
+    )
 }
 
 internal fun formatSessionTime(ts: Long): String =

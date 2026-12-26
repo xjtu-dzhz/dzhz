@@ -4,6 +4,8 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -20,7 +22,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import io.github.dzhz.ui.glass.ReportScrollPosition
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import io.github.dzhz.ui.overlay.RoundDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +71,6 @@ import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 编辑页正在写什么。 */
 sealed interface EditorTarget {
@@ -111,7 +110,6 @@ fun DiscussionDetailScreen(
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var deleting by remember { mutableStateOf<GithubDiscussionComment?>(null) }
     var deletingPost by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
     var locking by remember { mutableStateOf(false) }
     // 本帖参与者，写回复时 @ 联想用
     val participants = remember(discussion, comments.items) {
@@ -185,7 +183,7 @@ fun DiscussionDetailScreen(
         ConfirmDialog(
             title = "删除这条回复？",
             summary = "删除后无法恢复，楼中楼的回复也可能一起被删。",
-            confirm = "删除",
+            confirm = "删除", danger = true,
             onDismiss = { deleting = null },
             onConfirm = {
                 deleting = null
@@ -197,21 +195,12 @@ fun DiscussionDetailScreen(
         ConfirmDialog(
             title = "删除整个帖子？",
             summary = "帖子和下面所有回复都会被删掉，无法恢复。",
-            confirm = "删除",
+            confirm = "删除", danger = true,
             onDismiss = { deletingPost = false },
             onConfirm = {
                 deletingPost = false
                 vm.deleteDiscussion()
             },
-        )
-    }
-    if (closing) {
-        ReasonDialog(
-            title = "关闭帖子",
-            summary = "关闭后仍可查看和回复，随时能重新打开。",
-            reasons = CLOSE_REASONS,
-            onDismiss = { closing = false },
-            onPick = { reason -> closing = false; vm.moderate("关闭") { close(discussion.id, reason) } },
         )
     }
     if (locking) {
@@ -224,7 +213,7 @@ fun DiscussionDetailScreen(
         )
     }
     vm.message?.let { text ->
-        LaunchedEffect(text) { kotlinx.coroutines.delay(2500); vm.message = null }
+        LaunchedEffect(text) { com.xjtu.toolbox.platform.showFailure(text); vm.message = null }
     }
 
     // 开全屏编辑页时帖子页会被销毁：大标题折叠这类 rememberSaveable 状态存在这里，编辑完回来原样
@@ -286,12 +275,7 @@ fun DiscussionDetailScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             ReportScrollPosition(listState)
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                // 底部的底栏避让已经由回帖栏让过了（Scaffold 的内容区不含它），这里不再叠一次
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 16.dp),
-            ) {
+            PageList(state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 16.dp)) {
                 item(key = "op") {
                     OriginalPost(
                         modifier = Modifier.padding(bottom = 12.dp),
@@ -300,7 +284,7 @@ fun DiscussionDetailScreen(
                         onVote = vm::vote,
                         menu = buildList {
                             if (discussion.canEdit) add(MenuAction("编辑") { editor = EditorTarget.EditDiscussion })
-                            if (discussion.canClose && !discussion.closed) add(MenuAction("关闭帖子") { closing = true })
+                            if (discussion.canClose && !discussion.closed) add(MenuAction("关闭帖子", options = CLOSE_REASONS, onPick = { reason -> vm.moderate("关闭") { close(discussion.id, reason) } }))
                             if (discussion.canReopen && discussion.closed) {
                                 add(MenuAction("重新打开") { vm.moderate("重新打开") { reopen(discussion.id) } })
                             }
@@ -315,7 +299,7 @@ fun DiscussionDetailScreen(
                 // 评论区是一整块面板：「评论 N + 排序」在顶上，楼层之间细线隔开，底下是加载 / 到底了
                 item(key = "section") {
                     Box(Modifier.fillMaxWidth().clip(GroupRowShape(first = true, last = false)).background(AppCardColor)) {
-                        CommentsHeader(discussion.comments, sort, onSort = { sort = it }, message = vm.message)
+                        CommentsHeader(discussion.comments, sort, onSort = { sort = it })
                     }
                 }
                 itemsIndexed(shown, key = { _, c -> c.id }) { index, comment ->
@@ -781,16 +765,7 @@ private fun CommunityEditor(
             summary = "写的内容不会保存。",
             onDismissRequest = { confirmDiscard = false },
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(text = "继续写", onClick = { confirmDiscard = false }, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "放弃",
-                    onClick = { confirmDiscard = false; onClose() },
-                    modifier = Modifier.weight(1f),
-                    danger = true,
-                )
-            }
+            DialogButtons("放弃", { confirmDiscard = false; onClose() }, cancel = "继续写", onCancel = { confirmDiscard = false }, danger = true)
         }
     }
 }

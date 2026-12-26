@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -403,15 +404,12 @@ internal fun EditDueDialog(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                PillButton(
-                    text = "保存",
-                    onClick = { onConfirm(if (noDue) null else SelfTodoRules.dueAt(day, hour, minute)) },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons(
+                "保存",
+                { onConfirm(if (noDue) null else SelfTodoRules.dueAt(day, hour, minute)) },
+                cancel = "取消",
+                onCancel = onDismiss,
+            )
         }
     }
 

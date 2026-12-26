@@ -148,16 +148,14 @@ fun sortComments(items: List<GithubDiscussionComment>, sort: CommentSort): List<
 }
 
 @Composable
-fun CommentsHeader(total: Int, sort: CommentSort, onSort: (CommentSort) -> Unit, message: String?) {
+fun CommentsHeader(total: Int, sort: CommentSort, onSort: (CommentSort) -> Unit) {
     val colors = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("评论", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(6.dp))
         Text("$total", style = DzhzTheme.type.small, color = colors.muted)
         Spacer(Modifier.weight(1f))
-        if (message != null) {
-            Text(message, style = DzhzTheme.type.note, color = colors.danger, maxLines = 1)
-        } else Box {
+        Box {
             var choosing by remember { mutableStateOf(false) }
             AppFilterChip(false, { choosing = true }, sort.label, opensMenu = true)
             AppDropdownMenu(choosing, { choosing = false }) {

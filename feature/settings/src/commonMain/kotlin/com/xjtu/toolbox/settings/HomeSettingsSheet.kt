@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
@@ -9,10 +10,8 @@ import com.xjtu.toolbox.settings.SettingsColors.Orange as cOrange
 import com.xjtu.toolbox.settings.SettingsColors.Pink as cPink
 import com.xjtu.toolbox.settings.SettingsColors.Purple as cPurple
 import com.xjtu.toolbox.settings.SettingsColors.Teal as cTeal
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,7 +54,6 @@ import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.rememberSaveTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -298,22 +296,19 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(text = "取消", onClick = { confirmReset = false }, modifier = Modifier.weight(1f))
-                    PillButton(
-                        text = "恢复默认",
-                        onClick = {
-                            store.reset()
-                            opacity = store.backgroundOpacity
-                            confirmReset = false
-                            // 确认之后就收起来：首页编辑态会立刻换成新的默认布局（草稿跟着
-                            // HomeLayoutResetRevision 换），不用等用户再点一次保存
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                    )
-                }
+                DialogButtons(
+                    "恢复默认",
+                    {
+                        store.reset()
+                        opacity = store.backgroundOpacity
+                        confirmReset = false
+                        // 确认之后就收起来：首页编辑态会立刻换成新的默认布局（草稿跟着
+                        // HomeLayoutResetRevision 换），不用等用户再点一次保存
+                        onDismiss()
+                    },
+                    cancel = "取消",
+                    onCancel = { confirmReset = false },
+                )
             }
         }
     }
@@ -334,20 +329,17 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(text = "取消", onClick = { pendingImport = null }, modifier = Modifier.weight(1f))
-                    PillButton(
-                        text = "导入",
-                        onClick = {
-                            store.importLayout(imported)
-                            pendingImport = null
-                            // 和「恢复默认」一样：导完就收起抽屉，首页当场换成导入的布局
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                    )
-                }
+                DialogButtons(
+                    "导入",
+                    {
+                        store.importLayout(imported)
+                        pendingImport = null
+                        // 和「恢复默认」一样：导完就收起抽屉，首页当场换成导入的布局
+                        onDismiss()
+                    },
+                    cancel = "取消",
+                    onCancel = { pendingImport = null },
+                )
             }
         }
     }

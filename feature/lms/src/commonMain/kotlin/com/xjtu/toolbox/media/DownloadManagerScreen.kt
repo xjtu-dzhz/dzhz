@@ -1,5 +1,15 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.lists.PageList
+import com.xjtu.toolbox.platform.showFailure
+import io.github.dzhz.ui.lists.SelectionAction
+import io.github.dzhz.ui.lists.AppSelectionBarHost
+import com.xjtu.toolbox.platform.rememberCopyText
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -25,11 +35,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,7 +83,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.feedback.EmptyState
@@ -154,7 +161,6 @@ fun DownloadManagerScreen(
     val showDirInfo = remember { mutableStateOf(false) }
 
     // 宿主报上来的一句「没做成」（serve 那一份的 409 / 网络故障）—— 一次性提示，看完就关
-    var notice by remember { mutableStateOf<String?>(null) }
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
@@ -195,7 +201,7 @@ fun DownloadManagerScreen(
     }
 
     LaunchedEffect(host) {
-        host.notices.collect { notice = it }
+        host.notices.collect { it?.let(::showFailure) }
     }
 
     fun deleteDownloads(delete: suspend () -> Unit) {
@@ -207,7 +213,7 @@ fun DownloadManagerScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                notice = "有下载项目未能删除，请重试"
+                showFailure("有下载项目未能删除，请重试")
             } finally {
                 isDeleting = false
                 loadTasks()
@@ -215,9 +221,31 @@ fun DownloadManagerScreen(
         }
     }
 
+    var confirmBatch by remember { mutableStateOf(false) }
+    var deleteFiles by remember { mutableStateOf(true) }
+    RoundDialog(
+        show = confirmBatch, title = "删除选中的 ${selectedTaskIds.size + selectedFileUris.size} 项？", summary = "删除后无法恢复。",
+        onDismissRequest = { confirmBatch = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (selectedTaskIds.isNotEmpty()) AppCheckbox(deleteFiles, { deleteFiles = it }, "同时删除回放文件")
+            DialogButtons(
+                "删除",
+                {
+                    confirmBatch = false
+                    val tasks = selectedTaskIds.toList()
+                    val records = fileDownloads.filter { it.uri in selectedFileUris }
+                    deleteDownloads {
+                        tasks.forEach { id -> host.deleteTask(id, deleteFile = deleteFiles) }
+                        records.forEach { files?.delete(it) }
+                    }
+                },
+                cancel = "取消", onCancel = { confirmBatch = false }, danger = true,
+            )
+        }
+    }
+
     PageScaffold(
-        // 批量模式换标题，并给一个「取消清理」——原来这在 topBar 的 isCleanupMode 分支里，
-        // 迁移时整块丢了，进来之后连标题都还写着「下载管理」、也没有退出的按钮。
         title = if (isCleanupMode) "批量管理" else "下载管理",
         onBack = onBack,
         navigationIcon = if (isCleanupMode) {
@@ -263,50 +291,13 @@ fun DownloadManagerScreen(
             }
         },
         scrollBehavior = scrollBehavior,
-        // 选中之后才有执行条。迁移时整块 bottomBar 丢了：能选中、能全选，唯独没有「删除选中」，
-        // 于是批量管理变成只能看不能删。
-        bottomBar = {
-            val selectedTotal = selectedTaskIds.size + selectedFileUris.size
-            if (isCleanupMode && selectedTotal > 0) {
-                var deleteFiles by remember { mutableStateOf(true) }
-                SolidCard(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                    padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "已选 $selectedTotal 项",
-                            style = DzhzTheme.type.small,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (selectedTaskIds.isNotEmpty()) {
-                            AppCheckbox(deleteFiles, { deleteFiles = it }, "同时删除文件", color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    PillButton(
-                        text = "删除选中",
-                        onClick = {
-                            val tasks = selectedTaskIds.toList()
-                            val records = fileDownloads.filter { it.uri in selectedFileUris }
-                            val removeFiles = deleteFiles
-                            deleteDownloads {
-                                tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
-                                records.forEach { files?.delete(it) }
-                            }
-                        },
-                        primary = true, tonal = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isDeleting,
-                    )
-                }
-            }
-        },
     ) { page ->
+        val total = selectedTaskIds.size + selectedFileUris.size
+        // 选中之后底下出现动作条
+        AppSelectionBarHost(
+            selecting = isCleanupMode && total > 0, status = "已选 $total 项",
+            actions = listOf(SelectionAction(Unit, "删除", SoftIcons.Trash.outline, enabled = !isDeleting, danger = true)), onAction = { confirmBatch = true },
+        ) {
         Box(Modifier.readableWidth().fillMaxSize()) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
@@ -353,10 +344,9 @@ fun DownloadManagerScreen(
                         if (group !in collapsedGroups) index += records.size
                     }
                 }
-                LazyColumn(
-                    Modifier.fillMaxSize().overScrollVertical(),
+                PageList(
                     state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showGlobalControls) {
@@ -463,27 +453,24 @@ fun DownloadManagerScreen(
             // 下载目录信息弹窗
             DownloadDirInfoDialog(show = showDirInfo, dirInfo = dirInfo, videoDir = host.videoDirPath)
 
-            // 「没做成」那一句（见 [DownloadsHost.notices]）
-            DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
 
             pendingDelete?.let { request ->
                 RoundDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
                     Text("确定删除「${request.name}」及其文件？", style = DzhzTheme.type.small)
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
-                        PillButton(
-                            "删除",
-                            onClick = {
-                                pendingDelete = null
-                                deleteDownloads(request.delete)
-                            },
-                            modifier = Modifier.weight(1f),
-                            danger = true,
-                        )
-                    }
+                    DialogButtons(
+                        "删除",
+                        {
+                            pendingDelete = null
+                            deleteDownloads(request.delete)
+                        },
+                        cancel = "取消",
+                        onCancel = { pendingDelete = null },
+                        danger = true,
+                    )
                 }
             }
+        }
         }
     }
 }
@@ -555,7 +542,7 @@ private fun DownloadSwipeRow(
         swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, DzhzTheme.colors.danger,
             removesRow = false, run = onDelete) else null,
         swipeRight = null,
-        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        modifier = modifier.clip(ContinuousRoundedShape(Corners.Card)),
         hoverActions = hoverActions,
         content = content,
     )
@@ -662,32 +649,18 @@ private fun GlobalControls(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(
-                    text = "全部暂停",
-                    onClick = {
-                        scope.launch {
-                            host.pauseAll()
-                            delay(300)
-                            onRefresh()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true, tonal = true,
-                )
-                PillButton(
-                    text = "全部继续",
-                    onClick = {
-                        scope.launch { host.resumeAll() }
-                        scope.launch {
-                            delay(500)
-                            onRefresh()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            val running = stats.downloadingCount > 0
+            PillButton(
+                if (running) "全部暂停" else "全部继续",
+                {
+                    scope.launch {
+                        if (running) host.pauseAll() else host.resumeAll()
+                        delay(300)
+                        onRefresh()
+                    }
+                },
+                small = true,
+            )
         }
     }
 }
@@ -855,18 +828,9 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "保存位置",
-                style = DzhzTheme.type.body,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                "文件：${dirInfo.filesLocation}\n" +
-                    "回放视频：$videoDir",
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.accent,
-                fontWeight = FontWeight.Medium
-            )
+            val copy = rememberCopyText()
+            FieldRow("文件", dirInfo.filesLocation, stacked = true, copy = { copy(it) })
+            FieldRow("回放视频", videoDir, stacked = true, copy = { copy(it) })
             dirInfo.notes.forEach { note ->
                 Text(
                     "• $note",
@@ -874,52 +838,7 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
                     color = DzhzTheme.colors.muted
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            PillButton(
-                text = "知道了",
-                onClick = { show.value = false },
-                modifier = Modifier.fillMaxWidth(),
-                primary = true,
-            )
         }
     }
 }
 
-/**
- * 「没做成」那一句（见 [DownloadsHost.notices]）。
- *
- * 为什么屏自己画一个弹窗而不是只写日志：serve 那一份的动作会**正经被拒**（`409`：
- * 「这条任务是『已完成』，现在这个动作对它没有意义」）—— 点了要有说法，不能像没反应一样。
- * 本机那一份永远不发话（它没有会失败的远端动作），所以这一格在 App / 桌面上一辈子不出现。
- */
-@Composable
-private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
-    val show = remember { mutableStateOf(false) }
-    LaunchedEffect(message) { show.value = message != null }
-    if (message == null) return
-    RoundDialog(
-        show = show.value,
-        title = "没做成",
-        onDismissRequest = onDismiss,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .overScrollVertical()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                message,
-                style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
-            )
-            Spacer(Modifier.height(4.dp))
-            PillButton(
-                text = "知道了",
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}

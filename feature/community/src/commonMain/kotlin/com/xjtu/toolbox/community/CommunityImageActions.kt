@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -10,7 +11,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.fields.TextField
 
@@ -28,19 +28,16 @@ internal fun CommunityImageActions(enabled: Boolean, onInsert: (String) -> Unit)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextField(value = url, onValueChange = { url = it; error = null }, label = "https:// 图片地址", singleLine = true, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = { show = false })
-                PillButton(
-                    text = "插入",
-                    enabled = url.isNotBlank(),
-                    primary = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        try { onInsert(communityImageMarkdown(url)); show = false }
-                        catch (e: IllegalArgumentException) { error = e.message }
-                    },
-                )
-            }
+            DialogButtons(
+                "插入",
+                {
+                    try { onInsert(communityImageMarkdown(url)); show = false }
+                    catch (e: IllegalArgumentException) { error = e.message }
+                },
+                cancel = "取消",
+                onCancel = { show = false },
+                enabled = url.isNotBlank(),
+            )
         }
     }
 }

@@ -1,12 +1,19 @@
 package com.xjtu.toolbox.shortcuts
 
+import com.xjtu.toolbox.home.AppService
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.overlay.previewMenuAnchor
+import io.github.dzhz.ui.overlay.rememberPreviewMenu
+import io.github.dzhz.ui.overlay.PreviewMenu
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.layout.*
 import io.github.dzhz.ui.lists.ArrowPreference
-import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -15,7 +22,6 @@ import androidx.compose.material.icons.filled.PushPin
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -52,52 +58,43 @@ internal fun LauncherShortcutPreference() {
     ArrowPreference(title = "桌面快捷方式", summary = "长按桌面图标展开快捷方式",
         startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) },
         onClick = { show = true })
-    if (show) RoundSheet(show = true, title = "桌面快捷方式", onDismissRequest = { show = false }) {
+    fun pick(id: String, on: Boolean) {
+        val next = if (on) selected + id else selected - id
+        selected = next
+        LauncherShortcuts.save(context, next)
+        saving = true
+        scope.launch {
+            try {
+                if (!withContext(Dispatchers.IO) { LauncherShortcuts.sync(context) }) showBriefMessage("系统暂未更新快捷方式，下次打开应用时会重试")
+            } finally { saving = false }
+        }
+    }
+    fun pin(service: AppService) = when (LauncherShortcuts.pin(context, service)) {
+        LauncherShortcuts.PinResult.Requested -> Unit
+        LauncherShortcuts.PinResult.Unsupported -> showBriefMessage("当前桌面暂不支持添加快捷方式")
+        LauncherShortcuts.PinResult.NeedPermission -> {
+            pinDenied = true
+            showBriefMessage("请先开启「桌面快捷方式」权限")
+            LauncherShortcuts.openPermissionSettings(context)
+        }
+    }
+    RoundSheet(
+        show = show, title = "桌面快捷方式", summary = "最多选 $limit 项，按勾选顺序排列。长按某一项可单独放到桌面。",
+        onDismissRequest = { show = false }, sideMargin = 8.dp,
+    ) {
         Column {
-            Text("长按图标最多展示 $limit 项，按勾选顺序排列；图钉可将任意功能单独放到桌面。",
-                style = DzhzTheme.type.note, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            if (pinDenied) {
-                ArrowPreference(
-                    title = "未开启「桌面快捷方式」权限",
-                    summary = "需开启桌面快捷方式权限",
-                    onClick = { LauncherShortcuts.openPermissionSettings(context) },
-                )
-            }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).navigationBarsPadding()) {
+            NoticeBar("需要开启「桌面快捷方式」权限", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), visible = pinDenied, tone = NoticeTone.Warning,
+                trailing = { PillButton("去开启", { LauncherShortcuts.openPermissionSettings(context) }, small = true) })
+            LazyColumn(Modifier.fillMaxWidth()) {
                 items(candidates, key = { it.route.id }) { service ->
-                    val canSelect = !saving && (service.route.id in selected || selected.size < limit)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SwitchPreference(title = service.title, checked = service.route.id in selected,
-                            enabled = canSelect,
-                            modifier = Modifier.weight(1f),
-                            startAction = { Icon(HomeIcons.of(service.route), null, modifier = Modifier.size(22.dp),
-                                tint = DzhzTheme.colors.ink.copy(alpha = if (canSelect) 1f else .3f)) },
-                            onCheckedChange = { checked ->
-                                val next = if (checked) selected + service.route.id else selected - service.route.id
-                                selected = next
-                                LauncherShortcuts.save(context, next)
-                                saving = true
-                                scope.launch {
-                                    try {
-                                        if (!withContext(Dispatchers.IO) { LauncherShortcuts.sync(context) })
-                                            showBriefMessage("系统暂未更新快捷方式，下次打开应用时会重试")
-                                    } finally { saving = false }
-                                }
-                            })
-                        AppIconButton(onClick = {
-                            when (LauncherShortcuts.pin(context, service)) {
-                                LauncherShortcuts.PinResult.Requested -> Unit
-                                LauncherShortcuts.PinResult.Unsupported -> showBriefMessage("当前桌面暂不支持添加快捷方式")
-                                LauncherShortcuts.PinResult.NeedPermission -> {
-                                    pinDenied = true
-                                    showBriefMessage("请先开启「桌面快捷方式」权限")
-                                    LauncherShortcuts.openPermissionSettings(context)
-                                }
-                            }
-                        }, modifier = Modifier.padding(end = 12.dp)) {
-                            Icon(Icons.Default.PushPin, "将${service.title}添加到桌面", tint = DzhzTheme.colors.accent, modifier = Modifier.size(20.dp))
-                        }
-                    }
+                    val on = service.route.id in selected
+                    val canSelect = !saving && (on || selected.size < limit)
+                    val menu = rememberPreviewMenu()
+                    PreviewMenu(menu, containerColor = LayerColors.sheet) { option("放到桌面", icon = Icons.Default.PushPin) { pin(service) } }
+                    ListRow(
+                        service.title, Modifier.previewMenuAnchor(menu), leading = { IconTile(HomeIcons.of(service.route), DzhzTheme.colors.accent, size = 36.dp) },
+                        trailing = { AppCheckbox(on, null, enabled = canSelect) }, onClick = { if (canSelect) pick(service.route.id, !on) }, onLongClick = menu::open,
+                    )
                 }
             }
         }

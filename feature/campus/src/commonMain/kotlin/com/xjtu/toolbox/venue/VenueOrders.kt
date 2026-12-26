@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
@@ -19,13 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +100,7 @@ fun VenueOrdersContent(
             AdaptiveCardGrid(
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = io.github.dzhz.ui.glass.tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp)),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topPadding, bottom = 10.dp),
                 spacing = 10.dp,
             ) {
                 if (error != null) {
@@ -161,18 +160,9 @@ private fun OrderCard(
     canPay: Boolean,
     canCancel: Boolean,
 ) {
-    val colors = SemanticColors.current
-    val statusColors = when (order.status) {
-        0 -> colors.warning
-        1 -> colors.success
-        else -> null
-    }
-    val statusColor = statusColors?.foreground ?: DzhzTheme.colors.muted
-    val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
-
     SolidCard(
         onClick = onDetail,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
+        modifier = Modifier.fillMaxWidth(),
         color = AppCardColor,
         padding = PaddingValues(),
     ) {
@@ -191,7 +181,7 @@ private fun OrderCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(8.dp))
-                Tag(order.statusText, color = statusColor)
+                VenueOrderStatus(order)
             }
 
             // 场地明细：空的明细行不参与拼接，字段缺失时不要把空串冒充成一条明细
@@ -252,3 +242,9 @@ private fun OrderCard(
     }
 }
 
+/** 订单状态：待付款黄、已完成绿，其余不给颜色。 */
+@Composable
+internal fun VenueOrderStatus(order: OrderInfo) {
+    val colors = SemanticColors.current
+    Tag(order.statusText, color = when (order.status) { 0 -> colors.warning.foreground; 1 -> colors.success.foreground; else -> Color.Unspecified })
+}

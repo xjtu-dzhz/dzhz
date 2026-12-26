@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ss
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -34,11 +37,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -56,7 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,15 +75,11 @@ import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.glass.withoutTop
 import com.xjtu.toolbox.util.nowOnCampus
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
@@ -139,7 +135,7 @@ fun SsActivityScreen(
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
-                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
+                    val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp)
                     if (tabIndex == 0) {
                         DropRefresh(
                             refreshing = vm.refreshing,
@@ -169,22 +165,18 @@ fun SsActivityScreen(
 @Composable
 private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
     val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState()
-    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    PageList(state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "search") {
             Column {
-                TextField(
-                    value = vm.keyword,
-                    onValueChange = { vm.keyword = it },
-                    label = "搜活动名称，如「讲座」",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { vm.search() }),
-                )
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("集体活动", selected = vm.groupProof) { vm.showGroupProof() }
-                    listOf(SsActivityApi.Order.TIME to "按时间", SsActivityApi.Order.HOT to "按热度", SsActivityApi.Order.POINTS to "按积分").forEach { (o, label) ->
-                        Chip(label, selected = !vm.groupProof && vm.order == o) { vm.sortBy(o) }
+                SearchField(vm.keyword, { vm.keyword = it }, label = "活动名称", onSearch = { vm.search() })
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppFilterChip(vm.groupProof, { if (vm.groupProof) vm.sortBy(vm.order) else vm.showGroupProof() }, "集体活动")
+                    Spacer(Modifier.weight(1f))
+                    val orders = listOf(SsActivityApi.Order.TIME to "按时间", SsActivityApi.Order.HOT to "按热度", SsActivityApi.Order.POINTS to "按积分")
+                    var sorting by remember { mutableStateOf(false) }
+                    Box {
+                        AppFilterChip(sorting, { sorting = true }, orders.first { it.first == vm.order }.second, opensMenu = true)
+                        AppDropdownMenu(sorting, { sorting = false }) { orders.forEach { (order, label) -> check(label, vm.order == order) { vm.sortBy(order) } } }
                     }
                 }
                 if (vm.groupProof) Text(
@@ -234,12 +226,7 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
             val keys = remember(mine) {
                 mine.stableLazyListKeys { "apply:${it.activityId}:${it.start}:${it.title}" }
             }
-            LazyColumn(
-                Modifier.fillMaxSize().overScrollVertical(),
-                state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            PageList(contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
                     SolidCard(
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
@@ -394,17 +381,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = "提交",
-                enabled = code.length == 6,
-                onClick = { signing = false; vm.signIn(code) },
-                modifier = Modifier.weight(1f),
-                primary = true,
-            )
-        }
+        DialogButtons("提交", { signing = false; vm.signIn(code) }, cancel = "取消", onCancel = { signing = false }, enabled = code.length == 6)
     }
 }
 

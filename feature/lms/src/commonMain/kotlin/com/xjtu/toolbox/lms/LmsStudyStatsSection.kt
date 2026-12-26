@@ -1,13 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -36,12 +34,7 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
 }
 
 @Composable
-private fun StatsLine(name: String, value: String?) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(name, Modifier.weight(1f))
-        Text(value ?: "—", color = DzhzTheme.colors.accent)
-    }
-}
+private fun StatsLine(name: String, value: String?) = FieldRow(name, value ?: "—")
 
 /** 两个接口分开加载、重试，任一失败仍然可以查看另一项。 */
 @Composable
@@ -63,12 +56,7 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
         current.isSuccess -> content(current.getOrThrow())
         else -> {
             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
-            TextLink(
-                text = "$label$reason，点击重试",
-                onClick = { attempt++ },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = TextLinkDefaults.TouchPadding,
-            )
+            ErrorState("$label$reason", onRetry = { attempt++ }, compact = true)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -95,7 +95,6 @@ import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.reportScrollToTopBar
-import io.github.dzhz.ui.glass.tabContentPadding
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -208,11 +207,7 @@ internal fun PluginsPage(
         if (current == 0) {
             val listState = rememberLazyListState()
             ReportScrollPosition(listState, scrollBehavior)
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
-            ) {
+            PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
                 if (records.isEmpty()) {
                     item(key = "empty") {
                         Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -754,11 +749,7 @@ private fun MarketTab(
         topPadding = glassTop,
         modifier = modifier,
     ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            state = listState,
-            contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
-        ) {
+        PageList(state = listState, contentPadding = PaddingValues(top = glassTop, bottom = 24.dp)) {
             item(key = "filters") {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     SearchField(

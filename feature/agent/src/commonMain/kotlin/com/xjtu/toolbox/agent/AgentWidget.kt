@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import androidx.compose.material.icons.filled.Add
+import io.github.dzhz.ui.theme.SemanticColors
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -45,7 +48,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.EventSeat
-import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EventAvailable
 import com.xjtu.toolbox.util.formatFixed
@@ -60,21 +62,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.attendance.AttendanceWaterRecord
-import com.xjtu.toolbox.util.AppJson
-import kotlinx.serialization.Serializable
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.emptyroom.RoomInfo
 import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.schedule.ExamItem
-import com.xjtu.toolbox.score.ReportedGrade
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import com.xjtu.toolbox.schedule.colorOf
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.nav.AppRoute
@@ -484,16 +480,12 @@ private fun GradeWidgetView(w: GradeWidget, modifier: Modifier) {
         if (w.grades.isEmpty()) WidgetMore("没有匹配的成绩")
         w.grades.take(w.display.limit).forEach { g ->
             val n = g.score.toDoubleOrNull()
-            val color = when {
-                n != null && n < 60 || g.score.contains("不及格") -> DzhzTheme.colors.danger
-                n != null && n >= 90 || g.score == "优秀" -> STATUS_OK
-                else -> accent
-            }
+            val failed = n != null && n < 60 || g.score.contains("不及格")
             WidgetRow(
                 primary = g.courseName,
                 secondary = listOfNotNull("${g.coursePoint} 学分".takeIf { w.display.shows("credit") },
                     g.gpa?.takeIf { w.display.shows("gpa") }?.let { "绩点 " + formatFixed(it, 2) }).joinToString(" · "),
-                trailing = { Tag(g.score, color = color) },
+                trailing = { Text(g.score, color = if (failed) DzhzTheme.colors.danger else DzhzTheme.colors.ink, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold) },
             )
         }
         if (w.grades.size > w.display.limit) WidgetMore("显示 ${w.display.limit} / ${w.grades.size} 门")
@@ -837,40 +829,25 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
 
 @Composable
 private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boolean) -> Unit)?) {
-    val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(52.dp)) {
-                Text(p.start.ifEmpty { "全天" }, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
-                Text(if (p.todo) "截止" else p.end.ifEmpty { "1 小时" }, style = DzhzTheme.type.note, color = summary)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(p.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val day = runCatching { LocalDate.parse(p.date) }.getOrNull()?.let { "${it.monthNumber}月${it.dayOfMonth}日 ${weekdayZh(it.dayOfWeek.ordinal + 1)}" } ?: p.date
-                Text(listOf(day, p.place, p.note).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = DzhzTheme.type.note, color = summary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                when (state) {
-                    is PlanAddState.Conflict -> Text("与 ${state.with} 时间重叠", style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
-                    PlanAddState.Failed -> Text("没加上，可再试一次", style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
-                    else -> Unit
-                }
-            }
-            if (onAdd != null) {
-                val todoLabel = if (p.todo) "加入待办" else "加入日程"
-                PillButton(
+        val day = runCatching { LocalDate.parse(p.date) }.getOrNull()?.let { "${it.monthNumber}月${it.dayOfMonth}日 ${weekdayZh(it.dayOfWeek.ordinal + 1)}" } ?: p.date
+        val clash = (state as? PlanAddState.Conflict)?.let { "与 ${it.with} 时间重叠" } ?: if (state == PlanAddState.Failed) "没有加入成功，可以重试" else ""
+        ListRow(
+            p.title, note = listOf(day, listOf(p.start.ifEmpty { "全天" }, if (p.todo) "截止" else p.end).filter { it.isNotEmpty() }.joinToString(if (p.todo) " " else "–"), p.place, p.note).filter { it.isNotBlank() }.joinToString(" · "),
+            contentPadding = PaddingValues(0.dp),
+            trailing = {
+                if (onAdd != null) AppIconButton({ onAdd(false) }, enabled = state != PlanAddState.Added && state != PlanAddState.Busy && state !is PlanAddState.Conflict) {
                     when (state) {
-                        PlanAddState.Added -> "已加入"
-                        PlanAddState.Busy -> "加入中"
-                        is PlanAddState.Conflict -> "仍然加入"
-                        else -> todoLabel
-                    },
-                    icon = when (state) {
-                        PlanAddState.Added -> Icons.Default.Check
-                        else -> if (p.todo) Icons.Default.AddTask else Icons.Default.EventAvailable
-                    },
-                    enabled = state != PlanAddState.Added && state != PlanAddState.Busy,
-                    onClick = { onAdd(state is PlanAddState.Conflict) }, small = true, tonal = true)
-            }
+                        PlanAddState.Busy -> LoadingArc(size = 20.dp)
+                        PlanAddState.Added -> Icon(Icons.Default.Check, "已加入", tint = SemanticColors.current.success.foreground)
+                        else -> Icon(Icons.Default.Add, if (p.todo) "加入待办" else "加入日程", tint = DzhzTheme.colors.accent)
+                    }
+                }
+            },
+        )
+        if (clash.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(clash, Modifier.weight(1f), DzhzTheme.colors.danger, style = DzhzTheme.type.note)
+            if (onAdd != null && state is PlanAddState.Conflict) PillButton("仍然加入", { onAdd(true) }, small = true)
         }
     }
 }

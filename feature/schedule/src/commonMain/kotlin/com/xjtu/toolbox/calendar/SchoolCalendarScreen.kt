@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.schedule.CourseColors
 import io.github.dzhz.ui.motion.AnimatedBar
@@ -285,26 +284,22 @@ private fun TermContent(
         modifier = Modifier.fillMaxSize(),
     ) { wide ->
     if (!wide) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
-        ) {
+        PageList(state = listState, contentPadding = PaddingValues(top = glassTop, bottom = 24.dp)) {
             statusItems()
             timelineItems()
         }
     } else {
         Row(Modifier.fillMaxSize()) {
-            LazyColumn(
+            PageList(
                 modifier = Modifier.width(CalendarStatusPaneWidth).fillMaxHeight(),
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
+                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
             ) {
                 statusItems()
             }
-            LazyColumn(
-                state = listState,
+            PageList(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
+                state = listState,
+                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
             ) {
                 timelineItems()
             }
@@ -328,7 +323,6 @@ private fun HeroCard(
     isAfterTerm: Boolean
 ) {
     val primaryColor = DzhzTheme.colors.accent
-    val surfaceVariant = DzhzTheme.colors.card
 
     SolidCard(modifier = Modifier
             .fillMaxWidth()
@@ -408,7 +402,6 @@ private fun HeroCard(
                     AnimatedBar(
                         progress = progress,
                         color = primaryColor,
-                        trackColor = surfaceVariant,
                         height = 6.dp,
                         glowTip = !isAfterTerm,
                     )
@@ -430,14 +423,13 @@ private fun StatsRow(
     listOf(
         StatItem("共", "${totalWeeks}周"),
         StatItem("工作日", "${workDays}天"),
-        if (!isAfterTerm && !isBeforeTerm && currentWeek > 0) StatItem("当前", "第${currentWeek}周")
-        else StatItem("还剩", if (daysRemaining > 0) "${daysRemaining}天" else "已结束"),
+        StatItem("还剩", if (daysRemaining > 0) "${daysRemaining}天" else "已结束"),
     ),
     Modifier.padding(horizontal = 16.dp),
 )
 
 /**
- * 日程表的一行，整列连成一张卡（首行圆上角、末行圆下角，行间细线）：
+ * 日程表的一行，整列连成一张卡（首行圆上角、末行圆下角）：
  * 左边一颗事件色圆点，中间名字和天数，右边日期右对齐成一列。
  * 进行中的那行日期用事件色、带「进行中」；过去的只把文字换成次要色，不整行半透明（半透明会透出卡片底下的东西）。
  */
@@ -524,7 +516,6 @@ private fun EventTimelineItem(
             }
         }
         // 文字起点：16 边距 + 8 圆点 + 12
-        if (!isLast) io.github.dzhz.ui.lists.SectionDivider(startInset = 36.dp)
     }
 }
 

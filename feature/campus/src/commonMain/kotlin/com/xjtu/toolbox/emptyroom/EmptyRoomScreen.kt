@@ -133,7 +133,7 @@ private fun getSmartTags(room: RoomInfo, currentPeriod: Int): List<Pair<String, 
         }
     }
 
-    if (room.size >= 100) tags.add("大教室" to DzhzTheme.colors.accent)
+    if (room.size >= 100) tags.add("大教室" to Color.Unspecified)
 
     return tags
 }
@@ -718,7 +718,7 @@ fun EmptyRoomScreen(
             // 查询失败退回缓存时，黄条插在筛选卡前面，不处理会藏到顶栏底下
             io.github.dzhz.ui.lists.KeepTopOnInsert(roomGridState, (vm.staleNote != null) to (seatUi.seat != null))
             io.github.dzhz.ui.adaptive.AdaptiveRowGrid(
-                modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 state = roomGridState,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = page.top + 4.dp, bottom = 16.dp),
                 spacing = 7.dp,

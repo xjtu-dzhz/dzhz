@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
@@ -10,7 +13,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.Box
@@ -315,7 +317,7 @@ fun JwappScoreScreen(
                     // 宽屏按学期分栏：一个学期一块面板，按行对齐（见 AdaptiveRowGrid：展开一门课只撑高它所在的那一行面板）。
                     // 不用瀑布流：LazyStaggeredGrid 的预取缓存窗在项数变少（切学期）时会拿旧下标取项而崩溃。
                     AdaptiveRowGrid(
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        modifier = Modifier.fillMaxSize(),
                         spacing = 12.dp,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 8.dp, bottom = 8.dp),
                     ) {
@@ -412,16 +414,9 @@ fun JwappScoreScreen(
                                 )
                             }
                             if (vm.reportHint != null) {
-                                Text(
-                                    vm.reportHint.orEmpty(),
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.muted,
-                                    modifier = Modifier.padding(top = 6.dp)
-                                )
-                                if (vm.reportError != null && !vm.reportLoading) io.github.dzhz.ui.controls.TextLink(
-                                    text = "重试",
-                                    onClick = { vm.loadReport(force = true) },
-                                    modifier = Modifier.offset(x = (-10).dp),
+                                NoticeBar(
+                                    vm.reportHint.orEmpty(), Modifier.padding(top = 8.dp),
+                                    trailing = if (vm.reportError != null && !vm.reportLoading) { { PillButton("重试", { vm.loadReport(force = true) }, small = true) } } else null,
                                 )
                             }
                         }
@@ -812,43 +807,27 @@ private fun ReportSheet(
             )
             // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
             if (error != null && !loading && !grades.isNullOrEmpty()) {
-                Text(error, style = DzhzTheme.type.note, color = summary)
-                io.github.dzhz.ui.controls.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
+                NoticeBar(error, Modifier.padding(bottom = 10.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", onRetry, small = true) })
             }
             when {
                 grades.isNullOrEmpty() && loading -> LoadingState("正在加载成绩报表…", compact = true)
                 grades == null || (grades.isEmpty() && error != null) ->
                     ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
                 grades.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("报表中暂无该学期成绩", compact = true)
-                else -> PrivacyGroup { Column(
-                    Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                else -> PrivacyGroup { SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
                     grades.forEach { g ->
-                        val used = g in filled
-                        SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(g.courseName, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-                                    Row {
-                                        Text("${g.coursePoint} 学分", style = DzhzTheme.type.note, color = summary)
-                                        g.gpa?.let {
-                                            Text("  ·  ", style = DzhzTheme.type.note, color = summary)
-                                            PrivateContent(PrivateThings.Amounts, "GPA", color = summary) {
-                                                Text("GPA ${formatFixed(it, 1)}", style = DzhzTheme.type.note, color = summary)
-                                            }
-                                        }
+                        ListRow(
+                            g.courseName, note = "${g.coursePoint} 学分",
+                            trailing = {
+                                if (g in filled) Tag("已补全")
+                                PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(g.score, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                                        g.gpa?.let { Text("GPA ${formatFixed(it, 1)}", style = DzhzTheme.type.note, color = summary) }
                                     }
                                 }
-                                if (used) {
-                                    Tag("已补全", color = DzhzTheme.colors.accent)
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
-                                    Text(g.score, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
+                            },
+                        )
                     }
                 } }
             }

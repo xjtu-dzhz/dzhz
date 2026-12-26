@@ -33,7 +33,6 @@ import com.xjtu.toolbox.bulletin.PollResult
 import io.github.dzhz.ui.controls.ChoiceList
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.rememberChoiceState
-import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -80,7 +79,7 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
         )
     }
     if (closed.isNotEmpty()) {
-        SmallTitle("往期投票")
+        SectionHeader("往期投票")
         PastPolls(closed, votes)
     }
 }

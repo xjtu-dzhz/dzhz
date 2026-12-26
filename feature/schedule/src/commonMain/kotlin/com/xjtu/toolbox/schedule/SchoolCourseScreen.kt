@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.schedule
 
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.bleed
+import io.github.dzhz.ui.controls.AppRangeSlider
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -17,8 +21,6 @@ import io.github.dzhz.ui.controls.ButtonPhase
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
-import io.github.dzhz.ui.lists.SectionDivider
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
@@ -163,10 +165,7 @@ fun SchoolCourseScreen(
         // 以前一列卡片横跨整个平板宽度，课程名在最左、上课时间在最右。
         AdaptiveCardGrid(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-
-                ,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
             spacing = 12.dp,
         ) {
@@ -247,8 +246,6 @@ fun SchoolCourseScreen(
                         ExpandBody(showAdvancedFilter) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
-                                SectionDivider(0.dp, 0.dp)
-                                Spacer(Modifier.height(12.dp))
 
                                 TextField(
                                     value = searchCourseCode,
@@ -275,7 +272,8 @@ fun SchoolCourseScreen(
                                     }
                                     val deptIdx = if (selectedDeptCode.isBlank()) 0
                                         else (vm.departmentList.indexOfFirst { it.code == selectedDeptCode } + 1).coerceAtLeast(0)
-                                    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+                                    // 下拉行自己左右留 16，和上下的输入框对齐就把它抵掉
+                                    Box(Modifier.bleed(16.dp)) {
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = deptEntries,
                                             selectedIndex = deptIdx,
@@ -307,49 +305,26 @@ fun SchoolCourseScreen(
                                 // 星期筛选
                                 Text("星期", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
-                                AppSegmentedTabs(
-                                    tabs = listOf("不限", "一", "二", "三", "四", "五", "六", "日"),
-                                    selectedTabIndex = selectedWeekday,
-                                    onTabSelected = { selectedWeekday = it },
-                                    compact = true,
+                                // 再点一次选中的那天就是不限
+                                NumberGrid(
+                                    listOf("一", "二", "三", "四", "五", "六", "日"), { it + 1 == selectedWeekday },
+                                    { selectedWeekday = if (it + 1 == selectedWeekday) 0 else it + 1 }, single = true,
                                 )
 
                                 Spacer(Modifier.height(12.dp))
 
                                 // 节次筛选
-                                Text("节次范围", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
-                                Spacer(Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val sectionEntries = buildList {
-                                        add("不限")
-                                        for (i in 1..14) add("第${i}节")
-                                    }
-                                    SolidCard(Modifier.weight(1f), corner = Corners.Block) {
-                                        io.github.dzhz.ui.overlay.AppDropdownPreference(
-                                            items = sectionEntries,
-                                            selectedIndex = selectedStartSection,
-                                            title = "开始",
-                                            onSelectedIndexChange = { idx ->
-                                                selectedStartSection = idx
-                                                if (selectedEndSection in 1..<idx) selectedEndSection = idx
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    Text(" ~ ", Modifier.padding(horizontal = 8.dp), color = DzhzTheme.colors.muted)
-                                    SolidCard(Modifier.weight(1f), corner = Corners.Block) {
-                                        io.github.dzhz.ui.overlay.AppDropdownPreference(
-                                            items = sectionEntries,
-                                            selectedIndex = selectedEndSection,
-                                            title = "结束",
-                                            onSelectedIndexChange = { idx ->
-                                                selectedEndSection = idx
-                                                if (selectedStartSection in 1..14 && idx in 1..<selectedStartSection) selectedStartSection = idx
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
+                                val from = selectedStartSection.takeIf { it > 0 } ?: 1
+                                val to = selectedEndSection.takeIf { it > 0 } ?: 14
+                                Row {
+                                    Text("节次范围", Modifier.weight(1f), style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
+                                    Text(if (from == 1 && to == 14) "不限" else "第 $from–$to 节", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                                 }
+                                AppRangeSlider(from.toFloat()..to.toFloat(), {
+                                    val a = it.start.roundToInt(); val b = it.endInclusive.roundToInt()
+                                    selectedStartSection = if (a == 1) 0 else a
+                                    selectedEndSection = if (b == 14) 0 else b
+                                }, valueRange = 1f..14f, steps = 12)
 
                                 Spacer(Modifier.height(12.dp))
 
@@ -408,26 +383,10 @@ fun SchoolCourseScreen(
             // ── 搜索结果统计 ──
             vm.result?.let { r ->
                 fullLineItem(key = "result_stats") {
-                    SolidCard(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "共 ${r.totalSize} 条结果",
-                                style = DzhzTheme.type.small,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                "第 ${r.pageNumber}/${r.totalPages} 页",
-                                style = DzhzTheme.type.note,
-                                color = DzhzTheme.colors.muted
-                            )
-                        }
-                    }
+                    Text(
+                        "共 ${r.totalSize} 条" + if (r.totalPages > 1) "，第 ${r.pageNumber}/${r.totalPages} 页" else "", Modifier.padding(horizontal = 4.dp),
+                        DzhzTheme.colors.muted, style = DzhzTheme.type.note,
+                    )
                 }
             }
 

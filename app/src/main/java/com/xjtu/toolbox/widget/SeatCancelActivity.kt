@@ -1,18 +1,13 @@
 package com.xjtu.toolbox.widget
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.dev.DemoOptions
@@ -20,7 +15,6 @@ import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.notification.LibraryActionReceiver
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /**
@@ -66,25 +60,22 @@ class SeatCancelActivity : AppWindowActivity() {
                 onDismissRequest = { show = false },
                 onClosed = { finish() },
             ) {
-                Row(Modifier.fillMaxWidth()) {
-                    PillButton(text = "取消", onClick = { show = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    PillButton(
-                        text = "取消预约",
-                        onClick = {
-                            // 退场动画期间再点不重复提交
-                            if (show) {
-                                show = false
-                                sendBroadcast(
-                                    Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0)
-                                        .putExtra(LibraryActionReceiver.KEY_SEAT, seat?.takeIf { it.active }?.seat),
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        danger = true,
-                    )
-                }
+                DialogButtons(
+                    "取消预约",
+                    {
+                        // 退场动画期间再点不重复提交
+                        if (show) {
+                            show = false
+                            sendBroadcast(
+                                Intent(intent).setClass(this@SeatCancelActivity, LibraryActionReceiver::class.java).setFlags(0)
+                                    .putExtra(LibraryActionReceiver.KEY_SEAT, seat?.takeIf { it.active }?.seat),
+                            )
+                        }
+                    },
+                    cancel = "取消",
+                    onCancel = { show = false },
+                    danger = true,
+                )
             }
         }
     }

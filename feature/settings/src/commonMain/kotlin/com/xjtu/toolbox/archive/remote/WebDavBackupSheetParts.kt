@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -239,7 +240,6 @@ internal fun WebDavCoreActionsSection(
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    primary = true, tonal = true,
                 )
             }
             else -> Row(
@@ -258,7 +258,6 @@ internal fun WebDavCoreActionsSection(
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    primary = true, tonal = true,
                 )
             }
         }
@@ -317,19 +316,7 @@ internal fun WebDavClearConfirmDialog(
         summary = "将移除当前服务器地址、备份目录、账号凭据和自动同步设置，不影响本地数据与远端备份文件。",
         onDismissRequest = onDismiss,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton(
-                text = "取消",
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            PillButton(
-                text = "清除",
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                danger = true,
-            )
-        }
+        DialogButtons("清除", onConfirm, cancel = "取消", onCancel = onDismiss, danger = true)
     }
 }
 

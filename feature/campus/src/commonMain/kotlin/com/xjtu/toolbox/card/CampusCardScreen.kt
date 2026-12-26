@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.motion.RollText
 import io.github.dzhz.ui.media.MiniBars
@@ -19,10 +22,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -31,21 +32,17 @@ import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.effect.PrivateContent
-import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.xjtudzhz.pinyin.matchesSearch
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.produceState
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -87,7 +84,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
-import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -438,19 +434,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
         val time = "${at.month.number}/${at.day} ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
         "流水没更新成功，显示的是${shown.label}（$time）的数据"
     }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text,
-            style = DzhzTheme.type.note,
-            color = DzhzTheme.colors.danger,
-            maxLines = 2,
-            modifier = Modifier.weight(1f),
-        )
-        TextLink(text = "重试", onClick = onRetry, contentPadding = TextLinkDefaults.TouchPadding)
-    }
+    NoticeBar(text, Modifier.padding(horizontal = 16.dp), tone = NoticeTone.Warning, trailing = { PillButton("重试", onRetry, small = true) })
 }
 
 // ==================== 概览 Tab ====================
@@ -474,12 +458,9 @@ private fun OverviewTab(
     onOpenTransactions: () -> Unit = {},
 ) {
     // 近三周没吃过饭时「今天吃啥」自己什么都不画，先在这里判掉：留个空项，列表间距照算，会多出一截空白
-    LazyColumn(
-        state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-        // 左右留白放在 contentPadding 里：放在列表外面会切掉余额卡投影
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+    PageList(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         // 现在（余额 + 今天）→ 这段时间 → 最近交易；后两块是流水、分析两栏的入口
         cardInfo?.let { info ->
@@ -546,7 +527,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
     val (lightVertices, darkVertices) = rememberBalanceMeshVertices(accent)
     SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .then(Modifier.appCardShadow(shape = RoundedCornerShape(24.dp), strong = true)),
+            .then(Modifier.appCardShadow(shape = ContinuousRoundedShape(Corners.Card), strong = true)),
         color = Color.Transparent) {
         Box(Modifier.fillMaxWidth()) {
             MeshBackground(
@@ -678,33 +659,19 @@ private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: 
                 Icon(Icons.Default.ChevronRight, null, tint = secondary, modifier = Modifier.size(20.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("¥" + money0(summary.totalSpend), style = DzhzTheme.type.large,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("¥" + money0(summary.totalSpend), style = DzhzTheme.type.title,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (summary.changePercent != null && summary.changeCaption != null) {
                     val change = summary.changePercent
                     val isUp = change > 0
-                    Tag("${summary.changeCaption} " + (if (isUp) "多 " else "少 ") + percent0(abs(change)), color = if (isUp) DzhzTheme.colors.danger else DzhzTheme.colors.accent)
+                    Text("${summary.changeCaption}" + (if (isUp) "多 " else "少 ") + percent0(abs(change)), style = DzhzTheme.type.note, color = secondary)
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(vertical = 10.dp)) {
-Row {
-                StatColumn("充值", "¥" + money0(summary.totalIncome))
-                StatColumn("笔数", "${summary.transactionCount}")
-                // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
-                if (activeDays > 0) StatColumn("在校日均", "¥" + money1(summary.totalSpend / activeDays))
-                else StatColumn("日均", "¥" + money1(summary.avgDailySpend))
-            }
-}
+            // 按刷过卡的天数摊，和分析页头卡同一口径；放假的日子不算进分母
+            val daily = if (activeDays > 0) StatItem("在校日均", "¥" + money1(summary.totalSpend / activeDays)) else StatItem("日均", "¥" + money1(summary.avgDailySpend))
+            StatTiles(listOf(StatItem("充值", "¥" + money0(summary.totalIncome)), StatItem("笔数", "${summary.transactionCount}"), daily), plain = true)
         }
-    }
-}
-
-@Composable
-private fun RowScope.StatColumn(label: String, value: String) {
-    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }
 
@@ -744,11 +711,10 @@ private fun TransactionTab(
             .sortedByDescending { it.key }
     }
 
-    LazyColumn(
-        state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-        modifier = Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
+    PageList(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = tabContentPadding(PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         item {
             SolidCard(Modifier.fillMaxWidth()) {
@@ -880,11 +846,10 @@ private fun AnalyticsTab(
     val foodSpend = categorySpending["餐饮"] ?: 0.0
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
-    LazyColumn(
-        state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-        modifier = Modifier.fillMaxSize().overScrollVertical().padding(horizontal = 16.dp),
+    PageList(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = tabContentPadding(PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         if (categorySpending.isEmpty() && monthlyStats.isEmpty() && mealTimeStats.isEmpty()) {
             item {
@@ -959,19 +924,15 @@ private fun CustomRangeDialog(
                 color = DzhzTheme.colors.muted
             )
         }
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = "确定",
-                onClick = {
-                    if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
-                    else onConfirm(draftStart, draftEnd)
-                },
-                modifier = Modifier.weight(1f),
-                primary = true
-            )
-        }
+        DialogButtons(
+            "确定",
+            {
+                if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
+                else onConfirm(draftStart, draftEnd)
+            },
+            cancel = "取消",
+            onCancel = onDismiss,
+        )
     }
     AppDatePickerDialog(
         show = picking,
@@ -1134,12 +1095,10 @@ private fun SpendingInsightsCard(
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Lightbulb, "消费小结")
             Spacer(Modifier.height(12.dp))
-            SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(vertical = 4.dp)) {
-                insights.forEachIndexed { i, (icon, text) ->
-                    if (i > 0) io.github.dzhz.ui.lists.SectionDivider(startInset = 52.dp, endInset = 14.dp)
-                    val tint = tints[i % tints.size]
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(icon, tint, size = 28.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                insights.forEach { (icon, text) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
                         Spacer(Modifier.width(12.dp))
                         if (text.startsWith("余额")) PrivateContent(PrivateThings.Amounts, "余额") { Text(text, style = DzhzTheme.type.small) }
                         else Text(text, style = DzhzTheme.type.small)

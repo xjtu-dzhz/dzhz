@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.game.board
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.lists.PodiumPlace
+import io.github.dzhz.ui.lists.Podium
+import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -11,8 +17,6 @@ import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
@@ -40,19 +40,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
-import io.github.dzhz.ui.overlay.morphSource
-import io.github.dzhz.ui.overlay.rememberMorphSharedText
-import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 /**
  * 榜单浮层的宿主：只画玩家主动打开的榜单。
@@ -65,9 +59,7 @@ import io.github.dzhz.ui.overlay.rememberElementAnchor
  */
 @Composable
 fun LeaderboardHost() {
-    // 改名框从榜单里那个「改名」长出来、取消时缩回去（改成功后榜单重拉、「改名」暂时不在，就原地淡出）
-    val renameAnchor = rememberElementAnchor()
-    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingDialog(it, renameAnchor) }
+    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingSheet(it) }
     // 改名框盖在榜单之上：改完 finishRename() 会把榜单的 stamp +1，让它重新拉一次。
     // 关掉时不立刻移出组合，留着演完收起动画，演完才清
     val renaming = Leaderboard.renaming
@@ -78,7 +70,6 @@ fun LeaderboardHost() {
             RenameDialog(
                 r,
                 show = renaming == r,
-                anchor = renameAnchor,
                 onDismissFinished = { if (Leaderboard.renaming == null) lastRenaming = null },
             )
         }
@@ -200,9 +191,9 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
     }
 }
 
-/** 榜单本体。只画名次、名字、分数三列，前三名给个奖牌。 */
+/** 榜单本体。只画名次、名字、分数三列，前三名站台子。 */
 @Composable
-private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: ElementAnchor) {
+private fun RankingSheet(sheet: Leaderboard.Sheet.Ranking) {
     val title = boardTitle(sheet.game)
     var reload by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -220,8 +211,8 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
         loading = false
     }
 
-    RoundDialog(
-        show = true,
+    RoundSheet(
+        show = true, halfFirst = false, sideMargin = 8.dp,
         onDismissRequest = { Leaderboard.dismiss() },
         title = "$title 全服榜",
         summary = snapshot?.let { if (it.total > 0) "共 ${it.total} 人上榜" else null },
@@ -238,14 +229,11 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                 if (board == null || board.rows.isEmpty()) {
                     EmptyState("这个榜还是空的", "打一局就是第一名", compact = true)
                 } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        board.rows.forEach { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
+                    // 前三名站台子，够三个人才摆
+                    val podium = board.rows.takeIf { it.size >= 3 }?.take(3).orEmpty()
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        if (podium.isNotEmpty()) item { Podium(podium.map { PodiumPlace(it.name, "${it.score}") }, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
+                        items(board.rows.drop(podium.size)) { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
                     }
                 }
                 // 自己那一行固定在底部：名次（百名开外也看得见）+ 改名入口。
@@ -253,7 +241,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                 if (mine != null) {
                     Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -262,22 +250,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                             color = muted,
                             modifier = Modifier.weight(1f),
                         )
-                        // 「改名」两个字一路飞成改名框的标题
-                        val renameLabel = rememberMorphSharedText(renameAnchor)
-                        Text(
-                            "改名",
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.accent,
-                            modifier = Modifier
-                                .morphSource(renameAnchor, cornerRadius = 8.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
-                                    Leaderboard.startRename(sheet.game, mine.name, mine.score)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .then(renameLabel.modifier),
-                            onTextLayout = renameLabel.onTextLayout,
-                        )
+                        TextLink("改名", { Leaderboard.startRename(sheet.game, mine.name, mine.score) })
                     }
                     BoardRowView(mine, isMe = true)
                 }
@@ -296,7 +269,6 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
 private fun RenameDialog(
     state: Leaderboard.Renaming,
     show: Boolean,
-    anchor: ElementAnchor,
     onDismissFinished: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -306,7 +278,6 @@ private fun RenameDialog(
 
     RoundDialog(
         show = show,
-        anchor = anchor,
         onDismissRequest = { if (!busy) Leaderboard.cancelRename() },
         onClosed = onDismissFinished,
         title = "改名",

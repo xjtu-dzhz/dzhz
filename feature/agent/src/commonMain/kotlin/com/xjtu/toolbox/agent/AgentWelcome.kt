@@ -7,10 +7,7 @@ import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.lists.EntryCard
-import io.github.dzhz.ui.feedback.Bubble
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -29,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BeachAccess
@@ -47,7 +43,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,14 +60,11 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.XjtuTime
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
 import com.xjtu.toolbox.util.formatFixed
-import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 
 /**
@@ -532,45 +524,20 @@ private fun SectionTitle(text: String) {
 @Composable
 fun rememberEnter(index: Int) = io.github.dzhz.ui.motion.rememberEnterProgress(index)
 
-/** 没配模型：一张主色引导卡 + 一小段示范对话，先让人知道配好之后能干什么。 */
+/** 没配模型：说清楚要做什么，给一颗按钮。 */
 @Composable
 private fun SetupCard(onOpenConfig: () -> Unit) {
-    val primary = DzhzTheme.colors.accent
-    val onPrimary = DzhzTheme.colors.onAccent
     val enter = rememberEnter(2)
     SolidCard(
         Modifier.fillMaxWidth().graphicsLayer {
             alpha = enter.value
             translationY = (1f - enter.value) * 16.dp.toPx()
         },
-        onClick = onOpenConfig, color = primary, padding = PaddingValues(18.dp),
+        padding = PaddingValues(16.dp),
     ) {
-        Text("先接一个模型", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = onPrimary)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "填好 API Key 就能开聊，推荐 DeepSeek",
-            style = DzhzTheme.type.small,
-            color = onPrimary.copy(alpha = 0.88f),
-        )
-        Spacer(Modifier.height(14.dp))
-        DemoBubble("明早几点有课？", mine = true, onPrimary = onPrimary)
-        Spacer(Modifier.height(6.dp))
-        DemoBubble("明早 8:00 有课，在主楼。要我 7 点叫你起床吗？", mine = false, onPrimary = onPrimary)
-        Spacer(Modifier.height(14.dp))
-        // 整张卡都能点，这里只是说明点了去哪
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("去配置", fontWeight = FontWeight.SemiBold, color = onPrimary, fontSize = 14.sp)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = onPrimary, modifier = Modifier.size(16.dp))
-        }
+        Text("配置模型后即可使用", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+        Text("需要填写 API Key，推荐 DeepSeek", Modifier.padding(top = 2.dp, bottom = 14.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.small)
+        PillButton("去配置", onOpenConfig, Modifier.fillMaxWidth(), primary = true)
     }
 }
 
-@Composable
-private fun DemoBubble(text: String, mine: Boolean, onPrimary: Color) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Bubble(tail = if (mine) BubbleTail.TopEnd else BubbleTail.TopStart, color = lerp(DzhzTheme.colors.accent, onPrimary, if (mine) 0.26f else 0.16f), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(text, style = DzhzTheme.type.note, color = onPrimary)
-        }
-    }
-}

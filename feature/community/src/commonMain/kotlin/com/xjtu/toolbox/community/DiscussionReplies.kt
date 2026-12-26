@@ -3,9 +3,8 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
@@ -13,11 +12,8 @@ import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,14 +110,9 @@ private fun ReplyExpansionAction(
     collapse: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = DzhzTheme.colors
-    val tint = if (retry) colors.danger else colors.accent
     Row(Modifier.padding(start = 38.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextLink(text, onClick, enabled = !loading, color = tint)
-        when {
-            loading -> LoadingArc(size = 12.dp, strokeWidth = 1.5.dp, color = tint)
-            retry -> Icon(Icons.Default.Refresh, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-            else -> ExpandArrow(collapse, color = tint)
-        }
+        if (retry) PillButton(text, onClick, small = true)
+        else TextLink(text, onClick, enabled = !loading, expanded = if (loading) null else collapse)
+        if (loading) LoadingArc(size = 12.dp, strokeWidth = 1.5.dp)
     }
 }

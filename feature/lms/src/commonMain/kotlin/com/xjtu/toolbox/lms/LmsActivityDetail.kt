@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.QuoteBlock
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.TextSizes
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
@@ -37,7 +37,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -307,11 +306,10 @@ internal fun ActivityDetailPage(
                     )
                     val enqueueReplay = if (source.supportsVideoQueue) ::enqueueDownload else null
                     io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-                    LazyColumn(
+                    PageList(
+                        modifier = Modifier.readableWidth(),
                         state = listState,
-                        // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
-                        modifier = Modifier.fillMaxSize().readableWidth(),
-                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
                     ) {
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d, course.name) }
@@ -804,25 +802,7 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
 /** 没有任何提交记录时的明确说明，避免和「加载失败」混淆 */
 @Composable
 private fun NoSubmissionCard(closed: Boolean) {
-    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Default.AssignmentLate,
-                contentDescription = null,
-                modifier = Modifier.size(32.dp),
-                tint = DzhzTheme.colors.muted,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (closed) "这次作业你没有提交记录" else "还没有提交记录",
-                fontSize = TextSizes.Small,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
+    EmptyState(if (closed) "这次作业没有提交记录" else "还没有提交记录", compact = true)
 }
 
 /**

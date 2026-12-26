@@ -200,13 +200,6 @@ fun PaymentCodeScreen(
                 else -> {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         CodePlate(barCodeNumber, Modifier.fillMaxWidth(), onRefresh = { refreshTrigger++ }) {
-                        Text(
-                            "点击二维码刷新",
-                            fontSize = TextSizes.Note
-                        )
-
-                        Spacer(Modifier.height(16.dp))
-
                         // 编码器编不出（null）时只画下面那串数字，不画假码。
                         if (qrMatrix == null && barMatrix == null) {
                             Text(
@@ -246,10 +239,7 @@ fun PaymentCodeScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        Text(
-                            "${countdown}s",
-                            fontSize = TextSizes.Note
-                        )
+                        Text("$countdown 秒后自动刷新，点击二维码立即刷新", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 
                         Spacer(Modifier.height(14.dp))
 

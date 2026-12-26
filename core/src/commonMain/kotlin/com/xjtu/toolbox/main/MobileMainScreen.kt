@@ -51,7 +51,6 @@ import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.BarBubbleSlot
-import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
 import com.xjtu.toolbox.shell.ShellHandles
 import com.xjtu.toolbox.shell.ShellNavState
@@ -202,7 +201,7 @@ fun MobileMainScreen(
             // 当前页 = 选中的那一格指向的那一页（每格与一屏一一对应，见 BarTab.shellTab）
             targetOf = { selectedBarTab().shellTab().target },
             onSelect = onSelectTab,
-            accountBadge = ShellAccountBadge.of(accountCount, isLoggedIn),
+            signedOut = !isLoggedIn,
         )
     }
 

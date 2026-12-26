@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -30,7 +31,6 @@ import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
@@ -335,10 +335,9 @@ internal fun LmsMessagesPage(
                 loading && state.notifications == null -> LoadingState("加载学堂消息…", modifier = Modifier.align(Alignment.Center))
                 error != null && state.notifications == null -> ErrorState(error!!, onRetry = { load() }, modifier = Modifier.align(Alignment.Center))
                 // 位置按栏分别记：从公告详情返回落回原处（见 ScrollMemory）
-                else -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    state = io.github.dzhz.ui.lists.rememberRetainedLazyListState("lms_messages_${tab.name}"),
-                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp)),
+                else -> PageList(
+                    memory = "lms_messages_${tab.name}",
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "tabs") {

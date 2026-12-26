@@ -507,8 +507,7 @@ fun SettingsScreen(
                 )
                 SwitchPreference(
                     title = "校外全部经 WebVPN（实验）",
-                    summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
-                        "网关出问题时这些服务也会一起用不了",
+                    summary = "只登录一次网关；网关故障时各项服务都无法使用",
                     checked = allSitesViaWebVpn,
                     startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
                     onCheckedChange = {

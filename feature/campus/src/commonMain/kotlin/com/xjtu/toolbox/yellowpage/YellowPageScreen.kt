@@ -47,7 +47,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 校园黄页。 */
 @Composable
@@ -120,9 +119,7 @@ fun YellowPageScreen(
             }
             // 宽屏机构卡分两三列（见 AdaptiveCardGrid）。卡片自带左右 16dp 外边距，列间距给 0。
             else -> io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical(),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
                 spacing = 10.dp,
                 horizontalSpacing = 0.dp,

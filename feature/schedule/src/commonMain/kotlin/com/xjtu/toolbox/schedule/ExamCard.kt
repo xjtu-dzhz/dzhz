@@ -3,7 +3,6 @@ package com.xjtu.toolbox.schedule
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
-import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
@@ -61,11 +60,7 @@ internal fun ExamCard(
     val scheme = DzhzTheme.colors
     val ended = phase == ExamPhase.ENDED
 
-    val cardColor = when (phase) {
-        ExamPhase.TODAY -> scheme.danger.copy(alpha = 0.16f)
-        ExamPhase.SOON -> scheme.danger.copy(alpha = 0.08f)
-        ExamPhase.LATER, ExamPhase.ENDED, ExamPhase.UNDATED -> scheme.card
-    }
+    val cardColor = scheme.card
     val accent = when (phase) {
         ExamPhase.TODAY, ExamPhase.SOON -> scheme.danger
         ExamPhase.LATER -> scheme.accent
@@ -79,7 +74,7 @@ internal fun ExamCard(
             .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f),
         color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
         corner = if (inGroup) 0.dp else Corners.Card) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -113,16 +108,9 @@ internal fun ExamCard(
             // 已结束的场次不用再找座位了，隐藏角标。
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Spacer(Modifier.width(10.dp))
-                SolidCard(color = accent.copy(alpha = 0.16f), corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("座位", style = DzhzTheme.type.note, color = scheme.muted)
-                        Text(
-                            exam.seatNumber,
-                            style = DzhzTheme.type.small,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                        )
-                    }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("座位", style = DzhzTheme.type.note, color = scheme.muted)
+                    Text(exam.seatNumber, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

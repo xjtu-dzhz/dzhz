@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -28,10 +29,6 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -45,9 +42,6 @@ import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -469,18 +463,9 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
             val confirm = SeatConfirm(shown.qr.seat, shown.qr.areaCode, atDesk = true)
             s.swapNote(confirm.seatId)?.let { SwapNoteText(it) }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { vm.scanSeat = null },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = if (s.hasActiveBooking) "换座" else "预约",
-                    // 座位状态查完再放开；查不到（status 为空）照样能约，服务端会拒
-                    enabled = !blocked && !shown.checking && !vm.isBooking && !vm.campusSwitching,
-                    onClick = confirmScan@{
+            DialogButtons(
+                if (s.hasActiveBooking) "换座" else "预约",
+                confirmScan@{
                         if (vm.scanSeat == null) return@confirmScan
                         vm.scanSeat = null
                         // 这个框本身就是确认摘要，不再弹第二个；跨校区的预约 requestBook 会改问要不要先取消
@@ -488,10 +473,10 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
                             s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
                         } else s.commitBook(confirm)
                     },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+                cancel = "取消",
+                onCancel = { vm.scanSeat = null },
+                enabled = !blocked && !shown.checking && !vm.isBooking && !vm.campusSwitching,
+            )
         }
     }
 }
@@ -537,22 +522,13 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                 color = if (state == ConfirmState.Taken) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { vm.seatConfirm = null },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = if (s.hasActiveBooking) "换座" else "预约",
-                    enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
-                    // 收起途中再点不重复提交
-                    onClick = { if (vm.seatConfirm != null) s.commitBook(shown) },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons(
+                if (s.hasActiveBooking) "换座" else "预约",
+                { if (vm.seatConfirm != null) s.commitBook(shown) },
+                cancel = "取消",
+                onCancel = { vm.seatConfirm = null },
+                enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
+            )
         }
     }
 }
@@ -590,35 +566,28 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
         return "确定要「${dialog.leaveLabel}」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
     }
     RoundDialog(cd?.let { it to summaryOf(it) }, onDismissRequest = { s.confirmDialog = null }, title = { it.first.title }, summary = { it.second }) { (shown, _) ->
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(
-                text = "取消",
-                onClick = { s.confirmDialog = null },
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = shown.confirmLabel,
-                onClick = {
-                    val current = cd ?: return@PillButton
-                    if (current.leaveLabel != null) {
-                        val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                        val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
-                        if (submitMinutes != shownLeaveMinutes) {
-                            nowMs = submitMs
-                            shownLeaveMinutes = submitMinutes
-                            reconfirmNotice = true
-                            return@PillButton
-                        }
+        DialogButtons(
+            shown.confirmLabel,
+            {
+                val current = cd ?: return@DialogButtons
+                if (current.leaveLabel != null) {
+                    val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                    val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
+                    if (submitMinutes != shownLeaveMinutes) {
+                        nowMs = submitMs
+                        shownLeaveMinutes = submitMinutes
+                        reconfirmNotice = true
+                        return@DialogButtons
                     }
-                    val act = current.action
-                    s.confirmDialog = null
-                    act.invoke()
-                },
-                modifier = Modifier.weight(1f),
-                primary = true, danger = shown.destructive,
-            )
-        }
+                }
+                val act = current.action
+                s.confirmDialog = null
+                act.invoke()
+            },
+            cancel = "取消",
+            onCancel = { s.confirmDialog = null },
+            danger = shown.destructive,
+        )
     }
 }
 

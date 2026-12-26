@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.xiangqi
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -306,23 +307,15 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                     (status as? XiangqiStatus.Over)?.let { describeResult(it) }.orEmpty(),
                     style = DzhzTheme.type.body,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(
-                        // 关掉弹窗不等于重开：多数人想先回头看一眼最后那步棋是怎么被将死的
-                        text = "看看棋盘",
-                        modifier = Modifier.weight(1f),
-                        onClick = { resultDialogOpen = false },
-                    )
-                    PillButton(
-                        text = "再来一局",
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                        onClick = {
-                            resultDialogOpen = false
-                            restart()
-                        },
-                    )
-                }
+                DialogButtons(
+                    "再来一局",
+                    {
+                        resultDialogOpen = false
+                        restart()
+                    },
+                    cancel = "看看棋盘",
+                    onCancel = { resultDialogOpen = false },
+                )
             }
         }
 
@@ -336,23 +329,16 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                     "${sideName(snapshot.sideToMove)}提出和棋，对方同意吗？",
                     style = DzhzTheme.type.body,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(
-                        text = "不同意",
-                        modifier = Modifier.weight(1f),
-                        onClick = { pendingDraw = false },
-                    )
-                    PillButton(
-                        text = "同意",
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                        onClick = {
-                            pendingDraw = false
-                            game.agreeDraw()
-                            bump()
-                        },
-                    )
-                }
+                DialogButtons(
+                    "同意",
+                    {
+                        pendingDraw = false
+                        game.agreeDraw()
+                        bump()
+                    },
+                    cancel = "不同意",
+                    onCancel = { pendingDraw = false },
+                )
             }
         }
     }

@@ -3,6 +3,10 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import androidx.compose.ui.platform.LocalUriHandler
+import io.github.dzhz.ui.lists.PageList
+import androidx.compose.material.icons.filled.PushPin
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -24,16 +28,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.VerticalSectionDivider
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.layout.ContentScale
@@ -41,13 +42,11 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -61,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,7 +79,6 @@ import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
 fun DiscussionsScreen(
@@ -102,6 +99,7 @@ fun DiscussionsScreen(
     me: String,
     onAccount: () -> Unit,
 ) {
+    val uriHandler = LocalUriHandler.current
     val listState = key(state.sections, state.filter) { rememberLazyListState() }
     var pinnedExpanded by rememberSaveable { mutableStateOf(false) }
     val (pinned, posts) = remember(state.items) { state.items.partition(GithubDiscussion::pinned) }
@@ -183,7 +181,8 @@ fun DiscussionsScreen(
                                 onAuthor(if (mine) null else me)
                             }
                             divider()
-                            option("GitHub 账号", icon = Icons.Outlined.AccountCircle) {
+                            option("在浏览器打开") { uriHandler.openUri(CommunityRepo.WEB_URL) }
+                            option("退出 GitHub 账号") {
                                 onAccount()
                             }
                         }
@@ -210,13 +209,11 @@ fun DiscussionsScreen(
                 ) {
                     io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                     val feedWidth = if (wide) Modifier.widthIn(max = 760.dp) else Modifier
-                    LazyColumn(
+                    PageList(
                         state = listState,
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        // 底部沉浸：列表铺到手势条底下，末尾补上手势条那么高
-                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp + navigationBarBottom())),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp + navigationBarBottom()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示
                         if (!wide) item(key = "sections") {
@@ -324,13 +321,12 @@ private fun PinnedDiscussionSection(
             ListRow(
                 discussion.title,
                 // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
-                Modifier.sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
-                leading = { CommunityTag("置顶") }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
+                Modifier.sharedContainer(PostShared.card(discussion.id), ContinuousRoundedShape(Corners.Card), Alignment.TopCenter),
+                leading = { Icon(Icons.Default.PushPin, "置顶", Modifier.size(18.dp), tint = colors.muted) }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
                 onClick = { onOpen(discussion) },
             )
         }
         if (hasMore) {
-            SectionDivider(14.dp, 14.dp)
             TextLink(if (expanded) "收起置顶" else "查看全部 ${posts.size} 条置顶", onToggle, Modifier.fillMaxWidth(), color = colors.muted, style = DzhzTheme.type.note, expanded = expanded)
         }
     }
@@ -346,7 +342,6 @@ private fun DiscussionCard(
     val colors = DzhzTheme.colors
     val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
     val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
-    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
     val metaText = if (timeLabel.isNotEmpty()) "$timeLabel · #${discussion.number}" else "#${discussion.number}"
     val topReactions = remember(discussion.reactions) {
@@ -357,7 +352,7 @@ private fun DiscussionCard(
     }
     SolidCard(
         // 点开时整张卡长成帖子页（一镜到底）；标题、头像、作者名各自飞到主帖里同样的位置
-        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
+        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), ContinuousRoundedShape(Corners.Card), Alignment.TopCenter),
         padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         color = AppCardColor,
         onClick = onClick,
@@ -369,7 +364,7 @@ private fun DiscussionCard(
             tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
             trailing = {
                 Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                    CommunityTag(discussion.category.name, tagColor)
+                    CommunityTag(discussion.category.name)
                 }
             },
             nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
@@ -380,8 +375,8 @@ private fun DiscussionCard(
         Box(Modifier.fillMaxWidth()) {
             Text(
                 discussion.title,
-                style = DzhzTheme.type.title,
-                fontWeight = FontWeight.Bold,
+                style = DzhzTheme.type.body,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.sharedText(PostShared.title(discussion.id)),
@@ -391,9 +386,8 @@ private fun DiscussionCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 summary,
-                // 字号、行高、颜色和详情正文（GithubMarkdown 的默认样式）一样：展开时前两行原地不动，只是往下露出更多
-                style = DzhzTheme.type.body.copy(lineHeight = 24.sp),
-                color = colors.ink,
+                style = DzhzTheme.type.small,
+                color = colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 // 点开时这两行展开成整篇正文，返回时收回来
@@ -597,23 +591,19 @@ fun DiscussionComposer(
         if (askDiagnostics && diagnostics != null) {
             RoundDialog(
                 show = true,
-                title = "是否要附带诊断信息",
-                summary = "是否在消息末尾附带应用版本、设备型号、系统版本及最近一次崩溃日志以协助排错？（不含账号密码）",
+                title = "附带诊断信息？",
+                summary = "应用版本、设备型号、系统版本和最近一次崩溃日志会写在正文末尾，不含账号密码。",
                 onDismissRequest = { askDiagnostics = false },
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = { askDiagnostics = false; onSubmit() })
-                    PillButton(
-                        text = "确定",
-                        primary = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            askDiagnostics = false
-                            onEdit(state.title, withDiagnostics(state.body, diagnostics()), state.categoryId)
-                            pendingSubmit = true
-                        },
-                    )
-                }
+                DialogButtons(
+                    "附带并发布",
+                    {
+                        askDiagnostics = false
+                        onEdit(state.title, withDiagnostics(state.body, diagnostics()), state.categoryId)
+                        pendingSubmit = true
+                    },
+                    cancel = "不附带", onCancel = { askDiagnostics = false; onSubmit() },
+                )
             }
         }
         Column(

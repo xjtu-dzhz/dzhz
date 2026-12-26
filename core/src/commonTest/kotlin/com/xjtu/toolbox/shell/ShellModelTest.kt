@@ -99,25 +99,15 @@ class ShellModelTest {
         assertEquals("PIDAI", nav.selected?.id)
     }
 
-    // ── 账号角标（多账号数字 / 未登录红点 / 单账号不画）──
-
-    @Test
-    fun `角标内容按账号数与登录态分档`() {
-        assertEquals(3, ShellAccountBadge.of(accountCount = 3, isLoggedIn = true)?.count)
-        assertNull(ShellAccountBadge.of(accountCount = 1, isLoggedIn = false)?.count)
-        assertEquals(2, ShellAccountBadge.of(accountCount = 2, isLoggedIn = false)?.count)
-        assertNull(ShellAccountBadge.of(accountCount = 1, isLoggedIn = true))
-        assertNull(ShellAccountBadge.of(accountCount = 0, isLoggedIn = true))
-    }
+    // ── 账号角标（没登录时一个红点）──
 
     @Test
     fun `只有标了角标的那一格才画`() {
-        val badge = ShellAccountBadge.of(accountCount = 2, isLoggedIn = true)
-        val nav = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {}, accountBadge = badge)
-        // 没有角标内容时一格都不画
+        val nav = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {}, signedOut = true)
+        // 登录着的时候一格都不画
         val bare = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = {})
         assertNull(bare.badge(tabs.byId("PROFILE")!!))
-        // 有角标内容时只有那一格画（其余四格仍然不画）
+        // 没登录时只有那一格画（其余四格仍然不画）
         assertNotNull(nav.badge(tabs.byId("PROFILE")!!))
         tabs.tabs.filter { it.id != "PROFILE" }.forEach { assertNull(nav.badge(it)) }
     }

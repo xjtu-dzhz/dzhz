@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -7,13 +8,11 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassIconMenu
-import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Face
@@ -48,7 +46,6 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.cache.savedPages
 import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.nav.AppRoute
@@ -194,17 +191,13 @@ private fun AttendanceListShell(
 ) {
     if (isEmpty) {
         // 空态也报位置：不报的话顶栏退回按滚动事件累计，回弹时按钮轮廓会误亮
-        LazyColumn(
-            Modifier.fillMaxSize().overScrollVertical(),
-            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-            contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding)),
-        ) {
+        PageList(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding)) {
             item(key = "empty") { empty(Modifier.fillParentMaxWidth().fillParentMaxHeight(0.6f)) }
         }
         return
     }
     io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = bottomPadding),
         spacing = 10.dp,
         content = content,
@@ -293,10 +286,7 @@ private fun StreamList(
                             )
                         }
                     }
-                    Tag(
-                        if (stream.effective) strings.streamEffective else strings.streamIneffective,
-                        color = if (stream.effective) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
-                    )
+                    if (!stream.effective) Tag(strings.streamIneffective, color = SemanticColors.current.warning.foreground)
                 }
             }
         }

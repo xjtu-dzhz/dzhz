@@ -1,20 +1,19 @@
 package com.xjtu.toolbox.archive.remote
 
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.AppDropdownPreference
+import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import io.github.dzhz.ui.controls.PillButton
 
 @Composable
 internal fun AutoSyncActionBlock(
@@ -27,45 +26,19 @@ internal fun AutoSyncActionBlock(
     onCopyProfileFrom: (DeviceFormFactor) -> Unit,
 ) {
     val otherSlots = remember(formFactor) { DeviceFormFactor.entries.filter { it != formFactor } }
-    val availableHint = remember(otherSlots, remoteProfiles) {
-        otherSlots.mapNotNull { slot ->
-            remoteProfiles[slot.slotId]?.let { ref ->
-                if (ref.updatedAt > 0L) "${formFactorLabel(slot)}（${formatBackupTime(ref.updatedAt)}）"
-                else formFactorLabel(slot)
-            }
-        }.joinToString(" · ")
+    fun slotLabel(slot: DeviceFormFactor): String {
+        val at = remoteProfiles[slot.slotId]?.updatedAt ?: return formFactorLabel(slot)
+        return if (at > 0L) "${formFactorLabel(slot)}（${formatBackupTime(at)}）" else formFactorLabel(slot)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        PillButton(
-            text = "撤销上次自动同步",
-            onClick = onUndoLastSync,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !isBusy && canUndo,
-            primary = true, tonal = true,
+    var asking by remember { mutableStateOf<DeviceFormFactor?>(null) }
+    Column {
+        PreferenceItem("撤销上次自动同步", enabled = !isBusy && canUndo, onClick = onUndoLastSync)
+        AppDropdownPreference(
+            "从其他形态复制布局", otherSlots.map { slotLabel(it) }, -1, { asking = otherSlots[it] }, summary = "用另一种设备上的布局替换这里的", enabled = canOperate,
         )
-        Text(
-            text = "从其他形态复制布局",
-            style = DzhzTheme.type.note,
-            color = DzhzTheme.colors.muted,
-        )
-        if (availableHint.isNotEmpty()) {
-            Text(
-                text = "远端已有：$availableHint",
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            otherSlots.forEach { slot ->
-                PillButton(
-                    text = formFactorLabel(slot),
-                    onClick = { onCopyProfileFrom(slot) },
-                    modifier = Modifier.weight(1f),
-                    enabled = canOperate,
-                    primary = true, tonal = true,
-                )
-            }
-        }
+    }
+    RoundDialog(asking, { asking = null }, title = { "复制${formFactorLabel(it)}的布局？" }, summary = { "这里现有的布局会被替换。" }) { slot ->
+        DialogButtons("复制", { asking = null; onCopyProfileFrom(slot) }, cancel = "取消", onCancel = { asking = null })
     }
 }
 

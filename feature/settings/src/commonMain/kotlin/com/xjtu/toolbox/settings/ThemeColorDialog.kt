@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -16,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
 import io.github.dzhz.ui.controls.AppColorPicker
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
@@ -88,16 +88,7 @@ internal fun ThemeColorDialog(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                PillButton(
-                    text = "应用",
-                    enabled = valid,
-                    onClick = { onConfirm(lightHex, darkHex) },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons("应用", { onConfirm(lightHex, darkHex) }, cancel = "取消", onCancel = onDismiss, enabled = valid)
         }
     }
 }

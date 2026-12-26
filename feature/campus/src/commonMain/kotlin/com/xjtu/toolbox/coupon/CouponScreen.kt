@@ -1,17 +1,16 @@
 package com.xjtu.toolbox.coupon
 
+import androidx.compose.foundation.layout.Arrangement
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.controls.ButtonPhase
-import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
-import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +43,6 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +52,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.platform.decodeImageFull
-import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
@@ -199,11 +195,9 @@ private fun CouponList(
     // 宽屏券卡分两三列（见 AdaptiveCardGrid），汇总卡和翻页提示横跨全宽
     io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .overScrollVertical(),
+        modifier = Modifier.fillMaxSize(),
         spacing = 10.dp,
-        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = 12.dp))
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = 12.dp)
     ) {
         fullLineItem {
             CouponSummaryCard(
@@ -264,50 +258,9 @@ private fun CouponSummaryCard(
     leftAmountFen: Long,
     statusMessage: String?
 ) {
-    val stateLabel = when (filter) {
-        CouponFilter.AVAILABLE -> "可领取"
-        CouponFilter.USABLE -> "可使用"
-        CouponFilter.USED_UP -> "已用完"
-        CouponFilter.EXPIRED -> "已过期"
-    }
-    SolidCard(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconTile(Icons.Default.Restaurant, DzhzTheme.colors.accent, size = 52.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stateLabel, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "$total 张",
-                    style = DzhzTheme.type.title,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!statusMessage.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        statusMessage,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("剩余面额", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-                Text(
-                    formatYuan(leftAmountFen),
-                    style = DzhzTheme.type.small.strong,
-                    color = DzhzTheme.colors.accent,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        StatTiles(listOf(StatItem("张数", "$total"), StatItem("剩余面额", formatYuan(leftAmountFen))))
+        if (!statusMessage.isNullOrBlank()) Text(statusMessage, Modifier.padding(horizontal = 4.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
     }
 }
 
@@ -340,8 +293,6 @@ private fun CouponRecordCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    CouponStatusPill(coupon, filter)
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
@@ -407,14 +358,3 @@ internal fun formatYuan(fen: Long): String {
     return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
 }
 
-@Composable
-private fun CouponStatusPill(coupon: CouponRecord, filter: CouponFilter) {
-    val gray = Color(0xFF7A7F87)
-    val (text, color) = when (filter) {
-        CouponFilter.AVAILABLE -> "可领取" to DzhzTheme.colors.accent
-        CouponFilter.USABLE -> "可使用" to DzhzTheme.colors.accent
-        CouponFilter.USED_UP -> "已用完" to gray
-        CouponFilter.EXPIRED -> "已过期" to gray
-    }
-    Tag(text, color = color)
-}

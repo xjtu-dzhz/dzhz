@@ -1,20 +1,16 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassMenuScope
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
@@ -102,25 +98,6 @@ fun ReactionMenu(
     }
 }
 
-/** 从几个原因里选一个；选完即确认。 */
-@Composable
-fun ReasonDialog(
-    title: String,
-    summary: String?,
-    reasons: List<Pair<String, String>>,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            reasons.forEach { (value, label) ->
-                PillButton(text = label, onClick = { onPick(value) }, modifier = Modifier.fillMaxWidth())
-            }
-            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth(), primary = true)
-        }
-    }
-}
-
 /** 二次确认。 */
 @Composable
 fun ConfirmDialog(
@@ -133,16 +110,7 @@ fun ConfirmDialog(
     danger: Boolean = false,
 ) {
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = confirm,
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                primary = true, danger = danger,
-            )
-        }
+        DialogButtons(confirm, onConfirm, cancel = "取消", onCancel = onDismiss, danger = danger)
     }
 }
 

@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import io.github.dzhz.ui.controls.Switch
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.StepSlider
+import io.github.dzhz.ui.controls.PictureChoices
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.ScreenPreview
@@ -15,7 +20,6 @@ import io.github.dzhz.ui.background.encodeHeroImage
 import io.github.dzhz.ui.background.heroFadeMask
 import io.github.dzhz.ui.controls.AppColorPicker
 import io.github.dzhz.ui.controls.AppFilterChip
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
@@ -23,12 +27,10 @@ import io.github.dzhz.ui.fields.TextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -54,9 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
@@ -263,15 +263,13 @@ fun HeroAppearanceDialog(
                     Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("样式", style = DzhzTheme.type.small)
-                    val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
-                    AppSegmentedTabs(
-                        tabs = styles.map { it.second },
-                        selectedTabIndex = styles.indexOfFirst { it.first == draft.style }.coerceAtLeast(0),
-                        onTabSelected = { draft = if (styles[it].first == "skin") draft.copy(skin = true) else draft.copy(background = styles[it].first, skin = false) },
-                        compact = true,
-                    )
                     HeroPreview(draft, image)
+                    val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
+                    fun styled(key: String) = if (key == "skin") draft.copy(skin = true) else draft.copy(background = key, skin = false)
+                    PictureChoices(styles.map { it.second }, styles.indexOfFirst { it.first == draft.style }, { draft = styled(styles[it].first) }) {
+                        val one = styled(styles[it].first)
+                        HeadPainting(rememberHeadImage(one, skinHero.takeIf { one.skin }, nextStartAt, examSoon), Modifier.fillMaxSize())
+                    }
                     if (draft.style == "custom") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("自定义图片", style = DzhzTheme.type.small)
@@ -288,34 +286,8 @@ fun HeroAppearanceDialog(
                             )
                         }
                         if (draft.imageData.isNotEmpty()) {
-                            Text("模糊程度", style = DzhzTheme.type.small)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                AppSlider(
-                                    value = draft.imageBlur.toFloat(),
-                                    onValueChange = { draft = draft.copy(imageBlur = it.roundToInt()) },
-                                    valueRange = SettingsStore.HERO_IMAGE_BLUR_MIN.toFloat()..SettingsStore.HERO_IMAGE_BLUR_MAX.toFloat(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp",
-                                    style = DzhzTheme.type.note,
-                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
-                                )
-                            }
-                            Text("亮度", style = DzhzTheme.type.small)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                AppSlider(
-                                    value = draft.imageBrightness.toFloat(),
-                                    onValueChange = { draft = draft.copy(imageBrightness = it.roundToInt()) },
-                                    valueRange = SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN.toFloat()..SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX.toFloat(),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    "${draft.imageBrightness}%",
-                                    style = DzhzTheme.type.note,
-                                    modifier = Modifier.padding(start = 8.dp).width(48.dp),
-                                )
-                            }
+                            HeroSlider("模糊程度", if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp", draft.imageBlur, SettingsStore.HERO_IMAGE_BLUR_MIN, SettingsStore.HERO_IMAGE_BLUR_MAX) { draft = draft.copy(imageBlur = it) }
+                            HeroSlider("亮度", "${draft.imageBrightness}%", draft.imageBrightness, SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN, SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX) { draft = draft.copy(imageBrightness = it) }
                         }
                     }
                     if (draft.style == "liquid" || draft.style == "solid") {
@@ -356,44 +328,40 @@ fun HeroAppearanceDialog(
                         )
                     }
                     if (draft.style == "liquid") {
-                        Text("流动方式", style = DzhzTheme.type.small)
-                        val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
-                        AppSegmentedTabs(
-                            tabs = motions.map { it.second },
-                            selectedTabIndex = motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0),
-                            onTabSelected = { draft = draft.copy(motion = motions[it].first) },
-                            compact = true,
-                        )
-                        Text("纹理形状", style = DzhzTheme.type.small)
-                        AppSegmentedTabs(
-                            tabs = listOf("每天自动换", "随机并固定"),
-                            selectedTabIndex = if (draft.seed < 0) 0 else 1,
-                            onTabSelected = {
-                                // 再点「随机并固定」就再换一种，固定到下一次主动修改
-                                draft = if (it == 0) draft.copy(seed = -1)
-                                else draft.copy(seed = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000)
-                            },
-                            compact = true,
-                            reselectable = true,
-                        )
+                        val motions = listOf("still" to "静止", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃")
+                        val auto = draft.motion == "auto"
+                        HeroSwitch("流动方式随时间变化", auto, { draft = draft.copy(motion = if (it) "auto" else "flowing") })
+                        if (!auto) StepSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = "流动方式")
+                        // 关掉就把此刻的纹理固定下来，「换一种」再抽一次
+                        fun another() = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000
+                        HeroSwitch("纹理每天更换", draft.seed < 0, { draft = draft.copy(seed = if (it) -1 else another()) })
+                        if (draft.seed >= 0) PillButton("换一种纹理", { draft = draft.copy(seed = another()) }, small = true)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                    PillButton(
-                        // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
-                        text = "确定",
-                        enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) &&
-                            (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
-                        onClick = { onApply(draft) },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                    )
-                }
+                // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
+                DialogButtons(
+                    "确定", { onApply(draft) }, cancel = "取消", onCancel = onDismiss,
+                    enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) && (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
+                )
             }
         }
     }
+}
+
+@Composable
+private fun HeroSwitch(title: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f), style = DzhzTheme.type.small)
+    Switch(on, onChange)
+}
+
+@Composable
+private fun HeroSlider(title: String, figure: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) = Column {
+    Row(Modifier.fillMaxWidth()) {
+        Text(title, Modifier.weight(1f), style = DzhzTheme.type.small)
+        Text(figure, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+    }
+    AppSlider(value.toFloat(), { onChange(it.roundToInt()) }, valueRange = min.toFloat()..max.toFloat())
 }
 
 /** 预览：照首页此刻的样子缩小画一遍，比例、底部渐隐、大卡的位置都一致。 */

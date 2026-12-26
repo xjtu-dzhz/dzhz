@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -8,7 +9,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxHeight
 import io.github.dzhz.ui.controls.AppCheckbox
-import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -98,15 +98,7 @@ internal fun BottomBarDialog(
                     }
                 }
             }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                PillButton(
-                    text = "保存",
-                    onClick = { onConfirm(chosen.toList()) },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons("保存", { onConfirm(chosen.toList()) }, cancel = "取消", onCancel = onDismiss, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }

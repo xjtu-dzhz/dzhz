@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -17,7 +19,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.drillSeeThrough
 import io.github.dzhz.ui.page.DockedPageTabs
@@ -28,11 +29,8 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +56,6 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
@@ -216,10 +213,9 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             scrollBehavior = scroll, topPadding = top,
             modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(
+            PageList(
                 state = listState,
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp)),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (vm.writeUncertain) item("pending-write") {
@@ -287,16 +283,18 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     Text("我理解学校仍可能处理中，再次办理可能重复",
                         modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
-                    PillButton("解除本机限制", {
+                DialogButtons(
+                    "解除本机限制",
+                    {
                         val candidate = releaseCandidate
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
-                    }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
-                        danger = true,
-                        modifier = Modifier.weight(1f))
-                }
+                    },
+                    cancel = "继续核对",
+                    onCancel = { releaseCandidate = null },
+                    danger = true,
+                    enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+                )
             }
         }
     }

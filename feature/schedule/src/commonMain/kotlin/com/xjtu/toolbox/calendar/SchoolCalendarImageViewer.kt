@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -14,7 +16,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.runtime.*
@@ -72,7 +73,7 @@ internal fun SchoolCalendarImageCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(shownRatio)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(ContinuousRoundedShape(Corners.Block))
                 .background(DzhzTheme.colors.fill.copy(alpha = 0.5f)),
         ) {
             if (loaded != null) {

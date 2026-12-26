@@ -1,19 +1,14 @@
 package com.xjtu.toolbox.agent
 
-import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.StepSlider
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,19 +56,10 @@ private suspend fun evaluate(source: ProactiveSource) {
 fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Unit = {}) {
     val current = ProactiveRules.proactiveLevel
     LaunchedEffect(Unit) { ProactiveRules.loadProactiveLevel() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "主动提醒",
-            style = DzhzTheme.type.small,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
-        for ((level, title) in listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")) {
-            ChoiceTile(title, current == level, multiple = false, onClick = {
-                ProactiveRules.setProactiveLevel(level)
-                onPicked()
-            }, modifier = Modifier.semantics { contentDescription = "主动提醒：$title" }, note = summary(level))
-        }
+    // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
+    val levels = listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        StepSlider(levels.map { it.second }, levels.indexOfFirst { it.first == current }, { ProactiveRules.setProactiveLevel(levels[it].first); onPicked() }, title = "主动提醒")
+        Text(summary(current), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }

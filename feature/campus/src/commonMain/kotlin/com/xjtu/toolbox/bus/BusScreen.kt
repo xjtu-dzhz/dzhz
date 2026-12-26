@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -8,7 +9,6 @@ import io.github.dzhz.ui.lists.Station
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.animation.animateContentSize
@@ -60,7 +60,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
 private val TWO_PANE_MIN_WIDTH = 600.dp
@@ -135,7 +134,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     AdaptiveCardGrid(
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        modifier = Modifier.fillMaxSize(),
                         state = listState,
                         contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 16.dp),
                         spacing = 10.dp,
@@ -209,21 +208,10 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
                 onTabSelected = { vm.selectDate(vm.dates[it]) },
                 embedded = true,
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    if (vm.categories.size > 1) {
-                        val names = listOf<String?>(null) + vm.categories
-                        AppSegmentedTabs(names.map { it?.removeSuffix("班车") ?: "全部" }, names.indexOf(vm.category).coerceAtLeast(0), { vm.category = names[it] }, embedded = true, compact = true)
-                    }
-                }
-                RollingNumberText(
-                    value = count.toDouble(),
-                    format = { "${it.toInt()} 班" },
-                    style = DzhzTheme.type.note,
-                    color = cs.muted,
-                    durationMillis = 300,
-                )
-            }
+            if (vm.categories.size > 1) AppChipTabRow(
+                listOf("") + vm.categories, vm.category.orEmpty(), { vm.category = it.ifEmpty { null } }, label = { it.removeSuffix("班车").ifEmpty { "全部" } },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
             NoticeBar(BusRules.BOARDING_TIP, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp), tone = NoticeTone.Info)
         }
     }
@@ -237,7 +225,7 @@ private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expan
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(period, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.muted, modifier = Modifier.weight(1f))
+                Text(period, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
                 Text("${runs.size} 班", style = DzhzTheme.type.note, color = cs.muted)
             }
             Rows(runs, nextKey, expanded, departed = false, onToggle)
@@ -249,7 +237,6 @@ private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expan
 private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, onToggle: (String) -> Unit) {
     val cs = DzhzTheme.colors
     runs.forEachIndexed { i, run ->
-        if (i > 0) SectionDivider(startInset = 76.dp, endInset = 0.dp)
         val key = runKey(run)
         RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key) { onToggle(key) }
     }

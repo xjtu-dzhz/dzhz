@@ -87,7 +87,7 @@ internal fun SystemCalendarPreference() {
         SwitchPreference(
             title = "在日程里显示系统日历",
             summary = if (enabled && !granted) "日历权限被收回了，打开开关重新授权"
-                else "把手机日历各账户里的日程合进今日、「接下来」、周视图和首页的下一项；只读取，不会改动系统日历",
+                else "只读取，不会改动系统日历",
             checked = enabled && granted,
             startAction = { SettingsIcon(Icons.Default.Event, SettingsColors.Teal) },
             onCheckedChange = { on ->

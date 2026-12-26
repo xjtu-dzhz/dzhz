@@ -9,8 +9,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.motion.SegmentedBar
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
@@ -479,7 +477,7 @@ internal fun AreaPickerSheet(
                     tabs = floors.map { it.second },
                     selectedTabIndex = floors.indexOfFirst { it.first == floor }.coerceAtLeast(0),
                     onTabSelected = { i -> floors.getOrNull(i)?.let { floor = it.first } },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f), compact = true,
                 ) else Spacer(Modifier.weight(1f))
                 if (hasFloorPlans) {
                     Spacer(Modifier.width(8.dp))
@@ -595,17 +593,10 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
                     full -> "满"
                     else -> "空 ${stats.available} / ${stats.total}"
                 },
-                style = DzhzTheme.type.note, color = if (full) muted else primary, fontWeight = FontWeight.Medium,
+                style = DzhzTheme.type.note, color = if (full) muted else DzhzTheme.colors.ink,
             )
             if (selected) Icon(Icons.Default.Check, "已选中", tint = primary, modifier = Modifier.size(18.dp))
         },
-        below = if (stats == null || stats.total <= 0) null else ({
-            // 空着的占多少；剩下的也当一段传，不然永远是满的
-            SegmentedBar(
-                listOf(stats.available.toFloat() to primary, (stats.total - stats.available).coerceAtLeast(0).toFloat() to muted.copy(alpha = 0.15f)),
-                height = 3.dp, trackColor = Color.Transparent,
-            )
-        }),
         onClick = onClick,
     )
 }

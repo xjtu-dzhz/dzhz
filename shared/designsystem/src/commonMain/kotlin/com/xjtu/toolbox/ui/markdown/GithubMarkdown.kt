@@ -106,11 +106,11 @@ fun GithubMarkdown(
     fun heading(style: TextStyle, weight: FontWeight) =
         if (compact) text.copy(fontWeight = FontWeight.Bold) else style.copy(color = color, fontWeight = weight)
     val typography = DefaultMarkdownTypography(
-        h1 = heading(styles.large, FontWeight.Bold),
-        h2 = heading(styles.title, FontWeight.Bold),
-        h3 = heading(styles.title, FontWeight.SemiBold),
-        h4 = heading(styles.body, FontWeight.SemiBold),
-        h5 = heading(styles.body, FontWeight.SemiBold),
+        h1 = heading(styles.title, FontWeight.Bold),
+        h2 = heading(styles.body, FontWeight.Bold),
+        h3 = heading(styles.body, FontWeight.SemiBold),
+        h4 = heading(styles.body, FontWeight.Medium),
+        h5 = heading(styles.body, FontWeight.Medium),
         h6 = heading(styles.body, FontWeight.Medium),
         text = text,
         code = styles.small.copy(color = color, fontFamily = FontFamily.Monospace),

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.Crossfade
@@ -12,7 +13,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.page.AppPageScaffold
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.sharedPage
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
@@ -215,29 +215,8 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        RoundDialog(
-            show = true,
-            title = "GitHub 账号",
-            summary = "@$signedIn",
-            onDismissRequest = { accountDialog = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(
-                    text = "在浏览器打开讨论区",
-                    onClick = { accountDialog = false; uriHandler.openUri(CommunityRepo.WEB_URL) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    PillButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(20.dp))
-                    PillButton(
-                        text = "退出登录",
-                        onClick = { accountDialog = false; session.signOut() },
-                        modifier = Modifier.weight(1f),
-                        danger = true,
-                    )
-                }
-            }
+        RoundDialog(show = true, title = "退出 GitHub 账号？", summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
+            DialogButtons("退出登录", { accountDialog = false; session.signOut() }, cancel = "取消", onCancel = { accountDialog = false }, danger = true)
         }
     }
 }

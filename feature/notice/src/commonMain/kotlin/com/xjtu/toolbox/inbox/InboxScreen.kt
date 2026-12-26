@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -22,8 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -62,7 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
 import io.github.dzhz.ui.lists.SwipeActionRow
@@ -81,7 +82,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.lists.SmallTitle
-import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -338,19 +338,10 @@ fun InboxScreen(
                 io.github.dzhz.ui.glass.ReportScrollPosition(listState)
                 // 报错条、「置顶」组都插在最前面
                 io.github.dzhz.ui.lists.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
-                LazyColumn(
-                    Modifier.fillMaxSize().overScrollVertical(),
-                    state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
-                ) {
+                PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
                     error?.let { msg ->
                         item(key = "error") {
-                            Text(
-                                msg,
-                                color = DzhzTheme.colors.danger,
-                                style = DzhzTheme.type.note,
-                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
-                            )
+                            NoticeBar(msg, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger)
                         }
                     }
                     if (tabIndex == 0) {
@@ -924,16 +915,13 @@ private fun InboxDetailDialog(
             if (onAskPidai == null) {
                 PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), primary = true)
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    PillButton(
-                        text = "接着问小岱",
-                        onClick = { onDismiss(); onAskPidai() },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                    )
-                }
+                DialogButtons(
+                    "接着问小岱",
+                    { onDismiss(); onAskPidai() },
+                    cancel = "知道了",
+                    onCancel = onDismiss,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
             }
         }
     }

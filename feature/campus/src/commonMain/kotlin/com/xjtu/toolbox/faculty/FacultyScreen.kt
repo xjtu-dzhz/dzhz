@@ -442,7 +442,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
             Text(
                 meta.joinToString(" · "),
                 style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.accent,
+                color = DzhzTheme.colors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -498,7 +498,7 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
                 if (meta.isNotEmpty()) Text(
                     meta.joinToString(" · "),
                     style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.accent,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

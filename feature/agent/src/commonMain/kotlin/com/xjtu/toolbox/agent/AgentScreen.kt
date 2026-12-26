@@ -2,6 +2,10 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.bleed
+import io.github.dzhz.ui.lists.PreferenceItem
+import io.github.dzhz.ui.overlay.RoundSheet
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -31,7 +35,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
@@ -109,15 +112,7 @@ fun AgentScreen(
                         style = DzhzTheme.type.small,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
-                    PillButton(
-                        text = "允许这一次",
-                        onClick = { vm.answerExternalTool(true) },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                    )
-                }
+                DialogButtons("允许这一次", { vm.answerExternalTool(true) }, cancel = "拒绝", onCancel = { vm.answerExternalTool(false) })
             }
         }
     }
@@ -353,16 +348,10 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                io.github.dzhz.ui.overlay.RoundDialog(
-                    show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false },
-                ) {
-                    Column(Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                        pushPreferences()
-                    }
+                RoundSheet(show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false }) {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { pushPreferences() }
                 }
             }
-            // OverlayDialog 必须在 Scaffold content 里：靠 Scaffold 提供的弹窗宿主渲染。
-            // 写在 Scaffold 外面会注册进空列表，点了没反应。
             actionTarget?.let { target ->
                 var renameDraft by remember(target.id, actionMode) { mutableStateOf(target.title) }
                 RoundDialog(
@@ -384,58 +373,23 @@ fun AgentScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            Row(Modifier.fillMaxWidth()) {
-                                PillButton(
-                                    text = "返回",
-                                    onClick = { actionMode = 0 },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(20.dp))
-                                PillButton(
-                                    text = "确定",
-                                    onClick = {
-                                        vm.renameSession(target.id, renameDraft)
-                                        actionTarget = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    primary = true,
-                                )
-                            }
-                        }
-                        2 -> Row(Modifier.fillMaxWidth()) {
-                            PillButton(
-                                text = "返回",
-                                onClick = { actionMode = 0 },
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            PillButton(
-                                text = "删除",
-                                onClick = {
-                                    vm.deleteSession(target.id)
+                            DialogButtons(
+                                "确定",
+                                {
+                                    vm.renameSession(target.id, renameDraft)
                                     actionTarget = null
                                 },
-                                modifier = Modifier.weight(1f),
-                                danger = true,
+                                cancel = "返回",
+                                onCancel = { actionMode = 0 },
                             )
                         }
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton(
-                                text = "重命名",
-                                onClick = { actionMode = 1 },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            PillButton(
-                                text = "删除",
-                                onClick = { actionMode = 2 },
-                                modifier = Modifier.fillMaxWidth(),
-                                danger = true,
-                            )
-                            PillButton(
-                                text = "取消",
-                                onClick = { actionTarget = null },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        2 -> DialogButtons(
+                            "删除", { vm.deleteSession(target.id); actionTarget = null },
+                            cancel = "返回", onCancel = { actionMode = 0 }, danger = true,
+                        )
+                        else -> Column(Modifier.bleed(16.dp)) {
+                            PreferenceItem("重命名", onClick = { actionMode = 1 })
+                            PreferenceItem("删除", danger = true, onClick = { actionMode = 2 })
                         }
                     }
                 }
@@ -448,23 +402,15 @@ fun AgentScreen(
                     summary = AgentChatSession.CONTEXT_EXHAUSTED_MESSAGE + "\n\n继续累积可能导致 AI 回复变慢或回答失准。",
                     onDismissRequest = { showContextExhaustedDialog = false }
                 ) {
-                    Row(Modifier.fillMaxWidth()) {
-                        PillButton(
-                            text = "稍后",
-                            onClick = { showContextExhaustedDialog = false },
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(20.dp))
-                        PillButton(
-                            text = "新建对话",
-                            onClick = {
-                                showContextExhaustedDialog = false
-                                vm.newSession()
-                            },
-                            modifier = Modifier.weight(1f),
-                            primary = true
-                        )
-                    }
+                    DialogButtons(
+                        "新建对话",
+                        {
+                            showContextExhaustedDialog = false
+                            vm.newSession()
+                        },
+                        cancel = "稍后",
+                        onCancel = { showContextExhaustedDialog = false },
+                    )
                 }
             }
     }

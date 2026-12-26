@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.media.RingPart
@@ -136,7 +137,7 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
             forecast?.outlook == SportsRunOutlook.CHECK_THIS_WEEK -> SemanticColors.current.warning.foreground
             else -> DzhzTheme.colors.accent
         }
-        Text(label, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold, color = tone)
+        Tag(label, color = tone)
         if (counts.points < 40) {
             RunStat("还差", "${sportsPoints(40 - counts.points)} 分")
             if (forecast != null) {

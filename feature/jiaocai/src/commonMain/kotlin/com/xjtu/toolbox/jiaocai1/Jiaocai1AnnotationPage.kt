@@ -1,15 +1,14 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -362,11 +361,7 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
                 maxLines = 5, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", onDismiss, modifier = Modifier.weight(1f))
-                PillButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
-                    primary = true)
-            }
+            DialogButtons("保存", { onSave(note.trim()) }, cancel = "取消", onCancel = onDismiss, enabled = note.isNotBlank())
         }
     }
 }

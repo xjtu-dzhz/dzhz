@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -10,7 +11,6 @@ import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
 import androidx.compose.ui.input.pointer.pointerInput
@@ -794,11 +794,7 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
                 }
             }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("取消", onCancel, modifier = Modifier.weight(1f))
-                PillButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
-                    primary = true)
-            }
+            DialogButtons("跳过补齐", onSkip, cancel = "取消", onCancel = onCancel, enabled = !skipping && finished < steps.size)
         }
     }
 }

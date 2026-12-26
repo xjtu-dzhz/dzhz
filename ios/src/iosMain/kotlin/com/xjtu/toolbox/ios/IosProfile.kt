@@ -1,12 +1,10 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.theme.DzhzTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -17,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -26,7 +23,6 @@ import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showFailure
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -71,18 +67,15 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
                 else "账号仍保存在本机，可在「账号管理」中切回或删除。",
             onDismissRequest = { confirming = false },
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                PillButton(
-                    text = "退出",
-                    onClick = {
-                        confirming = false
-                        if (demo != null) leaveDemo(workspace) else logout(workspace)
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons(
+                "退出",
+                {
+                    confirming = false
+                    if (demo != null) leaveDemo(workspace) else logout(workspace)
+                },
+                cancel = "取消",
+                onCancel = { confirming = false },
+            )
         }
     }
 }

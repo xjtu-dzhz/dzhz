@@ -15,7 +15,6 @@ import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.onSecondaryClick
@@ -24,7 +23,6 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.fullLineItem
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -299,11 +297,9 @@ private fun NoticeListBody(
         Box(Modifier.fillMaxSize()) {
             // 宽屏分两三列排卡片（见 AdaptiveCardGrid），窄屏和原来的单列一样
             io.github.dzhz.ui.adaptive.AdaptiveCardGrid(
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                modifier = Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = io.github.dzhz.ui.glass.tabContentPadding(
-                    PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)
-                ),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp),
                 spacing = 8.dp,
             ) {
                 noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules)

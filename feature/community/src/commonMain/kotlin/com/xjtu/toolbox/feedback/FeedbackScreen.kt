@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.PictureChoices
 import androidx.compose.ui.unit.DpSize
 import io.github.dzhz.ui.fields.TextField
@@ -17,10 +19,8 @@ import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
@@ -34,7 +34,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +54,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -304,10 +302,10 @@ fun FeedbackScreen(
                     ) { shownTab ->
                         val listState = listStates.getValue(shownTab)
                         ReportScrollPosition(listState, scrollBehavior)
-                        LazyColumn(
+                        PageList(
+                            modifier = Modifier.imePadding(),
                             state = listState,
-                            modifier = Modifier.fillMaxSize().overScrollVertical().imePadding(),
-                            contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(ITEM_GAP),
                         ) {
                             when (shownTab) {
@@ -590,18 +588,16 @@ private fun AskForm(
     privacyNotice?.let { notice ->
         BackHandler { privacyNotice = null }
         RoundDialog(show = true, title = "已打码", summary = notice, onDismissRequest = { privacyNotice = null }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(
-                    text = "恢复原文",
-                    onClick = {
-                        edit(beforeScrub)
-                        unguarded = beforeScrub
-                        privacyNotice = null
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                PillButton(text = "好的", onClick = { privacyNotice = null }, primary = true, modifier = Modifier.weight(1f))
-            }
+            DialogButtons(
+                "好的",
+                { privacyNotice = null },
+                cancel = "恢复原文",
+                onCancel = {
+                    edit(beforeScrub)
+                    unguarded = beforeScrub
+                    privacyNotice = null
+                },
+            )
         }
     }
     previewDiagnostics?.let { text ->
@@ -639,14 +635,14 @@ private fun ComposerCard(
     val colors = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 12.dp).animateContentSize(tween(200)),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).animateContentSize(tween(200)),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 填表里的一问，不是换页：图标在上、名字在下的四格，底色滑到选中的那格
             PictureChoices(CATEGORIES, CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, columns = CATEGORIES.size) { i ->
                 styleOf(CATEGORIES[i]).let { Icon(it.icon, null, Modifier.size(24.dp), tint = it.color) }
             }
-            Text(style.prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(start = 4.dp))
+            Text(style.prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().padding(end = 4.dp)) {
@@ -656,7 +652,6 @@ private fun ComposerCard(
                     insideMargin = DpSize(4.dp, 4.dp), fill = Color.Transparent, label = style.template, useLabelAsPlaceholder = true, minLines = 6,
                 )
             }
-            SectionDivider(0.dp, 0.dp, Modifier.padding(top = 12.dp, end = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (attachDiagnostics != null) {
                     DiagnosticsToggle(attachDiagnostics, onAttachDiagnostics, onPreviewDiagnostics)
@@ -812,10 +807,7 @@ private fun LazyListScope.mineTab(
 ) {
     if (tickets.isEmpty()) {
         item(key = "empty") {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(title = "还没有提过反馈", subtitle = "提了之后回复会出现在这里", modifier = Modifier.fillMaxWidth().height(260.dp))
-                PillButton(text = "去提一条", onClick = onWrite, primary = true)
-            }
+            EmptyState("还没有提过反馈", "提交后，回复会出现在这里", action = { PillButton("提交反馈", onWrite, primary = true, small = true) })
         }
         return
     }
@@ -826,12 +818,9 @@ private fun LazyListScope.mineTab(
     items(withNew + pending + answered, key = { it.id }) { t -> TicketRow(t, replies[t.id], isNew = t.id in fresh) { onOpen(t) } }
 }
 
-/** 顶上一条：有新回复时浅染主色说有几条，平时只是总数。 */
 @Composable
-private fun MineSummary(total: Int, answered: Int, fresh: Int) = NoticeBar(
-    if (fresh > 0) "共 $total 条 · 已回复 $answered" else "已回复 $answered 条",
-    tone = if (fresh > 0) NoticeTone.Info else NoticeTone.Plain, title = if (fresh > 0) "$fresh 条新回复" else "共 $total 条反馈",
-)
+private fun MineSummary(total: Int, answered: Int, fresh: Int) =
+    StatTiles(listOf(StatItem("全部", "$total"), StatItem("已回复", "$answered"), StatItem("新回复", "$fresh", if (fresh > 0) DzhzTheme.colors.accent else Color.Unspecified)))
 
 @Composable
 private fun TicketRow(ticket: FeedbackStore.Ticket, reply: FeedbackReply?, isNew: Boolean, onClick: () -> Unit) {
@@ -990,10 +979,8 @@ private fun QuestionRow(
     onClick: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
-    val shape = RoundedCornerShape(CARD_RADIUS)
     SolidCard(
-        modifier = Modifier.fillMaxWidth().then(if (highlighted) Modifier.border(1.5.dp, colors.accent.copy(alpha = 0.55f), shape) else Modifier),
-        corner = CARD_RADIUS,
+        modifier = Modifier.fillMaxWidth(),
         padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         color = AppCardColor,
         onClick = onClick,
@@ -1005,7 +992,7 @@ private fun QuestionRow(
                 Text(
                     highlight(question.lineSequence().joinToString(" ").trim(), terms, pinyin = true),
                     style = DzhzTheme.type.body,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1047,7 +1034,7 @@ private fun AnswerBadge(size: Dp, modifier: Modifier = Modifier) = IconTile(Dzhz
 }
 
 @Composable
-private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
+internal fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
     val colors = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

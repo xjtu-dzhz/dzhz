@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.theme.TextSizes
@@ -16,9 +18,7 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.foundation.layout.Box
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -339,7 +339,7 @@ internal fun ActivityListPage(
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 16.dp)),
+                        contentPadding = PaddingValues(top = page.top, bottom = 16.dp),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {
@@ -347,12 +347,7 @@ internal fun ActivityListPage(
                         fullLineItem(key = "hero") { CourseHero(course) }
                         errorMsg?.let { message ->
                             fullLineItem(key = "activity_retry") {
-                                TextLink(
-                                    text = "$message · 重试",
-                                    onClick = { loadActivities() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = TextLinkDefaults.TouchPadding,
-                                )
+                                NoticeBar(message, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), tone = NoticeTone.Danger, trailing = { PillButton("重试", { loadActivities() }, small = true) })
                             }
                         }
                         val batch = batchState

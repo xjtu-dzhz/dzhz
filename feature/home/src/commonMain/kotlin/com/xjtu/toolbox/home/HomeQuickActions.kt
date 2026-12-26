@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import io.github.dzhz.ui.controls.AppTile
+import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
-import io.github.dzhz.ui.lists.ListRow
-import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.CornerClose
 import androidx.compose.foundation.layout.offset
 import io.github.dzhz.ui.controls.TextLink
@@ -21,13 +21,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.Composable
@@ -62,9 +59,7 @@ import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.ExpressiveIcon
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
-import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
-import io.github.dzhz.ui.overlay.rememberElementAnchor
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 
 /**
@@ -87,7 +82,6 @@ internal fun QuickActionsGrid(
     io.github.dzhz.ui.platform.BackHandler(enabled = editing && io.github.dzhz.ui.page.LocalPageVisible.current.value) { editing = false }
     var picking by remember { mutableStateOf(false) }
     // 「添加常用功能」从末尾那个「添加」长出来，「添加」两个字飞成标题
-    val addAnchor = rememberElementAnchor()
     val order = remember { mutableStateListOf<String>() }
     // 普通 Map：滚动时每帧都在更新，写成状态会白白触发失效；拖动时 finger 变化自然会重读它
     val bounds = remember { HashMap<String, Rect>() }
@@ -171,28 +165,20 @@ internal fun QuickActionsGrid(
                     onClick = { picking = true },
                     iconSize = iconSize,
                     labelColor = contentColor,
-                    morphAnchor = addAnchor,
                 )
             }
         }
     }
 
-    // 一直留在组合里：关掉时演完缩回「添加」（加完以后「添加」不在了就照标准动效退场）
-    RoundDialog(show = picking, title = "添加常用功能", anchor = addAnchor, onDismissRequest = { picking = false }) {
-        val candidates = all.filter { it.key !in keys }
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            candidates.forEach { row ->
-                ListRow(
-                    row.title,
-                    Modifier.clip(ContinuousRoundedShape(Corners.Block)),
-                    leading = { ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    onClick = {
-                        if (editing) order.add(row.key)
-                        onChange(keys + row.key)
-                        picking = false
-                    },
-                )
+    RoundSheet(show = picking, title = "添加常用功能", onDismissRequest = { picking = false }, sideMargin = 12.dp) {
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(all.filter { it.key !in keys }.chunked(QUICK_COLUMNS)) { line ->
+                Row(Modifier.fillMaxWidth()) {
+                    line.forEach { row ->
+                        AppTile(row.icon, row.title, { if (editing) order.add(row.key); onChange(keys + row.key); picking = false }, Modifier.weight(1f), row.color)
+                    }
+                    repeat(QUICK_COLUMNS - line.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.lists.PreferenceItem
@@ -67,9 +68,6 @@ import com.xjtu.toolbox.nav.AppRoute
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
 
-/** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
-@Composable
-private fun MenuDivider() = io.github.dzhz.ui.lists.SectionDivider()
 
 // 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
 // 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
@@ -484,16 +482,13 @@ internal fun ProfileTab(
 
                 ProfileMenuGroup(Modifier.enterOnce()) {
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
-                    MenuDivider()
                     ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
-                    MenuDivider()
                     ProfileMenuRow(
                         Icons.Default.Extension, TINT_TEAL, "插件",
                         onClick = { onNavigate(AppRoute.Plugins) },
                         subtitle = "安装与管理功能扩展",
                         route = AppRoute.Plugins,
                     )
-                    MenuDivider()
                     ProfileTipsRow(TINT_ORANGE, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
@@ -516,24 +511,17 @@ internal fun ProfileTab(
                         summary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
                         onDismissRequest = { showLogoutDialog.value = false }
                     ) {
-                        Row(Modifier.fillMaxWidth()) {
-                            PillButton(
-                                text = "取消",
-                                onClick = { showLogoutDialog.value = false },
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            PillButton(
-                                text = "退出登录",
-                                onClick = {
-                                    showLogoutDialog.value = false
-                                    if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                    else if (!DemoOptions.exit(ctx)) showFailure("保存失败，请重试")
-                                },
-                                modifier = Modifier.weight(1f),
-                                danger = true
-                            )
-                        }
+                        DialogButtons(
+                            "退出登录",
+                            {
+                                showLogoutDialog.value = false
+                                if (demo == null) scope.launch { accountManager.logoutCurrent() }
+                                else if (!DemoOptions.exit(ctx)) showFailure("保存失败，请重试")
+                            },
+                            cancel = "取消",
+                            onCancel = { showLogoutDialog.value = false },
+                            danger = true,
+                        )
                     }
                 }
             }

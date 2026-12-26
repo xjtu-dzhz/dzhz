@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,16 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberPageGlass
-import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 
@@ -97,7 +92,7 @@ fun NoticeDetailScreen(
                 .verticalScroll(io.github.dzhz.ui.glass.rememberReportedScrollState(scrollBehavior)),
         ) {
             Spacer(Modifier.height(page.top))
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 if (current == null) {
                     if (loading) LoadingState("正在加载公告…") else EmptyState("未找到该公告", "可能已过期，或链接无效")
                     return@Column
@@ -123,8 +118,6 @@ fun NoticeDetailScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
                             current.body.ifBlank { "这条公告没有更多内容。" },
-                            color = DzhzTheme.colors.muted,
-                            textStyle = DzhzTheme.type.small,
                         )
                     }
                 }

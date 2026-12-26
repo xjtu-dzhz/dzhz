@@ -2,6 +2,10 @@
 
 package com.xjtu.toolbox.agent
 
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.StepSlider
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -12,7 +16,6 @@ import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,7 +32,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -129,14 +131,12 @@ internal fun ConfigPanel(
 
     LazyColumn(
         modifier = modifier.overScrollVertical(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(top = 4.dp + listTopPadding, bottom = 12.dp + listBottomPadding),
     ) {
-        // 服务商 + 助手名字/API Key/模型 + 思考参数：都是"怎么接到哪个模型、这个模型
-        // 怎么想问题"这一件事，原来拆成三张卡片，合并成一张放最前面，改起来不用来回滚动。
         item {
-            SolidCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SmallTitle("模型")
+            SettingsCard {
+                Column(Modifier.padding(vertical = 4.dp)) {
                     io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "服务商",
                         summary = AgentConfig.providerLabel(provider),
@@ -163,7 +163,7 @@ internal fun ConfigPanel(
                         },
                         label = "助手名字（默认 小岱，新对话生效）",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fieldInCard(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() })
                     )
@@ -172,14 +172,14 @@ internal fun ConfigPanel(
                             value = persona,
                             onValueChange = { persona = it.take(4000); scheduleSave() },
                             label = "角色提示词（新对话生效）",
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fieldInCard(),
                             maxLines = 6,
                         )
                     }
                     // API Key 那一行：默认 = 下面这个可输入的框（Android / 桌面逐字不变）。
                     // 浏览器那一端拿不到 key（它存在运行 serve 的那台机器上）⇒ 宿主交一格
                     // 「只读徽标 + 一句指路」把整行换掉。
-                    if (apiKeySection != null) apiKeySection() else TextField(
+                    if (apiKeySection != null) Box(Modifier.fieldInCard()) { apiKeySection() } else TextField(
                         value = apiKey,
                         onValueChange = {
                             apiKey = it
@@ -187,7 +187,7 @@ internal fun ConfigPanel(
                         },
                         label = "API Key *",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().sensitive(),
+                        modifier = Modifier.fieldInCard().sensitive(),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
@@ -198,7 +198,7 @@ internal fun ConfigPanel(
                     // 贴在 Key 框下面的一行小字，填了 Key 就收起：整宽按钮夹在两个输入框中间像第三个表单项
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK && apiKey.isBlank() && apiKeySection == null) {
                         Row(
-                            Modifier.padding(start = 12.dp, top = 2.dp),
+                            Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -217,7 +217,7 @@ internal fun ConfigPanel(
                         },
                         label = "模型（留空使用默认）",
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fieldInCard(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNow() }),
                         // 输入框右端的「拉取模型列表」：拉到以后下面出现选择器
@@ -254,8 +254,8 @@ internal fun ConfigPanel(
                         },
                     )
                     fetchError?.let {
-                        Text(it, style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted)
+                        Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger)
                     }
                     if (availableModels.isNotEmpty()) {
                         // 选中项必须和输入框一致：以前框里空着（用默认）或填了列表外的模型时，
@@ -306,18 +306,18 @@ internal fun ConfigPanel(
                             },
                             label = "Base URL（含 /v1）",
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fieldInCard(),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveNow() })
                         )
 
                         Text(
-                            "填写 OpenAI 兼容中转地址；Claude 可通过 OpenRouter 等兼容服务接入。",
+                            "填写 OpenAI 兼容中转地址；Claude 可通过 OpenRouter 等兼容服务接入。", Modifier.padding(horizontal = 16.dp),
                             style = DzhzTheme.type.note,
                             color = DzhzTheme.colors.muted
                         )
                         NoticeBar(
-                            "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
+                            "建议使用官方 API；第三方中转能看到对话内容。", Modifier.fieldInCard(),
                             visible = !relayWarningDismissed, tone = NoticeTone.Warning, trailing = {
                             TextLink("不再提示", {
                                 relayWarningDismissed = true
@@ -325,8 +325,14 @@ internal fun ConfigPanel(
                             })
                         })
                     }
-                    if (provider == AgentConfig.PROVIDER_DEEPSEEK) {
-                        Text("思考", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (provider == AgentConfig.PROVIDER_DEEPSEEK) item {
+            SmallTitle("思考")
+            SettingsCard {
+                Column {
+                    run {
                         SwitchPreference(
                             title = "思考模式", checked = thinkingEnabled,
                             summary = "提升复杂查询和多步工具调用的准确性",
@@ -334,20 +340,10 @@ internal fun ConfigPanel(
                         )
                         if (thinkingEnabled) {
                             val efforts = AgentConfig.REASONING_EFFORTS
-                            io.github.dzhz.ui.overlay.AppDropdownPreference(
-                                title = "思考强度",
-                                summary = when (reasoningEffort) {
-                                    AgentConfig.REASONING_AUTO -> "自动（由服务端按模型默认档）"
-                                    else -> AgentConfig.reasoningEffortLabel(reasoningEffort)
-                                },
-                                // 选项文案从 efforts 现推，别再手写一份平行列表——
-                                // 两边靠下标对齐，档位一多就会错位成"选高得到最大"。
-                                items = efforts.map { AgentConfig.reasoningEffortLabel(it) },
-                                selectedIndex = efforts.indexOf(reasoningEffort).coerceAtLeast(0),
-                                onSelectedIndexChange = {
-                                    reasoningEffort = efforts[it]
-                                    saveNow()
-                                }
+                            StepSlider(
+                                // 档位名从 efforts 现推，不另写一份，免得两边错位
+                                efforts.map { AgentConfig.reasoningEffortLabel(it) }, efforts.indexOf(reasoningEffort).coerceAtLeast(0),
+                                { reasoningEffort = efforts[it]; saveNow() }, Modifier.fieldInCard(), title = "思考强度",
                             )
                             SwitchPreference(
                                 title = "显示思考过程", checked = showReasoning,
@@ -369,8 +365,9 @@ internal fun ConfigPanel(
             val voiceOn = supportsVoice && voiceInputEnabled
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
-            SolidCard {
-                Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SmallTitle("联网与识别")
+            SettingsCard {
+                Column(Modifier.padding(bottom = 12.dp)) {
                     io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "联网搜索",
                         summary = AgentConfig.searchEngineLabel(searchEngine),
@@ -463,23 +460,22 @@ internal fun ConfigPanel(
         }
         if (host.supportsMcp) {
             item {
-                SolidCard {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("MCP 远程工具", style = DzhzTheme.type.title)
-                        Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = DzhzTheme.type.note)
+                SmallTitle("MCP 远程工具")
+                SettingsCard {
+                    Column(Modifier.padding(bottom = 12.dp)) {
                         io.github.dzhz.ui.lists.SwitchPreference(
-                            title = "启用 MCP", checked = mcpEnabled,
+                            title = "启用 MCP", checked = mcpEnabled, summary = "支持 Streamable HTTP，每次调用前需要确认",
                             onCheckedChange = { mcpEnabled = it; saveNow() },
                         )
                         TextField(value = mcpEndpoint, onValueChange = { mcpEndpoint = it; mcpStatus = null; scheduleSave() },
-                            label = "服务地址（https://…/mcp）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                            label = "服务地址（https://…/mcp）", singleLine = true, modifier = Modifier.fieldInCard())
                         TextField(value = mcpToken, onValueChange = { mcpToken = it; mcpStatus = null; scheduleSave() },
                             label = "Bearer 令牌（可选）", visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
+                            singleLine = true, modifier = Modifier.fieldInCard())
                         PillButton(
                             text = if (mcpTesting) "连接中…" else "测试连接",
                             enabled = !mcpTesting && mcpEndpoint.isNotBlank(),
-                            primary = true, tonal = true,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             onClick = {
                             val snapshot = config.copy(mcpEnabled = true, mcpEndpoint = mcpEndpoint.trim(), mcpToken = mcpToken.trim())
                             mcpTesting = true
@@ -491,7 +487,7 @@ internal fun ConfigPanel(
                                 finally { mcpTesting = false }
                             }
                         })
-                        mcpStatus?.let { Text(it, style = DzhzTheme.type.note) }
+                        mcpStatus?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = DzhzTheme.type.note) }
                     }
                 }
             }
@@ -504,7 +500,7 @@ internal fun ConfigPanel(
         // 内置那一份读的是**本端**的 [AgentMemory]；浏览器上模型用的记忆在 serve ⇒ 那一块由宿主整块交进来
         //（见 [memorySection]）。
         item {
-            if (memorySection != null) memorySection() else AgentMemorySection(host)
+            if (memorySection != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { memorySection() } else AgentMemorySection(host)
         }
         // 所有配置已改为即时保存，无需底部按钮
     }
@@ -516,9 +512,9 @@ private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
-        SolidCard {
+        SmallTitle("记住的偏好")
+        SettingsCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("记住的偏好", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Text(
                     "仅存本机，最多 ${AgentMemory.MAX_ITEMS} 条，新对话起生效。",
                     style = DzhzTheme.type.note,
@@ -572,3 +568,6 @@ private fun AgentMemorySection(host: AgentHost) {
         }
     }
 }
+
+/** 设置卡里的输入框：和上下的设置行左右对齐。 */
+private fun Modifier.fieldInCard() = fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)

@@ -2,13 +2,21 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.fields.SendKey
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.Legend
-import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.media.RingPart
 import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.media.CodePlate
@@ -22,7 +30,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.PageScaffold
 
 
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
@@ -47,7 +54,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -64,10 +70,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -86,9 +90,7 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 匹配交友。
@@ -246,24 +248,15 @@ fun MatchScreen(
 
 
                     ) {
-                    LazyColumn(
-                        Modifier
-                            .then(if (wide) Modifier.width(440.dp) else Modifier.weight(1f))
-                            .fillMaxHeight()
-                            .overScrollVertical(),
+                    PageList(
+                        modifier = Modifier.then(if (wide) Modifier.width(440.dp) else Modifier.weight(1f)).fillMaxHeight(),
                         state = listState,
-                        contentPadding = tabContentPadding(listPadding),
+                        contentPadding = listPadding,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         loadError?.let { msg ->
                             item {
-                                SectionCard("读不到本地数据") {
-                                    Text(
-                                        "课表数据读取失败，请到日程页刷新后重试。",
-                                        style = DzhzTheme.type.note,
-                                        color = DzhzTheme.colors.danger,
-                                    )
-                                }
+                                NoticeBar("课表数据读取失败，请到日程页刷新后重试。", tone = NoticeTone.Warning)
                             }
                         }
                         // 一条缓存都没有时，码里只剩一个名字，出了也没用。
@@ -307,9 +300,9 @@ fun MatchScreen(
                         item { FriendListCard(termNames = local.termNames) }
                     }
                     if (wide) {
-                        LazyColumn(
-                            Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                            contentPadding = tabContentPadding(listPadding),
+                        PageList(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentPadding = listPadding,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (result != null) {
@@ -415,9 +408,7 @@ private fun MyCodeCard(
     SectionCard("我的码") {
         when (val s = state) {
             is QrState.Loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                Box(Modifier.size(232.dp), Alignment.Center) {
-                    ProgressLine(null, Modifier.width(80.dp))
-                }
+                Box(Modifier.size(232.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
             }
 
             is QrState.Ready -> {
@@ -443,31 +434,12 @@ private fun MyCodeCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        // 选分享哪些是这一页真正要做的决定：整行可点，淡淡铺一层主色，比角落里一个「改」好找，又不抢二维码的风头。
-        val primary = DzhzTheme.colors.accent
-        SolidCard(Modifier.fillMaxWidth(), onClick = onEditShare, color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (sharedCount == 0) "一项都没分享" else "分享了 $sharedCount 项",
-                        style = DzhzTheme.type.small,
-                        fontWeight = FontWeight.Medium,
-                        // 一项没开时码里只有个名字，对方算不出任何东西，得让人看出不对劲。
-                        color = if (sharedCount == 0) DzhzTheme.colors.danger
-                        else DzhzTheme.colors.ink,
-                    )
-                    Text(
-                        // 维度越多码越长。与其等用户粘到一半发现聊天框塞不下，不如把长度摆在这，
-                        // 顺带把上限写出来——改维度时能直接看见离上限还有多远。
-                        "码长 ${code.length} / 上限 ${MatchProfile.CODE_MAX_SCANNABLE} 字",
-                        style = DzhzTheme.type.note,
-                        color = if (code.length > MatchProfile.CODE_COMFORTABLE) DzhzTheme.colors.danger
-                        else DzhzTheme.colors.muted,
-                    )
-                }
-                Text("挑选 ›", style = DzhzTheme.type.small, color = primary)
-            }
-    }
+        // 一项没开时码里只有个名字，对方算不出任何东西；太长了扫不出来，也在这里说
+        ListRow(
+            if (sharedCount == 0) "还没有选择要分享的内容" else "分享 $sharedCount 项",
+            note = if (code.length > MatchProfile.CODE_COMFORTABLE) "内容较多，二维码偏密，可减少几项" else "",
+            chevron = true, contentPadding = PaddingValues(0.dp), onClick = onEditShare,
+        )
         Spacer(Modifier.height(8.dp))
         // 这一端出不了码时复制出来是空串（wasmJs）⇒ 那一颗就禁用，别让人复制一段空文本再去问为什么。
         PillButton(
@@ -475,7 +447,6 @@ private fun MyCodeCard(
             onClick = onCopy,
             enabled = code.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
-            primary = true,
         )
     }
 }
@@ -534,24 +505,11 @@ private fun TheirCodeCard(
             }
             Spacer(Modifier.height(10.dp))
         }
-        TextField(
-            value = code,
-            onValueChange = onCode,
-            label = "把对方发来的那段粘进来",
-            modifier = Modifier.fillMaxWidth(),
-        )
-        error?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextField(value = code, onValueChange = onCode, label = "粘贴对方的文字码", modifier = Modifier.weight(1f), singleLine = true)
+            SendKey(onCompute, enabled = code.isNotBlank(), label = "开始匹配")
         }
-        Spacer(Modifier.height(8.dp))
-        PillButton(
-            text = "算一算",
-            onClick = onCompute,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = code.isNotBlank(),
-            primary = true,
-        )
+        error?.let { Text(it, Modifier.padding(top = 6.dp), style = DzhzTheme.type.note, color = DzhzTheme.colors.danger) }
     }
 }
 
@@ -593,7 +551,7 @@ private fun ShareSettingsDialog(
         show = true,
         title = "分享哪些",
         summary = "本机计算，不上传；关掉的项不进码",
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismiss, sideMargin = 0.dp,
     ) {
         Column {
             Column(
@@ -605,11 +563,12 @@ private fun ShareSettingsDialog(
                     value = nickname,
                     onValueChange = onNickname,
                     label = "昵称（对方会看到，不填就不显示名字）",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     singleLine = true,
                 )
 
-                GroupLabel("课")
+                SmallTitle("课")
+                SettingsCard {
                 // 拿哪个学期来比：默认本学期；想和老同学对一对以前的课表，可以换成历史学期。
                 // 只列本地有课表缓存的学期（在日程页翻到过的才有）。
                 if (local.availableTerms.size > 1) {
@@ -667,7 +626,9 @@ private fun ShareSettingsDialog(
                     dims.textbooks, local.textbooks.isNotEmpty(),
                 ) { onDims(dims.copy(textbooks = it)) }
 
-                GroupLabel("吃")
+                }
+                SmallTitle("吃")
+                SettingsCard {
                 DimRow(
                     "常在几点吃饭",
                     if (local.diningHourCounts.isEmpty()) noDining
@@ -684,29 +645,31 @@ private fun ShareSettingsDialog(
                     onDims(dims.copy(dietTags = it))
                 }
                 if (dims.dietTags) {
-                    Spacer(Modifier.height(8.dp))
                     TextField(
                         value = dietInput,
                         onValueChange = onDietInput,
                         label = "辣、面食、咖啡、不吃香菜…",
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         singleLine = true,
                     )
                 }
 
-                GroupLabel("人")
+                }
+                SmallTitle("人")
+                SettingsCard {
                 DimRow(
                     "年级 专业 校区 生源地",
                     if (local.identity == null) noIdentity
                     else "不带学号，只有年级、专业、书院、校区和生源地省份",
                     dims.identity, local.identity != null,
                 ) { onDims(dims.copy(identity = it)) }
+                }
             }
             Spacer(Modifier.height(16.dp))
             PillButton(
-                text = "好了",
+                text = "完成",
                 onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 primary = true,
             )
         }
@@ -714,41 +677,9 @@ private fun ShareSettingsDialog(
 }
 
 @Composable
-private fun GroupLabel(text: String) {
-    Spacer(Modifier.height(14.dp))
-    Text(
-        text,
-        style = DzhzTheme.type.note,
-        fontWeight = FontWeight.Bold,
-        color = DzhzTheme.colors.muted,
-    )
-}
-
-@Composable
-private fun DimRow(
-    title: String,
-    summary: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = DzhzTheme.type.small)
-            Text(
-                summary,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        // 没数据的项禁用而不是藏起来：让人知道这一项存在，以及为什么现在用不了。
-        Switch(checked = checked && enabled, enabled = enabled, onCheckedChange = onChange)
-    }
-}
+private fun DimRow(title: String, summary: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
+    // 没数据的项禁用而不是藏起来：让人知道这一项存在，以及为什么现在用不了。
+    SwitchPreference(title, checked && enabled, onChange, summary = summary, enabled = enabled)
 
 // ── 结果 ─────────────────────────────────────────────────
 
@@ -883,7 +814,7 @@ private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
             text = "存为好友课表",
             onClick = onSave,
             modifier = Modifier.fillMaxWidth(),
-            primary = true,
+            primary = true, tonal = true,
         )
         Spacer(Modifier.height(8.dp))
     } else {
@@ -939,39 +870,15 @@ private fun FriendListCard(termNames: Map<String, String>) {
             color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(6.dp))
-        var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+        var deleting by remember { mutableStateOf<FriendTimetable?>(null) }
         friends.forEach { f ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(f.name, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-                    Text(
-                        "${termNames[f.term] ?: f.term.ifBlank { "学期未知" }} · ${f.courses.size} 节课",
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                }
-                if (pendingDeleteId == f.id) {
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = "取消",
-                        onClick = { pendingDeleteId = null },
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = "确认删除",
-                        onClick = {
-                            FriendTimetables.delete(f.id)
-                            pendingDeleteId = null
-                        },
-                        color = DzhzTheme.colors.danger,
-                    )
-                } else {
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = "删除",
-                        onClick = { pendingDeleteId = f.id },
-                        color = DzhzTheme.colors.danger,
-                    )
-                }
-            }
+            ListRow(
+                f.name, note = "${termNames[f.term] ?: f.term.ifBlank { "学期未知" }} · ${f.courses.size} 节课", contentPadding = PaddingValues(vertical = 8.dp),
+                trailing = { AppIconButton({ deleting = f }, danger = true) { Icon(SoftIcons.Trash.outline, "删除 ${f.name} 的课表", Modifier.size(20.dp)) } },
+            )
+        }
+        RoundDialog(deleting, { deleting = null }, title = { "删除 ${it.name} 的课表？" }, summary = { "删除后无法恢复。" }) { f ->
+            DialogButtons("删除", { FriendTimetables.delete(f.id); deleting = null }, cancel = "取消", onCancel = { deleting = null }, danger = true)
         }
     }
 }

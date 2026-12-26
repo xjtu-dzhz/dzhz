@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -358,7 +356,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         )
         SwitchPreference(
             title = ReminderKind.LMS_MESSAGE.title,
-            summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",
+            summary = "作业退回、成绩、讨论回复和公告",
             checked = reminderLmsMessage,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
@@ -512,7 +510,7 @@ private fun DataPrivacySection(
         if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
             SwitchPreference(
                 title = "匿名使用统计",
-                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
+                summary = if (telemetryEnabled) "统计活跃与版本，不含学号和使用内容" else "只上报随机标识和未开启状态",
                 checked = telemetryEnabled,
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onCheckedChange = {
@@ -634,33 +632,25 @@ private fun DataPrivacySection(
             summary = "将清除约 $cacheSizeText 的课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
             onDismissRequest = { showClearCacheDialog = false }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { showClearCacheDialog = false },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "确认清除",
-                    onClick = {
-                        showClearCacheDialog = false
-                        scope.launch(Dispatchers.IO) {
-                            val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
-                            // 重新计算实际缓存大小，刷新 UI
-                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
-                            com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
-                            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
-                            withContext(Dispatchers.Main) {
-                                cacheSizeText = newSize
-                                if (cleared) com.xjtu.toolbox.platform.showBriefMessage("缓存已清除") else com.xjtu.toolbox.platform.showFailure("清除失败")
-                            }
+            DialogButtons(
+                "确认清除",
+                {
+                    showClearCacheDialog = false
+                    scope.launch(Dispatchers.IO) {
+                        val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
+                        // 重新计算实际缓存大小，刷新 UI
+                        val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
+                        com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+                        withContext(Dispatchers.Main) {
+                            cacheSizeText = newSize
+                            if (cleared) com.xjtu.toolbox.platform.showBriefMessage("缓存已清除") else com.xjtu.toolbox.platform.showFailure("清除失败")
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+                    }
+                },
+                cancel = "取消",
+                onCancel = { showClearCacheDialog = false },
+            )
         }
     }
 }
@@ -684,7 +674,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         if (prBuild != null) {
             ArrowPreference(
                 title = "更新来源",
-                summary = "当前是 ${PrBuild.label(prBuild.number, prBuild.sha)}，只接收 PR #${prBuild.number} 的新包；点按打开这个 PR",
+                summary = "${PrBuild.label(prBuild.number, prBuild.sha)}，只接收这个 PR 的新包",
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = { PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(prBuild.number)) }
             )
@@ -749,7 +739,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         } else {
             ArrowPreference(
                 title = "更新版本类型",
-                summary = "开发版（独立应用）：只接收开发版更新，不能切到测试版或正式版；需要时请另装「岱宗盒子」",
+                summary = "开发版，只接收开发版更新",
                 startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
                 onClick = {
                     com.xjtu.toolbox.platform.showBriefMessage("Dev 应用固定接收开发版（GitHub），测试版和正式版请安装「岱宗盒子」")
@@ -827,35 +817,27 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 "之后只接收开发版更新。不想用了直接卸载它即可，不影响本应用。",
             onDismissRequest = { confirmInstallDevApp = false }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { confirmInstallDevApp = false },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "继续",
-                    onClick = {
-                        confirmInstallDevApp = false
-                        fetchingDevApp = true
-                        scope.launch {
-                            val result = runCatching {
-                                AppUpdater.fetchLatest(updateChannel, com.xjtu.toolbox.update.UpdateTrack.DEV)
-                            }
-                            fetchingDevApp = false
-                            result.fold(
-                                onSuccess = { devAppUpdate = it },
-                                onFailure = {
-                                    com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
-                                }
-                            )
+            DialogButtons(
+                "继续",
+                {
+                    confirmInstallDevApp = false
+                    fetchingDevApp = true
+                    scope.launch {
+                        val result = runCatching {
+                            AppUpdater.fetchLatest(updateChannel, com.xjtu.toolbox.update.UpdateTrack.DEV)
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+                        fetchingDevApp = false
+                        result.fold(
+                            onSuccess = { devAppUpdate = it },
+                            onFailure = {
+                                com.xjtu.toolbox.platform.showFailure(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
+                            }
+                        )
+                    }
+                },
+                cancel = "取消",
+                onCancel = { confirmInstallDevApp = false },
+            )
         }
     }
     devAppUpdate?.let { update ->
@@ -874,24 +856,16 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
             summary = "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。",
             onDismissRequest = { pendingTrackConfirm = null }
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { pendingTrackConfirm = null },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "切换",
-                    onClick = {
-                        pendingTrackConfirm = null
-                        updateTrack = target
-                        credentialStore.updateTrack = target
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true
-                )
-            }
+            DialogButtons(
+                "切换",
+                {
+                    pendingTrackConfirm = null
+                    updateTrack = target
+                    credentialStore.updateTrack = target
+                },
+                cancel = "取消",
+                onCancel = { pendingTrackConfirm = null },
+            )
         }
     }
     pendingUpdate?.let { update ->
@@ -989,7 +963,7 @@ private fun NoticeSourceSheet(
             )
             SwitchPreference(
                 title = "小岱给推送加标签",
-                summary = if (agentConfigured) "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
+                summary = if (agentConfigured) "通知标题和身份信息会发给所选模型，消耗额度"
                 else "需先配置小岱模型",
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -81,11 +82,9 @@ import io.github.dzhz.ui.lists.stableLazyListKeys
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.util.nowOnCampus
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
  * 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。
@@ -144,7 +143,7 @@ internal fun IosSsActivityScreen(
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
-                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
+                    val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp)
                     if (tabIndex == 0) {
                         DropRefresh(
                             refreshing = vm.refreshing,
@@ -174,7 +173,7 @@ internal fun IosSsActivityScreen(
 @Composable
 private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
     val listState = io.github.dzhz.ui.glass.rememberReportedLazyListState()
-    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    PageList(state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "search") {
             Column {
                 TextField(
@@ -239,12 +238,7 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
             val keys = remember(mine) {
                 mine.stableLazyListKeys { "apply:${it.activityId}:${it.start}:${it.title}" }
             }
-            LazyColumn(
-                Modifier.fillMaxSize().overScrollVertical(),
-                state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-                contentPadding = padding,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            PageList(contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
                     SolidCard(
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
@@ -399,17 +393,7 @@ private fun ActivitySheet(vm: IosSsActivityViewModel, locate: (suspend () -> Pai
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth()) {
-            PillButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(20.dp))
-            PillButton(
-                text = "提交",
-                enabled = code.length == 6,
-                onClick = { signing = false; vm.signIn(code) },
-                modifier = Modifier.weight(1f),
-                primary = true,
-            )
-        }
+        DialogButtons("提交", { signing = false; vm.signIn(code) }, cancel = "取消", onCancel = { signing = false }, enabled = code.length == 6)
     }
 }
 

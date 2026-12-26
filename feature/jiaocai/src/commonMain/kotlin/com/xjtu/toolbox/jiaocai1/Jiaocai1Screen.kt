@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -20,7 +22,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.controls.PillButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
@@ -71,7 +71,6 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
@@ -252,24 +251,16 @@ private fun ShelfTab(
                 (if (isLocalPdfSsno(target.ssno)) "和应用内保存的 PDF " else "") + "一并清除",
             onDismissRequest = { pendingRemove = null },
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                PillButton(
-                    text = "取消",
-                    onClick = { pendingRemove = null },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(20.dp))
-                PillButton(
-                    text = "移出",
-                    onClick = {
-                        val ssno = target.ssno
-                        pendingRemove = null
-                        scope.launch { onRemove(ssno) }
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons(
+                "移出",
+                {
+                    val ssno = target.ssno
+                    pendingRemove = null
+                    scope.launch { onRemove(ssno) }
+                },
+                cancel = "取消",
+                onCancel = { pendingRemove = null },
+            )
         }
     }
 
@@ -303,7 +294,7 @@ private fun ShelfTab(
     // 宽屏书架分两三列（见 AdaptiveCardGrid）
     AdaptiveCardGrid(
         state = listState,
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        modifier = Modifier.fillMaxSize(),
         spacing = 10.dp,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -504,7 +495,7 @@ private fun SearchTab(
             // 宽屏检索结果分两三列（见 AdaptiveCardGrid）
             else -> AdaptiveCardGrid(
                 state = listState,
-                modifier = Modifier.weight(1f).overScrollVertical(),
+                modifier = Modifier.weight(1f),
                 spacing = 10.dp,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
@@ -702,11 +693,10 @@ private fun CategoryLevel(
     val here = path.lastOrNull()
     val current = here?.children ?: roots
     val listState = rememberRetainedLazyListState("jiaocai1_cat_" + path.joinToString("/") { it.id })
-    LazyColumn(
+    PageList(
+        modifier = Modifier.readableWidth(),
         state = listState,
-        // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
-        modifier = Modifier.fillMaxSize().readableWidth().overScrollVertical(),
-        contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
         item {
             SolidCard(Modifier.fillMaxWidth()) {

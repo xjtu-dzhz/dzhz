@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.theme.DzhzTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -14,13 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.nav.AppRoute
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 桌面端的「我的」：当前账号、账号管理、常用入口、设置与退出。组件与手机上的「我的」是同一份。 */
@@ -60,18 +55,15 @@ internal fun DesktopProfileScreen(
                 else "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
             onDismissRequest = { confirmingLogout = false },
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton(text = "取消", onClick = { confirmingLogout = false }, modifier = Modifier.weight(1f))
-                PillButton(
-                    text = "退出",
-                    onClick = {
-                        confirmingLogout = false
-                        onLogout()
-                    },
-                    modifier = Modifier.weight(1f),
-                    primary = true,
-                )
-            }
+            DialogButtons(
+                "退出",
+                {
+                    confirmingLogout = false
+                    onLogout()
+                },
+                cancel = "取消",
+                onCancel = { confirmingLogout = false },
+            )
         }
     }
 }

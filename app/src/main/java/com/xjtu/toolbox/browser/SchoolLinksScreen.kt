@@ -8,7 +8,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -185,7 +184,7 @@ private fun DefaultOpenCard(
     var vendorsOpen by remember { mutableStateOf(false) }
     var troubleOpen by remember { mutableStateOf(false) }
     val divider = DzhzTheme.colors.outline
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -287,7 +286,7 @@ private fun ClipboardCard(
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
 ) {
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -340,7 +339,7 @@ private fun OpenLinkCard(
     onClear: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

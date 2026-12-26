@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.settings
 
-import io.github.dzhz.ui.controls.Text
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.material.icons.Icons
@@ -45,13 +45,12 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val scope = rememberCoroutineScope()
     var cropSource by remember { mutableStateOf<ImageBitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     val pickImage = rememberHeroImagePicker { bytes ->
         scope.launch {
             cropSource = withContext(Dispatchers.Default) {
                 decodeImageSize(bytes)?.let { decodeImage(bytes, it, maxDim = 2048) }
             }
-            error = if (cropSource == null) "这张图片读不出来，换一张试试" else null
+            if (cropSource == null) showFailure("图片无法读取，请换一张")
         }
     }
     val systemAvailable = LocalSystemWallpaperAvailable.current
@@ -117,11 +116,10 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
                             mode = "image"
                             cropSource = null
                             HomeLayoutRevision.bump()
-                        } else error = "保存图片失败，请重试"
+                        } else showFailure("图片保存失败，请重试")
                     }
                 },
             )
-            error?.let { Text(it) }
         }
-    } else error?.let { Text(it) }
+    }
 }

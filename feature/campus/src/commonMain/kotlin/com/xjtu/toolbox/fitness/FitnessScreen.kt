@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.fitness
 
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.theme.SemanticColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.controls.Icon
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.Composable
@@ -33,10 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
@@ -53,7 +52,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.feedback.overScrollVertical
 
 @kotlinx.serialization.Serializable
 private data class SavedFitness(val years: List<FitnessYear>, val year: String, val score: FitnessScore)
@@ -286,14 +284,10 @@ fun FitnessScreen(
                         }
                     }
                     Row(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-                            modifier = Modifier
-                                .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
-                                .fillMaxHeight()
-                                .overScrollVertical(),
-                            contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        PageList(
+                            modifier = Modifier.then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f)).fillMaxHeight(),
+                            contentPadding = PaddingValues(top = page.top + 16.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             score?.let { result ->
                                 item { Box(Modifier.enterOnce()) { ScoreHero(result) } }
@@ -310,10 +304,10 @@ fun FitnessScreen(
                             }
                         }
                         if (wide) {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                                contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            PageList(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding = PaddingValues(top = page.top + 16.dp, bottom = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 itemsCard()
                             }
@@ -358,7 +352,7 @@ private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
     val muted = DzhzTheme.colors.muted
     val accent = when {
         untested -> muted.copy(alpha = 0.5f)
-        item.tone.lowercase() == "green" -> Color(0xFF2E7D32)
+        item.tone.lowercase() == "green" -> SemanticColors.current.success.foreground
         item.tone.lowercase() == "red" -> DzhzTheme.colors.danger
         else -> DzhzTheme.colors.accent
     }

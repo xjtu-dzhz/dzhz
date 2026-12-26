@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -17,10 +18,8 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 
-import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
@@ -128,7 +127,7 @@ internal fun LmsForumTopicCard(
             // 标题
             Text(
                 topic.title,
-                style = DzhzTheme.type.title,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -199,7 +198,7 @@ internal fun LmsForumReplyCard(
     source: LmsSource,
 ) {
     val colors = DzhzTheme.colors
-    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(Modifier.padding(14.dp)) {
             // 作者行
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -328,10 +327,10 @@ internal fun LmsForumTopicDetailPage(
 
         ) {
             io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-            LazyColumn(
+            PageList(
+                modifier = Modifier.readableWidth(),
                 state = listState,
-                modifier = Modifier.fillMaxSize().readableWidth(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp))
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp),
             ) {
                 // 主帖卡片
                 item(key = "topic_main") {
@@ -374,8 +373,8 @@ internal fun LmsForumTopicDetailPage(
                             // 标题
                             Text(
                                 topic.title,
-                                style = DzhzTheme.type.large,
-                                fontWeight = FontWeight.Bold
+                                style = DzhzTheme.type.title,
+                                fontWeight = FontWeight.SemiBold
                             )
 
                             Spacer(Modifier.height(12.dp))

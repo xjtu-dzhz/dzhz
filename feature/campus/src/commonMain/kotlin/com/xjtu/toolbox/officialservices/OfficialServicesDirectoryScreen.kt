@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +77,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -309,13 +308,7 @@ fun OfficialServicesDirectoryScreen(
                         loaded == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
                             SkeletonList(Modifier.fillMaxSize(), rows = 5, rowHeight = 120.dp)
                         }
-                        else -> LazyColumn(
-                            Modifier.fillMaxSize().overScrollVertical(),
-                            // 实际滚动位置报给顶栏（下拉刷新那层提供的接收方），顶栏的雾和折叠都按它走
-                            state = io.github.dzhz.ui.glass.rememberReportedLazyListState(),
-                            contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
+                        else -> PageList(contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             officialServiceItems(
                                 allCategories = categories,
                                 categories = shown,

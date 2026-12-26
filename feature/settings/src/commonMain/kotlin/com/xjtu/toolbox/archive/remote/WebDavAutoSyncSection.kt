@@ -71,18 +71,18 @@ internal fun WebDavAutoSyncSection(
                 onOptionsChange = onOptionsChange,
                 onTestConnection = onTestConnection,
             )
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)) {
                 AutoSyncStatusBanner(state)
-                AutoSyncActionBlock(
-                    formFactor = formFactor,
-                    canOperate = canOperate,
-                    isBusy = isBusy,
-                    canUndo = canUndo,
-                    remoteProfiles = remoteProfiles,
-                    onUndoLastSync = onUndoLastSync,
-                    onCopyProfileFrom = onCopyProfileFrom,
-                )
             }
+            AutoSyncActionBlock(
+                formFactor = formFactor,
+                canOperate = canOperate,
+                isBusy = isBusy,
+                canUndo = canUndo,
+                remoteProfiles = remoteProfiles,
+                onUndoLastSync = onUndoLastSync,
+                onCopyProfileFrom = onCopyProfileFrom,
+            )
         }
     }
 }

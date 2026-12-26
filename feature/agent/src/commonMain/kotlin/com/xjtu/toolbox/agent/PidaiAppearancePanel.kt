@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.lists.SettingsCard
+import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -8,22 +12,17 @@ import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.controls.SwatchRow
 import io.github.dzhz.ui.controls.PictureChoices
-import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +37,6 @@ import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
-import io.github.dzhz.ui.controls.Switch
 
 /**
  * 小岱形象选择：角色，以及经典小岱的颜色。
@@ -65,24 +63,12 @@ fun PidaiAppearancePanel(
     // 选中的墨色：跟随主题时用底栏前景色，深浅色都有对比度
     val ink = pidaiInk(colorId)
 
-    SolidCard(modifier) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("小岱形象", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
-
-            // 朴素图标：不砍功能，角色选择照样保留在存档里，只是暂时不画。颜色选择不受影响。
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("朴素图标", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-                    Text(
-                        "不播动画、没有装饰，只显示一个静态图标",
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(checked = plain, onCheckedChange = { PidaiAppearanceHost.setPlain(it) })
-            }
-
+    Column(modifier) {
+        SmallTitle("小岱形象")
+        SettingsCard { Column {
+            // 朴素图标：角色选择照样保留在存档里，只是暂时不画。颜色选择不受影响。
+            SwitchPreference("朴素图标", plain, { PidaiAppearanceHost.setPlain(it) }, summary = "只显示一个静态图标")
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 if (plain) "角色（朴素图标开启时不生效）" else "角色",
                 style = DzhzTheme.type.small,
@@ -134,8 +120,9 @@ fun PidaiAppearancePanel(
             )
             }
 
+            }
             footer()
-        }
+        } }
     }
 }
 
@@ -175,18 +162,20 @@ private fun PersonaRow(characterId: String) {
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("恢复默认", {
-                        PidaiAppearanceHost.resetPersona(characterId)
-                        revision++
-                        editing = false
-                    }, Modifier.weight(1f))
-                PillButton("保存", {
-                        PidaiAppearanceHost.setPersona(characterId, draft)
-                        revision++
-                        editing = false
-                    }, Modifier.weight(1f), primary = true)
-            }
+            DialogButtons(
+                "保存",
+                {
+                    PidaiAppearanceHost.setPersona(characterId, draft)
+                    revision++
+                    editing = false
+                },
+                cancel = "恢复默认",
+                onCancel = {
+                    PidaiAppearanceHost.resetPersona(characterId)
+                    revision++
+                    editing = false
+                },
+            )
         }
     }
 }
