@@ -3,6 +3,7 @@ package com.xjtu.toolbox.attendance
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -111,17 +112,18 @@ class AttendanceViewModel(
                 throw e
             } catch (e: Exception) {
                 if (!isCurrent) return@restart
-                val message = FriendlyError.of(e, "加载考勤")
+                val strings = AttendanceStrings.current
+                val message = FriendlyError.of(e, strings.actionLoadAttendance)
                 val before = mutable.value
                 mutable.update { it.copy(loading = false, refreshing = false, switchingTo = null) }
                 when {
                     e is SessionExpiredFailure -> eventChannel.send(AttendanceEvent.AuthExpired)
                     !before.loaded -> mutable.update { it.copy(error = message, termBh = term) }
                     before.switchingTo != null -> {
-                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name ?: "该学期"
-                        eventChannel.send(AttendanceEvent.Message("切换到$name 失败：$message"))
+                        val name = before.terms.firstOrNull { it.bh == before.switchingTo }?.name ?: strings.termFallbackName
+                        eventChannel.send(AttendanceEvent.Message(strings.switchTermFailed(name, message)))
                     }
-                    else -> eventChannel.send(AttendanceEvent.Message("刷新失败：$message"))
+                    else -> eventChannel.send(AttendanceEvent.Message(strings.refreshFailed(message)))
                 }
             }
         }
@@ -156,7 +158,7 @@ class AttendanceViewModel(
             } catch (e: Exception) {
                 if (!isCurrent) return@launch
                 if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
-                else mutable.update { it.copy(streamsError = FriendlyError.of(e, "加载打卡流水")) }
+                else mutable.update { it.copy(streamsError = FriendlyError.of(e, AttendanceStrings.current.actionLoadStreams)) }
             } finally {
                 if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
             }
@@ -192,7 +194,7 @@ class AttendanceViewModel(
         throw e
     } catch (e: Exception) {
         if (e is SessionExpiredFailure) throw e
-        emptyList<AttendanceStream>() to FriendlyError.of(e, "加载打卡流水")
+        emptyList<AttendanceStream>() to FriendlyError.of(e, AttendanceStrings.current.actionLoadStreams)
     }
 
     private companion object {

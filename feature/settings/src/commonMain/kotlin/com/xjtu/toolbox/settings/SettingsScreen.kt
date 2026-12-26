@@ -117,6 +117,9 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.l10n.AppLanguage
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
 /**
@@ -285,6 +288,26 @@ fun SettingsScreen(
                         HomeLayoutRevision.bump()
                         host.onAppearanceChanged()
                     }
+                },
+            )
+            val commonStrings = CommonStrings.current
+            val languageValues = listOf(
+                AppLanguage.SYSTEM,
+                AppLanguage.ZH_CN,
+                AppLanguage.EN,
+            )
+            val languageOptions = listOf(
+                commonStrings.languageSystem,
+                commonStrings.languageZhCn,
+                commonStrings.languageEn,
+            )
+            AppDropdownPreference(
+                title = commonStrings.language,
+                items = languageOptions,
+                selectedIndex = languageValues.indexOf(AppLocale.preference).coerceAtLeast(0),
+                startAction = { SettingsIcon(Icons.Default.Language, cBlue) },
+                onSelectedIndexChange = { idx ->
+                    AppLocale.setPreference(languageValues[idx])
                 },
             )
             if (showDarkMode) {
