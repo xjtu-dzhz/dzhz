@@ -69,7 +69,6 @@ kotlin {
             api(compose.foundation)
             api(compose.ui)
             api(compose.animation)
-            // MIUIX 的 KMP 根模块（无 -android 后缀）。
             // JetBrains 版 lifecycle，与 :app 的 androidx.lifecycle 同版。
             api(libs.jb.lifecycle.viewmodel)
             api(libs.jb.lifecycle.viewmodel.compose)

@@ -32,12 +32,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -58,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
@@ -510,10 +507,6 @@ private fun Floor(
             onReply = { onReply(null) },
             onReact = onReactFloor,
             actions = actions,
-            // 被采纳的回答左边一道绿
-            modifier = if (comment.isAnswer) {
-                Modifier.drawBehind { drawRect(COMMUNITY_GREEN, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
-            } else Modifier,
         ) {
             DiscussionReplies(
                 comment = comment,

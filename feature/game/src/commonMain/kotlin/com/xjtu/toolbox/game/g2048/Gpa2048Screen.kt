@@ -74,7 +74,6 @@ import com.xjtu.toolbox.game.ui.GameMenu
 import com.xjtu.toolbox.game.ui.LeaveButton
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
-import com.xjtu.toolbox.game.ui.ScoreCard
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton

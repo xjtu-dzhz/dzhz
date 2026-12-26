@@ -928,7 +928,7 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
             exit = fadeOut(androidx.compose.animation.core.tween(160)) +
                 scaleOut(targetScale = 0.8f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (right) 1f else 0f, 1f)),
         ) {
-            val accent = io.github.dzhz.ui.theme.DzhzTheme.colorScheme.accent
+            val accent = io.github.dzhz.ui.theme.DzhzTheme.colors.accent
             // 弹层是单独的窗口，窗口外面不画：气泡四周留一圈透明的地方给阴影，不然阴影在窗口边上被齐刷刷切掉。
             // 这圈放在出场动画的里面，动画图层也一样大，淡入缩放时阴影同样不被裁
             androidx.compose.foundation.layout.Box(Modifier.padding(BUBBLE_SHADOW_ROOM)) {
@@ -941,7 +941,7 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
                     },
                 ) {
                     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        io.github.dzhz.ui.controls.Text(content.second, Modifier.weight(1f, fill = false), style = io.github.dzhz.ui.theme.DzhzTheme.textStyles.small)
+                        io.github.dzhz.ui.controls.Text(content.second, Modifier.weight(1f, fill = false), style = io.github.dzhz.ui.theme.DzhzTheme.type.small)
                         androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
                         io.github.dzhz.ui.controls.Icon(androidx.compose.material.icons.Icons.Default.ChevronRight, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -18,7 +19,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.PillButton
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -419,10 +418,7 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
 private fun ServiceIcon(s: OfficialService, size: Dp) {
     var loaded by remember(s.icon) { mutableStateOf(false) }
     val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) ICON_PLATE_DARK else ICON_PLATE),
-        contentAlignment = Alignment.Center,
-    ) {
+    IconTile(DzhzTheme.colors.muted, size = size) {
         if (!loaded) Text(s.name.take(1), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold,
             color = if (dark) ICON_FALLBACK_DARK else ICON_FALLBACK)
         if (s.icon != null) AsyncImage(
@@ -475,9 +471,7 @@ private class ServiceFavorites {
     private companion object { const val KEY = "keys" }
 }
 
-private val ICON_PLATE = Color(0xFFEFF3F9)
 private val ICON_FALLBACK = Color(0xFF2F6BD8)
-private val ICON_PLATE_DARK = Color(0xFF262A31)
 
 /**
  * 深色模式的图标滤镜：`invert(1) hue-rotate(180deg)`（CSS 滤镜规范里的矩阵）合成一个颜色矩阵。

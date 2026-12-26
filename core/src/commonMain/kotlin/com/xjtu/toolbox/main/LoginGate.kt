@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
@@ -9,9 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import io.github.dzhz.ui.surface.AppCardColor
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -138,13 +136,7 @@ fun LoginGate(
             delay(500L)
         }
     }
-    val frame = if (asCard) {
-        Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp).clip(RoundedCornerShape(28.dp)).background(AppCardColor)
-    } else {
-        Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Box(frame) {
+    val body: @Composable () -> Unit = {
         if (onBack != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { BackButton(onBack) }
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -165,8 +157,10 @@ fun LoginGate(
                 }
             }
         }
-      }
     }
+    if (asCard) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        SolidCard(Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp)) { Box(Modifier.fillMaxSize()) { body() } }
+    } else Box(Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)) { body() }
 }
 
 /** 页面里等登录的上限：过了先把话说清楚，登录本身接着在后台跑。 */

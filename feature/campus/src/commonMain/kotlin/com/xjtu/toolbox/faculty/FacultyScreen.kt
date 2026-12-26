@@ -906,9 +906,9 @@ private fun ContentSection(
                 Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TextLink(if (expanded) "收起" else "展开全文") { expanded = !expanded }
+                TextLink(if (expanded) "收起" else "展开全文", { expanded = !expanded }, expanded = expanded)
                 if (expanded && truncated && url != null) {
-                    TextLink("余下内容在原页面") { onOpenUrl(url) }
+                    TextLink("余下内容在原页面", { onOpenUrl(url) })
                 }
             }
         }

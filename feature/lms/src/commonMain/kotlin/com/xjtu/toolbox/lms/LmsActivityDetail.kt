@@ -261,7 +261,7 @@ internal fun ActivityDetailPage(
                         io.github.dzhz.ui.controls.Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "打开课程",
-                            tint = io.github.dzhz.ui.theme.DzhzTheme.colorScheme.ink,
+                            tint = io.github.dzhz.ui.theme.DzhzTheme.colors.ink,
                         )
                     }
                 }

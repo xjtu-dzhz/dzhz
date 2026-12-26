@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -290,8 +289,6 @@ private fun ServiceSection(section: IndexCategorySection) {
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 15.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(3.dp).height(28.dp).background(accent, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 // 分类卡只留标题：原来那行小字（如「支付场馆与校园服务」）按需求去掉
                 Text(section.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ink)

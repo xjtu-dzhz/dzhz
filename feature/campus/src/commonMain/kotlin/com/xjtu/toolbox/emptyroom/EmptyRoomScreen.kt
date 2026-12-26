@@ -1006,15 +1006,7 @@ private fun SmartRoomCard(
                     )
                 }
                 tags.firstOrNull()?.let { (label, color) ->
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-                        Text(
-                            label,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = DzhzTheme.type.note,
-                            color = color,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Tag(label, color = color)
                 }
             }
 
@@ -1173,14 +1165,7 @@ private fun CombinedBuildingHeader(building: String, freeNow: Int, freeLater: In
         Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(DzhzTheme.colors.accent.copy(alpha = 0.11f)), propagateMinConstraints = true) {
-            Icon(
-                Icons.Default.Apartment,
-                contentDescription = null,
-                tint = DzhzTheme.colors.accent,
-                modifier = Modifier.padding(7.dp).size(17.dp),
-            )
-        }
+        IconTile(Icons.Default.Apartment, DzhzTheme.colors.accent, size = 32.dp)
         Spacer(Modifier.width(9.dp))
         Text(
             building,

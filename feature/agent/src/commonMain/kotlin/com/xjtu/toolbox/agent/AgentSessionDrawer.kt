@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
 import io.github.dzhz.ui.controls.Icon
@@ -26,7 +27,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -55,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -99,17 +97,13 @@ internal fun SessionMenu(
             enter = fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.8f, transformOrigin = TransformOrigin(1f, 0f)),
             exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.92f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
-            val shape = RoundedCornerShape(24.dp)
-            val ink = DzhzTheme.colors.ink
+            val shape = ContinuousRoundedShape(Corners.Card)
             Column(
                 Modifier
                     .widthIn(max = 304.dp)
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .shadow(22.dp, shape, ambientColor = ink.copy(alpha = 0.16f), spotColor = ink.copy(alpha = 0.22f))
-                    .clip(shape)
-                    .background(DzhzTheme.colors.card)
-                    .border(0.5.dp, ink.copy(alpha = 0.07f), shape),
+                    .floatingSurface(shape, elevation = 20.dp).clip(shape),
             ) {
                 MenuHeader(count = sessions.count { it.id != AgentPushFocus.SESSION_ID }, onNewChat = onNewChat)
                 SectionDivider(16.dp, 16.dp)

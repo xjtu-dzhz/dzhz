@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.controls.CountBadge
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -20,7 +21,6 @@ import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingArc
 import com.xjtu.toolbox.ui.PrivateThings
 import androidx.compose.foundation.layout.Box
@@ -34,14 +34,12 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.xjtudzhz.pinyin.matchesSearch
 import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,17 +54,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.overlay.anchorCompanion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -423,23 +417,8 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
             Icon(Icons.Default.Restaurant, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
         } }
         if (badge > 0) {
-            Text(
-                if (badge > 99) "99+" else "$badge",
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = androidx.compose.ui.graphics.Color.White,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
-                    .offset(x = 2.dp, y = 8.dp)
-                    .anchorCompanion(zoom.anchor)
-                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(DzhzTheme.colors.danger)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
+            CountBadge(badge, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = 6.dp).anchorCompanion(zoom.anchor), accent = DzhzTheme.colors.danger)
         }
     }
 }

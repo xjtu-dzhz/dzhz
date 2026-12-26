@@ -3,8 +3,6 @@ package com.xjtu.toolbox.profile
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.overlay.SmoothRoundedShape
-import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Avatar
@@ -20,13 +18,10 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.account.PROFILE_RADIUS
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.hello.HelloProfile
@@ -48,7 +42,6 @@ import com.xjtu.toolbox.hello.HelloProfileStore
 import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.page.AppPageScaffold
@@ -210,28 +203,22 @@ private fun InfoCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(SmoothRoundedShape(PROFILE_RADIUS))
-            .background(AppCardColor)
-            .animateContentSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (title != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    style = DzhzTheme.type.note,
-                    fontWeight = FontWeight.Medium,
-                    color = DzhzTheme.colors.muted,
-                    modifier = Modifier.weight(1f),
-                )
-                trailing?.invoke()
+    SolidCard(modifier.fillMaxWidth().animateContentSize(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (title != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = DzhzTheme.type.note,
+                        fontWeight = FontWeight.Medium,
+                        color = DzhzTheme.colors.muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    trailing?.invoke()
+                }
             }
+            content()
         }
-        content()
     }
 }
 

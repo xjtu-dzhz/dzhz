@@ -13,8 +13,6 @@ import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
@@ -44,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.BuildConfig
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -157,12 +153,6 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
             )
             Spacer(Modifier.height(18.dp))
         }
-        Box(
-            Modifier
-                .width(28.dp)
-                .height(1.5.dp)
-                .background(cs.accent.copy(alpha = 0.55f), RoundedCornerShape(1.dp)),
-        )
         Spacer(Modifier.height(10.dp))
         Text(
             caption,
