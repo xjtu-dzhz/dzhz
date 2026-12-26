@@ -41,9 +41,11 @@ class StudyReminder(private val targets: Set<String>) {
         return if (nowMs < hideAt) lines[line] else null
     }
 
-    private val lines = listOf(
-        "先做完手上那道题？",
-        "说好的只看一眼呢？",
-        "小岱探头，学习进度如何？",
-    )
+    companion object {
+        internal val lines = listOf(
+            "先做完手上那道题？",
+            "说好的只看一眼呢？",
+            "小岱探头，学习进度如何？",
+        )
+    }
 }

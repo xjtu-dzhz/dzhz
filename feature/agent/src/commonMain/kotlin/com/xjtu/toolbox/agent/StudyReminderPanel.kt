@@ -9,17 +9,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.ui.components.AppCheckRow
 import com.xjtu.toolbox.ui.components.AppSearchBar
+import com.xjtu.toolbox.ui.components.ArrowPreference
+import com.xjtu.toolbox.ui.components.CouiPreferenceItem
+import com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper
 import com.xjtu.toolbox.ui.components.Switch
+import com.xjtu.toolbox.ui.overlay.OverlayLayer
 import io.github.xjtudzhz.pinyin.matchesSearch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -27,13 +38,33 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 
 enum class StudyAccess(val action: String) {
     NOTIFICATIONS("允许常驻通知"),
-    USAGE("使用情况访问"),
-    ACCESSIBILITY("无障碍设置"),
+    USAGE("允许使用情况访问"),
+    ACCESSIBILITY("打开无障碍设置"),
     OVERLAY("允许悬浮窗"),
     READY("开始督学"),
 }
 
 data class StudyApp(val id: String, val name: String)
+
+/** 两个入口共用子页。保留父页及滚动位置，返回只关闭督学设置。 */
+@Composable
+fun StudySettingsEntry(running: Boolean, page: @Composable (close: () -> Unit) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    ArrowPreference(
+        title = "小岱督学",
+        summary = if (running) "督学中" else "未开启",
+        onClick = { open = true },
+    )
+    if (!open) return
+    val close = { open = false }
+    val content: @Composable () -> Unit = { OpaquePageOverWallpaper { page(close) } }
+    if (!OverlayLayer(interactive = true, onBack = close) { content() }) {
+        // 独立窗口里的推送设置没有主窗口的覆盖层。
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            content()
+        }
+    }
+}
 
 @Composable
 fun StudyReminderPanel(
@@ -47,30 +78,65 @@ fun StudyReminderPanel(
     onExperimentalChange: (Boolean) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    Text("小岱督学", style = MiuixTheme.textStyles.title3)
-    Text(
-        "打开所选应用时，小岱会探头提醒，五分钟内最多一次。仅在本机判断，不保存或上传使用记录，不调用 AI。可从常驻通知停止督学。",
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
-    StudyDetectionMode(running, experimental, onExperimentalChange)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!running) {
-            TextButton(
-                text = if (selected.isEmpty()) "选择应用" else "已选 ${selected.size} 个应用",
-                modifier = Modifier.weight(1f),
-                onClick = { picking = true },
-            )
+    val colors = MiuixTheme.colorScheme
+    var preview by remember { mutableIntStateOf(1) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.16f), colors.primary.copy(alpha = 0.05f))))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            if (running) "督学中 · 点通知可停止" else "提醒预览 · 点气泡换一句",
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface,
+        )
+        Box(Modifier.align(Alignment.End)) {
+            StudyBubble(StudyReminder.lines[preview]) { preview = (preview + 1) % StudyReminder.lines.size }
         }
-        if (running || selected.isNotEmpty()) {
-            TextButton(
-                text = if (running) "停止督学" else access.action,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.weight(1f),
-                onClick = onAction,
-            )
-        }
+        Text(
+            "打开选中的应用时，小岱会探头提醒 5 秒。每 5 分钟最多提醒一次。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+        )
     }
+    Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+        if (running || selected.isNotEmpty()) {
+            CouiPreferenceItem(
+                title = "提醒应用",
+                value = "已选 ${selected.size} 个",
+                showChevron = !running,
+                onClick = if (running) null else ({ picking = true }),
+            )
+        }
+        TextButton(
+            text = when {
+                running -> "停止督学"
+                selected.isEmpty() -> "选择应用"
+                else -> access.action
+            },
+            modifier = Modifier.fillMaxWidth().padding(
+                start = 16.dp, end = 16.dp, bottom = 16.dp,
+                top = if (selected.isEmpty() && !running) 16.dp else 0.dp,
+            ),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+            onClick = { if (!running && selected.isEmpty()) picking = true else onAction() },
+        )
+    }
+    StudySection {
+        Text(
+            if (experimental) "窗口切换检测" else "低频检测（默认）",
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold,
+        )
+        StudyDetectionMode(running, experimental, onExperimentalChange)
+    }
+    Text(
+        "不保存或上传使用记录，不调用 AI。应用名单随存档和 WebDAV 同步，权限与检测方式不同步。",
+        style = MiuixTheme.textStyles.footnote1,
+        color = colors.onSurfaceVariantSummary,
+    )
     if (picking) {
         val apps by produceState<List<StudyApp>?>(null) { value = loadApps() }
         var draft by remember { mutableStateOf(selected) }
@@ -105,12 +171,30 @@ fun StudyReminderPanel(
 }
 
 @Composable
+private fun StudySection(content: @Composable ColumnScope.() -> Unit) {
+    Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
 private fun StudyDetectionMode(
     running: Boolean,
     experimental: Boolean,
     onExperimentalChange: (Boolean) -> Unit,
 ) {
     var confirming by remember(running, experimental) { mutableStateOf(false) }
+    val details = if (experimental) {
+        "需手动开启无障碍服务，无需使用情况访问权限。仅用窗口切换时的应用包名判断是否提醒，不读取页面内容，不代你点击。" +
+            "部分系统可能漏报。停止后恢复低频检测。系统授权需在「无障碍」设置中手动关闭。"
+    } else {
+        "约每 10 秒检查一次前台应用，需要使用情况访问权限，无需无障碍权限。"
+    }
+    Text(
+        if (running && !experimental) "$details 停止督学后才能切换模式。" else details,
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
     val label = "无障碍检测（实验性）"
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -128,17 +212,6 @@ private fun StudyDetectionMode(
             },
         )
     }
-    val details = if (experimental) {
-        "需手动开启无障碍服务，无需使用情况访问权限。仅用窗口切换时的应用包名判断是否提醒，不读取页面内容，不代你点击。" +
-            "部分系统可能漏报。停止督学后可切回低频检测，并在系统设置的「无障碍」中关闭服务。"
-    } else {
-        "默认每 10 秒检查一次前台应用，提醒可能延迟约 10 秒。低频检测需要使用情况访问权限，无需无障碍权限。"
-    }
-    Text(
-        if (running && !experimental) "$details 停止督学后才能切换模式。" else details,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
     if (confirming) {
         WindowDialog(show = true, title = "切换到无障碍检测？", onDismissRequest = { confirming = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
