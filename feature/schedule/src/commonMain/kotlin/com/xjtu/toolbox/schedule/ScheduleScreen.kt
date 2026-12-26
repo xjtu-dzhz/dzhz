@@ -91,6 +91,9 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
@@ -1051,12 +1054,12 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            Surface(
+            ScheduleBannerSurface(
                 color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                radius = 16.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1701,9 +1704,9 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    Surface(
+                    ScheduleBannerSurface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        shape = RoundedCornerShape(8.dp),
+                        radius = 8.dp,
                         color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                     ) {
                         Text(
@@ -2280,7 +2283,7 @@ private fun UnscheduledBanner(
     modifier: Modifier = Modifier,
 ) {
     val accent = MiuixTheme.colorScheme.primary
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.08f)) {
+    ScheduleBannerSurface(modifier = modifier, radius = 12.dp, color = accent.copy(alpha = 0.08f)) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
@@ -2321,11 +2324,16 @@ private fun UnscheduledBanner(
 fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
+    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    Surface(
+    val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
+    val ink = if (wallpaper == null) accent else semantic.foreground
+    // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
+    val needsBacking = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current == null
+    ScheduleBannerSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.12f),
+        radius = 12.dp,
+        color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f),
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2346,7 +2354,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
             Icon(
                 Icons.Default.Schedule, null,
                 Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value },
-                tint = accent,
+                tint = ink,
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -2360,13 +2368,13 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                         },
                         label = "examDays",
                     ) { label ->
-                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
+                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
                     }
                     Text(
                         " · ${next.exam.courseName}",
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.Bold,
-                        color = accent,
+                        color = ink,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
@@ -2380,7 +2388,11 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                     Text(
                         detail,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = when {
+                            needsBacking -> ink
+                            wallpaper != null -> MiuixTheme.colorScheme.onSurface
+                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
