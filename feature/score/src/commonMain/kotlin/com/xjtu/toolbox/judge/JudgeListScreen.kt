@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.controls.Tag
-import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.PageScaffold
@@ -10,13 +11,12 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,19 +25,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -102,8 +98,8 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                 }
             }
 
-            AppPullToRefresh(
-                isRefreshing = vm.isRefreshing,
+            DropRefresh(
+                refreshing = vm.isRefreshing,
                 onRefresh = { vm.load(silent = true) },
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
@@ -162,46 +158,27 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
 private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
     Column(Modifier.readableWidth().fillMaxWidth().padding(bottom = 2.dp)) {
         PillButton(
+            if (vm.isAutoJudging) "评教中…" else "一键全部好评",
             onClick = { if (!vm.isAutoJudging) onClick() },
             modifier = Modifier.fillMaxWidth(0.84f).height(44.dp).align(Alignment.CenterHorizontally),
             enabled = !vm.isAutoJudging,
             primary = true,
-        ) {
-            Icon(Icons.Default.ThumbUp, contentDescription = null, tint = MiuixTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(if (vm.isAutoJudging) "评教中…" else "一键全部好评", color = MiuixTheme.colorScheme.onPrimary)
-        }
+            icon = Icons.Default.ThumbUp,
+        )
         if (!vm.isAutoJudging && vm.autoJudgeMessage.isEmpty()) return@Column
         Spacer(Modifier.height(8.dp))
         if (vm.isAutoJudging && vm.total > 0) {
-            LinearProgressIndicator(progress = vm.progress.toFloat() / vm.total, modifier = Modifier.fillMaxWidth())
+            ProgressLine(vm.progress.toFloat() / vm.total, Modifier.fillMaxWidth())
         }
         if (vm.autoJudgeMessage.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    vm.autoJudgeMessage,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!vm.isAutoJudging) {
-                    AppIconButton(onClick = { vm.autoJudgeMessage = "" }, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "关闭",
-                            modifier = Modifier.size(14.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                }
-            }
+            NoticeBar(vm.autoJudgeMessage, Modifier.padding(top = 4.dp), onClose = if (vm.isAutoJudging) null else ({ vm.autoJudgeMessage = "" }))
         }
     }
 }
 
 @Composable
 private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boolean, onUndo: (() -> Unit)?) {
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -230,26 +207,14 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (card.tag.isNotBlank()) {
-                        Tag(card.tag, Modifier.height(24.dp))
+                        Tag(card.tag)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        if (finished) "✓ 已评" else "待评",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (finished) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.primaryVariant,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Tag(if (finished) "已评" else "待评", color = if (finished) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
             if (finished && onUndo != null) {
-                PillButton(onUndo, tonal = true, enabled = !undoing) {
-                    Text(
-                        if (undoing) "撤回中…" else "撤回评教",
-                        color = MiuixTheme.colorScheme.onSecondaryContainer,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                PillButton("撤回评教", onUndo, tonal = true, small = true, phase = if (undoing) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "撤回中…")
             }
         }
     }

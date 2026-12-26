@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.CornerClose
 import androidx.compose.foundation.layout.offset
 import io.github.dzhz.ui.controls.TextLink
@@ -7,7 +11,6 @@ import com.xjtu.toolbox.nav.cardSource
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -180,20 +182,17 @@ internal fun QuickActionsGrid(
         val candidates = all.filter { it.key !in keys }
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             candidates.forEach { row ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            if (editing) order.add(row.key)
-                            onChange(keys + row.key)
-                            picking = false
-                        }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(row.title, style = MiuixTheme.textStyles.body1)
-                }
+                ListRow(
+                    row.title,
+                    Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                    leading = { ExpressiveIcon(icon = row.icon, color = row.color, size = 34.dp) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    onClick = {
+                        if (editing) order.add(row.key)
+                        onChange(keys + row.key)
+                        picking = false
+                    },
+                )
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Avatar
+import androidx.compose.foundation.layout.offset
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.input.platformInputProfile
@@ -13,24 +16,17 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -40,16 +36,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -58,8 +50,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.LocalTabRoot
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon
@@ -257,17 +247,9 @@ fun MentionSuggestions(
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(matched.size) { i ->
                 val user = matched[i]
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { onPick(user) }
-                        .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CommunityAvatar(user.avatar, user.login, 22.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("@${user.login}", style = MiuixTheme.textStyles.footnote1)
+                PillButton({ onPick(user) }, small = true) {
+                    CommunityAvatar(user.avatar, user.login, 22.dp, Modifier.offset((-8).dp))
+                    Text("@${user.login}", style = MiuixTheme.textStyles.body2)
                 }
             }
         }
@@ -279,22 +261,13 @@ data class CommunityUser(val login: String, val avatar: String?)
 
 /** GitHub 头像；没有地址或还没加载出来时显示首字母。 */
 @Composable
-fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            (login ?: "?").take(1).uppercase(),
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onSurfaceVariantSummary,
-        )
-        if (url != null) {
+fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) = Avatar(
+    login ?: "?", modifier, size,
+    image = url?.let {
+        {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current)
-                    .data(url)
+                    .data(it)
                     .crossfade(true)
                     .build(),
                 contentDescription = login,
@@ -302,74 +275,22 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
                 modifier = Modifier.fillMaxSize(),
             )
         }
-    }
-}
+    },
+)
 
-/** 小标签：分类、楼主、已解答。 */
+/** 小标签。分类、身份不给颜色；已采纳、已锁定这类状态才给 [color]。 */
 @Composable
-fun CommunityTag(
-    text: String,
-    color: Color = MiuixTheme.colorScheme.primary,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
-) {
-    Tag(text, color = color)
-}
+fun CommunityTag(text: String, color: Color = Color.Unspecified) = Tag(text, color = color)
 
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
-fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
+fun AdminTag() = CommunityTag("管理员")
 
 /** 标题右侧尾随的灰色编号，方便引用。 */
 @Composable
 fun DiscussionNumber(number: Int) {
     Spacer(Modifier.width(6.dp))
     Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-}
-
-/** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
-@Composable
-fun CommunityAction(
-    icon: ImageVector,
-    text: String,
-    active: Boolean = false,
-    /** 点亮时换用的图标，比如实心的赞。 */
-    activeIcon: ImageVector? = null,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tint by androidx.compose.animation.animateColorAsState(
-        when {
-            active -> colors.primary
-            enabled -> colors.onSurfaceVariantSummary
-            else -> colors.disabledOnSurface
-        },
-        label = "actionTint",
-    )
-    // 点亮时图标轻轻弹一下
-    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(active) {
-        if (active) {
-            scale.animateTo(1.25f, androidx.compose.animation.core.tween(120))
-            scale.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        }
-    }
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            if (active && activeIcon != null) activeIcon else icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(16.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-        )
-        if (text.isNotEmpty()) Text(text, style = MiuixTheme.textStyles.footnote1, color = tint)
-    }
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-dd / yyyy-MM-dd。 */

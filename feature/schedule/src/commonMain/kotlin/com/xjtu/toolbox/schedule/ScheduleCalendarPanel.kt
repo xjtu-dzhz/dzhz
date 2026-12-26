@@ -1,21 +1,18 @@
 package com.xjtu.toolbox.schedule
 
-import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.surface.AppInsetColor
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.controls.ChoiceTile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
@@ -27,9 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -42,10 +37,7 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.overlay.ElementSheet
 import io.github.dzhz.ui.overlay.RoundSheet
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.TextSizes
-import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -82,14 +74,13 @@ internal fun ScheduleCalendarSheet(
             if (sync.hasWriter) {
                 val p = sync.prefs
                 val summary = sync.currentTermSummary()
-                val semColors = SemanticColors.current
                 val statusPair = when {
-                    sync.busy || sync.autoSyncRunning -> "同步中…" to semColors.info
-                    p.lastSyncStatus == CalendarSyncRunStatus.SUCCESS -> "已同步" to semColors.success
-                    p.lastSyncStatus == CalendarSyncRunStatus.NO_PERMISSION -> "缺少权限" to semColors.warning
-                    p.lastSyncStatus == CalendarSyncRunStatus.TARGET_MISSING -> "目标日历不可用" to semColors.danger
-                    p.lastSyncStatus == CalendarSyncRunStatus.FAILED -> "同步失败" to semColors.danger
-                    else -> "尚未同步" to semColors.info
+                    sync.busy || sync.autoSyncRunning -> "同步中…" to NoticeTone.Info
+                    p.lastSyncStatus == CalendarSyncRunStatus.SUCCESS -> "已同步" to NoticeTone.Success
+                    p.lastSyncStatus == CalendarSyncRunStatus.NO_PERMISSION -> "缺少权限" to NoticeTone.Warning
+                    p.lastSyncStatus == CalendarSyncRunStatus.TARGET_MISSING -> "目标日历不可用" to NoticeTone.Danger
+                    p.lastSyncStatus == CalendarSyncRunStatus.FAILED -> "同步失败" to NoticeTone.Danger
+                    else -> "尚未同步" to NoticeTone.Info
                 }
                 SmallTitle("课表同步")
                 SettingsCard {
@@ -152,41 +143,29 @@ internal fun ScheduleCalendarSheet(
                         },
                         onClick = { sync.prepareTermTimetable(enableAutoSyncOnConfirm = false) },
                     )
-                    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "状态：${statusPair.first}",
-                                color = statusPair.second.foreground,
-                                fontSize = TextSizes.Small,
-                            )
-                            p.lastSyncAtMs?.let { ts ->
-                                Text(
-                                    calendarSyncDateTime(ts),
-                                    color = statusPair.second.foreground,
-                                    fontSize = TextSizes.Note,
-                                )
-                            }
-                        }
-                        val detail = p.lastSyncError?.takeIf(String::isNotBlank)
+                    NoticeBar(
+                        text = p.lastSyncError?.takeIf(String::isNotBlank)
                             ?: if (p.lastSyncSummary.isNotBlank()) {
                                 // 日历名单独一行，备注长也不会从中间断开
                                 val target = p.lastSyncTargetName?.takeIf(String::isNotBlank)?.let { "\n写入「$it」" }.orEmpty()
                                 "${p.lastSyncSummary}$target"
                             } else {
                                 "仅管理本应用创建的课表日程，不会修改你手动创建或编辑的日历事件。"
+                            },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        tone = statusPair.second,
+                        title = "状态：${statusPair.first}",
+                        trailing = {
+                            p.lastSyncAtMs?.let { ts ->
+                                Text(
+                                    calendarSyncDateTime(ts),
+                                    Modifier.padding(end = 10.dp),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    fontSize = TextSizes.Note,
+                                )
                             }
-                        Text(
-                            detail,
-                            color = statusPair.second.foreground,
-                            fontSize = TextSizes.Note,
-                        )
-    }
-}
+                        },
+                    )
                 }
             }
             if (platformContent != null) {
@@ -295,22 +274,18 @@ private fun TargetCalendarPickerDialog(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TargetCalendarOption(
-                    title = "岱宗盒子课表（默认 · 应用专属）",
-                    subtitle = "独立本地日历，与个人其他日程分开管理",
+                ChoiceTile(
+                    text = "岱宗盒子课表（默认 · 应用专属）",
+                    note = "独立本地日历，与个人其他日程分开管理",
                     selected = selectedId == null,
+                    multiple = false,
                     onClick = {
                         sync.selectTargetCalendar(null)
                         onDismiss()
                     },
                 )
                 if (sync.loadingCalendars) {
-                    Text(
-                        "正在读取系统日历…",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = TextSizes.Note,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                    )
+                    LoadingState("正在读取系统日历…", compact = true)
                 } else if (sync.calendarsNeedPermission) {
                     Text(
                         "授权读取日历后可选择设备上其他可写日历。",
@@ -326,10 +301,11 @@ private fun TargetCalendarPickerDialog(
                     )
                 } else {
                     sync.writableCalendars.filter { !it.isAppOwned }.forEach { cal ->
-                        TargetCalendarOption(
-                            title = cal.displayName,
-                            subtitle = cal.accountName.ifBlank { "系统可写日历" },
+                        ChoiceTile(
+                            text = cal.displayName,
+                            note = cal.accountName.ifBlank { "系统可写日历" },
                             selected = cal.calendarId != null && cal.calendarId == selectedId,
+                            multiple = false,
                             onClick = {
                                 sync.selectTargetCalendar(cal)
                                 onDismiss()
@@ -347,36 +323,3 @@ private fun TargetCalendarPickerDialog(
     }
 }
 
-@Composable
-private fun TargetCalendarOption(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(ContinuousRoundedShape(Corners.Block))
-            .background(
-                if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                else MiuixTheme.colorScheme.surfaceContainer,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = TextSizes.Small)
-            Text(subtitle, fontSize = TextSizes.Note, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        if (selected) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = "已选中",
-                tint = MiuixTheme.colorScheme.primary,
-            )
-        }
-    }
-}

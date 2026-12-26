@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.notification
 
-import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.AppFilterChip
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -29,7 +32,6 @@ import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
 import io.github.dzhz.ui.lists.InsightList
-import io.github.dzhz.ui.lists.InsightListRow
 import io.github.dzhz.ui.lists.InsightSummary
 import com.xjtu.toolbox.ui.components.rememberInsight
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -116,16 +118,9 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
 
 /** 色点的意思：三档各说一句。 */
 @Composable
-private fun LevelLegend() {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(3 to "要处理", 2 to "值得看", 1 to "知道就行").forEach { (level, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Dot(levelColor(level), size = 6.dp)
-                Text(label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-        }
-    }
-}
+private fun LevelLegend() = Legend(
+    listOf(3 to "要处理", 2 to "值得看", 1 to "知道就行").map { (level, label) -> LegendItem(label, levelColor(level)) },
+)
 
 @Composable
 private fun levelColor(level: Int) = when (level) {
@@ -194,7 +189,7 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
     val parsed = due?.let { SelfTodoRules.parseDue(it) }
     val today = remember { todayOnCampus() }
     val (dueText, urgent) = due?.let { dueLabel(it, today) } ?: ("" to false)
-    InsightListRow(
+    ListRow(
         title = title,
         // 来源 · 日期 ·（不急的）截止；快到的截止单独用警示色接在后面
         overline = listOfNotNull(
@@ -204,7 +199,10 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
         ).filter { it.isNotBlank() }.joinToString(" · "),
         overlineAccent = if (urgent) dueText else "",
         marker = levelColor(level),
-        detail = pick["why"].safeStringOrNull().orEmpty(),
+        note = pick["why"].safeStringOrNull().orEmpty(),
+        noteLines = Int.MAX_VALUE,
+        modifier = Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         // 一面全是长标题：只有要处理的那档加粗，其余退一档，重点才出得来
         titleWeight = when (level) {
             3 -> FontWeight.SemiBold

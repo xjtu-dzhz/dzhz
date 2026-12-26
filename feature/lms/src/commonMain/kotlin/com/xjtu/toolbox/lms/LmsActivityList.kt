@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -29,11 +33,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -44,12 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.lists.AppSelectionBarHost
 import io.github.dzhz.ui.lists.SelectionAction
 import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
@@ -60,7 +59,6 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -541,7 +539,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                     Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = null, modifier = Modifier.fillMaxWidth())
+                    ProgressLine(null)
                 }
                 is LmsBatchDownload.State.Downloading -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,10 +550,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                     Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = if (state.total == 0) null else state.done.toFloat() / state.total,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    ProgressLine(if (state.total == 0) null else state.done.toFloat() / state.total)
                 }
                 is LmsBatchDownload.State.Finished -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -617,10 +612,8 @@ private fun LazyStaggeredGridScope.activityGroups(
             )
         }
         list.forEachIndexed { i, a ->
-            val top = if (i == 0) 20.dp else 4.dp
-            val bottom = if (i == list.lastIndex) 20.dp else 4.dp
             // 换类型筛选：留下的挪位，新出现的淡入
-            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) } }
+            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, GroupRowShape(i == 0, i == list.lastIndex), i > 0) } }
         }
     }
 }
@@ -635,7 +628,6 @@ private fun CourseHero(course: LmsCourseSummary) {
     ).joinToString(" · ")
     CourseBand(
         course,
-        height = 128.dp,
         shape = ContinuousRoundedShape(Corners.Card),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(128.dp),
     ) {
@@ -658,7 +650,7 @@ private fun LmsActivityCard(
     activity: LmsActivity,
     /** 用来从标题里去掉重复的课名（见 lmsShortTitle）。 */
     courseName: String,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = GroupRowShape(first = true, last = true),
     /** 组内非首行：顶上画一道细分隔线。 */
     divider: Boolean = false,
     /** 作业已交过，标「已提交」。 */
@@ -724,7 +716,7 @@ private fun LmsActivityCardBody(
             .lmsShared(activityCardKey(activity.id), shape)
             .clip(shape)
             // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
-            .background(io.github.dzhz.ui.surface.AppCardColor)
+            .background(LayerColors.card)
             .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
         if (divider) SectionDivider(startInset = 68.dp, endInset = 0.dp)
@@ -747,10 +739,10 @@ private fun LmsActivityCardBody(
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(activity.type.displayName(), fontSize = 12.sp, color = color)
                     time?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariantSummary) }
-                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Pill("${activity.topicCount} 帖", color)
+                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Tag("${activity.topicCount} 帖")
                     when {
-                        submitted -> Pill("已提交", Color(0xFF16A34A))
-                        activity.isClosed -> Pill("已结束", cs.onSurfaceVariantSummary)
+                        submitted -> Tag("已提交", color = Color(0xFF16A34A))
+                        activity.isClosed -> Tag("已结束", color = cs.onSurfaceVariantSummary)
                     }
                 }
             }

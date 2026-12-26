@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,10 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,7 +24,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
@@ -48,7 +45,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -958,11 +954,13 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
     if (rows.isEmpty()) return
     var expanded by remember(plan) { mutableStateOf(false) }
     var top by remember { mutableIntStateOf(0) }
-    val arrow by animateFloatAsState(if (expanded) 90f else 0f, label = "detailsArrow")
     LaunchedEffect(expanded) {
         if (!expanded) return@LaunchedEffect
-        // 明细排好版后可滚动的范围才变大
-        repeat(2) { withFrameNanos { } }
+        // 明细是慢慢撑开的，可滚动的范围跟着变大：够把这一行滚到顶了再滚。明细太短永远不够，等到撑完为止
+        for (frame in 0 until 60) {
+            withFrameNanos { }
+            if (scroll.maxValue >= top) break
+        }
         scroll.animateScrollTo(top)
     }
     Row(
@@ -973,34 +971,30 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp).rotate(arrow),
-        )
         Text(
             if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
             fontSize = TextSizes.Note,
             color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+            modifier = Modifier.padding(end = 4.dp),
         )
+        ExpandArrow(expanded, color = MiuixTheme.colorScheme.primary)
     }
-    if (!expanded) return
-    rows.forEach { row ->
-        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(
-                "${row.action} · ${row.first.title}" + if (row.count > 1) " ×${row.count}" else "",
-                fontSize = TextSizes.Small,
-                color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
-                    else MiuixTheme.colorScheme.onSurface,
-            )
-            Text(
-                calendarSyncDateTime(row.first.startMs) + (if (row.count > 1) " 起" else "") +
-                    row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
-                fontSize = TextSizes.Note,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+    ExpandBody(expanded) {
+        rows.forEach { row ->
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Text(
+                    "${row.action} · ${row.first.title}" + if (row.count > 1) " ×${row.count}" else "",
+                    fontSize = TextSizes.Small,
+                    color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
+                        else MiuixTheme.colorScheme.onSurface,
+                )
+                Text(
+                    calendarSyncDateTime(row.first.startMs) + (if (row.count > 1) " 起" else "") +
+                        row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
+                    fontSize = TextSizes.Note,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
     }
 }

@@ -1,5 +1,14 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import coil3.compose.AsyncImagePainter
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Tag
@@ -358,51 +367,20 @@ internal fun PluginUiTree(
 
         is UiListItemNode -> {
             val clickable = node.actionId.isNotEmpty()
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (clickable) {
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = appSinkFeedback(),
-                                    onClick = { onAction(node.actionId, null) },
-                                )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = node.title,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (node.subtitle.isNotEmpty()) {
-                        Text(
-                            text = node.subtitle,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (node.trailing.isNotEmpty()) {
+            ListRow(
+                node.title,
+                if (clickable) modifier.clip(ContinuousRoundedShape(Corners.Block)) else modifier,
+                note = node.subtitle,
+                trailing = if (node.trailing.isEmpty()) null else ({
                     Text(
                         text = node.trailing,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                }
-            }
+                }),
+                contentPadding = PaddingValues(vertical = 10.dp),
+                onClick = if (clickable) ({ onAction(node.actionId, null) }) else null,
+            )
         }
 
         is UiFieldNode -> TextField(
@@ -413,15 +391,7 @@ internal fun PluginUiTree(
             singleLine = true,
         )
 
-        is UiImageNode -> AsyncImage(
-            model = node.url,
-            contentDescription = null,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(node.heightDp.dp)
-                .clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop,
-        )
+        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
 
         is UiIconNode -> {
             val known = HomeIcons.semantic(node.name)
@@ -606,4 +576,25 @@ private fun UiTextStyle.toMiuixStyle(): TextStyle = when (this) {
     UiTextStyle.Section -> MiuixTheme.textStyles.title3
     UiTextStyle.Body -> MiuixTheme.textStyles.body2
     UiTextStyle.Caption -> MiuixTheme.textStyles.footnote2
+}
+
+/** 插件给的网络图：没来时是一块呼吸的底色，没拿到是一颗断图标。 */
+@Composable
+private fun PluginImage(url: String, modifier: Modifier) {
+    var state by remember(url) { mutableStateOf(PictureState.Loading) }
+    PictureBox(state, modifier) {
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onState = {
+                state = when (it) {
+                    is AsyncImagePainter.State.Success -> PictureState.Ready
+                    is AsyncImagePainter.State.Error -> PictureState.Failed
+                    else -> PictureState.Loading
+                }
+            },
+        )
+    }
 }

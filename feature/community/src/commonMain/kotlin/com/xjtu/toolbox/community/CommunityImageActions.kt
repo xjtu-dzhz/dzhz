@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.community
 
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.runtime.*
@@ -20,15 +18,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun CommunityImageActions(enabled: Boolean, onInsert: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled) { show = true },
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) {
-        Icon(Icons.Outlined.Image, contentDescription = "插入图片",
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))
+    AppIconButton({ show = true }, enabled = enabled) {
+        Icon(Icons.Outlined.Image, contentDescription = "插入图片", modifier = Modifier.size(22.dp))
     }
     if (!show) return
     var url by remember { mutableStateOf("") }

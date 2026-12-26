@@ -1,14 +1,14 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.controls.SeatColors
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.theme.AppFontFamily
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -18,9 +18,7 @@ import androidx.compose.material.icons.filled.Wc
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -44,7 +42,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.min
@@ -88,29 +85,31 @@ internal class PlanPalette(
 internal fun rememberPlanPalette(): PlanPalette {
     val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
     val primary = MiuixTheme.colorScheme.primary
-    return remember(dark, primary) {
+    // 座位的颜色和列表里的座位格同一套。别人约了的只描边，我的整格填满，同一个琥珀色也分得开
+    val seats = SeatColors.current
+    return remember(dark, primary, seats) {
         if (!dark) PlanPalette(
             outside = Color(0xFFF2F3F5), room = Color.White, roomLine = Color(0xFFDDE0E6), voidFill = Color(0xFFE9EBEF),
             table = Color(0xFFEEE6D8), tableLine = Color(0xFFDCCFB9),
-            free = Color(0xFF2EBD6B), used = Color(0xFFC9CDD4), booked = Color(0xFFF5A623), bookedFill = Color(0xFFFFF3DC),
-            mineFill = Color(0xFFFFD54F), mineText = Color(0xFF1F1A00),
+            free = seats.free, used = seats.taken, booked = seats.mine, bookedFill = Color(0xFFFFF3DC),
+            mineFill = seats.mine, mineText = Color.White,
             shelf = Color(0xFFE9EBEF), shelfLine = Color(0xFFD3D7DE), pillar = Color(0xFFB9BEC7),
             sofa = Color(0xFFF1EEF7), sofaLine = Color(0xFFDAD3E8), wall = Color(0xFFB0B5BE), window = Color(0xFF8EC5FF),
             heatLow = Color(0xFFDDF4E6), heatHigh = Color(0xFFFADBD5),
             badge = Color.White, text = Color(0xFF1A1A1A), muted = Color(0xFF8A8A8E),
             seatText = Color.White, seatTextDim = Color(0xFF5F646C),
-            primary = primary, star = Color(0xFFFFB400), socket = Color(0xFFF5A623),
+            primary = primary, star = seats.favorite, socket = Color(0xFFF5A623),
         ) else PlanPalette(
             outside = Color(0xFF0E0E10), room = Color(0xFF1C1C1E), roomLine = Color(0xFF303034), voidFill = Color(0xFF151517),
             table = Color(0xFF35312B), tableLine = Color(0xFF443E35),
-            free = Color(0xFF2BB765), used = Color(0xFF45454A), booked = Color(0xFFE79B1E), bookedFill = Color(0xFF3A2E17),
-            mineFill = Color(0xFFE6B800), mineText = Color(0xFF1F1A00),
+            free = seats.free, used = seats.taken, booked = seats.mine, bookedFill = Color(0xFF3A2E17),
+            mineFill = seats.mine, mineText = Color.White,
             shelf = Color(0xFF2A2A2D), shelfLine = Color(0xFF3A3A3E), pillar = Color(0xFF5A5A60),
             sofa = Color(0xFF2B2833), sofaLine = Color(0xFF3A3546), wall = Color(0xFF55555B), window = Color(0xFF3D79B8),
             heatLow = Color(0xFF173726), heatHigh = Color(0xFF4A2520),
             badge = Color(0xFF2C2C2E), text = Color(0xFFF2F2F7), muted = Color(0xFF8E8E93),
             seatText = Color.White, seatTextDim = Color(0xFFA0A0A6),
-            primary = primary, star = Color(0xFFFFC233), socket = Color(0xFFE79B1E),
+            primary = primary, star = seats.favorite, socket = Color(0xFFE79B1E),
         )
     }
 }
@@ -512,31 +511,25 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
 /** 图例：重绘后没有学校底图上那排图例了，在地图角上补一行。 */
 @Composable
 internal fun PlanLegend(pal: PlanPalette, modifier: Modifier = Modifier, showMine: Boolean = false) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(pal.badge.copy(alpha = 0.92f))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LegendItem("空闲", PlanSeat.FREE, pal)
-        LegendItem("在用", PlanSeat.INSIDE, pal)
-        LegendItem("预约", PlanSeat.BOOKED, pal)
-        LegendItem("暂离", PlanSeat.LEAVE, pal)
-        if (showMine) LegendItem("我的", PlanSeat.INSIDE, pal, isMine = true)
-        LegendItem("不可用", PlanSeat.CANCELLED, pal)
+    // 图例和图上的座位是同一笔画的
+    fun item(label: String, status: Int, isMine: Boolean = false) = LegendItem(label, pal.free, mark = {
+        val k = density
+        drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true, isMine = isMine)
+    })
+    val items = remember(pal, showMine) {
+        listOfNotNull(
+            item("空闲", PlanSeat.FREE),
+            item("在用", PlanSeat.INSIDE),
+            item("预约", PlanSeat.BOOKED),
+            item("暂离", PlanSeat.LEAVE),
+            if (showMine) item("我的", PlanSeat.INSIDE, isMine = true) else null,
+            item("不可用", PlanSeat.CANCELLED),
+        )
     }
-}
-
-@Composable
-private fun LegendItem(label: String, status: Int, pal: PlanPalette, isMine: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(11.dp)) {
-            val k = density
-            drawSeatMark(status, Offset(k, k), Size(size.width - 2 * k, size.height - 2 * k), CornerRadius(3f * k), k, pal, cross = true, isMine = isMine)
-        }
-        Spacer(Modifier.size(3.dp))
-        Text(label, fontSize = 10.sp, color = pal.muted)
-    }
+    SolidCard(
+        modifier,
+        color = pal.badge.copy(alpha = 0.92f),
+        corner = Corners.Block,
+        padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    ) { Legend(items) }
 }

@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.calendar
 
-import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.media.PictureViewer
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,26 +10,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
-import io.github.dzhz.ui.media.ZoomableBox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -50,115 +43,97 @@ internal fun SchoolCalendarImageCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SolidCard(modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Column(Modifier.clickable(enabled = loaded != null, onClick = onOpen).padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                Icon(Icons.Default.ZoomIn, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    SolidCard(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        onClick = onOpen.takeIf { loaded != null },
+        padding = PaddingValues(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+                Text(
+                    if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            val ratio = loaded?.let { it.bitmap.width.toFloat() / it.bitmap.height } ?: placeholderRatio
-            // 实际比例与占位不同时高度平滑过渡，而不是跳一下
-            val shownRatio by animateFloatAsState(ratio, tween(320), label = "calendarRatio")
-            val reveal = remember { Animatable(0f) }
-            LaunchedEffect(loaded) {
-                if (loaded == null) return@LaunchedEffect
-                if (loaded.fromDisk) reveal.snapTo(1f) else reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(shownRatio)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
-            ) {
-                if (loaded != null) {
-                    Image(
-                        bitmap = loaded.bitmap,
-                        contentDescription = image.label,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .drawWithContent {
-                                clipRect(bottom = size.height * reveal.value) { this@drawWithContent.drawContent() }
-                            },
-                    )
-                }
+            Icon(Icons.Default.ZoomIn, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        Spacer(Modifier.height(10.dp))
+        val ratio = loaded?.let { it.bitmap.width.toFloat() / it.bitmap.height } ?: placeholderRatio
+        // 实际比例与占位不同时高度平滑过渡，而不是跳一下
+        val shownRatio by animateFloatAsState(ratio, tween(320), label = "calendarRatio")
+        val reveal = remember { Animatable(0f) }
+        LaunchedEffect(loaded) {
+            if (loaded == null) return@LaunchedEffect
+            if (loaded.fromDisk) reveal.snapTo(1f) else reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(shownRatio)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+        ) {
+            if (loaded != null) {
+                Image(
+                    bitmap = loaded.bitmap,
+                    contentDescription = image.label,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipRect(bottom = size.height * reveal.value) { this@drawWithContent.drawContent() }
+                        },
+                )
             }
         }
     }
 }
 
-/** 全屏查看：双指缩放 / 拖动，双击在 1 倍和 2.5 倍之间切换；右上角保存原图到下载管理。 */
+/** 全屏查看：双指缩放 / 拖动，双击在 1 倍和 2.5 倍之间切换；往下拖关掉；底下一颗保存原图到下载管理。 */
 @Composable
 internal fun SchoolCalendarImageViewer(
     loaded: LoadedCalendarImage,
     onDismiss: () -> Unit,
     save: suspend (SchoolCalendarImage, ByteArray) -> CalendarImageSaveResult,
+    /** 一直留在组合里、用它开关，收起的动画才演得完。 */
+    open: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableBox(Modifier.fillMaxSize(), key = loaded) { zoom ->
-                Image(
-                    bitmap = loaded.bitmap,
-                    contentDescription = loaded.image.label,
-                    contentScale = ContentScale.Fit,
-                    modifier = zoom,
-                )
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-                }
-                Text(
-                    loaded.image.label,
-                    color = Color.White,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                )
-                AppIconButton(onClick = {
-                        saving = true
-                        scope.launch {
-                            try {
-                                when (save(loaded.image, loaded.bytes)) {
-                                    CalendarImageSaveResult.Saved -> showBriefMessage("已保存到下载管理")
-                                    CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage("文件已保存，下载记录写入失败")
-                                    CalendarImageSaveResult.Failed -> showFailure("保存失败")
-                                    CalendarImageSaveResult.Cancelled -> Unit
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                showFailure("保存失败")
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }, enabled = !saving) {
-                    Icon(Icons.Default.Download, contentDescription = "保存原图", tint = Color.White)
+    PictureViewer(
+        open = open,
+        onDismiss = onDismiss,
+        description = loaded.image.label,
+        ratio = { loaded.bitmap.width.toFloat() / loaded.bitmap.height },
+        onSave = {
+            saving = true
+            scope.launch {
+                try {
+                    when (save(loaded.image, loaded.bytes)) {
+                        CalendarImageSaveResult.Saved -> showBriefMessage("已保存到下载管理")
+                        CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage("文件已保存，下载记录写入失败")
+                        CalendarImageSaveResult.Failed -> showFailure("保存失败")
+                        CalendarImageSaveResult.Cancelled -> Unit
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    showFailure("保存失败")
+                } finally {
+                    saving = false
                 }
             }
-        }
+        },
+        saving = saving,
+    ) { _, zoom ->
+        Image(
+            bitmap = loaded.bitmap,
+            contentDescription = loaded.image.label,
+            contentScale = ContentScale.Fit,
+            modifier = zoom,
+        )
     }
 }

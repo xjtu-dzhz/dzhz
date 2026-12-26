@@ -1,28 +1,23 @@
 package com.xjtu.toolbox.game
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.controls.GradientAppIcon
-import io.github.dzhz.ui.input.appSinkFeedback
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -260,47 +254,44 @@ private fun battleRecord(
 @Composable
 private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
     // ROM 支持时从这张卡一镜到底；不支持就普通打开，不做 Compose 放大
-    val origin = rememberZoomOrigin(26.dp, zoom = false)
+    val origin = rememberZoomOrigin(Corners.Card, zoom = false)
     val seamless = rememberSeamlessOpen()
     val top = lerp(entry.color, Color.White, 0.18f)
     val bottom = lerp(entry.color, Color.Black, 0.18f)
-    Box(
-        modifier
-            .then(origin.modifier)
-            .squircleClip(26.dp)
-            .background(Brush.linearGradient(listOf(top, entry.color, bottom)))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = { seamless(origin, entry.route, fallback = onClick) },
-            ),
+    SolidCard(
+        modifier.then(origin.modifier),
+        onClick = { seamless(origin, entry.route, fallback = onClick) },
+        color = entry.color,
     ) {
-        Icon(
-            entry.icon,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.16f),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 18.dp, y = 18.dp)
-                .size(118.dp),
-        )
-        Column(Modifier.padding(16.dp)) {
-            IconTile(entry.icon, Color.White, size = 36.dp)
-            Spacer(Modifier.height(14.dp))
-            Text(entry.title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Bold, color = Color.White)
-            Text(entry.summary, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(alpha = 0.8f))
-            Spacer(Modifier.height(18.dp))
-            Text(
-                if (entry.stat != null) entry.statLabel else "还没玩过",
-                style = MiuixTheme.textStyles.footnote2,
-                color = Color.White.copy(alpha = 0.75f),
+        // 封面自己的画：渐变和右下角放大的图案。卡片被同排的撑高时也铺满
+        Box(Modifier.fillMaxWidth().weight(1f).background(Brush.linearGradient(listOf(top, entry.color, bottom)))) {
+            Icon(
+                entry.icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 18.dp, y = 18.dp)
+                    .size(118.dp),
             )
-            Text(
-                entry.stat ?: "开一局",
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-            )
+            Column(Modifier.padding(16.dp)) {
+                IconTile(entry.icon, Color.White, size = 36.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(entry.title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(entry.summary, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(alpha = 0.8f))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    if (entry.stat != null) entry.statLabel else "还没玩过",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = Color.White.copy(alpha = 0.75f),
+                )
+                Text(
+                    entry.stat ?: "开一局",
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
         }
     }
 }
@@ -312,46 +303,24 @@ private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
     val origin = rememberZoomOrigin(18.dp, zoom = false)
     val seamless = rememberSeamlessOpen()
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(origin.modifier)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = { seamless(origin, entry.route, fallback = onClick) },
+    ListRow(
+        entry.title,
+        origin.modifier,
+        note = entry.summary,
+        noteLines = 1,
+        leading = { GradientAppIcon(entry.icon, entry.color, size = 50.dp, iconSize = 25.dp) },
+        trailing = {
+            Text(
+                entry.stat ?: "未对局",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = if (entry.stat != null) FontWeight.Bold else FontWeight.Normal,
+                color = if (entry.stat != null) MiuixTheme.colorScheme.onSurface else muted.copy(alpha = 0.7f),
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GradientAppIcon(entry.icon, entry.color, size = 50.dp, iconSize = 25.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(entry.title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-            Text(entry.summary, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
-            if (entry.modes.isNotEmpty()) {
-                Spacer(Modifier.height(5.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    entry.modes.forEach { mode ->
-                        Text(
-                            mode,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = entry.color,
-                            modifier = Modifier
-                                .squircleBackground(entry.color.copy(alpha = 0.10f), 7.dp)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            entry.stat ?: "未对局",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (entry.stat != null) FontWeight.Bold else FontWeight.Normal,
-            color = if (entry.stat != null) MiuixTheme.colorScheme.onSurface else muted.copy(alpha = 0.7f),
-        )
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
-    }
+        },
+        below = if (entry.modes.isEmpty()) null else ({
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { entry.modes.forEach { mode -> Tag(mode) } }
+        }),
+        chevron = true,
+        onClick = { seamless(origin, entry.route, fallback = onClick) },
+    )
 }

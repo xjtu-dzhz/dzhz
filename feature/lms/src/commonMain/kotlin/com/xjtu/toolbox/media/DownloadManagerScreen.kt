@@ -1,17 +1,17 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.feedback.ProgressLine
+import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.background
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatByteSize
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,9 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -86,15 +83,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
-import io.github.dzhz.ui.glass.glassBarColor
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import io.github.dzhz.ui.glass.glassSource
-import io.github.dzhz.ui.glass.glassTop
-import io.github.dzhz.ui.glass.withoutTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -277,54 +269,51 @@ fun DownloadManagerScreen(
             val selectedTotal = selectedTaskIds.size + selectedFileUris.size
             if (isCleanupMode && selectedTotal > 0) {
                 var deleteFiles by remember { mutableStateOf(true) }
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                SolidCard(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "已选 $selectedTotal 项",
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (selectedTaskIds.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.clickable { deleteFiles = !deleteFiles },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    AppCheckbox(deleteFiles, { deleteFiles = it })
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        "同时删除文件",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
+                        Text(
+                            "已选 $selectedTotal 项",
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selectedTaskIds.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.toggleable(deleteFiles, role = Role.Checkbox) { deleteFiles = it },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppCheckbox(deleteFiles, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "同时删除文件",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        PillButton(
-                            text = "删除选中",
-                            onClick = {
-                                val tasks = selectedTaskIds.toList()
-                                val records = fileDownloads.filter { it.uri in selectedFileUris }
-                                val removeFiles = deleteFiles
-                                deleteDownloads {
-                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
-                                    records.forEach { files?.delete(it) }
-                                }
-                            },
-                            primary = true, tonal = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isDeleting,
-                        )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    PillButton(
+                        text = "删除选中",
+                        onClick = {
+                            val tasks = selectedTaskIds.toList()
+                            val records = fileDownloads.filter { it.uri in selectedFileUris }
+                            val removeFiles = deleteFiles
+                            deleteDownloads {
+                                tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
+                                records.forEach { files?.delete(it) }
+                            }
+                        },
+                        primary = true, tonal = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isDeleting,
+                    )
                 }
             }
         },
@@ -558,12 +547,7 @@ private fun DownloadSectionHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            ExpandArrow(expanded)
             Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
@@ -589,36 +573,11 @@ private fun DownloadSwipeRow(
 }
 
 @Composable
-private fun SelectMark(selected: Boolean) {
-    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-        if (selected) {
-            Icon(
-                Icons.Default.CheckBox,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        } else {
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .border(2.dp, MiuixTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-            )
-        }
-    }
-}
-
-@Composable
 private fun LeadingIconWell(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color = MiuixTheme.colorScheme.primary,
 ) {
     IconTile(icon, tint, size = 42.dp)
-}
-
-@Composable
-private fun MetaChip(text: String) {
-    Tag(text)
 }
 
 @Composable
@@ -631,16 +590,17 @@ private fun DownloadedFileCard(
     isSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
 ) {
-    SolidCard(modifier = Modifier.downloadCardClicks(
-            onClick = if (isCleanupMode) onToggleSelect else onOpen,
-            onLongPress = onLongPress.takeIf { !isCleanupMode },
-        )) {
+    SolidCard(
+        Modifier.fillMaxWidth(),
+        onClick = if (isCleanupMode) onToggleSelect else onOpen,
+        onLongPress = onLongPress.takeIf { !isCleanupMode },
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isCleanupMode) {
-                SelectMark(isSelected)
+                AppCheckbox(isSelected, null)
                 Spacer(Modifier.width(10.dp))
             }
             LeadingIconWell(
@@ -668,21 +628,6 @@ private fun DownloadedFileCard(
             }
         }
     }
-}
-
-/**
- * 下载卡片的点按：单击做卡片的主操作，长按删除（调用方先弹确认）。
- * 删除只走长按和左滑，卡片上不放 ✕ / 垃圾桶——那一下太容易误点，点了还不问。
- */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() -> Unit)?): Modifier {
-    return fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .appCombinedClickable(
-            onClick = onClick,
-            onLongClick = onLongPress,
-        )
 }
 
 @Composable
@@ -766,7 +711,7 @@ private fun DownloadTaskCard(
     onToggleSelection: () -> Unit = {},
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
-    /** 长按：删除 / 取消（先确认），见 [downloadCardClicks]。 */
+    /** 长按：删除 / 取消（先确认）。和左滑是同一件事，卡片上不放删除按钮：太容易误点。 */
     onLongPress: () -> Unit = {},
     onPlay: (() -> Unit)? = null,
 ) {
@@ -776,21 +721,22 @@ private fun DownloadTaskCard(
         DownloadStatus.FAILED -> MiuixTheme.colorScheme.error
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    SolidCard(modifier = Modifier.downloadCardClicks(
-            onClick = if (isCleanupMode) onToggleSelection else {
-                when (task.status) {
-                    DownloadStatus.COMPLETED -> onPlay ?: ({})
-                    DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
-                    DownloadStatus.DOWNLOADING -> onPause
-                    else -> ({})
-                }
-            },
-            onLongPress = onLongPress.takeIf { !isCleanupMode },
-        )) {
+    SolidCard(
+        Modifier.fillMaxWidth(),
+        onClick = if (isCleanupMode) onToggleSelection else {
+            when (task.status) {
+                DownloadStatus.COMPLETED -> onPlay ?: ({})
+                DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
+                DownloadStatus.DOWNLOADING -> onPause
+                else -> ({})
+            }
+        },
+        onLongPress = onLongPress.takeIf { !isCleanupMode },
+    ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isCleanupMode) {
-                    SelectMark(isSelected)
+                    AppCheckbox(isSelected, null)
                     Spacer(Modifier.width(10.dp))
                 }
                 LeadingIconWell(
@@ -816,7 +762,7 @@ private fun DownloadTaskCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MetaChip(if (task.cameraType == "instructor") "教师画面" else "电脑屏幕")
+                        Tag(if (task.cameraType == "instructor") "教师画面" else "电脑屏幕")
                         Text(
                             formatDownloadTime(task.createTime),
                             style = MiuixTheme.textStyles.footnote1,
@@ -850,10 +796,11 @@ private fun DownloadTaskCard(
             }
             if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.PAUSED) {
                 Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = task.progress.coerceIn(0f, 1f),
-                    modifier = Modifier.fillMaxWidth(),
+                ProgressLine(
+                    task.progress.coerceIn(0f, 1f),
                     height = 4.dp,
+                    flowing = task.status == DownloadStatus.DOWNLOADING,
+                    paused = task.status == DownloadStatus.PAUSED,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(

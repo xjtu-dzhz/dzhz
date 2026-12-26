@@ -1,10 +1,14 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.surface.appCardShadow
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.motion.SegmentedBar
+import io.github.dzhz.ui.feedback.ErrorState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
-import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownOption
 import io.github.dzhz.ui.controls.AppSegmentedTabs
@@ -170,12 +172,10 @@ internal fun LibraryDock(
     modifier: Modifier = Modifier,
 ) {
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(20.dp)
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(
-            Modifier.fillMaxWidth().shadow(6.dp, shape).clip(shape).background(AppCardColor)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+        SolidCard(
+            Modifier.fillMaxWidth().appCardShadow(strong = true),
+            padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             // 我的预约那一行：出现、消失都展开 / 收起，不硬切（收起时还画着原来那份）
             val bookingShown = booking != null || bookingFailed
@@ -192,13 +192,7 @@ internal fun LibraryDock(
                         val extraActions = (action as? DockAction.BookingActions)?.extra.orEmpty()
                         BookingRow(shownBooking, bookingActive, bookingTimer, extraActions, busy, onBookingAction)
                     } else {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(onClick = onRetryBooking).padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("预约状态没查到，点一下重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                            if (bookingLoading) LoadingArc(size = 14.dp, strokeWidth = 2.dp)
-                        }
+                        ErrorState("预约状态没查到", onRetry = onRetryBooking, retrying = bookingLoading, compact = true)
                     }
                     SectionDivider(0.dp, 0.dp)
                 }
@@ -260,23 +254,12 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
 /** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
 @Composable
 private fun SuggestionRow(suggestions: List<DockSuggestion>) {
-    val primary = MiuixTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { sug ->
-                Text(
-                    sug.label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = if (sug.free) FontWeight.Medium else FontWeight.Normal,
-                    color = if (sug.free) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                        .background(if (sug.free) primary.copy(alpha = 0.12f) else MiuixTheme.colorScheme.secondaryContainer)
-                        .clickable(onClick = sug.onPick)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                PillButton(sug.label, sug.onPick, primary = sug.free, tonal = sug.free, small = true)
             }
         }
     }
@@ -629,10 +612,12 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
         }
         if (stats != null && stats.total > 0) {
             Spacer(Modifier.height(6.dp))
-            val share = stats.available.toFloat() / stats.total
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(muted.copy(alpha = 0.15f))) {
-                Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).height(3.dp).background(if (full) muted else primary))
-            }
+            // 空着的占多少；剩下的也当一段传，不然永远是满的
+            SegmentedBar(
+                listOf(stats.available.toFloat() to primary, (stats.total - stats.available).coerceAtLeast(0).toFloat() to muted.copy(alpha = 0.15f)),
+                height = 3.dp,
+                trackColor = Color.Transparent,
+            )
         }
     }
 }

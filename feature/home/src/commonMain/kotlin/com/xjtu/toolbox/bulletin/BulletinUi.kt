@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.bulletin
 
 
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
@@ -9,10 +11,7 @@ import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.nav.cardSource
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
@@ -56,8 +55,6 @@ internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
     BulletinLevel.INFO -> "通知"
 }
 
-private val NOTICE_PANEL_RADIUS = 18.dp
-
 /** 公告堆叠条：一张卡里逐条列，默认展开第一条。 */
 @Composable
 fun BulletinNoticePanel(
@@ -68,9 +65,7 @@ fun BulletinNoticePanel(
 ) {
     if (bulletins.isEmpty()) return
     var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
-    val titleColor = MiuixTheme.colorScheme.onSurface
     val mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val edge = 14.dp
     LaunchedEffect(bulletins.map { it.id }) {
         if (expandedId != null && bulletins.none { it.id == expandedId }) {
             expandedId = bulletins.first().id
@@ -78,56 +73,22 @@ fun BulletinNoticePanel(
     }
 
     // 「卡片 → 公告详情」的起点：KIT 走 Bitmap 源要矩形，Compose 回落的放大转场也要它。
-    val origin = rememberZoomOrigin(NOTICE_PANEL_RADIUS)
+    val origin = rememberZoomOrigin(Corners.Card)
 
     val rows: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             bulletins.forEachIndexed { index, bulletin ->
                 if (index > 0) {
-                    SectionDivider(edge, edge)
+                    SectionDivider(16.dp, 16.dp)
                 }
                 val accent = bulletinAccent(bulletin.level)
                 val expanded = expandedId == bulletin.id
                 // 返回转场的源元素快照：缩回时画在原位，和卡面同一套内容与底色。
                 val snapshot: @Composable (Modifier) -> Unit = { m -> NoticePanelSnapshot(bulletin, m) }
-                Column(Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = appSinkFeedback(),
-                                onClick = {
-                                    expandedId = if (expanded) null else bulletin.id
-                                },
-                            )
-                            .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Dot(accent, size = 8.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = accent,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                bulletin.title,
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Bold,
-                                color = titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "收起" else "展开",
-                            tint = mutedColor,
-                            modifier = Modifier.size(22.dp),
-                        )
+                ExpandRow(
+                    expanded, { expandedId = if (expanded) null else bulletin.id },
+                    header = {
+                        NoticeHead(bulletin)
                         if (!bulletin.isPoll && (
                             bulletin.level == BulletinLevel.INFO ||
                                 bulletin.level == BulletinLevel.WARN ||
@@ -143,44 +104,40 @@ fun BulletinNoticePanel(
                                 )
                             }
                         }
-                    }
-                    AnimatedVisibility(visible = expanded) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = edge + 18.dp, end = edge, bottom = 14.dp)
-                        ) {
-                            if (bulletin.body.isNotBlank()) {
-                                GithubMarkdown(
-                                    bulletin.body,
-                                    color = mutedColor,
-                                    textStyle = MiuixTheme.textStyles.footnote1,
-                                )
-                                Spacer(Modifier.height(12.dp))
+                    },
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 36.dp, end = 16.dp, bottom = 14.dp)
+                    ) {
+                        if (bulletin.body.isNotBlank()) {
+                            GithubMarkdown(
+                                bulletin.body,
+                                color = mutedColor,
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        if (bulletin.isPoll) {
+                            TextLink("去答题", { onTap(bulletin) }, color = accent)
+                            return@ExpandRow
+                        }
+                        when (bulletin.level) {
+                            BulletinLevel.FORCE_UPDATE -> {
+                                TextLink("立即更新", { onTap(bulletin) }, color = accent)
                             }
-                            if (bulletin.isPoll) {
-                                TextLink("去答题", { onTap(bulletin) }, color = accent)
-                                return@AnimatedVisibility
+                            BulletinLevel.UPDATE -> {
+                                TextLink("去更新", { onTap(bulletin) }, color = accent)
                             }
-                            when (bulletin.level) {
-                                BulletinLevel.FORCE_UPDATE -> {
-                                    TextLink("立即更新", { onTap(bulletin) }, color = accent)
-                                }
-                                BulletinLevel.UPDATE -> {
-                                    TextLink("去更新", { onTap(bulletin) }, color = accent)
-                                }
-                                BulletinLevel.CRITICAL -> {
-                                    TextLink("知道了", { onDismiss(bulletin) }, color = accent)
-                                }
-                                BulletinLevel.INFO, BulletinLevel.WARN -> {
-                                    if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
-                                        TextLink("查看详情", {
-                                                                                            origin.open(
-                                                                                                AppRoute.NoticeDetail.of(bulletin).id,
-                                                                                                face = snapshot,
-                                                                                            ) { onDetail(bulletin, origin.cardSource()) }
-                                                                                        }, color = accent)
-                                    }
+                            BulletinLevel.CRITICAL -> {
+                                TextLink("知道了", { onDismiss(bulletin) }, color = accent)
+                            }
+                            BulletinLevel.INFO, BulletinLevel.WARN -> {
+                                if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
+                                    TextLink("查看详情", {
+                                        origin.open(AppRoute.NoticeDetail.of(bulletin).id, face = snapshot) { onDetail(bulletin, origin.cardSource()) }
+                                    }, color = accent)
                                 }
                             }
                         }
@@ -189,38 +146,35 @@ fun BulletinNoticePanel(
             }
         }
     }
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .then(origin.modifier),
-        corner = NOTICE_PANEL_RADIUS) { rows() }
+    SolidCard(Modifier.fillMaxWidth().then(origin.modifier)) { rows() }
 }
 
 @Composable
-private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
+private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) = SolidCard(modifier.fillMaxSize()) {
+    // 留边和 ExpandRow 的标题行一致，缩回时对得上
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { NoticeHead(bulletin) }
+}
+
+/** 一条公告的标题行：级别的色点、级别、标题。 */
+@Composable
+private fun RowScope.NoticeHead(bulletin: Bulletin) {
     val accent = bulletinAccent(bulletin.level)
-    SolidCard(modifier.fillMaxSize(), corner = NOTICE_PANEL_RADIUS) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Dot(accent, size = 8.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = accent,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    bulletin.title,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+    Dot(accent, size = 8.dp)
+    Column(Modifier.weight(1f)) {
+        Text(
+            if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
+            style = MiuixTheme.textStyles.footnote2,
+            color = accent,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            bulletin.title,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Bold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

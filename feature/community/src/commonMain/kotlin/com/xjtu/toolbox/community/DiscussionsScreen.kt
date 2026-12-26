@@ -3,6 +3,21 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.media.PictureStrip
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey
+import coil3.compose.AsyncImagePainter
+import coil3.memory.MemoryCache
+import coil3.SingletonImageLoader
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.Byline
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.controls.LikeButton
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.PollOption
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.Dot
@@ -14,20 +29,17 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,18 +47,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -194,12 +203,12 @@ fun DiscussionsScreen(
                 if (wide) {
                     DiscussionSectionSidebar(
                         visibleSections.toSet(), state.sections, state.categoriesError, onSections, onRetryCategories,
-                        modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
+                        modifier = Modifier.width(208.dp).fillMaxHeight().padding(top = top),
                     )
                     VerticalSectionDivider(Modifier.fillMaxHeight().padding(top = top))
                 }
-                AppPullToRefresh(
-                    isRefreshing = pulling && state.loading,
+                DropRefresh(
+                    refreshing = pulling && state.loading,
                     onRefresh = { pulling = true; onRefresh() },
                     scrollBehavior = LocalCommunityBarScroll.current,
                     topPadding = top,
@@ -316,42 +325,15 @@ private fun PinnedDiscussionSection(
     val colors = MiuixTheme.colorScheme
     val visible = if (expanded) posts else posts.take(PINNED_PREVIEW_COUNT)
     val hasMore = posts.size > PINNED_PREVIEW_COUNT
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(COMMUNITY_ORANGE.copy(alpha = 0.06f))
-            .border(1.dp, COMMUNITY_ORANGE.copy(alpha = 0.22f), shape),
-    ) {
-        visible.forEachIndexed { index, discussion ->
-            if (index > 0) {
-                SectionDivider(14.dp, 14.dp)
-            }
-            Row(
-                Modifier.fillMaxWidth()
-                    // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
-                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter)
-                    .clickable(role = Role.Button) { onOpen(discussion) }
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CommunityTag("置顶", COMMUNITY_ORANGE)
-                // 标题按缩放飞（途中不重新排版）。外面套一层占位的 Box：标题自己只有字那么宽，
-                // 两端都按字宽缩放才对得上（直接 weight 会把右边空白也算进去）
-                Box(Modifier.weight(1f)) {
-                    Text(
-                        discussion.title,
-                        modifier = Modifier.sharedText(PostShared.title(discussion.id)),
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+    SolidCard(modifier.fillMaxWidth()) {
+        visible.forEach { discussion ->
+            ListRow(
+                discussion.title,
+                // 置顶帖这一行也长成帖子页（一镜到底），标题飞到主帖标题上
+                Modifier.sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
+                leading = { CommunityTag("置顶") }, titleModifier = Modifier.sharedText(PostShared.title(discussion.id)), titleLines = 1,
+                onClick = { onOpen(discussion) },
+            )
         }
         if (hasMore) {
             SectionDivider(14.dp, 14.dp)
@@ -370,12 +352,7 @@ private fun PinnedDiscussionSection(
                     color = colors.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.width(4.dp))
-                Icon(
-                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.size(16.dp),
-                )
+                ExpandArrow(expanded)
             }
         }
     }
@@ -408,43 +385,18 @@ private fun DiscussionCard(
         onClick = onClick,
     ) {
         // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CommunityAvatar(
-                discussion.authorAvatar,
-                discussion.author,
-                32.dp,
-                Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        discussion.author ?: "已注销用户",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
-                    )
-                    if (discussion.authorIsAdmin) {
-                        Spacer(Modifier.width(6.dp))
-                        AdminTag()
-                    }
+        Byline(
+            discussion.author ?: "已注销用户", meta = metaText,
+            avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 32.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
+            tags = if (discussion.authorIsAdmin) ({ AdminTag() }) else null,
+            trailing = {
+                Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                    CommunityTag(discussion.category.name, tagColor)
                 }
-                Text(
-                    metaText,
-                    modifier = Modifier.sharedText(PostShared.meta(discussion.id)),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
-            }
-        }
+            },
+            nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+            metaModifier = Modifier.sharedText(PostShared.meta(discussion.id)),
+        )
         Spacer(Modifier.height(10.dp))
         // 外层占位 Box 保持标题按字宽参与 sharedText 缩放，不把右侧空白算进缩放框
         Box(Modifier.fillMaxWidth()) {
@@ -484,12 +436,7 @@ private fun DiscussionCard(
             val likes = discussion.reactions.count(LIKE)
             // 赞的胶囊和详情主帖互动栏里的那个是同一个东西，点开时飞过去
             Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
-                FeedPill(
-                    icon = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                    text = if (likes > 0) "$likes" else "赞",
-                    active = liked,
-                    onClick = if (discussion.canReact) onToggleLike else null,
-                )
+                LikeButton(liked, likes, onToggleLike, enabled = discussion.canReact)
             }
             // 已有的表情和详情主帖互动栏里那几个是同一组胶囊，点开时各自飞过去
             topReactions.forEach { reaction ->
@@ -503,100 +450,35 @@ private fun DiscussionCard(
             Spacer(Modifier.weight(1f))
             DiscussionStateTags(discussion)
             // 评论数放最右边：和详情主帖互动栏「左边是赞和表情、右边是其他」一个排法
-            FeedPill(
-                icon = Icons.Outlined.ChatBubbleOutline,
-                text = "${discussion.comments}",
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeedPill(
-    icon: ImageVector,
-    text: String,
-    active: Boolean = false,
-    onClick: (() -> Unit)? = null,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tint = if (active) colors.primary else colors.onSurfaceVariantSummary
-    val bg = if (active) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainerHigh
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(bg)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
-        Text(
-            text,
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            color = tint,
-        )
-    }
-}
-
-/** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
-@Composable
-private fun DiscussionImageStrip(id: String, images: List<String>) {
-    val shown = images.take(3)
-    val overflow = (images.size - shown.size).coerceAtLeast(0)
-    if (shown.size == 1) {
-        DiscussionThumb(
-            url = shown[0],
-            modifier = Modifier.fillMaxWidth().height(176.dp).sharedContainer(PostShared.image(id, shown[0]), RoundedCornerShape(10.dp)),
-        )
-    } else {
-        val ratio = if (shown.size == 2) 4f / 3f else 1f
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            shown.forEachIndexed { index, url ->
-                // 「+N」盖在图上，跟着图一起飞
-                Box(Modifier.weight(1f).aspectRatio(ratio).sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp))) {
-                    DiscussionThumb(url = url, modifier = Modifier.fillMaxSize())
-                    if (index == shown.lastIndex && overflow > 0) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.Black.copy(alpha = 0.42f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "+$overflow",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Outlined.ChatBubbleOutline, "评论", tint = colors.onSurfaceVariantSummary, modifier = Modifier.size(17.dp))
+                Text("${discussion.comments}", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
             }
         }
     }
 }
 
+/** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
+@Composable
+private fun DiscussionImageStrip(id: String, images: List<String>) = PictureStrip(images.size) { i, m ->
+    // 共享过渡挂在外面，「+N」画在 m 上，跟着图一起飞
+    DiscussionThumb(images[i], Modifier.sharedContainer(PostShared.image(id, images[i]), ContinuousRoundedShape(Corners.Menu)).then(m))
+}
+
 @Composable
 private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-    ) {
+    val context = LocalPlatformContext.current
+    // 详情正文里同一张图拿它当占位，一打开就有图
+    val key = markdownThumbCacheKey(url)
+    // 内存里已经有的一上来就是显示好的：从帖子页返回、列表滚回来都不闪。加载失败也算到位，露出下面的灰底
+    var settled by remember(url) { mutableStateOf(SingletonImageLoader.get(context).memoryCache?.get(MemoryCache.Key(key)) != null) }
+    PictureBox(if (settled) PictureState.Ready else PictureState.Loading, modifier) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalPlatformContext.current)
-                .data(url)
-                // 详情正文里同一张图拿它当占位（见 markdownThumbCacheKey），一打开就有图
-                .memoryCacheKey(com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey(url))
-                .crossfade(true)
-                .build(),
+            model = remember(context, url) { ImageRequest.Builder(context).data(url).memoryCacheKey(key).build() },
             contentDescription = null,
+            onState = { if (it is AsyncImagePainter.State.Success || it is AsyncImagePainter.State.Error) settled = true },
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surfaceContainerHigh),
         )
     }
 }
@@ -608,47 +490,7 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
     val previewOptions = poll.options.take(2)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         previewOptions.forEach { option ->
-            val ratio = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f
-            val percent = if (poll.total > 0) (option.votes * 100 / poll.total) else 0
-            val shape = RoundedCornerShape(8.dp)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.surfaceContainerHigh),
-            ) {
-                if (ratio > 0f) {
-                    Box(Modifier.matchParentSize()) {
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(ratio.coerceIn(0f, 1f))
-                                .background(colors.primary.copy(alpha = if (option.mine) 0.22f else 0.12f)),
-                        )
-                    }
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        option.text,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = if (option.mine) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "$percent%",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (option.mine) colors.primary else colors.onSurfaceVariantSummary,
-                    )
-                }
-            }
+            PollOption(option.text, option.mine, {}, share = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f, enabled = false)
         }
         Text(
             "投票 · 共 ${poll.options.size} 个选项 · ${poll.total} 人参与",
@@ -918,25 +760,10 @@ private fun DiscussionCategoryRow(
 
 /** 输入框下面那一条：诊断信息已经附上，发出去时在正文末尾（预览里能看到，日志是折叠的）。 */
 @Composable
-private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.secondaryContainer)
-            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "已附诊断信息：版本、机型、系统和最近一次崩溃日志，发布时接在正文末尾",
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurfaceVariantSummary,
-            modifier = Modifier.weight(1f),
-        )
-        TextLink("移除", onRemove, enabled = enabled, color = colors.primary)
-    }
-}
+private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) = NoticeBar(
+    "已附诊断信息：版本、机型、系统和最近一次崩溃日志，发布时接在正文末尾",
+    trailing = { TextLink("移除", onRemove, enabled = enabled) },
+)
 
 /**
 * 编辑 / 预览两态的 Markdown 输入框，发帖和回帖共用。
@@ -976,17 +803,13 @@ fun MarkdownEditor(
             Spacer(Modifier.weight(1f))
             // 反馈类分类：图片左边一个「插入诊断信息」，已插过就不再显示（#463）
             if (diagnostics != null && attached == null && !hasDiagnostics(value)) {
-                Text(
+                TextLink(
                     "插入诊断信息",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = enabled) {
-                            val text = joinDiagnostics(field.text, diagnosticsBlock(diagnostics()))
-                            if (text.length <= 65536) onValueChange(text)
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    {
+                        val text = joinDiagnostics(field.text, diagnosticsBlock(diagnostics()))
+                        if (text.length <= 65536) onValueChange(text)
+                    },
+                    enabled = enabled,
                 )
             }
             CommunityImageActions(enabled = enabled) { markdown ->

@@ -2,9 +2,14 @@
 
 package com.xjtu.toolbox.agent
 
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
-import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -19,8 +24,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -57,7 +59,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -157,7 +158,6 @@ private class BelowEnd(private val gap: Int, private val margin: Int) : PopupPos
 
 @Composable
 private fun MenuHeader(count: Int, onNewChat: () -> Unit) {
-    val accent = MiuixTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("历史对话", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
@@ -167,18 +167,7 @@ private fun MenuHeader(count: Int, onNewChat: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.12f))
-                .clickable(onClick = onNewChat)
-                .padding(start = 10.dp, end = 13.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-            Text("新对话", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = accent)
-        }
+        PillButton("新对话", onNewChat, small = true, tonal = true, icon = Icons.Default.Add)
     }
 }
 
@@ -257,47 +246,29 @@ private fun SessionRow(
     onLongClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
+    val scheme = MiuixTheme.colorScheme
+    val accent = scheme.primary
     val bg by animateColorAsState(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent, tween(200), label = "sessionRowBg")
     val swatch = if (icon != null) accent else SWATCHES[(session.id.hashCode() and Int.MAX_VALUE) % SWATCHES.size]
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .appCombinedClickable(onClick = onSelect, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(swatch, size = 34.dp) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
-            } else {
-                Text(
-                    session.title.trim().take(1).ifEmpty { "·" },
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    color = swatch,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                session.title,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isCurrent) accent else MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(formatSessionTime(session.updatedAt), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        if (isCurrent) {
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp))
-        }
+    CompositionLocalProvider(LocalContentColor provides if (isCurrent) accent else scheme.onSurface) {
+        ListRow(
+            session.title,
+            modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(bg),
+            note = formatSessionTime(session.updatedAt),
+            noteColor = scheme.onSurfaceVariantSummary,
+            leading = {
+                IconTile(swatch, size = 34.dp) {
+                    if (icon != null) Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
+                    else Text(session.title.trim().take(1).ifEmpty { "·" }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = swatch)
+                }
+            },
+            trailing = if (isCurrent) ({ Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp)) }) else null,
+            titleWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+            titleLines = 1,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            onClick = onSelect,
+            onLongClick = onLongClick,
+        )
     }
 }
 

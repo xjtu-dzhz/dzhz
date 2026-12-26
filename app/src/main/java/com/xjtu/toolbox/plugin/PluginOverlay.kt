@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -545,23 +545,4 @@ private fun NavPageRow(
     selected: Boolean,
     indent: Boolean,
     onClick: () -> Unit,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    val tint by animateColorAsState(if (selected) primary.copy(alpha = 0.12f) else Color.Transparent, label = "navSelected")
-    Text(
-        text = page.title.ifBlank { page.id },
-        style = MiuixTheme.textStyles.title3,
-        color = if (selected) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier
-            .padding(start = if (indent) 14.dp else 0.dp, top = 2.dp, bottom = 2.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(tint)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                onClick = onClick,
-            )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    )
-}
+) = PreferenceItem(page.title.ifBlank { page.id }, Modifier.padding(start = if (indent) 14.dp else 0.dp), selected = selected, onClick = onClick)

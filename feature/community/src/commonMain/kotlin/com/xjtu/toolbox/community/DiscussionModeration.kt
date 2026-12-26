@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.controls.PillButton
@@ -26,7 +28,6 @@ import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.dzhz.ui.surface.appDangerTextButtonColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 关闭原因（DiscussionCloseReason）。 */
@@ -75,7 +76,7 @@ fun MoreMenu(actions: List<MenuAction>) {
     if (actions.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        CommunityAction(Icons.Outlined.MoreHoriz, "", onClick = { open = true })
+        AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多") }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MenuActionItems(actions) { open = false }
         }
@@ -123,7 +124,10 @@ fun ReactionMenu(
     onReact: (String) -> Unit,
 ) {
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        ReactionPanel(reactions, canReact) { onDismiss(); onReact(it) }
+        // 菜单放不下八个一排，分两排
+        Column(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(4.dp)) {
+            ReactionPanel(reactions, canReact, perRow = 4) { onDismiss(); onReact(it) }
+        }
     }
 }
 
@@ -154,7 +158,7 @@ fun ConfirmDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字（[appDangerTextButtonColors]）。 */
+    /** 删除、卸载这类做了回不去的操作：确认键换成红底白字。 */
     danger: Boolean = false,
 ) {
     RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {

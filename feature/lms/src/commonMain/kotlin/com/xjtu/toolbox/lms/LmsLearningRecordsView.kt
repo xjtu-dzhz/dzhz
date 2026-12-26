@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.feedback.ErrorState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,8 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.dzhz.ui.surface.AppCardColor
 import kotlin.coroutines.cancellation.CancellationException
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -22,10 +28,13 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
             RecordResult(source::recentCourses) { courses ->
                 if (courses.isEmpty()) RecordLine("还没有访问记录")
                 for (course in courses) {
-                    Text(
+                    ListRow(
                         course.name,
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenCourse(course) }.padding(vertical = 12.dp),
-                        color = MiuixTheme.colorScheme.primary,
+                        Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                        titleLines = Int.MAX_VALUE,
+                        chevron = true,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        onClick = { onOpenCourse(course) },
                     )
                 }
             }
@@ -90,12 +99,17 @@ internal fun LearningRecordCard(content: @Composable () -> Unit) {
 @Composable
 internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val colors = MiuixTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 12.dp)) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(onClickLabel = if (expanded) "收起" else "查看") { expanded = !expanded }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(title, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Text(if (expanded) "收起" else "查看", color = colors.primary, fontSize = 14.sp)
+        ExpandArrow(expanded)
     }
-    if (expanded) RecordResult(load, content)
+    // 展开了才取；收起后整段拿掉，再展开会重新取
+    ExpandBody(expanded) { RecordResult(load, content) }
 }
 
 /** 直接加载并显示一项结果，失败可单独重试。 */
@@ -116,11 +130,7 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     val value = result
     when {
         value == null -> RecordLine("正在加载…", colors.onSurfaceVariantSummary)
-        value.isFailure -> Text(
-            "加载失败，点击重试",
-            modifier = Modifier.fillMaxWidth().clickable { attempt++ }.padding(vertical = 12.dp),
-            color = colors.primary,
-        )
+        value.isFailure -> ErrorState("加载失败", onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
 }

@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -14,25 +17,21 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.onSecondaryClick
 import io.github.xjtudzhz.pinyin.matchesSearch
-import io.github.dzhz.ui.feedback.AppPullToRefresh
+import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.fullLineItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.feedback.overScrollVertical
 
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FilterList
@@ -262,28 +261,11 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
 
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
-private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)), propagateMinConstraints = true) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Outlined.WarningAmber,
-                contentDescription = "通知源不可达",
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                msg,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.footnote1,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
+private fun SkippedNoticeBanner(msg: String, modifier: Modifier) = NoticeBar(
+    msg,
+    modifier.semantics(mergeDescendants = true) { contentDescription = "通知源不可达，$msg" },
+    tone = NoticeTone.Warning,
+)
 
 /** 有通知时的下拉刷新 + 卡片网格 + 顶部加载进度条。 */
 @Composable
@@ -304,8 +286,8 @@ private fun NoticeListBody(
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
-    AppPullToRefresh(
-        isRefreshing = isPullRefreshing,
+    DropRefresh(
+        refreshing = isPullRefreshing,
         onRefresh = {
             isPullRefreshing = true
             vm.refresh()
@@ -399,7 +381,7 @@ private fun NoticeListBody(
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding, start = 16.dp, end = 16.dp),
             ) {
-                LinearProgressIndicator(Modifier.fillMaxWidth(), height = 2.dp)
+                ProgressLine(null, Modifier.fillMaxWidth(), height = 2.dp)
             }
         }
     }

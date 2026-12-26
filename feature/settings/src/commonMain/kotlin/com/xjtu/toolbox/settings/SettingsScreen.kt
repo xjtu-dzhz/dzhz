@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
@@ -58,7 +59,6 @@ import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,13 +69,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
@@ -96,13 +94,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.HapticsSettingItem
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -367,18 +363,7 @@ fun SettingsScreen(
                             // 尺寸照 SettingsIcon 那套（32dp 内容 + 12dp 间隔），标题才和上下行对齐。
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(customLightHex, customDarkHex).forEach { hex ->
-                                    Box(
-                                        Modifier.size(14.dp)
-                                            .background(
-                                                com.xjtu.toolbox.schedule.CourseColors.parseHex(hex) ?: cPink,
-                                                CircleShape,
-                                            )
-                                            .border(
-                                                1.dp,
-                                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                                CircleShape,
-                                            )
-                                    )
+                                    Dot(com.xjtu.toolbox.schedule.CourseColors.parseHex(hex) ?: cPink, size = 14.dp)
                                 }
                             }
                             Spacer(Modifier.width(12.dp))
@@ -955,11 +940,6 @@ private class SettingsGroup(
     /** [fullPage] 时点开哪一页；默认是小岱设置。 */
     val fullPageTarget: Int = AGENT_PAGE,
 )
-
-@Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
-    SettingsCard(content = content)
-}
 
 /** 更新日志页的正文：每个版本一张卡，版本号作卡头。 */
 @Composable

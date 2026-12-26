@@ -1,12 +1,9 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.input.appSinkFeedback
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,12 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +41,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val PANEL_RADIUS = 18.dp
-
 /**
  * 首页「接下来」弹层里的小贴士：和公告条同一副卡面，标签用中性色。默认收起只露标题，点开看正文和「去试试」。
  * 今天没有该出的（关了、今天刚关过一条、全看完了）就什么都不画，连 [bottomGap] 也不留。
@@ -58,7 +50,7 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
     // 记住的键要带上「这一端能打开哪些页面」：同一份组合里形态变了（Web 首页切模式）要重新筛
     val tip = remember(TipsStore.revision, openableRouteIds) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
     Column {
-        SolidCard(Modifier.fillMaxWidth(), corner = PANEL_RADIUS) { TipRows(tip, onRoute) }
+        SolidCard(Modifier.fillMaxWidth()) { TipRows(tip, onRoute) }
         Spacer(Modifier.height(bottomGap))
     }
 }
@@ -67,18 +59,10 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
 private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
     var expanded by remember(tip.id) { mutableStateOf(false) }
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val title = MiuixTheme.colorScheme.onSurface
-    val edge = 14.dp
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { expanded = !expanded }
-                .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    ExpandRow(
+        expanded, { expanded = !expanded },
+        header = {
             Text("💡", style = MiuixTheme.textStyles.body2)
-            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     "小贴士 · ${tip.kind.label}",
@@ -90,30 +74,23 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
                     tip.title,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Bold,
-                    color = title,
+                    color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = muted,
-                modifier = Modifier.size(22.dp),
-            )
             AppIconButton(onClick = { TipsStore.dismiss(tip) }) {
                 Icon(Icons.Default.Close, contentDescription = "不再显示这条", tint = muted, modifier = Modifier.size(16.dp))
             }
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(Modifier.fillMaxWidth().padding(start = edge + 22.dp, end = edge, bottom = 14.dp)) {
-                Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = muted)
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    tip.route?.let { route -> TipAction("去试试 →") { tip.open(route, onRoute) } }
-                    Spacer(Modifier.weight(1f))
-                    TipAction("更多小贴士", primary = false) { onRoute(AppRoute.Tips) }
-                }
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 16.dp, bottom = 14.dp)) {
+            Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = muted)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                tip.route?.let { route -> TipAction("去试试 →") { tip.open(route, onRoute) } }
+                Spacer(Modifier.weight(1f))
+                TipAction("更多小贴士", primary = false) { onRoute(AppRoute.Tips) }
             }
         }
     }

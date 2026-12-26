@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.home
 
-import io.github.dzhz.ui.board.cardHairline
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.board.CardTintOverlay
 import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.nav.cardSource
@@ -41,7 +44,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -52,7 +54,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
 import com.xjtu.toolbox.settings.HomeLayoutRevision
-import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.isWideLayout
@@ -61,8 +62,6 @@ import com.xjtu.toolbox.ui.theme.serviceColor
 import kotlin.math.abs
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -144,6 +143,7 @@ fun HomeClassicScreen(
     val collapsible = topActions != null
     val refraction = remember(HomeLayoutRevision.current) { layoutStore.liquidRefraction }
     val head = rememberHomeHead(host, scroll, refraction = refraction)
+    val refresh = rememberHomeRefresh(host)
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberGlassPageBackdrop()
     io.github.dzhz.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, io.github.dzhz.ui.page.LocalPageVisible.current.value)
@@ -158,7 +158,7 @@ fun HomeClassicScreen(
         // 打开别的页时只有内容往后退，壁纸和头图铺满不动（见 PageRecede）
         RecedingContent(Modifier.matchParentSize()) {
             // 下拉刷新（#950）：圈出在顶栏下面
-            HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
+            HomePullRefresh(refresh, head, contentTopPadding, if (topActions != null) BOARD_BAR_HEIGHT else 0.dp) {
             Column(
                 head.head.pulledModifier
                     .fillMaxSize()
@@ -221,7 +221,7 @@ fun HomeClassicScreen(
         }
         if (topActions != null) {
             RecedingContent(Modifier.padding(sideInsets)) {
-                HomeBar(host, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
+                HomeBar(host, refresh, head, scroll, if (glass) pageBackdrop else null, contentTopPadding, topActions, topBarSearch, searching)
             }
         }
         HomeHeadAppearance(host, head)
@@ -313,35 +313,29 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val ink = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val tile = if (dark) lerp(AppCardColor, Color.White, 0.045f)
-        else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
-    val hairline = cardHairline(ink, dark)
-    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
-    val radius = 15.dp
     // 原卡与转场快照画同一张卡面
     val face: @Composable (Modifier) -> Unit = { m ->
-        Box(
-            m.squircleClip(radius).background(tile).squircleBorder(hairlineWidth, hairline, radius),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            CardTintOverlay(
-                icon = row.icon,
-                color = tintColor,
-                dark = dark,
-                glass = false,
-                cornerRadius = radius,
-                useSquircle = true,
-                modifier = Modifier.matchParentSize(),
-            )
-            IndexEntryBody(
-                row, dark, ink, muted, iconColor,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-            )
+        SolidCard(m, color = AppInsetColor, corner = Corners.Block) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
+                CardTintOverlay(
+                    icon = row.icon,
+                    color = tintColor,
+                    dark = dark,
+                    glass = false,
+                    cornerRadius = Corners.Block,
+                    useSquircle = true,
+                    modifier = Modifier.matchParentSize(),
+                )
+                IndexEntryBody(
+                    row, dark, ink, muted, iconColor,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                )
+            }
         }
     }
-    face(modifier.opensRow(row, radius) { m -> face(m) })
+    face(modifier.opensRow(row, Corners.Block) { m -> face(m) })
 }
 
 @Composable
@@ -388,10 +382,10 @@ private fun balancedColumns(count: Int, weight: (Int) -> Int): List<List<Int>> {
 @Composable
 private fun Modifier.opensRow(
     row: HomeServiceRow,
-    radius: Dp = 12.dp,
+    radius: Dp,
     snapshot: (@Composable (Modifier) -> Unit)? = null,
 ): Modifier {
-    val shape = RoundedCornerShape(radius)
+    val shape = remember(radius) { ContinuousRoundedShape(radius) }
     val origin = rememberZoomOrigin(shape, face = snapshot)
     return this
         .zoomOrigin(origin)

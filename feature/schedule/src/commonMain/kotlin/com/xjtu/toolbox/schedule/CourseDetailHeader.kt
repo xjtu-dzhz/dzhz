@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.semantics.onClick
 import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -39,14 +39,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -114,17 +112,11 @@ internal fun CourseDetailHeader(
 ) {
     DetailHeader(courseName, subtitle, color, glyph) {
         if (canPickColor) {
-            val ink = readableOn(color, preferred = Color.White)
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(ink.copy(alpha = 0.16f))
-                    .clickable(role = Role.Button, onClickLabel = "换颜色", onClick = onPickColor)
-                    .semantics { contentDescription = "课程颜色" },
-                contentAlignment = Alignment.Center,
+            AppIconButton(
+                onPickColor,
+                Modifier.semantics { contentDescription = "课程颜色"; onClick(label = "换颜色", action = null) },
             ) {
-                Icon(Icons.Default.Palette, null, tint = ink, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Palette, null, tint = readableOn(color, preferred = Color.White), modifier = Modifier.size(18.dp))
             }
         }
     }

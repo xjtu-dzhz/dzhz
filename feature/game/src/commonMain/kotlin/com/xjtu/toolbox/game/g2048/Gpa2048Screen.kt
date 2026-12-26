@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game.g2048
 
+import io.github.dzhz.ui.lists.StatTiles
+import io.github.dzhz.ui.lists.StatItem
+import androidx.compose.runtime.withFrameNanos
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -72,7 +75,6 @@ import com.xjtu.toolbox.game.ui.ScoreCard
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.rememberHaptics
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.formatFixed
 import kotlinx.coroutines.delay
@@ -218,7 +220,6 @@ fun Gpa2048Screen(onBack: () -> Unit) {
     }
 
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     // 有分且没结束才算对局中：左上角是暂停，返回键先弹菜单；否则直接退出
     var confirmRestart by remember { mutableStateOf(false) }
@@ -229,6 +230,13 @@ fun Gpa2048Screen(onBack: () -> Unit) {
         if (state.isOver) onBack() else asker.leave(state.score, onBack)
     }
     BackHandler(enabled = confirmRestart) { confirmRestart = false }
+    // 菜单开着时焦点归它，关掉以后要回来，不然方向键不管用
+    val menuShown = confirmRestart || leave.menuOpen || state.isOver || (state.hasWon && !winDismissed)
+    LaunchedEffect(menuShown) {
+        if (menuShown) return@LaunchedEffect
+        withFrameNanos { }
+        focusRequester.requestFocus()
+    }
 
     PageScaffold(
         title = "GPA 2048",
@@ -302,39 +310,32 @@ fun Gpa2048Screen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
 
-            BoardView(
-                tiles = tiles,
-                onSwipe = ::handleMove,
-                overlay = {
-                    when {
-                        confirmRestart -> RestartConfirmMenu(
-                            onConfirm = { confirmRestart = false; asker.leave(state.score, ::restart) },
-                            onCancel = { confirmRestart = false },
-                        )
-                        leave.menuOpen -> leave.Menu("本局 ${state.score} 分", onRestart = { asker.leave(state.score, ::restart) })
-                        state.isOver -> GameMenu(
-                            title = Gpa2048Texts.gameOverTitle(boardGpa(state.board)),
-                            subtitle = "本局 ${state.score} 分",
-                            actions = listOfNotNull(
-                                Gpa2048Texts.RESTART to { restart() },
-                                if (undoLeft > 0 && history.isNotEmpty()) Gpa2048Texts.undoLeft(undoLeft) to { undo() } else null,
-                                if (Leaderboard.enabled) "排行榜" to { Leaderboard.openRanking(GameIds.G2048) } else null,
-                            ),
-                            accent = MiuixTheme.colorScheme.primary,
-                            panel = MiuixTheme.colorScheme.surface,
-                            ink = MiuixTheme.colorScheme.onSurface,
-                        )
-                        state.hasWon && !winDismissed -> GameMenu(
-                            title = Gpa2048Texts.WIN_TITLE,
-                            subtitle = Gpa2048Texts.WIN_BODY,
-                            actions = listOf(Gpa2048Texts.WIN_CONTINUE to { winDismissed = true }, "重新开始" to { restart() }),
-                            accent = MiuixTheme.colorScheme.primary,
-                            panel = MiuixTheme.colorScheme.surface,
-                            ink = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                },
-            )
+            BoardView(tiles = tiles, onSwipe = ::handleMove)
+            when {
+                confirmRestart -> RestartConfirmMenu(
+                    onConfirm = { confirmRestart = false; asker.leave(state.score, ::restart) },
+                    onCancel = { confirmRestart = false },
+                )
+                leave.menuOpen -> leave.Menu("本局 ${state.score} 分", onRestart = { asker.leave(state.score, ::restart) })
+                state.isOver -> GameMenu(
+                    title = Gpa2048Texts.gameOverTitle(boardGpa(state.board)),
+                    subtitle = "本局 ${state.score} 分",
+                    actions = listOfNotNull(
+                        Gpa2048Texts.RESTART to { restart() },
+                        if (undoLeft > 0 && history.isNotEmpty()) Gpa2048Texts.undoLeft(undoLeft) to { undo() } else null,
+                        if (Leaderboard.enabled) "排行榜" to { Leaderboard.openRanking(GameIds.G2048) } else null,
+                        // 对话框盖住了顶栏的返回，这里要有出口
+                        "退出" to leave::request,
+                    ),
+                    onBack = leave::request,
+                )
+                state.hasWon && !winDismissed -> GameMenu(
+                    title = Gpa2048Texts.WIN_TITLE,
+                    subtitle = Gpa2048Texts.WIN_BODY,
+                    actions = listOf(Gpa2048Texts.WIN_CONTINUE to { winDismissed = true }, "重新开始" to { restart() }),
+                    onBack = leave::request,
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
             LevelLadder(highest = state.board.highestIndex() ?: 0)
@@ -355,20 +356,25 @@ private fun boardGpa(board: Board): String {
 
 @Composable
 private fun ScoreRow(score: Int, best: Int, boardGpa: String, lastGain: Int, gainStamp: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.weight(1f)) {
-            ScoreCard(Gpa2048Texts.SCORE, score.toString(), highlight = true)
-            // 加分飘字：每次合成从分数卡上冒出来再淡掉
-            if (lastGain > 0) {
-                val anim = remember(gainStamp) { Animatable(0f) }
-                LaunchedEffect(gainStamp) { anim.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+    Box {
+        StatTiles(
+            listOf(
+                StatItem(Gpa2048Texts.SCORE, score.toString()),
+                StatItem(Gpa2048Texts.BEST, best.toString()),
+                StatItem(Gpa2048Texts.BOARD_GPA, boardGpa),
+            ),
+        )
+        // 加分飘字：每次合成从分数那一格上冒出来再淡掉
+        if (lastGain > 0) {
+            val anim = remember(gainStamp) { Animatable(0f) }
+            LaunchedEffect(gainStamp) { anim.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+            Box(Modifier.fillMaxWidth(1f / 3f), contentAlignment = Alignment.TopEnd) {
                 Text(
                     "+$lastGain",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = MiuixTheme.colorScheme.primary,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
                         .padding(end = 12.dp, top = 6.dp)
                         .graphicsLayer {
                             translationY = -18.dp.toPx() * anim.value
@@ -377,8 +383,6 @@ private fun ScoreRow(score: Int, best: Int, boardGpa: String, lastGain: Int, gai
                 )
             }
         }
-        ScoreCard(Gpa2048Texts.BEST, best.toString(), modifier = Modifier.weight(1f))
-        ScoreCard(Gpa2048Texts.BOARD_GPA, boardGpa, modifier = Modifier.weight(1f))
     }
 }
 
@@ -386,7 +390,6 @@ private fun ScoreRow(score: Int, best: Int, boardGpa: String, lastGain: Int, gai
 private fun BoardView(
     tiles: List<UiTile>,
     onSwipe: (Direction) -> Unit,
-    overlay: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val thresholdPx = with(density) { DRAG_THRESHOLD_DP.toPx() }
@@ -443,7 +446,6 @@ private fun BoardView(
                     TileView(tile, cell, cellPx, gapPx)
                 }
             }
-            overlay()
         }
     }
 }

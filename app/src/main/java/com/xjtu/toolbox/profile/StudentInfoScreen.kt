@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.overlay.SmoothRoundedShape
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.theme.Corners
@@ -10,8 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.effect.PrivacyVeilPrefs
-import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,19 +21,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +62,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -218,7 +213,7 @@ private fun InfoCard(
     Column(
         modifier
             .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
+            .clip(SmoothRoundedShape(PROFILE_RADIUS))
             .background(AppCardColor)
             .animateContentSize()
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -278,55 +273,20 @@ private const val SHORT_VALUE = 10
 private const val SHORT_CAPTION = 6
 
 @Composable
-private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) {
-    val copy = rememberCopyText()
-    Column(if (copyable) modifier.copyOnLongPress(field.value, copy) else modifier) {
-        Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Spacer(Modifier.height(2.dp))
-        val value = @Composable {
-            Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
-        }
-        // 敏感信息里的证件号、电话
-        if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateContent(PrivateThings.Identity, field.caption, content = value) else value()
-    }
-}
+private fun FieldCell(field: StudentInfoField, copyable: Boolean, modifier: Modifier) = FieldRow(
+    field.caption, field.value, modifier, stacked = true,
+    copy = if (copyable) rememberCopyText() else null,
+    // 敏感信息里的证件号、电话
+    veil = if (!copyable && field.value.count(Char::isDigit) >= 7) PrivateThings.Identity else null,
+)
 
 /** 个人级一行：默认打码，点一下看全（淡入淡出切换），再点收起。 */
 @Composable
-private fun MaskedLine(field: StudentInfoField) {
-    if (PrivacyVeilPrefs.hides(PrivateThings.Identity)) {
-        // 设置里开了「隐藏手机号和证件号」：整个值用颗粒遮住，不再露头尾几位
-        Column(Modifier.fillMaxWidth()) {
-            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(2.dp))
-            PrivateContent(PrivateThings.Identity, field.caption) {
-                Text(field.value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
-            }
-        }
-        return
-    }
-    var shown by remember(field) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { shown = !shown }, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(field.caption, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(2.dp))
-            AnimatedContent(shown, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "masked") { open ->
-                Text(
-                    if (open) field.value else StudentInfoPrivacy.maskValue(field.value),
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        Icon(
-            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-            contentDescription = if (shown) "隐藏" else "显示",
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
+private fun MaskedLine(field: StudentInfoField) = FieldRow(
+    field.caption, field.value, Modifier.fillMaxWidth(), stacked = true,
+    // 设置里开了「隐藏手机号和证件号」时整个值用颗粒遮住，不露头尾几位
+    veil = PrivateThings.Identity, masked = StudentInfoPrivacy.maskValue(field.value),
+)
 
 /**
  * 老师一行：身份小字、姓名，下面办公室和号码；有能拨的号码时右边一颗拨号钮（多个号码先选）。

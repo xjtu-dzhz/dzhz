@@ -90,6 +90,7 @@ fun HomeCardGroupScreen(
     )
     val faces by rememberCardFaces(host, catalog, honored)
     val head = rememberHomeHead(host, scrollState, refraction, page = look)
+    val refresh = rememberHomeRefresh(host)
 
     // 有宿主给的按钮才有折叠顶栏（桌面、Web 的壳有自己的顶栏）
     val collapsible = topActions != null
@@ -106,7 +107,7 @@ fun HomeCardGroupScreen(
         page = page,
         scrollModifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         pull = { content ->
-            HomePullRefresh(host, head, contentTopPadding, if (collapsible) BOARD_BAR_HEIGHT else 0.dp, content)
+            HomePullRefresh(refresh, head, contentTopPadding, if (collapsible) BOARD_BAR_HEIGHT else 0.dp, content)
             BoardSearchLayer(searching, contentTopPadding + BOARD_BAR_HEIGHT, searchContent)
         },
         background = { HomeWallpaper(background, Modifier.matchParentSize()) },
@@ -123,7 +124,7 @@ fun HomeCardGroupScreen(
         bar = {
             if (collapsible || board.editShown) RecedingContent(Modifier.padding(sideInsets)) {
                 HomeBar(
-                    host, head, scrollState, page, contentTopPadding, topActions, topBarSearch, searching,
+                    host, refresh, head, scrollState, page, contentTopPadding, topActions, topBarSearch, searching,
                     editing = board.editShown, onSaveEdit = board::saveAndQuitEdit,
                 )
             }

@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.controls.ChoiceTile
+import androidx.compose.foundation.selection.selectableGroup
+import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.controls.AppRadio
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -13,11 +15,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -25,8 +25,6 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,7 +35,6 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.motion.SuccessGreen
 import io.github.dzhz.ui.motion.breath
 import io.github.dzhz.ui.motion.rememberLoopPhase
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,21 +122,16 @@ fun TranscriptScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item {
-                        SolidCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("成绩单类型", fontWeight = FontWeight.SemiBold)
-                                ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable(enabled = vm.workflowState != WorkflowState.RUNNING) { vm.selectType(option.value) }.padding(vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AppRadio(selected = option.value == vm.selectedType, onClick = { vm.selectType(option.value) }, enabled = vm.workflowState != WorkflowState.RUNNING)
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(option.name, modifier = Modifier.weight(1f))
-                                    }
-                                }
-                                if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型")
+                        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("成绩单类型", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+                            ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
+                                ChoiceTile(
+                                    option.name, option.value == vm.selectedType, multiple = false,
+                                    onClick = { vm.selectType(option.value) },
+                                    enabled = vm.workflowState != WorkflowState.RUNNING,
+                                )
                             }
+                            if (ctx.typeOptions.none { !it.cancelled }) Text("学校暂未提供可申请的类型", modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
 
@@ -242,12 +234,7 @@ private fun WorkflowProgressCard(
                 WorkflowState.RUNNING -> {
                     // 处理中动画
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                    )
+                    ProgressLine(null, Modifier.fillMaxWidth(), height = 4.dp)
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val phase = rememberLoopPhase()
@@ -386,6 +373,7 @@ private fun DownloadSuccessCard(
             if (saver != null) {
                 // 操作按钮
                 PillButton(
+                    saver.actionLabel,
                     onClick = {
                         saving = true
                         // 存到一半离开这页也要存完，并告诉用户结果
@@ -393,17 +381,9 @@ private fun DownloadSuccessCard(
                     },
                     enabled = !saving,
                     primary = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        Icons.Default.SaveAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(saver.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Default.SaveAlt,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     saver.hint,

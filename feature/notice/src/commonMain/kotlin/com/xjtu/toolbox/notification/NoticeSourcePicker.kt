@@ -70,7 +70,7 @@ internal fun NoticeSourceSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(category.displayName, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-                            TextLink(if (allOn) "清空" else "全选", { selected = if (allOn) selected - matching.toSet() else selected + matching }, color = colors.primary)
+                            TextLink(if (allOn) "清空" else "全选", { selected = if (allOn) selected - matching.toSet() else selected + matching })
                         }
                         AppOptionGroup {
                             matching.forEach { item ->

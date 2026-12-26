@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.overlay.MenuMorph
+import io.github.dzhz.ui.overlay.AppDropdownMenuItem
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.FloatingTools
+import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.IO
@@ -9,7 +17,6 @@ import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,7 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -89,9 +95,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -524,8 +528,8 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                             Big("${ended.name}\n的总结")
                             if (meta != null) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Badge("「${meta.title}」", accent = true)
-                                    if (meta.summary.isNotBlank()) Badge(meta.summary)
+                                    Tag("「${meta.title}」")
+                                    if (meta.summary.isNotBlank()) Tag(meta.summary)
                                 }
                             }
                             Body(if (stale) "成绩都出了，打开时会按最新成绩更新成完整的一份。" else "成绩出得晚也没关系，刷新一下就能补上。")
@@ -641,20 +645,23 @@ fun TermReportScreen(host: TermReportHost, onBack: () -> Unit, onNavigate: (AppR
                                     else -> Small("还没看过 · 点开整理这学期的记录")
                                 }
                             }
-                            if (!isSaved) Badge("生成")
+                            if (!isSaved) Tag("生成")
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
             }
         }
-        RoundButton(Icons.Default.Close, "关闭", Modifier.statusBarsPadding().padding(12.dp)) {
-            when {
-                fillSteps != null -> cancelShow()
-                viewing != null || (viewedCode != null && busy) -> closeReport()
-                else -> onBack()
-            }
-        }
+        FloatingTools(
+            listOf(FloatingTool(Icons.Default.Close, "关闭") {
+                when {
+                    fillSteps != null -> cancelShow()
+                    viewing != null || (viewedCode != null && busy) -> closeReport()
+                    else -> onBack()
+                }
+            }),
+            Modifier.statusBarsPadding().padding(12.dp),
+        )
         fillSteps?.let { steps ->
             FillOverlay(
                 steps,
@@ -683,7 +690,7 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            MONTH_DOT_COLORS.forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(c)) }
+            MONTH_DOT_COLORS.forEach { c -> Dot(c, size = 10.dp) }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
         Text(if (saved) "年度手账 · 点开回看" else "年度手账写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
@@ -709,11 +716,7 @@ private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             MONTH_DOT_COLORS.forEachIndexed { i, c ->
                 val passed = i + 1 <= month
-                Box(
-                    Modifier.size(10.dp).clip(CircleShape)
-                        .background(if (passed) c else Color.Transparent)
-                        .border(1.dp, if (passed) c else ink.copy(alpha = 0.25f), CircleShape),
-                )
+                Dot(if (passed) c else ink.copy(alpha = 0.25f), size = 10.dp, hollow = !passed)
             }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
@@ -764,8 +767,8 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("$status  $finished/${steps.size}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (skipping || finished == steps.size) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = finished.toFloat() / steps.size.coerceAtLeast(1), modifier = Modifier.fillMaxWidth())
+            if (skipping || finished == steps.size) ProgressLine(null, Modifier.fillMaxWidth())
+            else ProgressLine(finished.toFloat() / steps.size.coerceAtLeast(1), Modifier.fillMaxWidth())
             Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -809,12 +812,7 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
 
 @Composable
 private fun ReportProgress(modifier: Modifier = Modifier) {
-    LinearProgressIndicator(
-        modifier = modifier.fillMaxWidth(), height = 2.dp,
-        colors = ProgressIndicatorDefaults.progressIndicatorColors(
-            foregroundColor = Color(0xFFC7D2FE), backgroundColor = Color.White.copy(alpha = 0.12f),
-        ),
-    )
+    ProgressLine(null, modifier.fillMaxWidth(), height = 2.dp, color = Color(0xFFC7D2FE), trackColor = Color.White.copy(alpha = 0.12f))
 }
 
 /**
@@ -906,95 +904,89 @@ private fun ReportViewer(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    Modifier.clip(CircleShape)
-                        .background(Color(0xFF101426).copy(alpha = 0.56f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (missing.isNotEmpty()) Box {
-                        var open by remember { mutableStateOf(false) }
-                        ToolbarIconButton(Icons.Default.Info, "还没读到${missing.joinToString("、") { it.first }}", tint = Color(0xFFFDE68A)) { open = true }
-                        MissingMenu(open, missing, busy, onDismiss = { open = false }) { route -> open = false; onLoad(route) }
-                    }
-                    if (v.year != null) {
-                        ToolbarIconButton(Icons.Default.Refresh, "按最新的记录重新整理这一年", enabled = !busy && !sharing, onClick = onRefresh)
-                    } else if (v.term != null || v.termCode != null) {
-                        ToolbarIconButton(Icons.Default.Refresh, "刷新一下，补上新出的成绩", enabled = !busy && !sharing, onClick = onRefresh)
-                    }
-                    ToolbarIconButton(
-                        icon = if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
-                        label = if (musicOn) "关闭背景音乐" else "打开背景音乐",
-                        tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
-                    ) {
-                        musicManual = true
-                        musicOn = !musicOn
-                    }
-                    // 章节目录（页面上不再常驻页码胶囊）
-                    ToolbarIconButton(Icons.AutoMirrored.Filled.List, "章节目录", enabled = web != null && !sharing) {
-                        web?.eval("window.__openToc && window.__openToc()")
-                    }
-                    Box {
-                        var shareMenu by remember { mutableStateOf(false) }
-                        ToolbarIconButton(Icons.Default.Share, "分享", enabled = web != null && !busy && !sharing) { shareMenu = true }
-                        ShareMenu(
-                            expanded = shareMenu,
-                            onDismiss = { shareMenu = false },
-                            hideNumbers = privacyOn,
-                            modern = pageModern.value != false,
-                            onToggleHide = {
-                                val want = !privacyOn
-                                // 先让网页真的打上（或取消）码，确认成功了才改开关
-                                web?.eval(
-                                    "(window.__setPrivate&&(window.__setPrivate($want),document.body.classList.contains('private')===$want))===true",
-                                ) { ok -> if (ok == "true") hideNumbers = want else showBriefMessage("这份是旧版总结，不支持打码，刷新一下就能用") }
+                Box {
+                    var missingMenu by remember { mutableStateOf(false) }
+                    var shareMenu by remember { mutableStateOf(false) }
+                    FloatingTools(
+                        listOfNotNull(
+                            if (missing.isEmpty()) null
+                            else FloatingTool(Icons.Default.Info, "还没读到${missing.joinToString("、") { it.first }}", dot = true) { missingMenu = true },
+                            when {
+                                v.year != null -> "按最新的记录重新整理这一年"
+                                v.term != null || v.termCode != null -> "刷新一下，补上新出的成绩"
+                                else -> null
+                            }?.let { FloatingTool(Icons.Default.Refresh, it, busy = busy, enabled = !busy && !sharing, onClick = onRefresh) },
+                            FloatingTool(
+                                if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                                if (musicOn) "关闭背景音乐" else "打开背景音乐",
+                                on = musicState == MusicState.PLAYING,
+                            ) {
+                                musicManual = true
+                                musicOn = !musicOn
                             },
-                            onShareCurrent = {
-                                shareMenu = false
-                                val w = web ?: return@ShareMenu
-                                if (hideNumbers && pageModern.value != true) {
-                                    showBriefMessage("这份是旧版总结，打不了码，刷新一下再分享")
-                                    return@ShareMenu
+                            // 章节目录（页面上不再常驻页码胶囊）
+                            FloatingTool(Icons.AutoMirrored.Filled.List, "章节目录", enabled = web != null && !sharing) {
+                                web?.eval("window.__openToc && window.__openToc()")
+                            },
+                            FloatingTool(Icons.Default.Share, "分享", enabled = web != null && !busy && !sharing) { shareMenu = true },
+                        ),
+                    )
+                    MissingMenu(missingMenu, missing, busy, onDismiss = { missingMenu = false }) { route -> missingMenu = false; onLoad(route) }
+                    ShareMenu(
+                        expanded = shareMenu,
+                        onDismiss = { shareMenu = false },
+                        hideNumbers = privacyOn,
+                        modern = pageModern.value != false,
+                        onToggleHide = {
+                            val want = !privacyOn
+                            // 先让网页真的打上（或取消）码，确认成功了才改开关
+                            web?.eval(
+                                "(window.__setPrivate&&(window.__setPrivate($want),document.body.classList.contains('private')===$want))===true",
+                            ) { ok -> if (ok == "true") hideNumbers = want else showBriefMessage("这份是旧版总结，不支持打码，刷新一下就能用") }
+                        },
+                        onShareCurrent = {
+                            shareMenu = false
+                            val w = web ?: return@ShareMenu
+                            if (hideNumbers && pageModern.value != true) {
+                                showBriefMessage("这份是旧版总结，打不了码，刷新一下再分享")
+                                return@ShareMenu
+                            }
+                            sharing = true
+                            scope.launch {
+                                try {
+                                    w.shareCurrent(shareTitle)
+                                } finally {
+                                    sharing = false
                                 }
-                                sharing = true
-                                scope.launch {
-                                    try {
-                                        w.shareCurrent(shareTitle)
-                                    } finally {
-                                        sharing = false
+                            }
+                        },
+                        onExportAll = {
+                            shareMenu = false
+                            val w = web ?: return@ShareMenu
+                            if (pageModern.value != true) {
+                                showBriefMessage("这份是旧版总结，不支持一键导出，刷新一下就能用")
+                                return@ShareMenu
+                            }
+                            sharing = true
+                            scope.launch {
+                                try {
+                                    val album = v.title
+                                    val r = w.exportAll(album) { done, total -> exportProgress = done to total }
+                                    when {
+                                        r.saved == 0 -> showFailure("图片没存下来，再试一次")
+                                        r.failedPages.isNotEmpty() -> showFailure(
+                                            "已保存 ${r.saved} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
+                                        )
+                                        else -> showBriefMessage("已保存 ${r.saved} 张到相册「岱宗盒子 / $album」")
                                     }
+                                    if (r.saved > 0) r.share(shareTitle)
+                                } finally {
+                                    exportProgress = null
+                                    sharing = false
                                 }
-                            },
-                            onExportAll = {
-                                shareMenu = false
-                                val w = web ?: return@ShareMenu
-                                if (pageModern.value != true) {
-                                    showBriefMessage("这份是旧版总结，不支持一键导出，刷新一下就能用")
-                                    return@ShareMenu
-                                }
-                                sharing = true
-                                scope.launch {
-                                    try {
-                                        val album = v.title
-                                        val r = w.exportAll(album) { done, total -> exportProgress = done to total }
-                                        when {
-                                            r.saved == 0 -> showFailure("图片没存下来，再试一次")
-                                            r.failedPages.isNotEmpty() -> showFailure(
-                                                "已保存 ${r.saved} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
-                                            )
-                                            else -> showBriefMessage("已保存 ${r.saved} 张到相册「岱宗盒子 / $album」")
-                                        }
-                                        if (r.saved > 0) r.share(shareTitle)
-                                    } finally {
-                                        exportProgress = null
-                                        sharing = false
-                                    }
-                                }
-                            },
-                        )
-                    }
+                            }
+                        },
+                    )
                 }
                 if (toolbarStatus.isNotEmpty()) {
                     Text(
@@ -1010,38 +1002,17 @@ private fun ReportViewer(
     }
 }
 
-/** 顶栏胶囊下面弹出的一张深色小卡（分享菜单、缺数据说明共用）。 */
 @Composable
-private fun ToolbarPopup(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    if (!expanded) return
-    androidx.compose.ui.window.Popup(
-        alignment = Alignment.TopEnd,
-        offset = androidx.compose.ui.unit.IntOffset(0, with(LocalDensity.current) { 52.dp.roundToPx() }),
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
-    ) {
-        Column(
-            Modifier.widthIn(min = 220.dp, max = 300.dp).clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF1B1F3B)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
-                .padding(vertical = 6.dp),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun PopupRow(text: String, sub: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            if (sub != null) Text(sub, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+private fun PopupRow(text: String, sub: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) = AppDropdownMenuItem(
+    text = {
+        Column {
+            Text(text, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface)
+            if (sub != null) Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
-        trailing?.invoke()
-    }
-}
+    },
+    onClick = onClick,
+    trailingIcon = trailing,
+)
 
 /** 分享：这一页 / 全部导出到相册 / 打码开关。 */
 @Composable
@@ -1054,11 +1025,11 @@ private fun ShareMenu(
     onToggleHide: () -> Unit,
     onShareCurrent: () -> Unit,
     onExportAll: () -> Unit,
-) = ToolbarPopup(expanded, onDismiss) {
+) = AppDropdownMenu(expanded, onDismiss, morph = MenuMorph.FromTab) {
     PopupRow("分享这一页", onClick = onShareCurrent)
     PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
     PopupRow("隐藏 GPA 和消费额", sub = if (modern) "分享、导出的图里打码" else "旧版总结不支持，刷新一下就能用", trailing = {
-        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp)
     }, onClick = onToggleHide)
 }
 
@@ -1070,43 +1041,14 @@ private fun MissingMenu(
     busy: Boolean,
     onDismiss: () -> Unit,
     onLoad: (AppRoute) -> Unit,
-) = ToolbarPopup(expanded, onDismiss) {
+) = AppDropdownMenu(expanded, onDismiss, morph = MenuMorph.FromTab) {
     Text(
         "还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。",
-        color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp,
+        modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 10.dp),
     )
     missing.forEach { (name, route) -> PopupRow("去加载$name", onClick = { if (!busy) onLoad(route) }) }
 }
-
-@Composable
-private fun ToolbarIconButton(icon: ImageVector, label: String, tint: Color = Color.White, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = label, tint = tint.copy(alpha = if (enabled) 1f else 0.45f), modifier = Modifier.size(20.dp)) }
-}
-
-@Composable
-private fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier.size(40.dp).clip(CircleShape).background(Color(0xFF101426).copy(alpha = 0.56f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = label, tint = Color.White) }
-}
-
-@Composable
-private fun Badge(text: String, accent: Boolean = false) = Text(
-    text,
-    color = if (accent) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.85f),
-    fontSize = 12.sp,
-    fontWeight = FontWeight.Medium,
-    modifier = Modifier
-        .clip(CircleShape)
-        .background(if (accent) Color(0xFFFDE68A).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.12f))
-        .padding(horizontal = 10.dp, vertical = 4.dp),
-)
 
 @Composable
 private fun Big(text: String) = Text(text, color = Color.White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)

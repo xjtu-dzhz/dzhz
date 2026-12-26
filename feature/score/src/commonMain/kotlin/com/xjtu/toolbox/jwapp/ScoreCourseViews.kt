@@ -1,5 +1,14 @@
 package com.xjtu.toolbox.jwapp
 
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.motion.SkeletonBlock
+import io.github.dzhz.ui.motion.SegmentedBar
+import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.Dot
@@ -10,10 +19,6 @@ import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,43 +27,34 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.score.ScoreCalculator
-import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.util.formatFixed
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -158,16 +154,7 @@ internal fun TermPanel(
             }
             if (reportEntry) {
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    "报表",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(50))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                        .clickable(onClick = onOpenReport)
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                )
+                PillButton("报表", onOpenReport, small = true)
             }
         }
         SolidCard(Modifier.fillMaxWidth()) {
@@ -211,8 +198,6 @@ internal fun ScoreRow(
     Column(
         Modifier
             .fillMaxWidth()
-            // 报表补上的成绩这一行铺主题色淡底，一眼和教务给的分开
-            .background(if (isFromReport) lerp(AppCardColor, primary, 0.08f) else AppCardColor)
             .then(
                 if (onPress == null) Modifier
                 else Modifier.pointerInput(onPress) {
@@ -246,9 +231,9 @@ internal fun ScoreRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (isFromReport) ScoreTag("报表补全", primary, primary.copy(alpha = 0.14f))
+                    if (isFromReport) Tag("报表补全", color = primary)
                     if (isUnevaluated) {
-                        ScoreTag("看不到成绩", MiuixTheme.colorScheme.error, MiuixTheme.colorScheme.error.copy(alpha = 0.12f))
+                        Tag("看不到成绩", color = MiuixTheme.colorScheme.error)
                     }
                 }
                 if (meta.isNotEmpty()) {
@@ -284,13 +269,7 @@ internal fun ScoreRow(
                 }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = expanded && !showCheckbox,
-            enter = expandVertically(tween(300, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) +
-                fadeIn(tween(220, delayMillis = 60)),
-            exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
-                fadeOut(tween(160)),
-        ) {
+        ExpandBody(expanded && !showCheckbox) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -327,14 +306,11 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column {
         // 占比分段条：一眼看出平时、期末各占多少
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            items.forEachIndexed { i, item ->
-                Box(
-                    Modifier.weight(item.itemPercent.toFloat().coerceAtLeast(0.02f)).fillMaxHeight()
-                        .background(primary.copy(alpha = SegmentAlphas[i % SegmentAlphas.size]))
-                )
-            }
-        }
+        SegmentedBar(
+            items.mapIndexed { i, item -> item.itemPercent.toFloat().coerceAtLeast(0.02f) to primary.copy(alpha = SegmentAlphas[i % SegmentAlphas.size]) },
+            height = 8.dp,
+            trackColor = Color.Transparent,
+        )
         Spacer(Modifier.height(10.dp))
         items.forEachIndexed { i, item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -378,15 +354,14 @@ private fun trimNumber(v: Double): String =
 /** 分项加载时的占位：一条横条加两行，和最常见的「平时 + 期末」一样高。 */
 @Composable
 private fun DetailSkeleton() {
-    val block = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     Column {
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(block))
+        SkeletonBlock(Modifier.fillMaxWidth().height(8.dp), cornerRadius = 4.dp)
         Spacer(Modifier.height(10.dp))
         repeat(2) {
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(72.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(block))
+                SkeletonBlock(Modifier.width(72.dp).height(14.dp), cornerRadius = 4.dp)
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.width(36.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).background(block))
+                SkeletonBlock(Modifier.width(36.dp).height(14.dp), cornerRadius = 4.dp)
             }
         }
     }
@@ -439,40 +414,16 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textCo
 internal fun TranscriptFooter(onClick: () -> Unit, textColor: Color) {
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         SectionDivider(startInset = 0.dp, endInset = 0.dp)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = appSinkFeedback(),
-                    onClick = onClick,
-                )
-                .padding(top = 10.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Default.Description,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("电子成绩单", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = textColor)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "官方签章 PDF",
-                style = MiuixTheme.textStyles.footnote1,
-                color = textColor.copy(alpha = 0.5f),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = textColor.copy(alpha = 0.4f),
-                modifier = Modifier.size(20.dp),
+        // 在带色的卡上，标题、说明、箭头跟着卡的字色
+        CompositionLocalProvider(LocalContentColor provides textColor) {
+            ListRow(
+                "电子成绩单",
+                note = "官方签章 PDF",
+                noteLines = 1,
+                leading = { Icon(Icons.Default.Description, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) },
+                chevron = true,
+                contentPadding = PaddingValues(top = 8.dp),
+                onClick = onClick,
             )
         }
     }

@@ -1,15 +1,17 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -17,7 +19,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.platform.Log
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -35,7 +35,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -248,30 +247,15 @@ private fun LmsBulletin.unreadKey() = if (courseId == 0) -id else id
 /** 课程列表顶上的入口：一行说清有几条没看。 */
 @Composable
 internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val cs = MiuixTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor)
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(Icons.Default.Notifications, cs.primary, size = 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("学堂消息与公告", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
-            Text(
-                if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
-                fontSize = 13.sp,
-                color = if (unread > 0) cs.primary else cs.onSurfaceVariantSummary,
-            )
-        }
-        if (unread > 0) {
-            Box(Modifier.clip(CircleShape).background(cs.error).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                Text(if (unread > 99) "99+" else "$unread", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cs.onError)
-            }
-            Spacer(Modifier.width(6.dp))
-        }
-        Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = cs.onSurfaceVariantSummary)
-    }
+    EntryCard(
+        "学堂消息与公告",
+        if (unread > 0) "$unread 条未读" else "作业、测试、讨论提醒和学校公告",
+        Icons.Default.Notifications,
+        onClick,
+        modifier,
+        status = if (unread > 99) "99+" else unread.takeIf { it > 0 }?.toString(),
+        highlight = unread > 0,
+    )
 }
 
 internal enum class MessagesTab(val title: String) { Notifications("消息"), Bulletins("公告") }
@@ -419,16 +403,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 @Composable
 private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: () -> Unit) {
     LaunchedEffect(cursor) { if (error == null) onLoad() }
-    Text(
+    TextLink(
         when {
             loading -> "加载中…"
             error != null -> "$error，点此重试"
             else -> "加载更多"
         },
-        fontSize = 13.sp,
-        color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !loading, onClick = onLoad).padding(vertical = 14.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        onLoad,
+        Modifier.fillMaxWidth(),
+        enabled = !loading,
+        color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
+        contentPadding = TextLinkDefaults.TouchPadding,
     )
 }
 
@@ -456,30 +441,29 @@ private fun MessageRow(
     onClick: () -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier.fillMaxWidth()
-            // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
-            .let { if (sharedKey != null) it.lmsShared(sharedKey, shape) else it }
-            .clip(shape).background(AppCardColor)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+    SolidCard(
+        // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
+        Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, RoundedCornerShape(Corners.Card)) else it },
+        onClick = onClick,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        IconTile(icon, tint, size = 34.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
-                if (unread) {
-                    Spacer(Modifier.width(6.dp))
-                    Dot(cs.error, size = 7.dp)
+        Row(verticalAlignment = Alignment.Top) {
+            IconTile(icon, tint, size = 34.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
+                    if (unread) {
+                        Spacer(Modifier.width(6.dp))
+                        Dot(cs.error, size = 7.dp)
+                    }
                 }
+                if (title.isNotBlank()) {
+                    Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                        color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (title.isNotBlank()) {
-                Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                    color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

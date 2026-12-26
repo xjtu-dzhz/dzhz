@@ -1,13 +1,13 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.lists.FieldRow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
@@ -24,11 +24,9 @@ import com.xjtu.toolbox.core.net.webdav.UrlTransportPolicy
 import com.xjtu.toolbox.core.net.webdav.WebDavUrlPolicy
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
-import io.github.dzhz.ui.theme.SemanticColor
 import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -82,7 +80,7 @@ internal fun WebDavFormFields(
     onPassword: (String) -> Unit,
 ) {
     val dangerColor = SemanticColors.current.danger.foreground
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -164,7 +162,7 @@ internal fun WebDavConfigSummaryCard(
             "上次备份 ${formatBackupTime(record.lastUploadAtMs)}"
         else -> "尚未备份"
     }
-    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -197,34 +195,12 @@ internal fun WebDavConfigSummaryCard(
                 }
             }
             SectionDivider(0.dp, 0.dp)
-            SummaryDetailRow("服务器地址", record.serverUrl)
-            SummaryDetailRow("备份目录", displayRemoteDir(record.remoteDir))
+            FieldRow("服务器地址", record.serverUrl)
+            FieldRow("备份目录", displayRemoteDir(record.remoteDir))
             if (record.username.isNotBlank()) {
-                SummaryDetailRow("用户名", record.username)
+                FieldRow("用户名", record.username)
             }
         }
-    }
-}
-
-@Composable
-private fun SummaryDetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(68.dp),
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -287,7 +263,7 @@ internal fun WebDavCoreActionsSection(
             }
         }
         if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
-            NoticeBanner(pendingConfirmReason, SemanticColors.current.warning)
+            NoticeBar(pendingConfirmReason, tone = NoticeTone.Warning)
             PillButton(
                 text = "确认并继续同步",
                 onClick = { onSyncNow(true) },
@@ -388,24 +364,13 @@ internal fun WebDavStatusRow(
         return
     }
     val current = status ?: return
-    val colors = SemanticColors.current
-    val tint = when (current.tone) {
-        BackupStatusTone.INFO -> colors.info
-        BackupStatusTone.SUCCESS -> colors.success
-        BackupStatusTone.WARNING -> colors.warning
-        BackupStatusTone.DANGER -> colors.danger
-    }
-    NoticeBanner(current.message, tint)
-}
-
-@Composable
-internal fun NoticeBanner(text: String, semanticColor: SemanticColor) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = semanticColor.foreground,
-        modifier = Modifier.fillMaxWidth()
-            .background(semanticColor.container, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+    NoticeBar(
+        current.message,
+        tone = when (current.tone) {
+            BackupStatusTone.INFO -> NoticeTone.Info
+            BackupStatusTone.SUCCESS -> NoticeTone.Success
+            BackupStatusTone.WARNING -> NoticeTone.Warning
+            BackupStatusTone.DANGER -> NoticeTone.Danger
+        },
     )
 }

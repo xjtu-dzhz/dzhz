@@ -2,7 +2,16 @@
 
 package com.xjtu.toolbox.social
 
-import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.media.RingPart
+import io.github.dzhz.ui.media.RingChart
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
@@ -17,11 +26,8 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.platform.qrCodeModules
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +58,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -80,13 +84,11 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
-import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
  * 匹配交友。
@@ -414,26 +416,13 @@ private fun MyCodeCard(
         when (val s = state) {
             is QrState.Loading -> Box(Modifier.fillMaxWidth(), Alignment.Center) {
                 Box(Modifier.size(232.dp), Alignment.Center) {
-                    LinearProgressIndicator(Modifier.width(80.dp))
+                    ProgressLine(null, Modifier.width(80.dp))
                 }
             }
 
             is QrState.Ready -> {
                 Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(232.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            // 二维码得是深色印在浅色上才扫得出，这一块不跟随深色主题。
-                            .background(Color.White)
-                            .padding(10.dp),
-                    ) {
-                        CodeMatrixView(
-                            matrix = s.matrix,
-                            quietZoneModules = 1,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    CodePlate(s.matrix, Modifier.size(252.dp)) { CodeMatrixView(matrix = s.matrix, quietZoneModules = 1, modifier = Modifier.size(212.dp)) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -456,35 +445,29 @@ private fun MyCodeCard(
         Spacer(Modifier.height(14.dp))
         // 选分享哪些是这一页真正要做的决定：整行可点，淡淡铺一层主色，比角落里一个「改」好找，又不抢二维码的风头。
         val primary = MiuixTheme.colorScheme.primary
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(primary.copy(alpha = 0.08f))
-                .clickable(onClick = onEditShare)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (sharedCount == 0) "一项都没分享" else "分享了 $sharedCount 项",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    // 一项没开时码里只有个名字，对方算不出任何东西，得让人看出不对劲。
-                    color = if (sharedCount == 0) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    // 维度越多码越长。与其等用户粘到一半发现聊天框塞不下，不如把长度摆在这，
-                    // 顺带把上限写出来——改维度时能直接看见离上限还有多远。
-                    "码长 ${code.length} / 上限 ${MatchProfile.CODE_MAX_SCANNABLE} 字",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (code.length > MatchProfile.CODE_COMFORTABLE) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+        SolidCard(Modifier.fillMaxWidth(), onClick = onEditShare, color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (sharedCount == 0) "一项都没分享" else "分享了 $sharedCount 项",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.Medium,
+                        // 一项没开时码里只有个名字，对方算不出任何东西，得让人看出不对劲。
+                        color = if (sharedCount == 0) MiuixTheme.colorScheme.error
+                        else MiuixTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        // 维度越多码越长。与其等用户粘到一半发现聊天框塞不下，不如把长度摆在这，
+                        // 顺带把上限写出来——改维度时能直接看见离上限还有多远。
+                        "码长 ${code.length} / 上限 ${MatchProfile.CODE_MAX_SCANNABLE} 字",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = if (code.length > MatchProfile.CODE_COMFORTABLE) MiuixTheme.colorScheme.error
+                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Text("挑选 ›", style = MiuixTheme.textStyles.body2, color = primary)
             }
-            Text("挑选 ›", style = MiuixTheme.textStyles.body2, color = primary)
-        }
+    }
         Spacer(Modifier.height(8.dp))
         // 这一端出不了码时复制出来是空串（wasmJs）⇒ 那一颗就禁用，别让人复制一段空文本再去问为什么。
         PillButton(
@@ -823,19 +806,7 @@ private fun ResultCard(
             // 校区不同先摆最上面：共同空闲再高也约不上，这时百分比是误导。
             result.blocker?.let { b ->
                 Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MiuixTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        "⚠️  $b",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onErrorContainer,
-                    )
-                }
+                NoticeBar(b, tone = NoticeTone.Danger)
             }
 
             if (result.notes.isNotEmpty()) {
@@ -1024,57 +995,11 @@ private fun DiscoveryRow(d: MatchProfile.Discovery, index: Int) {
 /** 大圆环。数字从 0 扫到分数，是这个页面唯一一处"发生了什么"的动效。 */
 @Composable
 private fun ScoreRing(score: Int, verdict: String, theirName: String) {
-    val sweep by animateFloatAsState(
-        targetValue = score / 100f,
-        animationSpec = tween(durationMillis = 700, easing = LinearOutSlowInEasing),
-        label = "matchSweep",
-    )
-    val shown by animateFloatAsState(
-        targetValue = score.toFloat(),
-        animationSpec = tween(durationMillis = 700, easing = LinearOutSlowInEasing),
-        label = "matchNumber",
-    )
-    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val ink = MiuixTheme.colorScheme.primary
-
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(148.dp), Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = 14.dp.toPx()
-                val inset = stroke / 2
-                val arcSize = Size(size.width - stroke, size.height - stroke)
-                drawArc(
-                    color = track,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-                drawArc(
-                    color = ink,
-                    startAngle = -90f,
-                    sweepAngle = 360f * sweep,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "${shown.toInt()}",
-                    style = MiuixTheme.textStyles.headline1,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "分",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
+        RingChart(
+            listOf(RingPart(score.toFloat(), MiuixTheme.colorScheme.primary)), description = "匹配 $score 分", total = 100f,
+            title = "分", format = { "${it.toInt()}" }, size = 148.dp,
+        )
         Spacer(Modifier.height(8.dp))
         Text(verdict, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
         Text(
@@ -1210,25 +1135,11 @@ private fun OverlapGrid(grid: String) {
 @Composable
 private fun GridLegend(hasEncounters: Boolean) {
     val colors = gridColors()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        LegendDot(colors.both, "都空")
-        LegendDot(colors.one, "一个人空")
-        if (hasEncounters) LegendDot(colors.same, "同一栋楼")
-        LegendDot(colors.none, "都有课")
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Dot(color, size = 10.dp)
-        Spacer(Modifier.width(4.dp))
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    Legend(
+        listOfNotNull(
+            LegendItem("都空", colors.both), LegendItem("一个人空", colors.one), LegendItem("同一栋楼", colors.same).takeIf { hasEncounters }, LegendItem("都有课", colors.none),
+        ),
+    )
 }
 
 @Composable

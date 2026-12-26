@@ -1,33 +1,23 @@
 package com.xjtu.toolbox.feedback
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.controls.PollOption
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,8 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,7 +38,6 @@ import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -215,57 +202,8 @@ private fun PollResults(poll: Bulletin, mine: List<String>) {
 }
 
 @Composable
-private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    var target by remember { mutableStateOf(0f) }
-    LaunchedEffect(share) { target = share }
-    val fill by animateFloatAsState(target, tween(durationMillis = 700))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer),
-    ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fill)
-                .background(colors.primary.copy(alpha = if (mine) 0.30f else if (leading) 0.20f else 0.12f)),
-        )
-        Row(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (mine) {
-                Icon(Icons.Filled.Check, contentDescription = "我投的", tint = colors.primary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                option,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (mine || leading) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (mine) colors.primary else colors.onSurface,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            if (result != null) {
-                Text(
-                    "${result.votes} 票",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${(share * 100).toInt()}%",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (mine || leading) colors.primary else colors.onSurface,
-                )
-            }
-        }
-    }
-}
+private fun ResultBar(option: String, result: PollResult?, share: Float, mine: Boolean, leading: Boolean) =
+    PollOption(option, mine, {}, share = if (result != null) share else null, leading = leading, enabled = false, note = if (result != null) "${result.votes} 票" else "")
 
 // ---------------------------------------------------------------- 往期
 
@@ -286,7 +224,6 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
 @Composable
 private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, onToggle: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val arrow by animateFloatAsState(if (expanded) 180f else 0f)
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -300,19 +237,10 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            Icon(
-                Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp).rotate(arrow),
-            )
+            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
         }
         Text(verdict(poll), style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
+        ExpandBody(expanded) {
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (poll.body.isNotBlank()) {
                     GithubMarkdown(
@@ -335,14 +263,8 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
 // ---------------------------------------------------------------- 小件
 
 @Composable
-private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Unit) {
-    SolidCard(Modifier.fillMaxWidth()) {
-        if (padded) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-        } else {
-            Column { content() }
-        }
-    }
+private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Unit) = SolidCard(Modifier.fillMaxWidth()) {
+    if (padded) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } else content()
 }
 
 @Composable

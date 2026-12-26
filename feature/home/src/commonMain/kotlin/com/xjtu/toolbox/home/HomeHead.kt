@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.lists.AgendaRow
 import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.ui.components.rememberHeadImage
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
@@ -21,11 +22,7 @@ import io.github.dzhz.ui.page.tabSwipeZone
 import io.github.dzhz.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +32,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.outlined.Place
@@ -50,12 +46,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,7 +63,6 @@ import com.xjtu.toolbox.tips.HomeTipPanel
 import com.xjtu.toolbox.tips.Tip
 import com.xjtu.toolbox.ui.components.HeroFrames
 import io.github.dzhz.ui.controls.TextLink
-import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.overlay.ElementSheet
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
@@ -165,7 +158,7 @@ internal fun HomeGreeting(
             }
             host.channelBadge?.let {
                 Spacer(Modifier.width(8.dp))
-                HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true, dark = bright)
+                HomeChannelBadgePill(it, host.onChannelBadgeTap.takeIf { touchable }, compact = true)
             }
         }
         val hello = if (name.isBlank()) greeting else "$greeting，$name"
@@ -435,31 +428,14 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
         }
         else -> return
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick)
-            .heightIn(min = 52.dp)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(3.dp, 26.dp).clip(RoundedCornerShape(2.dp)).background(bar))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (from.isNotBlank()) {
-                Text(from, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (time != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                time,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (item.urgentAt(now)) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (item.urgentAt(now)) colors.error else colors.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-    }
+    // 「明天 23:59」拆开：钟点放左边，哪天放右边；只有一截的（已逾期、12月30日）放左边
+    val parts = time.orEmpty().split(' ')
+    AgendaRow(
+        title = title,
+        time = parts.last(),
+        color = if (item.urgentAt(now)) colors.error else bar,
+        note = from,
+        hint = if (parts.size > 1) parts.first() else "",
+        onClick = onClick,
+    )
 }

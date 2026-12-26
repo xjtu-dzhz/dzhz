@@ -1,21 +1,18 @@
 package com.xjtu.toolbox.archive.remote
 
-import androidx.compose.foundation.clickable
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.Switch
-import io.github.dzhz.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -73,51 +70,20 @@ internal fun AutoSyncActionBlock(
 }
 
 @Composable
-internal fun AutoSyncSwitchRow(
-    title: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (enabled) MiuixTheme.colorScheme.onSurface
-            else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = if (enabled) onCheckedChange else null,
-            enabled = enabled,
-        )
-    }
-}
-
-@Composable
 internal fun AutoSyncStatusBanner(state: AutoSyncState) {
-    val colors = SemanticColors.current
     when {
-        state.pausedAuth -> NoticeBanner(
+        state.pausedAuth -> NoticeBar(
             state.lastStatus.ifBlank { "鉴权失败，已暂停自动同步；请更新密码或重新测试连接" },
-            colors.danger,
+            tone = NoticeTone.Danger,
         )
-        state.pendingConfirmReason.isNotBlank() -> NoticeBanner(state.pendingConfirmReason, colors.warning)
+        state.pendingConfirmReason.isNotBlank() -> NoticeBar(state.pendingConfirmReason, tone = NoticeTone.Warning)
         state.lastAtMs > 0L || state.lastStatus.isNotBlank() -> {
             val detail = listOfNotNull(
                 state.lastAtMs.takeIf { it > 0L }?.let(::formatBackupTime),
                 state.lastRev.takeIf { it > 0L }?.let { "rev $it" },
                 state.lastStatus.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-            if (detail.isNotEmpty()) NoticeBanner(detail, colors.info)
+            if (detail.isNotEmpty()) NoticeBar(detail, tone = NoticeTone.Info)
         }
     }
 }

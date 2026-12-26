@@ -1,27 +1,22 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.lists.WordWall
+import io.github.dzhz.ui.lists.WallWord
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -52,7 +47,11 @@ fun ProjectStoryBody(
     }
     val born = p.bornDate
     val asOf = LocalDate.parse(p.date)
-    val multi = p.multiNames
+    // 一个人在哪几处留过名字
+    val places: (String) -> List<String> = { who ->
+        listOf("写过代码" to p.coders, "提过反馈" to p.askers, "在讨论区聊过天" to p.talkers)
+            .mapNotNull { (what, group) -> what.takeIf { group.any { it.name.equals(who, ignoreCase = true) } } }
+    }
 
     SmallTitle("缘起")
     StoryCard {
@@ -97,7 +96,7 @@ fun ProjectStoryBody(
         SmallTitle("写过代码的同学 · ${p.coders.size} 位")
         StoryCard {
             Para("${p.commits} 次提交，分布在 ${p.commitDays} 天里，其中 ${p.lateCommits} 次在凌晨 0 点到 5 点。")
-            NameWall(p.coders, multi)
+            NameWall(p.coders, places)
         }
     }
     if (p.askers.isNotEmpty()) {
@@ -112,17 +111,17 @@ fun ProjectStoryBody(
                 }
                 p.hottestIssue?.takeIf { it.comments >= 5 }?.let { append("讨论最热的一个有 ${it.comments} 条回复。") }
             })
-            NameWall(p.askers, multi)
+            NameWall(p.askers, places)
         }
     }
     if (p.talkers.isNotEmpty()) {
         SmallTitle("在讨论区聊过天的同学 · ${p.talkers.size} 位")
         StoryCard {
             Para("${p.discussions} 个帖子。")
-            NameWall(p.talkers, multi)
+            NameWall(p.talkers, places)
         }
     }
-    Note("带圆点的名字在多处都有参与。这面墙只记下了 GitHub 上的 ID，QQ 群、集市和反馈表单里出过主意的同学，同样是这份作品的一部分。")
+    Note("点一下名字，可以看到参与过哪几处。这面墙只记下了 GitHub 上的 ID，QQ 群、集市和反馈表单里出过主意的同学，同样是这份作品的一部分。")
 
     SmallTitle("写在最后")
     StoryCard {
@@ -165,31 +164,17 @@ private fun Note(text: String) = Text(
 )
 
 /** 名字墙：参与越多字越大；[multi] 里的名字后面带个小点。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NameWall(people: List<ProjectStory.Person>, multi: Set<String>) {
-    val max = ln(people.maxOf { it.n } + 1.0)
-    val primary = MiuixTheme.colorScheme.primary
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        people.forEach { person ->
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(primary.copy(alpha = 0.10f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    person.name,
-                    fontSize = (12 + 5 * ln(person.n + 1.0) / max).sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                if (person.name.lowercase() in multi) {
-                    Box(Modifier.padding(start = 4.dp).size(5.dp).clip(CircleShape).background(primary))
-                }
-            }
-        }
+private fun NameWall(people: List<ProjectStory.Person>, places: (String) -> List<String>) {
+    val words = remember(people) {
+        val max = ln(people.maxOf { it.n } + 1.0)
+        people.map { WallWord(it.name, (ln(it.n + 1.0) / max).toFloat()) }
+    }
+    var picked by remember(people) { mutableIntStateOf(-1) }
+    var hovered by remember(people) { mutableIntStateOf(-1) }
+    WordWall(words, picked = picked, onHover = { hovered = it }, onPick = { picked = it })
+    people.getOrNull(if (hovered >= 0) hovered else picked)?.let {
+        Text("${it.name} · ${places(it.name).joinToString("、")}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 
