@@ -72,13 +72,19 @@ fun rememberGuestSettingsHost(
     version: String,
     onAppearanceChanged: () -> Unit = {},
     dataPrivacySection: (@Composable () -> Unit)? = null,
+    supportsWideNavigation: Boolean = false,
 ): SettingsHost {
     val uri = LocalUriHandler.current
     val notify by rememberUpdatedState(onAppearanceChanged)
-    return remember(version, uri, dataPrivacySection) {
+    return remember(version, uri, dataPrivacySection, supportsWideNavigation) {
         object : SettingsHost {
             override val versionText = version
-            override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
+            override val honoredRows = buildSet {
+                add(SettingsRow.DARK_MODE)
+                add(SettingsRow.DYNAMIC_COLOR)
+                add(SettingsRow.NAV_STYLE)
+                if (supportsWideNavigation) add(SettingsRow.WIDE_NAVIGATION)
+            }
             override val changelog = emptyList<ChangelogEntry>()
             override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
             override val noticeSection = null

@@ -48,6 +48,7 @@ internal fun IosGuest(accounts: IosAccounts, options: DemoAccountSettings, onApp
                 onAppearanceChanged,
                 // 登录前也能先把存档恢复回来
                 dataPrivacySection = remember { { IosDataPrivacySection(null, onAppearanceChanged) } },
+                supportsWideNavigation = true,
             ).withDeveloperOptions(options),
             onBack = back,
         )

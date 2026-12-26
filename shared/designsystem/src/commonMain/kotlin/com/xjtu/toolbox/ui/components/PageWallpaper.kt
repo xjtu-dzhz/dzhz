@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -75,6 +76,7 @@ val LocalLegacyWallpaperTouch = compositionLocalOf { false }
 val LocalFrostedWallpaper = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
 
 val LocalPageWallpaper = compositionLocalOf<PageWallpaper?> { null }
+val LocalHomeForegroundPadding = compositionLocalOf { PaddingValues(0.dp) }
 
 /** 只供页面底层使用，卡片和弹窗仍从主题取自己的颜色。 */
 val pageBackgroundColor: Color

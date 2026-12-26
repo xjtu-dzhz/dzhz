@@ -3,11 +3,16 @@ package com.xjtu.toolbox.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
@@ -33,6 +38,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.StandardTestDispatcher
+import javax.swing.SwingUtilities
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 共享壳在两种窗口形状下的形态：五格是画成侧栏、还是画成底栏，以及五格挤不挤得下。 */
@@ -123,6 +130,102 @@ class DesktopShellRailJvmTest {
             assertEquals(tops.sorted(), tops, "五格没有按竖序排：$tops —— 这看着像还画着底栏")
         } finally {
             scene.close()
+        }
+    }
+
+    @Test
+    fun `玻璃胶囊换边时保留当前页与选择`() {
+        val floating = mutableStateOf(true)
+        var pageBuilds = 0
+        val selected = "学辅"
+        val selectedTab = desktopTabs().tabs.first { it.label == selected }
+        val scene = renderScene(900, 640) {
+            CompositionLocalProvider(LocalIsWideLayout provides true) {
+                AppShell(
+                    nav = ShellNavState(desktopTabs(), selectedTab.target, {}),
+                    pageHost = ShellPageHost.CURRENT_ONLY,
+                    glassStyle = true,
+                    bottomInset = 0.dp,
+                    contentWindowInsets = WindowInsets(0),
+                    wideRailTabs = desktopTabs().tabs.map { it.id },
+                    wideNavigationOnRight = floating.value,
+                    page = { _, _ ->
+                        val text = remember { "页面状态 ${++pageBuilds}" }
+                        Text(text)
+                    },
+                )
+            }
+        }
+        try {
+            scene.render(0L)
+            val owner = assertNotNull(scene.semanticsOwners.firstOrNull())
+            val right = assertNotNull(nodesOf(owner).clickable(selected))
+            assertTrue(right.boundsInRoot.left > 800f)
+            assertTrue(right.boundsInRoot.bottom in 350f..628f)
+            assertEquals(true, right.config.getOrNull(SemanticsProperties.Selected))
+
+            floating.value = false
+            scene.render(100_000_000L)
+            val nodes = nodesOf(owner)
+            val left = assertNotNull(nodes.clickable(selected))
+            assertTrue(left.boundsInRoot.right <= railStripRight)
+            assertTrue(nodes.any { "页面状态 1" in it.texts() })
+            assertEquals(1, pageBuilds)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `长按拖动松手后切到最近一项`() {
+        SwingUtilities.invokeAndWait {
+            val clock = StandardTestDispatcher()
+            val tabs = desktopTabs()
+            val rail = tabs.tabs.filter { it.label in setOf("首页", "日程", "学辅", "我的") }
+            val target = mutableStateOf(rail.first().target)
+            var timeout = 0L
+            val scene = ImageComposeScene(900, 640, Density(1f), coroutineContext = clock) {
+                XJTUToolBoxTheme(darkModeOverride = "dark") {
+                    timeout = LocalViewConfiguration.current.longPressTimeoutMillis
+                    CompositionLocalProvider(LocalIsWideLayout provides true) {
+                        AppShell(
+                            nav = ShellNavState(tabs, { target.value }, { target.value = it.target }),
+                            glassStyle = true,
+                            bottomInset = 0.dp,
+                            contentWindowInsets = WindowInsets(0),
+                            wideRailTabs = rail.map { it.id },
+                            pageHost = ShellPageHost.CURRENT_ONLY,
+                            page = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            fun frame() {
+                clock.scheduler.runCurrent()
+                scene.render(System.nanoTime())
+                clock.scheduler.runCurrent()
+            }
+            try {
+                repeat(4) { frame() }
+                val owner = assertNotNull(scene.semanticsOwners.firstOrNull())
+                val from = assertNotNull(nodesOf(owner).clickable(rail.first().label)).boundsInRoot.center
+                val to = assertNotNull(nodesOf(owner).clickable(rail.last().label)).boundsInRoot.center
+                scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Touch)
+                frame()
+                clock.scheduler.advanceTimeBy(timeout + 100L)
+                frame()
+                scene.sendPointerEvent(PointerEventType.Move, to, type = PointerType.Touch)
+                frame()
+                assertEquals(rail.first().target, target.value)
+                scene.sendPointerEvent(PointerEventType.Release, to, type = PointerType.Touch)
+                repeat(4) { frame() }
+                assertEquals(rail.last().target, target.value)
+                val last = assertNotNull(nodesOf(owner).clickable(rail.last().label))
+                assertEquals(true, last.config.getOrNull(SemanticsProperties.Selected))
+            } finally {
+                scene.close()
+            }
         }
     }
 

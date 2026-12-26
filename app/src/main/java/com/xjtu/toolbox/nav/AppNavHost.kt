@@ -969,6 +969,7 @@ private class PageEnv(
             val guest = rememberGuestSettingsHost(
                 "v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}",
                 dataPrivacySection = { com.xjtu.toolbox.settings.AppDataPrivacySection(allowCredentials = false) },
+                supportsWideNavigation = true,
             )
             SettingsScreen(
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,

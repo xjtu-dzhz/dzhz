@@ -19,6 +19,9 @@ enum class ShellForm {
 
     /** 宽屏侧栏（`NavigationRail`）：屏幕够宽时，底栏换成侧栏。 */
     RAIL,
+
+    /** 移动端宽屏的纵向玻璃胶囊。 */
+    GLASS_RAIL,
 }
 
 /** 悬浮底栏胶囊本体的最小高度，对齐 miuix FloatingNavigationBar 的 defaultMinSize。 */
@@ -28,7 +31,13 @@ val FLOATING_BAR_HEIGHT = 52.dp
 internal val MIUIX_FLOATING_TOOLBAR_SPACING = 4.dp
 
 /** 判据：屏形状决定底栏/侧栏，界面风格决定玻璃/经典，窗口宽度区分手机与平板竖屏。 */
-fun shellForm(isWide: Boolean, windowSize: WindowSize, glass: Boolean): ShellForm = when {
+fun shellForm(
+    isWide: Boolean,
+    windowSize: WindowSize,
+    glass: Boolean,
+    wideGlassRail: Boolean = false,
+): ShellForm = when {
+    isWide && wideGlassRail -> ShellForm.GLASS_RAIL
     isWide -> ShellForm.RAIL
     glass && windowSize == WindowSize.Compact -> ShellForm.GLASS_BAR
     glass -> ShellForm.FLOATING_PILL
@@ -63,6 +72,12 @@ class ShellLayout(
             // 56 + 24 = 80dp，再叠导航条取上限，保证末尾内容一定滚得到胶囊之上
             ShellForm.GLASS_BAR -> GLASS_BAR_HEIGHT + 24.dp + bottomInset
             ShellForm.FLOATING_PILL -> FLOATING_BAR_HEIGHT + (if (bottomInset > 0.dp) 26.dp + bottomInset else 36.dp)
+            ShellForm.GLASS_RAIL -> FLOATING_RAIL_ACCESSORY_WIDTH + FLOATING_RAIL_EDGE_GAP
             ShellForm.CLASSIC_BAR, ShellForm.RAIL -> 0.dp
         }
+
 }
+
+internal val FLOATING_RAIL_WIDTH = 72.dp
+internal val FLOATING_RAIL_ACCESSORY_WIDTH = 60.dp
+internal val FLOATING_RAIL_EDGE_GAP = 12.dp

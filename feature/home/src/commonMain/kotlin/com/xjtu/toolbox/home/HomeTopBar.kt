@@ -31,6 +31,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +102,8 @@ internal fun HomeTopBar(
     onRefresh: (() -> Unit)? = null,
 ) {
     val refreshButton = onRefresh?.takeIf { LocalInputProfile.current.isPointer }
+    val foreground = com.xjtu.toolbox.ui.components.LocalHomeForegroundPadding.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     // 经 rememberUpdatedState 读最新的 progress：刊头量完高度后折叠区间会变，只记第一份会判早。
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
     val latestProgress by rememberUpdatedState(progress)
@@ -117,7 +121,10 @@ internal fun HomeTopBar(
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = foreground.calculateStartPadding(direction),
+            end = foreground.calculateEndPadding(direction),
+        ),
         // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留首页的雾
         backgroundAlpha = barFog,
     ) {

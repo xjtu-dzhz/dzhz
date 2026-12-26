@@ -6,6 +6,10 @@ import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.ui.components.PageWallpaper
 import com.xjtu.toolbox.ui.components.rememberWallpaperBackdrop
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,10 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.LocalShellTabPage
+import com.xjtu.toolbox.ui.components.LocalHomeForegroundPadding
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 
@@ -52,9 +58,13 @@ internal fun ShellBarPage(
     wallpaper: PageWallpaper?,
     solidBehindPage: Boolean,
     frostCards: Boolean,
+    fullBleedWallpaper: Boolean = false,
+    foregroundPadding: PaddingValues = PaddingValues(0.dp),
+    pageHandlesForegroundPadding: Boolean = false,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     // 这一页正文的 COUI 采样源；经典风格、没有显卡加速（顶栏实色）都不建。
     // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
     val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
@@ -85,8 +95,15 @@ internal fun ShellBarPage(
                     // 壁纸层的几何全程不变，玻璃卡片的采样快照才不会过期（#846）。
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
                     // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
-                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
-                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                    val pagePadding = if (pageHandlesForegroundPadding) PaddingValues(0.dp) else foregroundPadding
+                    val placement = if (fullBleedWallpaper && !underTop) {
+                        Modifier.padding(top = with(density) { heights.actual.toDp() })
+                    } else Modifier
+                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier).then(placement).padding(pagePadding)) {
+                        CompositionLocalProvider(
+                            LocalShellTabPage provides ownTopBar,
+                            LocalHomeForegroundPadding provides if (pageHandlesForegroundPadding) foregroundPadding else PaddingValues(0.dp),
+                        ) {
                             if (underTop) {
                                 val top = heights.stable
                                 heights.composed = top
@@ -104,7 +121,10 @@ internal fun ShellBarPage(
                         LocalCouiPageBackdrop provides couiPageBackdrop,
                         LocalShellTabPage provides true,
                     ) {
-                        bar()
+                        Box(Modifier.padding(
+                            start = foregroundPadding.calculateStartPadding(direction),
+                            end = foregroundPadding.calculateEndPadding(direction),
+                        )) { bar() }
                     }
                 }
             },
@@ -122,7 +142,7 @@ internal fun ShellBarPage(
 
         // 玻璃风格：壁纸层铺满全屏钉住（正文的上移在层内 underCollapsingTop 处理）；
         // 经典风格：页面照旧排在顶栏之下
-        val pageTop = if (underTop) 0 else actual
+        val pageTop = if (underTop || fullBleedWallpaper) 0 else actual
         val pageHeight = (constraints.maxHeight - pageTop).coerceAtLeast(0)
         val pagePlaceables = pageMeasurables.map { it.measure(constraints.copy(minHeight = pageHeight, maxHeight = pageHeight)) }
 

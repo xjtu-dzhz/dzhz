@@ -34,6 +34,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_NAV_BAR_STYLE) ?: NAV_STYLE_FLOATING
         set(value) = store.putString(KEY_NAV_BAR_STYLE, value)
 
+    /** 宽屏玻璃导航默认放在左侧。 */
+    var wideNavigationOnRight: Boolean
+        get() = store.getBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, false)
+        set(value) = store.putBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, value)
+
     var darkMode: String
         get() = store.getString(KEY_DARK_MODE) ?: DARK_MODE_SYSTEM
         set(value) = store.putString(KEY_DARK_MODE, value)
@@ -322,6 +327,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val HERO_IMAGE_BRIGHTNESS_MAX = 100
 
         private const val KEY_NAV_BAR_STYLE = "nav_bar_style"
+        private const val KEY_WIDE_NAVIGATION_ON_RIGHT = "wide_navigation_on_right"
         private const val KEY_REDUCED_EFFECTS = "reduced_effects"
         private const val KEY_SEAMLESS_TRANSITION = "seamless_transition"
         private const val KEY_DARK_MODE = "dark_mode"
