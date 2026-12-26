@@ -29,7 +29,10 @@ private const val WEEK_MS = 7 * 24 * 60 * 60 * 1000L
 private val timetableSlot = Regex("class:([^:]+):([1-9][0-9]?):([1-7]:[1-9][0-9]?:[^:]+)")
 
 /** 只返回可以逐次还原的连续等差段。未分组的课次沿用原单次日程。 */
-internal fun recurringTimetableSlots(entries: List<Pair<String, CalendarSyncFields>>): List<List<String>> {
+internal fun recurringTimetableSlots(
+    entries: List<Pair<String, CalendarSyncFields>>,
+    anchors: Set<String> = emptySet(),
+): List<List<String>> {
     val groups = mutableMapOf<Pair<String, CalendarSyncFields>, MutableList<Pair<Int, String>>>()
     for ((slot, fields) in entries.sortedBy { it.second.startMs }) {
         val (term, weekText, identity) = timetableSlot.matchEntire(slot)?.destructured ?: continue
@@ -46,12 +49,13 @@ internal fun recurringTimetableSlots(entries: List<Pair<String, CalendarSyncFiel
             var start = 0
             while (start < rows.lastIndex) {
                 val step = rows[start + 1].first - rows[start].first
-                if (step !in 1..2) {
+                if (step !in 1..2 || rows[start + 1].second in anchors) {
                     start++
                     continue
                 }
                 var end = start + 2
-                while (end < rows.size && rows[end].first - rows[end - 1].first == step) end++
+                while (end < rows.size && rows[end].second !in anchors &&
+                    rows[end].first - rows[end - 1].first == step) end++
                 add(rows.subList(start, end).map { it.second })
                 start = end
             }

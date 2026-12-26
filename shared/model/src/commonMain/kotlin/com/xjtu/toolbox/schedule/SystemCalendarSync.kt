@@ -27,6 +27,8 @@ interface SystemCalendarWriter {
         get() = null
     /** 能不能给课表日程设课前提醒。 */
     val supportsReminders: Boolean get() = false
+    /** 能写入并完整核对专属日历的有限重复系列。 */
+    val supportsRecurrence: Boolean get() = false
     suspend fun authorize(readOnly: Boolean): Boolean
     /** 非交互式权限检查（供自动同步使用，不得弹权限框）。 */
     fun hasAuthorization(readOnly: Boolean): Boolean = false
@@ -119,6 +121,7 @@ data class CalendarSyncBatchPlan(
     val protectedCount: Int,
     /** 日历现有内容已与课表完全一致的键，与被保护的键区分开，供 [CalendarSyncStateStore.prepareSnapshots] 补快照。 */
     val unchangedUids: Set<String> = emptySet(),
+    val unchangedSeries: Map<String, CalendarSyncFields> = emptyMap(),
 ) {
     val insertCount: Int get() = changes.count { it.previous == null }
     val updateCount: Int get() = changes.count { it.previous != null }
@@ -242,6 +245,7 @@ data class CalendarSyncFields(
     val description: String,
     val startMs: Long,
     val endMs: Long,
+    val recurrence: CalendarSyncRecurrence? = null,
 ) {
     init {
         require(title.isNotBlank() && title.length <= 5000 && location.length <= 5000 &&
@@ -388,7 +392,7 @@ object CalendarSyncStateStore {
     ) {
         val key = desired.keys.firstOrNull() ?: return
         val same = desired.filterKeys { it.uid in plan.unchangedUids }.mapKeys { it.key.uid }
-        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { it }) { it + same }
+        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { it }) { it + same + plan.unchangedSeries }
     }
 
     private fun merge(
@@ -431,6 +435,10 @@ object CalendarSyncIds {
     private fun store(accountId: String) = keyValueStore(
         "calendar_sync_" + base64UrlEncode(accountId.encodeToByteArray()), retainCorruptCopy = false,
     )
+
+    internal fun timetableSlots(accountId: String, term: String): Map<String, String> = synchronizedBlock(lock) {
+        store(accountId).getString(termSlotsKey(term))?.let { AppJson.decodeFromString<Map<String, String>>(it) }.orEmpty()
+    }
 
     fun hasStoredIdentity(accountId: String): Boolean =
         accountId.isNotEmpty() && synchronizedBlock(lock) { store(accountId).contains(NAMESPACE) }
@@ -689,6 +697,7 @@ fun termSyncFingerprint(
         feed(fields.description)
         feed(fields.startMs.toString())
         feed(fields.endMs.toString())
+        fields.recurrence?.let { feed(it.rule) }
     }
     return hash.toULong().toString(16).padStart(16, '0')
 }
@@ -709,6 +718,23 @@ fun buildTermSyncPlan(
     managedSnapshots: Map<String, CalendarSyncFields>,
     protectedKeys: Set<CalendarSyncKey> = emptySet(),
     reminders: CalendarReminderPolicy? = null,
+    recurrenceAccountId: String? = null,
+): CalendarSyncBatchPlan {
+    val series = if (recurrenceAccountId != null && destination.isAppOwned && desired.isNotEmpty()) {
+        prepareTimetableSeries(recurrenceAccountId, desired, existing, managedSnapshots, protectedKeys)
+    } else null
+    return planTermChanges(
+        destination, series?.entries ?: desired, existing, managedSnapshots, series?.protectedKeys ?: protectedKeys, reminders,
+    )
+}
+
+private fun planTermChanges(
+    destination: CalendarSyncDestination,
+    desired: Map<CalendarSyncKey, CalendarSyncFields>,
+    existing: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
+    managedSnapshots: Map<String, CalendarSyncFields>,
+    protectedKeys: Set<CalendarSyncKey>,
+    reminders: CalendarReminderPolicy?,
 ): CalendarSyncBatchPlan {
     val changes = mutableListOf<CalendarSyncChange>()
     val removals = mutableListOf<CalendarSyncRemoval>()
@@ -756,6 +782,8 @@ fun buildTermSyncPlan(
         unchangedCount = unchangedUids.size,
         protectedCount = protectedCount,
         unchangedUids = unchangedUids,
+        unchangedSeries = desired.filter { (key, fields) -> key.uid in unchangedUids && fields.recurrence != null }
+            .mapKeys { it.key.uid },
     )
 }
 

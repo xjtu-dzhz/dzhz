@@ -220,6 +220,14 @@ class AndroidCalendarSyncTest {
 
         suspend fun read() = writer.readTermDetailed(ns, term, CalendarSyncKey.TIMETABLE, created, withReminders = true).snapshots
         assertEquals(listOf(10, 30), read().getValue(key).single().reminders)
+        val pending = plan(read(), listOf(15), listOf(10, 30), created)
+        val later = provider.reminders.single { it.minutes == 30 }
+        provider.reminders.remove(later)
+        val duplicate = FakeCalendarProvider.Rem(later.eventId, 10, Reminders.METHOD_DEFAULT)
+        provider.reminders += duplicate
+        assertTrue(runCatching { writer.applyTermPlan(pending, { true }) }.isFailure)
+        assertTrue(provider.reminders.remove(duplicate))
+        provider.reminders += later
         writer.applyTermPlan(plan(read(), listOf(15), listOf(10, 30), created), { true })
         assertEquals(listOf(15), read().getValue(key).single().reminders)
         writer.applyTermPlan(plan(read(), emptyList(), listOf(15), created), { true })

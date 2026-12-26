@@ -303,7 +303,7 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         if (base.reminders == null) return null
         for ((index, event) in events.withIndex()) {
             if (event.calendarItemIdentifier != first.calendarItemIdentifier || event.status == EKEventStatusCanceled ||
-                event.hasAttendees || recurrenceOf(event) != rule
+                event.hasAttendees || event.timeZone?.name != CAMPUS_TIME_ZONE_ID || recurrenceOf(event) != rule
             ) return null
             val shift = index * rule.intervalWeeks * WEEK_MS
             val expected = base.fields.copy(startMs = base.fields.startMs + shift, endMs = base.fields.endMs + shift)

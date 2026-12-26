@@ -124,6 +124,36 @@ class CalendarSyncRecurrenceJvmTest {
     }
 
     @Test
+    fun insertingAnEarlierWeekKeepsExistingSeriesAndItsReminder() {
+        val original = slots(lecture.copy(weekBits = "01111"))
+        commit(original, plan(original))
+        val root = calendar.keys.single()
+        calendar[root] = listOf(calendar.getValue(root).single().copy(reminders = listOf(20)))
+        val desired = slots(lecture)
+        val next = plan(desired)
+        assertEquals(1, next.insertCount)
+        assertEquals(1, next.unchangedCount)
+        assertNull(next.changes.single().fields.recurrence)
+        assertTrue(next.removals.isEmpty())
+        commit(desired, next)
+        assertFalse(plan(desired).hasMutations)
+        assertEquals(listOf(20), calendar.getValue(root).single().reminders)
+    }
+
+    @Test
+    fun unknownExtendedRuleDoesNotBlockOtherCoursesOrCreateDuplicateLessons() {
+        val desired = slots(lecture)
+        commit(desired, plan(desired))
+        val root = calendar.keys.single()
+        val event = calendar.getValue(root).single()
+        calendar[root] = listOf(event.copy(fields = event.fields.copy(recurrence = CalendarSyncRecurrence(1, 20))))
+        val changed = slots(lecture, lecture.copy(courseCode = "LAB", courseName = "实验", dayOfWeek = 2))
+        val next = plan(changed)
+        assertEquals("实验", next.changes.single().fields.title)
+        assertTrue(next.removals.isEmpty())
+    }
+
+    @Test
     fun shorteningTheSeriesToItsFirstLessonClearsTheRuleOnTheSameEvent() {
         val desired = slots(lecture)
         commit(desired, plan(desired))
