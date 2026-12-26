@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.lists.EntryCard
+import androidx.compose.material.icons.filled.Restaurant
 import io.github.dzhz.ui.theme.DzhzColors
 import io.github.dzhz.ui.theme.ProvideColors
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -9,7 +11,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,38 +142,8 @@ private fun LocalDate.dotted(): String =
 
 /** 消费分析页里的入口：一行标题加人设，点开看整张海报。 */
 @Composable
-internal fun MealReportEntry(report: MealReport, onOpen: () -> Unit) {
-    CompositionLocalProvider(LocalPosterColors provides posterColors(LocalIsDarkTheme.current)) {
-        MealReportEntryContent(report, onOpen)
-    }
-}
-
-@Composable
-private fun MealReportEntryContent(report: MealReport, onOpen: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Paper)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("MEAL REPORT", style = Editorial.kicker, color = Accent)
-            Spacer(Modifier.height(4.dp))
-            Text("干饭人账单", style = Editorial.headline, color = INK)
-            Text(
-                "${report.meals} 顿 · ${report.persona} · 生成一张能分享的海报",
-                style = DzhzTheme.type.note,
-                color = INK_MUTED,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        MealBadge(48.dp)
-    }
-}
+internal fun MealReportEntry(report: MealReport, onOpen: () -> Unit) =
+    EntryCard("干饭人账单", "${report.meals} 顿 · ${report.persona} · 可生成海报", Icons.Default.Restaurant, onOpen)
 
 /** 全屏看海报，底下一个按钮存成图片分享出去。 */
 @Composable

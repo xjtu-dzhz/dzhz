@@ -99,14 +99,7 @@ internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOp
  */
 @Composable
 internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Composable (LmsExtra) -> Unit) {
-    // 收起动画期间还要画着刚才那一项
-    var shown by remember { mutableStateOf(extra) }
-    if (extra != null) shown = extra
-    RoundSheet(
-        show = extra != null,
-        title = shown?.title,
-        onDismissRequest = onDismiss,
-    ) {
+    RoundSheet(extra, onDismiss, title = { it.title }) { shown ->
         Column(
             Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 560.dp)
                 .verticalScroll(rememberScrollState())
@@ -114,7 +107,7 @@ internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Co
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            shown?.let { key(it) { content(it) } }
+            key(shown) { content(shown) }
         }
     }
 }

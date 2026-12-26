@@ -99,10 +99,9 @@ fun AddReactionPill(enabled: Boolean, onClick: () -> Unit) =
 
 /** 全部 8 种表情排成一行；自己点过的带底色，再点就撤回。 */
 @Composable
-fun ReactionPanel(reactions: List<GithubReaction>, enabled: Boolean, perRow: Int = REACTION_EMOJI.size, onPick: (String) -> Unit) {
-    REACTION_EMOJI.entries.chunked(perRow).forEach { row ->
-        EmojiRow(row.map { it.value }, { reactions.mine(row[it].key) }, { onPick(row[it].key) }, enabled = enabled)
-    }
+fun ReactionPanel(reactions: List<GithubReaction>, enabled: Boolean, onPick: (String) -> Unit) {
+    val all = REACTION_EMOJI.entries.toList()
+    EmojiRow(all.map { it.value }, { reactions.mine(all[it].key) }, { onPick(all[it].key) }, enabled = enabled)
 }
 
 /** 一个表情回应的胶囊（「🎉 2」）：列表卡片和详情主帖用同一个样子，转场时原样飞过去。[onToggle] 为空时只展示。 */

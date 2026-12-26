@@ -715,11 +715,7 @@ private fun DiscussionCategoryRow(
             morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
         ) {
             categories.forEach { category ->
-                io.github.dzhz.ui.overlay.AppDropdownOption(
-                    text = category.name,
-                    selected = category.id == selectedId,
-                    onClick = { open = false; onPick(category.id) },
-                )
+                option(category.name, selected = category.id == selectedId) { onPick(category.id) }
             }
         }
     }

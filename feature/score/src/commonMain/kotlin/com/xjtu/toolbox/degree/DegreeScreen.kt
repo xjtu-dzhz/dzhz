@@ -77,7 +77,6 @@ import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -645,22 +644,8 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
     Box {
         row { open = true }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
-            AppDropdownMenuItem(
-                text = { Text("改抵到其他组", style = DzhzTheme.type.body) },
-                leadingIcon = { Icon(Icons.Default.SwapHoriz, null, tint = DzhzTheme.colors.ink, modifier = Modifier.size(20.dp)) },
-                onClick = {
-                    open = false
-                    actions.onChange(course, nodeId)
-                },
-            )
-            AppDropdownMenuItem(
-                text = { Text("撤销抵扣", style = DzhzTheme.type.body, color = DzhzTheme.colors.danger) },
-                leadingIcon = { Icon(Icons.Default.Close, null, tint = DzhzTheme.colors.danger, modifier = Modifier.size(20.dp)) },
-                onClick = {
-                    open = false
-                    actions.onUndo(course.code)
-                },
-            )
+            option("改抵到其他组", icon = Icons.Default.SwapHoriz) { actions.onChange(course, nodeId) }
+            option("撤销抵扣", icon = Icons.Default.Close, danger = true) { actions.onUndo(course.code) }
         }
     }
 }

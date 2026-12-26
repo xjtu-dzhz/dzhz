@@ -440,21 +440,19 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
     val vm = s.vm
     val ss = vm.scanSeat
     BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
-    val confirm = ss?.let { SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true) }
     RoundDialog(
-        show = ss != null && s.source.canBook,
-        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
-        summary = confirm?.let(vm::confirmSummary),
+        ss?.takeIf { s.source.canBook },
         onDismissRequest = { vm.scanSeat = null },
-    ) {
-        val status = ss?.status
+        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
+        summary = { vm.confirmSummary(SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true)) },
+    ) { shown ->
+        val status = shown.status
         val blocked = status is LibrarySeatStatus.NotFound ||
             (status is LibrarySeatStatus.Known && !status.isFree)
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = when {
-                    ss == null -> ""
-                    ss.checking -> "正在查看座位状态…"
+                    shown.checking -> "正在查看座位状态…"
                     status is LibrarySeatStatus.Known && status.isFree -> status.statusText
                     status is LibrarySeatStatus.Known -> "${status.statusText}，可以关掉后在平面图里另选"
                     status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
@@ -468,7 +466,8 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
-            confirm?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            val confirm = SeatConfirm(shown.qr.seat, shown.qr.areaCode, atDesk = true)
+            s.swapNote(confirm.seatId)?.let { SwapNoteText(it) }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 PillButton(
@@ -480,15 +479,14 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
                 PillButton(
                     text = if (s.hasActiveBooking) "换座" else "预约",
                     // 座位状态查完再放开；查不到（status 为空）照样能约，服务端会拒
-                    enabled = !blocked && ss?.checking != true && !vm.isBooking && !vm.campusSwitching,
-                    onClick = {
+                    enabled = !blocked && !shown.checking && !vm.isBooking && !vm.campusSwitching,
+                    onClick = confirmScan@{
+                        if (vm.scanSeat == null) return@confirmScan
                         vm.scanSeat = null
                         // 这个框本身就是确认摘要，不再弹第二个；跨校区的预约 requestBook 会改问要不要先取消
-                        if (confirm != null) {
-                            if (s.hasActiveBooking && s.source.isForeignArea(vm.myBooking?.area)) {
-                                s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
-                            } else s.commitBook(confirm)
-                        }
+                        if (s.hasActiveBooking && s.source.isForeignArea(vm.myBooking?.area)) {
+                            s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
+                        } else s.commitBook(confirm)
                     },
                     modifier = Modifier.weight(1f),
                     primary = true
@@ -520,14 +518,14 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
     val c = vm.seatConfirm
     BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
     RoundDialog(
-        show = c != null,
-        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
-        summary = c?.let(vm::confirmSummary),
+        c,
         onDismissRequest = { vm.seatConfirm = null },
-    ) {
-        val state = c?.let(vm::confirmState) ?: ConfirmState.Checking
+        title = { if (s.hasActiveBooking) "确认换座" else "确认预约" },
+        summary = vm::confirmSummary,
+    ) { shown ->
+        val state = vm.confirmState(shown)
         Column(Modifier.fillMaxWidth()) {
-            c?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            s.swapNote(shown.seatId)?.let { SwapNoteText(it) }
             Text(
                 when (state) {
                     ConfirmState.Checking -> "正在核对座位状态…"
@@ -549,7 +547,8 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                 PillButton(
                     text = if (s.hasActiveBooking) "换座" else "预约",
                     enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
-                    onClick = { c?.let(s::commitBook) },
+                    // 收起途中再点不重复提交
+                    onClick = { if (vm.seatConfirm != null) s.commitBook(shown) },
                     modifier = Modifier.weight(1f),
                     primary = true,
                 )
@@ -561,9 +560,7 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
 @Composable
 private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
     val cd = s.confirmDialog
-    // 退出动画期间 cd 已经是 null：标题与键上的字沿用最后一次
-    var last by remember { mutableStateOf(cd) }
-    if (cd != null) last = cd
+    BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
     val leaveLabel = cd?.leaveLabel
     var nowMs by remember(cd) { mutableStateOf(kotlin.time.Clock.System.now().toEpochMilliseconds()) }
     var shownLeaveMinutes by remember(cd) {
@@ -585,20 +582,14 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
             }
         }
     }
-    val summary = if (cd != null && leaveLabel != null && shownLeaveMinutes != null) {
-        val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + shownLeaveMinutes!! * 60_000L)
+    fun summaryOf(dialog: ConfirmAction): String {
+        val minutes = shownLeaveMinutes
+        if (dialog.leaveLabel == null || minutes == null) return dialog.text
+        val deadlineText = com.xjtu.toolbox.util.campusClockText(nowMs + minutes * 60_000L)
         val note = if (reconfirmNotice) "\n时段已切换，可离座时长已更新，请再次确认。" else ""
-        "确定要「$leaveLabel」吗？\n本次可离座约 $shownLeaveMinutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
-    } else {
-        cd?.text
+        return "确定要「${dialog.leaveLabel}」吗？\n本次可离座约 $minutes 分钟，最晚请在 $deadlineText 前回馆（以学校系统为准）。$note"
     }
-    BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
-    RoundDialog(
-        show = cd != null,
-        title = last?.title ?: "确认操作",
-        summary = summary,
-        onDismissRequest = { s.confirmDialog = null }
-    ) {
+    RoundDialog(cd?.let { it to summaryOf(it) }, onDismissRequest = { s.confirmDialog = null }, title = { it.first.title }, summary = { it.second }) { (shown, _) ->
         Row(Modifier.fillMaxWidth()) {
             PillButton(
                 text = "取消",
@@ -607,7 +598,7 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
             )
             Spacer(Modifier.width(20.dp))
             PillButton(
-                text = last?.confirmLabel ?: "确认",
+                text = shown.confirmLabel,
                 onClick = {
                     val current = cd ?: return@PillButton
                     if (current.leaveLabel != null) {
@@ -625,7 +616,7 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
                     act.invoke()
                 },
                 modifier = Modifier.weight(1f),
-                primary = true, danger = last?.destructive == true,
+                primary = true, danger = shown.destructive,
             )
         }
     }

@@ -5,7 +5,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.TextLink
-import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassMenuScope
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 关闭原因（DiscussionCloseReason）。 */
@@ -78,39 +76,14 @@ fun MoreMenu(actions: List<MenuAction>) {
     Box {
         AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多") }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MenuActionItems(actions) { open = false }
+            menuActions(actions)
         }
     }
 }
 
-/** 菜单项本身：「⋯」菜单和长按面板共用。点了先 [close] 再执行。 */
-@Composable
-fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
-    actions.forEach { action ->
-        if (action.options.isNotEmpty()) {
-            io.github.dzhz.ui.overlay.AppDropdownSubMenu(title = action.label) {
-                action.options.forEach { (value, label) ->
-                    AppDropdownMenuItem(
-                        text = { Text(label, color = DzhzTheme.colors.ink) },
-                        onClick = { close(); action.onPick(value) },
-                    )
-                }
-            }
-        } else AppDropdownMenuItem(
-            text = {
-                Text(
-                    action.label,
-                    color = if (action.danger) DzhzTheme.colors.danger else DzhzTheme.colors.ink,
-                )
-            },
-            onClick = { close(); action.onClick() },
-        )
-    }
-}
-
-/** 把 [actions] 列进长按菜单；带 [MenuAction.options] 的展开成二级菜单。 */
-internal fun GlassMenuScope.menuActions(actions: List<MenuAction>, danger: Color) = actions.forEach { action ->
-    if (action.options.isEmpty()) option(action.label, iconTint = danger.takeIf { action.danger }, onClick = action.onClick)
+/** 把 [actions] 列进菜单；带 [MenuAction.options] 的展开成二级菜单。 */
+internal fun GlassMenuScope.menuActions(actions: List<MenuAction>) = actions.forEach { action ->
+    if (action.options.isEmpty()) option(action.label, danger = action.danger, onClick = action.onClick)
     else submenu(action.label) { action.options.forEach { (value, label) -> option(label) { action.onPick(value) } } }
 }
 
@@ -124,10 +97,8 @@ fun ReactionMenu(
     onReact: (String) -> Unit,
 ) {
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        // 菜单放不下八个一排，分两排
-        Column(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(4.dp)) {
-            ReactionPanel(reactions, canReact, perRow = 4) { onDismiss(); onReact(it) }
-        }
+        val all = REACTION_EMOJI.entries.toList()
+        emojis(all.map { it.value }, { reactions.mine(all[it].key) }, enabled = canReact) { onReact(all[it].key) }
     }
 }
 

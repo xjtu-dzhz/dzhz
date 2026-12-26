@@ -270,7 +270,7 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(60.dp)) {
-                Text(run.time, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = if (isNext) cs.accent else faded)
+                Text(run.time, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = if (isNext) cs.accent else faded)
                 if (isNext) Text("下一班", style = DzhzTheme.type.note, color = cs.accent)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -320,16 +320,16 @@ private fun SeatBadge(run: BusRun, departed: Boolean) {
             departed -> Text("已发车", style = DzhzTheme.type.note, color = color)
             // 上次存的班次，座位数还没查到：不显示旧的
             run.seats == 0 -> {
-                Text("—", style = DzhzTheme.type.title, color = cs.muted)
+                Text("—", style = DzhzTheme.type.body, color = cs.muted)
                 Text("余座", style = DzhzTheme.type.note, color = cs.muted)
             }
-            run.isFull -> Text("已满", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = color)
+            run.isFull -> Text("已满", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = color)
             else -> {
                 RollingNumberText(
                     value = run.seatsLeft.toDouble(),
                     format = { it.toInt().toString() },
-                    style = DzhzTheme.type.title,
-                    fontWeight = FontWeight.Bold,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.SemiBold,
                     color = color,
                 )
                 Text(if (run.isTight) "快满了" else "余座", style = DzhzTheme.type.note, color = if (run.isTight) cs.danger else cs.muted)

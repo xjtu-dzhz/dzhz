@@ -50,7 +50,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.draw.alpha
-import androidx.compose.material.icons.filled.GridView
 
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -811,7 +810,7 @@ private fun exportIcs(s: ScheduleScreenState, courses: List<CourseItem>) {
     }
 }
 
-/** 标签行：今日 / 周 / 学期三格分段条，已选中周格时再点弹出选周菜单。 */
+/** 标签行：今日 / 周 / 学期三格分段条，已选中周格时再点弹出选周。 */
 @Composable
 private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: Modifier) {
     val vm = s.vm
@@ -819,7 +818,7 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
     val firstTab = s.firstTab
     // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
     val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         AppSegmentedTabs(
             // 今日 / 周 / 学期三格；非本学期去掉今日
             tabs = listOf("今日", if (s.selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
@@ -838,41 +837,27 @@ private fun ScheduleTabStrip(s: ScheduleScreenState, d: ScheduleData, modifier: 
                 if (tab == 2) vm.ensureTextbooks(requireApi = false)
             },
         )
-        // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
-        val segmentCount = 3 - firstTab
-        val trackInset = 16.dp + 4.dp
-        val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
-        Box(
-            Modifier
-                .offset(x = trackInset + segmentWidth * s.weekTabIndex)
-                .width(segmentWidth),
-        ) {
-            io.github.dzhz.ui.overlay.AppDropdownMenu(
-                expanded = s.showWeekPicker,
-                onDismissRequest = { s.showWeekPicker = false },
-                morph = io.github.dzhz.ui.overlay.MenuMorph.FromTab,
-            ) {
-                WeekPickerMenu(
-                    totalWeeks = d.pageWeeks,
-                    selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
-                    thisWeek = vm.realCurrentWeek.takeIf { s.viewingCurrentTerm && it in 1..d.pageWeeks },
-                    hasCourse = { week ->
-                        d.courses.any { it.isInWeek(week) } ||
-                            ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
-                    },
-                    onPickWeek = { week ->
-                        haptics.tick()
-                        vm.showAllWeeks = false
-                        vm.currentWeek = week
-                        s.showWeekPicker = false
-                    },
-                    onOverview = {
-                        haptics.tick()
-                        vm.showAllWeeks = true
-                        s.showWeekPicker = false
-                    },
-                )
-            }
+        RoundDialog(show = s.showWeekPicker, title = "选择周次", onDismissRequest = { s.showWeekPicker = false }) {
+            WeekPicker(
+                totalWeeks = d.pageWeeks,
+                selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
+                thisWeek = vm.realCurrentWeek.takeIf { s.viewingCurrentTerm && it in 1..d.pageWeeks },
+                hasCourse = { week ->
+                    d.courses.any { it.isInWeek(week) } ||
+                        ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
+                },
+                onPickWeek = { week ->
+                    haptics.tick()
+                    vm.showAllWeeks = false
+                    vm.currentWeek = week
+                    s.showWeekPicker = false
+                },
+                onOverview = {
+                    haptics.tick()
+                    vm.showAllWeeks = true
+                    s.showWeekPicker = false
+                },
+            )
         }
     }
 }
@@ -1660,13 +1645,13 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    WallpaperPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), color = DzhzTheme.colors.accent.copy(alpha = 0.5f)) {
-                        Text(
-                            weekNote,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.onAccent
-                        )
+                    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), Alignment.Center) {
+                        WallpaperPanel(corner = 16.dp) {
+                            Text(
+                                weekNote, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.ink,
+                            )
+                        }
                     }
                 }
             }
@@ -1791,9 +1776,9 @@ private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Un
     Modifier.padding(horizontal = 12.dp, vertical = 2.dp), onClose = onClear,
 )
 
-/** 选周菜单：总览在上，周按六列排；选中的实心，本周浅底，没课的周变淡。 */
+/** 选周：周按六列排，选中的实心，本周浅底，没课的周变淡；下面是全学期总览。 */
 @Composable
-private fun WeekPickerMenu(
+private fun WeekPicker(
     totalWeeks: Int,
     selectedWeek: Int?,
     thisWeek: Int?,
@@ -1801,12 +1786,12 @@ private fun WeekPickerMenu(
     onPickWeek: (Int) -> Unit,
     onOverview: () -> Unit,
 ) {
-    Column(Modifier.width(268.dp).padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PillButton("全学期总览", onOverview, Modifier.fillMaxWidth(), small = true, primary = selectedWeek == null, tonal = selectedWeek != null, icon = Icons.Default.GridView)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         NumberGrid(
             List(totalWeeks) { "${it + 1}" }, { it + 1 == selectedWeek }, { onPickWeek(it + 1) }, columns = 6, single = true,
-            marked = (thisWeek ?: 0) - 1, faded = { !hasCourse(it + 1) }, cellHeight = 40.dp,
+            marked = (thisWeek ?: 0) - 1, faded = { !hasCourse(it + 1) },
         )
+        PillButton("全学期总览", onOverview, Modifier.fillMaxWidth(), primary = selectedWeek == null)
     }
 }
 

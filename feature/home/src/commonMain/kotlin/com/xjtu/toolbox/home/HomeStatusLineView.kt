@@ -12,8 +12,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -85,22 +83,11 @@ internal fun HeroStatusLine(
         }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
             status.subsystems.forEach { subsystem ->
-                val rowTint = if (subsystem.ready) StatusGreen else muted
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (subsystem.ready) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
-                        contentDescription = null,
-                        tint = rowTint,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(subsystem.label, style = DzhzTheme.type.small, color = colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(16.dp))
-                    Text(if (subsystem.ready) "已连接" else "未登录", style = DzhzTheme.type.note, color = rowTint, maxLines = 1)
-                }
+                fact(
+                    subsystem.label, if (subsystem.ready) "已连接" else "未登录",
+                    if (subsystem.ready) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
+                    if (subsystem.ready) StatusGreen else muted,
+                )
             }
         }
     }

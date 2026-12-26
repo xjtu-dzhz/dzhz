@@ -375,12 +375,12 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             if (blocker == null) signing = true else vm.toast = blocker
         }
     }
-    RoundSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
+    RoundSheet(vm.detailId?.let { ShownActivity(it, d, vm.detailError) }, { vm.close() }, title = { it.detail?.base?.title ?: "活动详情" }) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
             when {
-                vm.detailError != null -> ErrorState(vm.detailError.orEmpty(), onRetry = { vm.detailId?.let(vm::open) }, compact = true)
-                d == null -> LoadingState(message = null, compact = true)
-                else -> DetailBody(d, vm, onOpenWeb, onSign = { startSign(d) })
+                shown.error != null -> ErrorState(shown.error, onRetry = { vm.open(shown.id) }, compact = true)
+                shown.detail == null -> LoadingState(message = null, compact = true)
+                else -> DetailBody(shown.detail, vm, onOpenWeb, onSign = { startSign(shown.detail) })
             }
         }
     }
@@ -470,3 +470,6 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
         PillButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** 详情面板正显示的内容。 */
+private class ShownActivity(val id: String, val detail: SsActivityDetail?, val error: String?)

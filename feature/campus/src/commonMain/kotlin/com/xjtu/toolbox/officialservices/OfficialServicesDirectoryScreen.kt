@@ -342,13 +342,13 @@ fun OfficialServicesDirectoryScreen(
                 }, onOpen = open, onDetail = showDetail)
                 ServiceInfoSheet(
                     shownDetail,
-                    issue = shownDetail?.let(openIssue),
-                    favored = shownDetail?.let { favorites.has(it) } == true,
+                    issue = openIssue,
+                    favored = { favorites.has(it) },
                     onToggleFavorite = {
                         if (visible.value && !vm.updateFavorite(loaded, it, favorites::toggle))
                             showMessage("暂时无法保存收藏，请稍后重试")
                     },
-                    autoVpn = detail?.let { it.campusOnly && offCampus == true } == true,
+                    autoVpn = { it.campusOnly && offCampus == true },
                     onDismiss = { detail = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
                     onOpen = openDirect,
@@ -425,9 +425,9 @@ private fun LazyListScope.officialServiceItems(
 /** 专区子服务弹层：条目多时（如 40 个四列排十行）会超出高度，必须能滚到底。 */
 @Composable
 private fun ZoneServicesSheet(zone: OfficialServiceEntry?, onDismiss: () -> Unit, onOpen: (OfficialServiceEntry) -> Unit, onDetail: (OfficialServiceEntry) -> Unit) {
-    RoundSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = onDismiss) {
+    RoundSheet(zone, onDismiss, title = { it.name }) { shown ->
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
-            zone?.let { ServiceGrid(it.children, { s -> onDismiss(); onOpen(s) }, onDetail) }
+            ServiceGrid(shown.children, { s -> onDismiss(); onOpen(s) }, onDetail)
         }
     }
 }
@@ -436,26 +436,24 @@ private fun ZoneServicesSheet(zone: OfficialServiceEntry?, onDismiss: () -> Unit
 @Composable
 private fun ServiceInfoSheet(
     detail: OfficialServiceEntry?,
-    issue: String?,
-    favored: Boolean,
+    issue: (OfficialServiceEntry) -> String?,
+    favored: (OfficialServiceEntry) -> Boolean,
     onToggleFavorite: (OfficialServiceEntry) -> Unit,
-    autoVpn: Boolean,
+    autoVpn: (OfficialServiceEntry) -> Boolean,
     onDismiss: () -> Unit,
     onOpen: (OfficialServiceEntry) -> Unit,
     onOpenAlt: (OfficialServiceEntry) -> Unit,
 ) {
-    RoundSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
-        detail?.let {
-            ServiceDetail(
-                it,
-                issue = issue,
-                favored = favored,
-                onToggleFavorite = { onToggleFavorite(it) },
-                autoVpn = autoVpn,
-                onOpen = { if (!it.needsRefresh) onDismiss(); onOpen(it) },
-                onOpenAlt = { onDismiss(); onOpenAlt(it) },
-            )
-        }
+    RoundSheet(detail, onDismiss, title = { it.name }) {
+        ServiceDetail(
+            it,
+            issue = issue(it),
+            favored = favored(it),
+            onToggleFavorite = { onToggleFavorite(it) },
+            autoVpn = autoVpn(it),
+            onOpen = { if (!it.needsRefresh) onDismiss(); onOpen(it) },
+            onOpenAlt = { onDismiss(); onOpenAlt(it) },
+        )
     }
 }
 

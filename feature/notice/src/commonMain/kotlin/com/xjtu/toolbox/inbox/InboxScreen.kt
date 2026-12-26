@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentPadding
-import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
 import io.github.dzhz.ui.lists.SwipeActionRow
@@ -88,7 +87,6 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 import kotlin.time.Clock
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -759,10 +757,9 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val anchor = rememberElementAnchor()
     val preview = rememberPreviewMenu()
     e.menu?.let { menu ->
-        val danger = DzhzTheme.colors.danger
         PreviewMenu(preview, containerColor = container, header = menu.header) {
             menu.actions.forEach { action ->
-                option(action.label, icon = action.icon, iconTint = danger.takeIf { action.danger }) {
+                option(action.label, icon = action.icon, danger = action.danger) {
                     // 菜单里点开的弹窗也从这一行长出来
                     InboxRowTap.anchor = anchor
                     action.run()

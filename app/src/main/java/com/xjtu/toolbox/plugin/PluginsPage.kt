@@ -47,7 +47,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,12 +70,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.lists.SmallTitle
-import androidx.compose.ui.unit.DpSize
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownOption
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.fields.SearchField
@@ -96,12 +93,10 @@ import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.ReportScrollPosition
-import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.reportScrollToTopBar
 import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.glass.withoutTop
 import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -781,18 +776,15 @@ private fun MarketTab(
                                 selected = sort != MarketSort.Hot,
                                 onClick = { openMenu = "sort" },
                                 label = "排序：${sort.label}",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "sort",
                                 onDismissRequest = { openMenu = null },
                                 morph = MenuMorph.FromTab,
                             ) {
-                                MarketSort.entries.forEach { option ->
-                                    AppDropdownOption(option.label, option == sort) {
-                                        sort = option
-                                        openMenu = null
-                                    }
+                                MarketSort.entries.forEach { order ->
+                                    option(order.label, selected = order == sort) { sort = order }
                                 }
                             }
                         }
@@ -802,7 +794,7 @@ private fun MarketTab(
                                 selected = types.size != 3,
                                 onClick = { openMenu = "type" },
                                 label = "类型",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "type",
@@ -810,7 +802,7 @@ private fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 listOf("dex" to "dex 插件", "web" to "web 插件", "web-ui" to "网页界面扩展").forEach { (value, label) ->
-                                    AppDropdownOption(label, value in types) {
+                                    check(label, value in types) {
                                         types = if (value in types) types - value else types + value
                                     }
                                 }
@@ -822,7 +814,7 @@ private fun MarketTab(
                                 selected = tags.isNotEmpty(),
                                 onClick = { if (allTags.isNotEmpty()) openMenu = "tag" },
                                 label = if (tags.isEmpty()) "标签" else "标签 ${tags.size}",
-                                trailingIcon = { ChipArrow() },
+                                opensMenu = true,
                             )
                             AppDropdownMenu(
                                 expanded = openMenu == "tag",
@@ -830,7 +822,7 @@ private fun MarketTab(
                                 morph = MenuMorph.FromTab,
                             ) {
                                 allTags.forEach { tag ->
-                                    AppDropdownOption(tag, tag in tags) {
+                                    check(tag, tag in tags) {
                                         tags = if (tag in tags) tags - tag else tags + tag
                                     }
                                 }
@@ -937,16 +929,6 @@ private fun PressCard(
 }
 
 private val PressCardCorner = 16.dp
-
-/** 胶囊尾巴上的下拉箭头。 */
-@Composable
-private fun ChipArrow() {
-    Icon(
-        Icons.Default.KeyboardArrowDown,
-        contentDescription = null,
-        modifier = Modifier.size(16.dp),
-    )
-}
 
 /** 市场里的分区标题：左边名字，右边可选一句补充（数量）。 */
 @Composable

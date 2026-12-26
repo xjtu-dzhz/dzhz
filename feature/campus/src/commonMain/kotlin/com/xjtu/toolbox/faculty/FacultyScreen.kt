@@ -303,28 +303,28 @@ fun FacultyScreen(
 
         // ⚠️ 筛选弹窗必须写在 Scaffold 的内容 lambda **里面**：RoundSheet 要在祖先里找到
         // Scaffold 宿主才能渲染，放外面会静默地什么都不显示。show 必须由外部布尔驱动（false→true）。
-        val pickerTarget = picker
+        // 收起途中仍是刚才那一种，标题和选项不会空掉
+        var lastPicker by remember { mutableStateOf(PickerTarget.COLLEGE) }
+        picker?.let { lastPicker = it }
+        val pickerTarget = lastPicker
         val pickerOptions = when (pickerTarget) {
             PickerTarget.COLLEGE -> vm.filters.colleges
             PickerTarget.DISCIPLINE -> vm.filters.disciplines
             PickerTarget.PRO_RANK -> vm.proRanks
                 .mapIndexed { i, name -> FacultyOption(id = i + 1, name = name, depth = 0) }
-            null -> emptyList()
         }
         OptionPickerSheet(
-            show = pickerTarget != null,
+            show = picker != null,
             title = when (pickerTarget) {
                 PickerTarget.COLLEGE -> "选择学院"
                 PickerTarget.DISCIPLINE -> "选择学科"
                 PickerTarget.PRO_RANK -> "选择职称"
-                null -> ""
             },
             options = pickerOptions,
             selected = when (pickerTarget) {
                 PickerTarget.COLLEGE -> vm.college?.name
                 PickerTarget.DISCIPLINE -> vm.discipline?.name
                 PickerTarget.PRO_RANK -> vm.proRank.ifBlank { null }
-                null -> null
             },
             // 职称候选来自已加载结果，翻页越多越全——说明一句，免得用户以为列表缺项
             hint = if (pickerTarget == PickerTarget.PRO_RANK)
@@ -334,7 +334,6 @@ fun FacultyScreen(
                     PickerTarget.COLLEGE -> vm.pickCollege(option)
                     PickerTarget.DISCIPLINE -> vm.pickDiscipline(option)
                     PickerTarget.PRO_RANK -> vm.pickProRank(option?.name.orEmpty())
-                    null -> Unit
                 }
                 picker = null
             },

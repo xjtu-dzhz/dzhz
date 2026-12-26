@@ -1,9 +1,11 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
+import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Byline
-import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.previewMenuAnchor
 import io.github.dzhz.ui.overlay.rememberPreviewMenu
@@ -68,7 +70,7 @@ fun CommentItem(
     // 长按浮起这一条：上面一排全部表情，下面是能做的事（回复、引用、分享、采纳、编辑、折叠、删除）
     PreviewMenu(menu, cornerRadius = corner, containerColor = surface, accessory = {
         ReactionPanel(comment.reactions, comment.canReact) { menu.close(); onReact(it) }
-    }) { menuActions(actions, colors.danger) }
+    }) { menuActions(actions) }
     Column(modifier) {
         Row(
             Modifier
@@ -155,6 +157,12 @@ fun CommentsHeader(total: Int, sort: CommentSort, onSort: (CommentSort) -> Unit,
         Spacer(Modifier.weight(1f))
         if (message != null) {
             Text(message, style = DzhzTheme.type.note, color = colors.danger, maxLines = 1)
-        } else AppSegmentedTabs(CommentSort.entries.map { it.label }, CommentSort.entries.indexOf(sort), { onSort(CommentSort.entries[it]) }, compact = true)
+        } else Box {
+            var choosing by remember { mutableStateOf(false) }
+            AppFilterChip(false, { choosing = true }, sort.label, opensMenu = true)
+            AppDropdownMenu(choosing, { choosing = false }) {
+                CommentSort.entries.forEach { order -> option(order.label, selected = order == sort) { onSort(order) } }
+            }
+        }
     }
 }

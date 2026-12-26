@@ -935,25 +935,26 @@ private fun CustomRangeDialog(
 ) {
     var draftStart by remember(show, initialStart) { mutableStateOf(initialStart) }
     var draftEnd by remember(show, initialEnd) { mutableStateOf(initialEnd) }
-    var picking by remember(show) { mutableStateOf<String?>(null) }
+    var picking by remember(show) { mutableStateOf(false) }
+    var pickingEnd by remember { mutableStateOf(false) }
     val today = remember { todayOnCampus() }
     val earliest = remember { today.minus(6, DateTimeUnit.YEAR) }
 
-    BackHandler(enabled = show && picking == null) { onDismiss() }
+    BackHandler(enabled = show && !picking) { onDismiss() }
     RoundDialog(
-        show = show && picking == null,
+        show = show && !picking,
         title = "自定义时间段",
         onDismissRequest = onDismiss
     ) {
         ArrowPreference(
             title = "开始",
             summary = slashDate(draftStart),
-            onClick = { picking = "start" }
+            onClick = { pickingEnd = false; picking = true }
         )
         ArrowPreference(
             title = "结束",
             summary = slashDate(draftEnd),
-            onClick = { picking = "end" }
+            onClick = { pickingEnd = true; picking = true }
         )
         if (draftStart > draftEnd) {
             Text(
@@ -977,15 +978,15 @@ private fun CustomRangeDialog(
         }
     }
     AppDatePickerDialog(
-        show = picking != null,
-        title = if (picking == "end") "结束日期" else "开始日期",
-        date = if (picking == "end") draftEnd else draftStart,
+        show = picking,
+        title = if (pickingEnd) "结束日期" else "开始日期",
+        date = if (pickingEnd) draftEnd else draftStart,
         minDate = earliest,
         maxDate = today,
-        onDismiss = { picking = null },
+        onDismiss = { picking = false },
         onConfirm = { picked ->
-            if (picking == "end") draftEnd = picked else draftStart = picked
-            picking = null
+            if (pickingEnd) draftEnd = picked else draftStart = picked
+            picking = false
         }
     )
 }

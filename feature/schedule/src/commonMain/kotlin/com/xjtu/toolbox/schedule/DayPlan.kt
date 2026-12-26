@@ -35,7 +35,6 @@ import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownOption
 import com.xjtu.toolbox.ui.components.CampusMapView
 import com.xjtu.toolbox.ui.components.MapMark
 import io.github.dzhz.ui.overlay.MenuMorph
@@ -200,9 +199,9 @@ internal fun DayPlanPanel(
                             morph = MenuMorph.FromRow,
                         ) {
                             choices.forEach { (label, date) ->
-                                AppDropdownOption(label, selected = date == targetDate) { choosingDay = false; target = date.toString() }
+                                option(label, selected = date == targetDate) { target = date.toString() }
                             }
-                            AppDropdownOption("选日期…", selected = choices.none { it.second == targetDate }) { choosingDay = false; picking = true }
+                            option("选日期…", selected = choices.none { it.second == targetDate }) { picking = true }
                         }
                     }
                 },

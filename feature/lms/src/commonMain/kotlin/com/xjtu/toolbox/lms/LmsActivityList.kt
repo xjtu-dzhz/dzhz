@@ -680,13 +680,7 @@ private fun LmsActivityCard(
                 onDismissRequest = { menuOpen = false },
                 morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
             ) {
-                io.github.dzhz.ui.overlay.AppDropdownMenuItem(
-                    text = { Text("问小岱") },
-                    onClick = {
-                        menuOpen = false
-                        onAskAgent()
-                    },
-                )
+                option("问小岱") { onAskAgent() }
             }
         }
     }

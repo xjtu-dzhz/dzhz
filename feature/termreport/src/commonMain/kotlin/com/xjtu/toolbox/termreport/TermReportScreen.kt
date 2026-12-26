@@ -5,7 +5,6 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.MenuMorph
-import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.Tag
@@ -20,7 +19,6 @@ import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.platform.keyValueStore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1002,18 +1000,6 @@ private fun ReportViewer(
     }
 }
 
-@Composable
-private fun PopupRow(text: String, sub: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) = AppDropdownMenuItem(
-    text = {
-        Column {
-            Text(text, style = DzhzTheme.type.body, color = DzhzTheme.colors.ink)
-            if (sub != null) Text(sub, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
-        }
-    },
-    onClick = onClick,
-    trailingIcon = trailing,
-)
-
 /** 分享：这一页 / 全部导出到相册 / 打码开关。 */
 @Composable
 private fun ShareMenu(
@@ -1026,11 +1012,10 @@ private fun ShareMenu(
     onShareCurrent: () -> Unit,
     onExportAll: () -> Unit,
 ) = AppDropdownMenu(expanded, onDismiss, morph = MenuMorph.FromTab) {
-    PopupRow("分享这一页", onClick = onShareCurrent)
-    PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
-    PopupRow("隐藏 GPA 和消费额", sub = if (modern) "分享、导出的图里打码" else "旧版总结不支持，刷新一下就能用", trailing = {
-        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) DzhzTheme.colors.accent else DzhzTheme.colors.muted, fontSize = 13.sp)
-    }, onClick = onToggleHide)
+    val old = "旧版总结不支持，刷新一下就能用"
+    option("分享这一页", onClick = onShareCurrent)
+    option("导出全部图片", note = if (modern) "每页一张，存进相册再一起分享" else old, onClick = onExportAll)
+    check("隐藏 GPA 和消费额", hideNumbers, note = if (modern) "分享、导出的图里打码" else old, onClick = onToggleHide)
 }
 
 /** 缺数据：说清楚哪几块没读到，给去加载的入口（加载完回来会自动补进这份报告）。 */
@@ -1042,12 +1027,8 @@ private fun MissingMenu(
     onDismiss: () -> Unit,
     onLoad: (AppRoute) -> Unit,
 ) = AppDropdownMenu(expanded, onDismiss, morph = MenuMorph.FromTab) {
-    Text(
-        "还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。",
-        color = DzhzTheme.colors.muted, fontSize = 13.sp,
-        modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-    )
-    missing.forEach { (name, route) -> PopupRow("去加载$name", onClick = { if (!busy) onLoad(route) }) }
+    hint("还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。")
+    missing.forEach { (name, route) -> option("去加载$name", enabled = !busy) { onLoad(route) } }
 }
 
 @Composable

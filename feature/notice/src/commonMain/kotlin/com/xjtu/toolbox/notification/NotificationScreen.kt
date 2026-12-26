@@ -45,7 +45,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
-import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
@@ -510,22 +509,8 @@ private fun NotificationCard(
             onDismissRequest = { menuOpen = false },
             morph = io.github.dzhz.ui.overlay.MenuMorph.FromRow,
         ) {
-            if (onAskAgent != null) {
-                io.github.dzhz.ui.overlay.AppDropdownMenuItem(
-                    text = { Text("问小岱") },
-                    onClick = {
-                        menuOpen = false
-                        onAskAgent()
-                    },
-                )
-            }
-            io.github.dzhz.ui.overlay.AppDropdownMenuItem(
-                text = { Text("屏蔽词…") },
-                onClick = {
-                    menuOpen = false
-                    onBlockWords()
-                },
-            )
+            if (onAskAgent != null) option("问小岱") { onAskAgent() }
+            option("屏蔽词…", onClick = onBlockWords)
         }
     }
 }

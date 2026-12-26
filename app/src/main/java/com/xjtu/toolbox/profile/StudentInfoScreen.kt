@@ -43,7 +43,6 @@ import io.github.dzhz.ui.input.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.glass.GlassTopAppBar
@@ -315,7 +314,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
                 PillButton("拨打", { if (numbers.size == 1) dial(numbers[0]) else choosing = true }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(shownPhone) })
                 AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     numbers.forEach { number ->
-                        AppDropdownMenuItem(text = { Text("拨打 $number") }, onClick = { choosing = false; dial(number) })
+                        option("拨打 $number") { dial(number) }
                     }
                 }
             }

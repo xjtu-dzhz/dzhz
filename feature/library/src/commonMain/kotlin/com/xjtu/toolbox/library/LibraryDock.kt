@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import io.github.dzhz.ui.overlay.AppDropdownMenu
-import io.github.dzhz.ui.overlay.AppDropdownOption
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -328,7 +327,7 @@ private fun BookingRow(
                 }
                 AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     extraActions.forEach { (label, url) ->
-                        AppDropdownOption(text = label, selected = false, onClick = { open = false; onBookingAction(label, url) })
+                        option(label) { onBookingAction(label, url) }
                     }
                 }
             }

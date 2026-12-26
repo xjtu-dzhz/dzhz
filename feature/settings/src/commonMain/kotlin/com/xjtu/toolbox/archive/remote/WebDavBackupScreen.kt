@@ -21,7 +21,6 @@ import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CoroutineScope
 import io.github.dzhz.ui.controls.PillButton
 
@@ -215,7 +214,6 @@ private fun WebDavImportDialogHost(controller: WebDavBackupController) {
 
 @Composable
 private fun WebDavTopActionsMenu(controller: WebDavBackupController) {
-    val dangerColor = SemanticColors.current.danger.foreground
     val isConfigured = controller.isConfigured
     val editingConfig = controller.mode == WebDavScreenMode.EDITING
     GlassIconMenu(
@@ -244,7 +242,7 @@ private fun WebDavTopActionsMenu(controller: WebDavBackupController) {
             text = "清除配置",
             enabled = controller.canClear,
             icon = Icons.Default.DeleteOutline,
-            iconTint = dangerColor,
+            danger = true,
             onClick = { controller.confirmClear = true },
         )
     }
