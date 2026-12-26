@@ -28,7 +28,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -434,6 +433,11 @@ fun JwappScoreScreen(
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.padding(top = 6.dp)
+                                )
+                                if (vm.reportError != null && !vm.reportLoading) com.xjtu.toolbox.ui.components.TextLink(
+                                    text = "重试",
+                                    onClick = { vm.loadReport(force = true) },
+                                    modifier = Modifier.offset(x = (-10).dp),
                                 )
                             }
                         }
@@ -986,19 +990,9 @@ private fun ReportSheet(
                 style = MiuixTheme.textStyles.footnote1, color = summary, modifier = Modifier.padding(bottom = 10.dp),
             )
             when {
-                grades == null && loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(size = 22.dp)
-                }
-                grades == null -> Column {
-                    if (error != null) Text(error, style = MiuixTheme.textStyles.body2, color = summary, modifier = Modifier.padding(top = 12.dp))
-                    Text(
-                        if (error != null) "重试" else "加载报表",
-                        style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry).padding(vertical = 12.dp),
-                    )
-                }
-                grades.isEmpty() -> Text("报表中暂无该学期成绩", style = MiuixTheme.textStyles.body2, color = summary,
-                    modifier = Modifier.padding(vertical = 12.dp))
+                grades == null && loading -> LoadingState("正在加载成绩报表…", compact = true)
+                grades == null -> ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
+                grades.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("报表中暂无该学期成绩", compact = true)
                 else -> PrivacyGroup { Column(
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

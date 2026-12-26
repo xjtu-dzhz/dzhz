@@ -155,6 +155,38 @@ class JwappScoreViewModelTest {
     }
 
     @Test
+    fun `报表没回来先显示成绩，回来再补上并更新缓存；刷新时报表出错，补过的成绩留着`() {
+        val hidden = coarseGrade.copy(scoreList = coarseGrade.scoreList +
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
+        val gate = CompletableDeferred<Unit>()
+        val jwxt = FakeJwxtScoreSupplement(
+            reported = listOf(ReportedGrade(courseName = "大学物理", coursePoint = 4.0, score = "91", gpa = 4.1, term = TERM)),
+            reportGate = gate,
+        )
+        val cache = FakeJwappScoreCache()
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(hidden)), jwxt, cache)
+        fun score() = vm.allTermScores.single().scoreList.single { it.id == "HID" }.score
+
+        assertTrue(awaitIdle(vm), "报表没回来也不能让整页一直转")
+        assertEquals("暂不能查看", score())
+        assertEquals("最新学期有 1 门看不到成绩，正在从成绩报表补全…", vm.reportHint)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+        assertEquals(1, jwxt.reportCalls, "已有一份在路上，刷新不再发")
+
+        gate.complete(Unit)
+        assertEquals("91", score())
+        assertEquals("最新学期有 1 门看不到成绩，已从成绩报表补上 1 门", vm.reportHint)
+        assertEquals("91", cache.written?.single()?.scoreList?.single { it.id == "HID" }?.score)
+
+        jwxt.reportFailure = ScoreReportException(ScoreReportException.Reason.SERVER_ERROR)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+        assertEquals("91", score())
+        assertEquals("最新学期有 1 门看不到成绩，其中 1 门显示此前补全的成绩。学校成绩报表服务异常，请稍后重试", vm.reportHint)
+    }
+
+    @Test
     fun `最新学期换了：上一学期的报表、补全标记一起清掉，抽屉不会在新学期标题下放旧课`() {
         val hiddenA = coarseGrade.copy(scoreList = coarseGrade.scoreList +
             ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
@@ -313,6 +345,7 @@ class JwappScoreViewModelTest {
         var precise: List<CjcxScore> = emptyList(),
         var reported: List<ReportedGrade> = emptyList(),
         var reportFailure: Exception? = null,
+        var reportGate: CompletableDeferred<Unit>? = null,
     ) : JwxtScoreSupplement {
         var preciseCalls = 0
         var reportCalls = 0
@@ -324,6 +357,7 @@ class JwappScoreViewModelTest {
 
         override suspend fun reportedGrades(): List<ReportedGrade> {
             reportCalls++
+            reportGate?.await()
             reportFailure?.let { throw it }
             return reported
         }
