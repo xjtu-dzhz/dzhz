@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.GradeCursorStore
 import com.xjtu.toolbox.util.withXianAreaCode
@@ -47,12 +48,14 @@ object HomeStats {
         lines: List<HomeLine> = emptyList(),
         /** 待处理件数（入口按钮的数字气泡），见 [HomeStat.count]。 */
         count: Int? = null,
+        /** 作业截止时刻，见 [HomeStat.dueAt]。 */
+        dueAt: Long? = null,
     ) {
         runCatching {
             val cache = DataCache(context, accountId)
             val k = PUSHED_PREFIX + route.id
             if (value.isNullOrBlank()) cache.invalidate(k)
-            else cache.write(k, HomeStat(value, detail, lines, count))
+            else cache.write(k, HomeStat(value, detail, lines, count, dueAt = dueAt))
         }
     }
 
@@ -152,6 +155,7 @@ object HomeStats {
 
     private fun readPushed(cache: DataCache, routeKey: String): HomeStat? =
         cache.read<HomeStat>(PUSHED_PREFIX + routeKey, if (routeKey == AppRoute.EmptyRoom.id) 10 * 60 * 1000L else PUSHED_TTL_MS)
+            ?.withLmsDue()
 
     /**
      * 各功能页推送过摘要的路由。加新功能时只要在这里登记，首页即可显示。
@@ -370,19 +374,8 @@ object HomeStats {
         runCatching {
             val agenda = agenda ?: return@runCatching
             agenda.start ?: return@runCatching
-            val nowMin = com.xjtu.toolbox.util.nowOnCampus().let { it.hour * 60 + it.minute }
-            val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthNumber)
-            val left = agenda.coursesOn(today)
-                .mapNotNull { c ->
-                    val (start, end) = c.clockMinutes(summer)
-                    if (end <= nowMin) null
-                    else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
-                }
-                .sorted()
             val key = AppRoute.Schedule.id
-            out[key] = (out[key] ?: HomeStat("今天", null)).copy(
-                lines = left.ifEmpty { listOf("今天的课都上完了") }.map { HomeLine(it) },
-            )
+            HomeScheduleStats.withToday(out[key], agenda, com.xjtu.toolbox.util.nowOnCampus())?.let { out[key] = it }
         }
     }
 }
