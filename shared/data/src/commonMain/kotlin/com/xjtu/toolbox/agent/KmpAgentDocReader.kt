@@ -119,7 +119,9 @@ object KmpAgentDocReader {
             slides(name, extracted, options.pages)
         }
         "xlsx" -> try {
-            chunk(name, xlsxText(bytes, codec), options.pages)
+            val sheet = xlsxText(bytes, codec)
+            val notice = if (sheet.truncated) "【表格已截断】已达到文字读取上限，后续内容未读取，不能据此统计整张表。\n" else ""
+            chunk(name, sheet.text, options.pages, notice)
         } catch (e: Exception) {
             KmpAgentDoc(ToolReply.failed("read_xlsx", e.message ?: "invalid_zip"))
         }
@@ -187,13 +189,13 @@ object KmpAgentDocReader {
         }
     }
 
-    private fun chunk(name: String, text: String, pages: String?): KmpAgentDoc {
-        if (text.isBlank()) return KmpAgentDoc(ToolReply.empty("text: $name"))
+    private fun chunk(name: String, text: String, pages: String?, notice: String = ""): KmpAgentDoc {
+        if (text.isBlank()) return KmpAgentDoc(notice + ToolReply.empty("text: $name"))
         val parts = (text.length + TEXT_CHARS - 1) / TEXT_CHARS
         val part = (FIRST_INT_RE.find(pages.orEmpty())?.value?.toIntOrNull() ?: 1).coerceIn(1, parts)
         val body = text.substring((part - 1) * TEXT_CHARS, minOf(text.length, part * TEXT_CHARS))
         val more = if (part < parts) "\n…（共 $parts 段，这是第 $part 段；要看下一段带 pages=${part + 1}）" else ""
-        return KmpAgentDoc("「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
+        return KmpAgentDoc("${notice}「$name」内容${if (parts > 1) "（第 $part/$parts 段）" else ""}：\n$body$more\n${ToolReply.EXTERNAL_DATA}")
     }
 
     private fun slides(name: String, slides: List<String>, pages: String?): KmpAgentDoc {
@@ -216,21 +218,26 @@ object KmpAgentDocReader {
             ?.joinToString("\n")
             .orEmpty()
 
+    internal data class XlsxText(val text: String, val truncated: Boolean)
+
+    // 同一段共享文字可能被引用许多次。超限后只需判断未读部分是否全为空白。
+    private class SheetCell(val text: String) {
+        val lastContentIndex = text.indexOfLast { !it.isWhitespace() }
+    }
+
     /** 一行一行读：同一行的单元格用制表符隔开，文本单元格（`t="s"`）里是共享字符串表的序号，要换成表里的字。 */
-    internal fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): String {
+    internal fun xlsxText(bytes: ByteArray, codec: BoundedZip.Codec): XlsxText {
         val parts = zipEntries(bytes, codec) {
             it == "xl/sharedStrings.xml" || (it.startsWith("xl/worksheets/sheet") && it.endsWith(".xml"))
         }
         val shared = parts.firstOrNull { it.first == "xl/sharedStrings.xml" }?.second.orEmpty()
-            .let { xml -> XLSX_SI_RE.findAll(xml).map { xmlTexts(it.groupValues[1], "t").joinToString("") }.toList() }
+            .let { xml -> XLSX_SI_RE.findAll(xml).map { SheetCell(xmlTexts(it.groupValues[1], "t").joinToString("")) }.toList() }
         val sheets = parts.filter { it.first != "xl/sharedStrings.xml" }
             .sortedBy { (n, _) -> SHEET_INDEX_RE.find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
         val out = StringBuilder()
-        for ((_, xml) in sheets) {
-            if (out.length >= MAX_XLSX_TEXT_CHARS) break
-            appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS)
-        }
-        return out.toString()
+        val truncated = sheets.any { (_, xml) -> appendSheetRows(xml, shared, out, MAX_XLSX_TEXT_CHARS) }
+        if (truncated && out.lastOrNull()?.isHighSurrogate() == true) out.setLength(out.length - 1)
+        return XlsxText(out.toString(), truncated)
     }
 
     private const val MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024
@@ -239,54 +246,45 @@ object KmpAgentDocReader {
     private val XLSX_CELL_RE = Regex("""<c(\s[^>]*?)?(?:/>|>(.*?)</c>)""", RegexOption.DOT_MATCHES_ALL)
     private val XLSX_REF_RE = Regex("""\br="([A-Z]{1,3})\d+"""")
 
-    private fun appendSheetRows(xml: String, shared: List<String>, out: StringBuilder, limit: Int) {
+    /** 只有确实省略了非空内容才返回 true。刚好写满时，后续空行、空表不算截断。 */
+    private fun appendSheetRows(xml: String, shared: List<SheetCell>, out: StringBuilder, limit: Int): Boolean {
         val rowBuf = StringBuilder()
         for (row in XLSX_ROW_RE.findAll(xml)) {
-            if (out.length >= limit) return
-            val remaining = limit - out.length - if (out.isEmpty()) 0 else 1
-            if (remaining <= 0) return
-            appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
-            if (rowBuf.isNotBlank()) {
+            val remaining = (limit - out.length - if (out.isEmpty()) 0 else 1).coerceAtLeast(0)
+            val truncated = appendSheetRow(row.groupValues[1], shared, rowBuf, remaining)
+            while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+            if (rowBuf.isNotEmpty()) {
                 if (out.isNotEmpty()) out.append('\n')
                 out.append(rowBuf)
             }
+            if (truncated) return true
         }
+        return false
     }
 
-    private fun appendSheetRow(rowXml: String, shared: List<String>, rowBuf: StringBuilder, remaining: Int) {
+    private fun appendSheetRow(rowXml: String, shared: List<SheetCell>, rowBuf: StringBuilder, remaining: Int): Boolean {
         rowBuf.setLength(0)
         var columnCount = 0
         for (cell in XLSX_CELL_RE.findAll(rowXml)) {
-            if (rowBuf.length >= remaining) break
-            columnCount = appendSheetCell(cell, shared, rowBuf, remaining, columnCount)
+            val attrs = cell.groupValues[1]
+            // 缺失的单元格也占一列。补位和单元格文字共用剩余额度。
+            val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
+            val index = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
+            val tabs = index - (columnCount - 1).coerceAtLeast(0)
+            repeat(minOf(tabs, remaining - rowBuf.length)) { rowBuf.append('\t') }
+            columnCount = index + 1
+            val value = sheetCell(attrs, cell.groupValues[2], shared)
+            val take = minOf(value.text.length, remaining - rowBuf.length)
+            rowBuf.append(value.text, 0, take)
+            if (value.lastContentIndex >= take) return true
         }
-        while (rowBuf.isNotEmpty() && rowBuf.last().isWhitespace()) rowBuf.setLength(rowBuf.length - 1)
+        return false
     }
 
-    private fun appendSheetCell(
-        cell: MatchResult,
-        shared: List<String>,
-        rowBuf: StringBuilder,
-        remaining: Int,
-        startColumn: Int,
-    ): Int {
-        var columnCount = startColumn
-        val attrs = cell.groupValues[1]
-        // 空单元格在文件里常常整个不写，按 r="C2" 的列号补上空位，后面的列才不会往前挪
-        val column = XLSX_REF_RE.find(attrs)?.groupValues?.get(1)?.fold(0) { n, c -> n * 26 + (c - 'A' + 1) }
-        val targetIndex = (column?.minus(1) ?: columnCount).coerceAtLeast(columnCount)
-        while (columnCount < targetIndex && rowBuf.length < remaining) {
-            if (columnCount > 0) rowBuf.append('\t')
-            columnCount++
-        }
-        if (rowBuf.length >= remaining) return columnCount
-        if (columnCount > 0) rowBuf.append('\t')
-        val body = cell.groupValues[2]
+    private fun sheetCell(attrs: String, body: String, shared: List<SheetCell>): SheetCell {
         val value = XLSX_VALUE_RE.find(body)?.groupValues?.get(1)?.let(::unescape)
-        val cellText = if ("t=\"s\"" in attrs) value?.toIntOrNull()?.let(shared::getOrNull).orEmpty()
-        else value ?: xmlTexts(body, "t").joinToString("")
-        rowBuf.append(cellText, 0, minOf(cellText.length, remaining - rowBuf.length))
-        return columnCount + 1
+        return if ("t=\"s\"" in attrs) value?.toIntOrNull()?.let(shared::getOrNull) ?: SheetCell("")
+        else SheetCell(value ?: xmlTexts(body, "t").joinToString(""))
     }
 
     private fun zipEntries(
