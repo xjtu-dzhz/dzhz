@@ -167,6 +167,89 @@ class KmpAgentDocReaderTest {
     private suspend fun readXlsx(bytes: ByteArray, pages: String? = null): String =
         KmpAgentDocReader.read(noopBackend(), "table.xlsx", bytes, KmpAgentDocOptions(pages), null, jvmZipCodec).text
 
+    private fun workbook(
+        relationships: String,
+        vararg parts: Pair<String, String>,
+        order: List<String> = listOf("first", "second"),
+    ): ByteArray {
+        val sheets = order.joinToString("") { """<x:sheet name="$it" rel:id='$it'/>""" }
+        return makeZip(
+            listOf(
+                "xl/workbook.xml" to """<x:workbook xmlns:x="urn:test" xmlns:rel="urn:rels"><x:sheets>$sheets</x:sheets></x:workbook>""",
+                "xl/_rels/workbook.xml.rels" to """<Relationships>$relationships</Relationships>""",
+            ) + parts,
+        )
+    }
+
+    private fun relation(id: String, target: String, type: String = "worksheet", mode: String = "Internal") =
+        """<Relationship Target='$target' Id="$id" TargetMode="$mode" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/$type"/>"""
+
+    private fun worksheet(text: String) =
+        "<worksheet><sheetData><row><c><v>$text</v></c></row></sheetData></worksheet>"
+
+    @Test
+    fun xlsxUsesWorkbookOrderAndOnlyReferencedWorksheetParts() {
+        val bytes = workbook(
+            relation("second", "/xl/worksheets/ShEeT_two.XML") +
+                relation("graph", "chartsheets/chart1.xml", "chartsheet") +
+                relation("first", "semesters/../semesters/a&amp;b.xml") +
+                relation("text", "strings/words.xml", "sharedStrings"),
+            "xl/worksheets/sheet1.xml" to worksheet("废弃页"),
+            "xl/chartsheets/chart1.xml" to "<chartsheet/>",
+            "xl/worksheets/ShEeT_two.XML" to worksheet("第二页"),
+            "xl/semesters/a&b.xml" to """<worksheet><sheetData><row><c t="s"><v>0</v></c></row></sheetData></worksheet>""",
+            "xl/strings/words.xml" to "<sst><si><t>第一页</t></si></sst>",
+            order = listOf("first", "graph", "second"),
+        )
+        assertEquals(KmpAgentDocReader.XlsxText("第一页\n第二页", false), KmpAgentDocReader.xlsxText(bytes, jvmZipCodec))
+    }
+
+    @Test
+    fun xlsxUnreadableReferenceFailsInsteadOfReturningPartialTextOrTruncationNotice() = runTest {
+        val first = relation("first", "worksheets/sheet1.xml")
+        for (second in listOf(
+            "", // 缺少关系
+            relation("second", "missing.xml"),
+            relation("second", "broken.xml"),
+            relation("second", "invalid-string.xml"),
+            relation("second", "worksheets/sheet1.xml", mode = "External"),
+            relation("second", "../../xl/worksheets/sheet1.xml"),
+        )) {
+            val bytes = workbook(
+                first + second,
+                "xl/worksheets/sheet1.xml" to worksheet("前一页"),
+                "xl/broken.xml" to "<worksheet><sheetData></worksheet>",
+                "xl/invalid-string.xml" to """<worksheet><sheetData><row><c t='s'><v>0</v></c></row></sheetData></worksheet>""",
+            )
+            val text = readXlsx(bytes)
+            assertTrue(text.startsWith("error: failed; action: read_xlsx;"), text)
+            assertFalse("前一页" in text || "文字读取上限" in text)
+        }
+    }
+
+    @Test
+    fun xlsxMetadataAndSheetsShareTheUncompressedByteBudget() = runTest {
+        val xml = worksheet("1").padEnd(8 * 1024 * 1024)
+        val bytes = workbook(
+            relation("first", "a.xml") + relation("second", "b.xml"),
+            "xl/a.xml" to xml,
+            "xl/b.xml" to xml,
+        )
+        assertTrue("文档解压体积超限" in readXlsx(bytes))
+    }
+
+    @Test
+    fun textChunkContinuesWithTheWholeEmojiAndTheCorrectPageNumber() = runTest {
+        val prefix = "A".repeat(5999)
+        val bytes = (prefix + "🧪").encodeToByteArray()
+        suspend fun read(page: String) =
+            KmpAgentDocReader.read(noopBackend(), "notes.txt", bytes, KmpAgentDocOptions(page), null, jvmZipCodec).text
+        val first = read("1")
+        val last = read("2")
+        assertTrue("（第 1/2 段）：\n$prefix\n" in first && "pages=2" in first)
+        assertTrue("（第 2/2 段）：\n🧪\n" in last && "pages=" !in last)
+    }
+
     @Test
     fun xlsxExactlyAtLimitWithOnlyBlankRowsLeftIsComplete() = runTest {
         val bytes = boundaryXlsx(secondSheetRows = "<row><c/></row><row><c><v> </v></c></row>")
