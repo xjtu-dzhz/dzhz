@@ -1474,14 +1474,7 @@ document.addEventListener('submit',function(e){if(e.target instanceof HTMLFormEl
  * 登录链上的一跳：统一认证、开放平台 OAuth、各站自己的 CAS / OAuth 入口和带一次性凭据的回调。
  * 后退跳过它们：退到带 `ticket` / `code` 的回调上会把用过的凭据再交一次，站点只会报错。
  */
-internal fun isAuthHop(url: String): Boolean {
-    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-    val host = uri.host?.lowercase().orEmpty()
-    val params = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=') }
-    return host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn" ||
-        "ticket" in params || ("code" in params && "state" in params) ||
-        AUTH_PATH.containsMatchIn(uri.rawPath.orEmpty().lowercase())
-}
+internal fun isAuthHop(url: String): Boolean = isBrowserAuthHop(url)
 
 /** 统一认证的登录页（带着 `service` 来换票的那一步）：登录态有效就直接带票跳回，过期就停在这里要密码。 */
 internal fun isCasLoginPage(url: String): Boolean {
@@ -1495,9 +1488,6 @@ internal class LateCampusOpen(val job: Job, private val loginUrl: String, privat
     fun covers(url: String): Boolean = url == loginUrl ||
         gatewayTarget != null && (url == gatewayTarget || url == WebVpnUtil.WEBVPN_LOGIN_URL)
 }
-
-/** `/cas/login`、`/openplatform/oauth/`、`xjtuCASLogin`、`OAuthPage`、`cas-entrance.jsp`、`/web/cas/` 这类路径。 */
-private val AUTH_PATH = Regex("""login|oauth|/cas([/_.-]|$)|/sso([/_.-]|$)""")
 
 /**
  * 网页要拉起别的 App（`intent://`、`weixin://`、`alipays://` 这类支付或登录回调）。

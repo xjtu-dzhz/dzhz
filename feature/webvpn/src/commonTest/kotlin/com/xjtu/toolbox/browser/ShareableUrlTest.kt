@@ -101,6 +101,18 @@ class ShareableUrlTest {
         }
     }
 
+    @Test fun encodedCallbackNamesKeepTheLoginUaAndHideTheToggle() {
+        for (query in listOf("%74icket=sample", "%63ode=one&%73tate=two")) {
+            val callback = "https://jwxt.xjtu.edu.cn/home?$query"
+            val mode = BrowserDesktopMode(FixtureCodec(mapOf(gateway to callback)))
+            for (url in listOf(callback, gateway)) {
+                assertNull(mode.choice(url))
+                assertFalse(mode.toggle(url))
+                assertEquals(APP_UA, mode.userAgent(url))
+            }
+        }
+    }
+
     @Test fun desktopChoiceSurvivesLoginAndGatewayChangesWithinOneVisit() {
         val jwxt = "https://jwxt.xjtu.edu.cn/home"
         val codec = FixtureCodec(mapOf(gateway to jwxt))
