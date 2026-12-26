@@ -67,7 +67,9 @@ object ScoreReportFill {
         return fresh.map { ts ->
             if (ts.termCode != latest) ts
             else ts.copy(scoreList = ts.scoreList.map { item ->
-                val old = filled[item.id]?.takeIf { it.courseName == item.courseName && isHidden(item.score) } ?: return@map item
+                // 教务的精确成绩已经给了分，就不拿旧报表盖它
+                val graded = (item.scoreValue ?: 0.0) > 0.0 || (item.gpa ?: 0.0) > 0.0
+                val old = filled[item.id]?.takeIf { !graded && it.courseName == item.courseName && isHidden(item.score) } ?: return@map item
                 item.copy(score = old.score, scoreValue = old.scoreValue, gpa = old.gpa, passFlag = old.passFlag, source = old.source)
             })
         }

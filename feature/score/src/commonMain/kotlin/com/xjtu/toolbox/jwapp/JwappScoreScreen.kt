@@ -202,6 +202,7 @@ fun JwappScoreScreen(
             filter("分组", selectedGroups.joinToString("、"))
             gpa.first?.let { note("当前筛选：GPA ${it.gpa}，均分 ${it.averageScore}，${it.totalCredits} 学分，${it.courseCount} 门") }
             gpa.second?.let { note("用户勾选的 ${selectedCourseIds.size} 门：GPA ${it.gpa}，${it.totalCredits} 学分") }
+            vm.reportHint?.let { note(it) }
             section("课程", scores, max = 40) { "${it.termCode}｜${it.courseName}｜${it.score}｜${it.coursePoint} 学分" }
         }
     }
@@ -989,9 +990,15 @@ private fun ReportSheet(
                 listOf(termName, "未评教的课这里也能看到成绩").filter { it.isNotBlank() }.joinToString(" · "),
                 style = MiuixTheme.textStyles.footnote1, color = summary, modifier = Modifier.padding(bottom = 10.dp),
             )
+            // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
+            if (error != null && !loading && !grades.isNullOrEmpty()) {
+                Text(error, style = MiuixTheme.textStyles.footnote1, color = summary)
+                com.xjtu.toolbox.ui.components.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
+            }
             when {
-                grades == null && loading -> LoadingState("正在加载成绩报表…", compact = true)
-                grades == null -> ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
+                grades.isNullOrEmpty() && loading -> LoadingState("正在加载成绩报表…", compact = true)
+                grades == null || (grades.isEmpty() && error != null) ->
+                    ErrorState(error ?: "成绩报表尚未加载", onRetry = onRetry, compact = true)
                 grades.isEmpty() -> com.xjtu.toolbox.ui.components.EmptyState("报表中暂无该学期成绩", compact = true)
                 else -> PrivacyGroup { Column(
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),

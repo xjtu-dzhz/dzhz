@@ -16,6 +16,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 成绩屏上飘过的一句话（`long = true` 走 SnackbarDuration.Long）。 */
 data class ScoreMessage(val text: String, val long: Boolean = false)
@@ -74,6 +76,10 @@ class JwappScoreViewModel(
     }
     private val loads = LatestRequest(viewModelScope)
     private val reports = LatestRequest(viewModelScope)
+    /** 刷新和补报表都要改成绩、写缓存，排队做，免得旧的一份后写进去。 */
+    private val scoresLock = Mutex()
+    /** 最近一次刷新的成绩，还没补报表；补的时候以它为底。 */
+    private var unfilledScores: List<TermScore>? = null
     /** 有教务会话才能拉报表。 */
     val canOpenReport get() = jwxt != null
     val canRefresh get() = source != null
@@ -109,8 +115,12 @@ class JwappScoreViewModel(
                 val grades = fetch(source)
                 // 又发了一轮（连拉两次刷新）：这份让给新的那轮落地
                 if (!isCurrent) return@restart
-                writeCache(ScoreReportFill.carry(allTermScores, grades))
-                allTermScores = ScoreReportFill.carry(allTermScores, grades)
+                scoresLock.withLock {
+                    val merged = ScoreReportFill.carry(allTermScores, grades)
+                    writeCache(merged)
+                    allTermScores = merged
+                    unfilledScores = grades
+                }
                 val freshCount = grades.sumOf { it.scoreList.size }
                 when {
                     cachedCount < 0 -> Unit
@@ -199,13 +209,15 @@ class JwappScoreViewModel(
         reports.restart {
             try {
                 val report = jwxt.reportedGrades().filter { it.term == term }
-                if (!isCurrent) return@restart
-                reportGrades = report
-                val (scores, fills) = ScoreReportFill.apply(allTermScores, term, report)
-                reportFilled = fills
-                if (fills.isNotEmpty()) {
-                    allTermScores = scores
-                    writeCache(scores)
+                scoresLock.withLock {
+                    if (!isCurrent) return@restart
+                    reportGrades = report
+                    val (scores, fills) = ScoreReportFill.apply(unfilledScores ?: allTermScores, term, report)
+                    reportFilled = fills
+                    if (scores != allTermScores) {
+                        allTermScores = scores
+                        writeCache(scores)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

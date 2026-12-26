@@ -187,6 +187,58 @@ class JwappScoreViewModelTest {
     }
 
     @Test
+    fun `新报表里不再有的课，旧的补全成绩要撤掉`() {
+        val hidden = coarseGrade.copy(scoreList = listOf(
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0)))
+        val jwxt = FakeJwxtScoreSupplement(
+            reported = listOf(ReportedGrade(courseName = "大学物理", coursePoint = 4.0, score = "91", gpa = 4.1, term = TERM)),
+        )
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(hidden)), jwxt)
+        assertTrue(awaitIdle(vm))
+        assertEquals("91", vm.allTermScores.single().scoreList.single().score)
+
+        jwxt.reported = emptyList()
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+        assertEquals("暂不能查看", vm.allTermScores.single().scoreList.single().score)
+    }
+
+    @Test
+    fun `刷新写缓存时报表回来，缓存留下的仍是补好的那份`() {
+        val hidden = coarseGrade.copy(scoreList = listOf(
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0)))
+        val reportGate = CompletableDeferred<Unit>()
+        val jwxt = FakeJwxtScoreSupplement(
+            reported = listOf(ReportedGrade(courseName = "大学物理", coursePoint = 4.0, score = "91", gpa = 4.1, term = TERM)),
+            reportGate = reportGate,
+        )
+        var writeGate: CompletableDeferred<Unit>? = null
+        var stored: List<TermScore>? = null
+        val cache = object : JwappScoreCache {
+            override suspend fun read(maxAgeMs: Long): List<TermScore>? = null
+            override suspend fun write(scores: List<TermScore>) {
+                // 只卡住下一次写，之后的写不等
+                val gate = writeGate
+                writeGate = null
+                gate?.await()
+                stored = scores
+            }
+        }
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(hidden)), jwxt, cache)
+        assertTrue(awaitIdle(vm))
+
+        val blocked = CompletableDeferred<Unit>()
+        writeGate = blocked
+        vm.load(silent = true)
+        reportGate.complete(Unit)
+        blocked.complete(Unit)
+        assertTrue(awaitIdle(vm))
+
+        assertEquals("91", vm.allTermScores.single().scoreList.single().score)
+        assertEquals(vm.allTermScores, stored)
+    }
+
+    @Test
     fun `最新学期换了：上一学期的报表、补全标记一起清掉，抽屉不会在新学期标题下放旧课`() {
         val hiddenA = coarseGrade.copy(scoreList = coarseGrade.scoreList +
             ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
