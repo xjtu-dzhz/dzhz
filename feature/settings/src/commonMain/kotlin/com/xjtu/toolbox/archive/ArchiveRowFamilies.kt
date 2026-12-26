@@ -75,9 +75,14 @@ object ArchiveRowFamilies {
         Family.JIAOCAI_SHELF -> row.text("ssno")?.takeIf { it.isNotBlank() }
     }
 
-    private fun customCourseKey(row: JsonObject): String? {
-        val key = listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
+    /** 分钟键启用前，WebDAV 的行基线只记录到节次。 */
+    internal fun courseSectionKey(row: JsonObject): String? {
+        return listOf("accountId", "termCode", "courseName", "dayOfWeek", "startSection", "endSection", "weekBits", "createdAt")
             .map { row.text(it) ?: return null }.joinToString("\u0001")
+    }
+
+    private fun customCourseKey(row: JsonObject): String? {
+        val key = courseSectionKey(row) ?: return null
         // 与 CourseItem.clockMinutes 一致。旧档案缺分钟或未指定有效区间时仍用原来的节次键。
         val start = row.text("startMinuteOfDay")?.toIntOrNull() ?: return key
         val end = row.text("endMinuteOfDay")?.toIntOrNull() ?: return key

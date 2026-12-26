@@ -113,6 +113,7 @@ Android 启动时只认迁移队列 `files/archive/`：处理完的档案挪进 
 ```
 
 - **旧版迁移**：远端不存在 `state.json` 但存在 `dzhz-archive.zip` 时，首次同步或预览自动读取旧包并按三方合并平滑迁移到 `state.json` + `shared/snapshot-*.zip`；旧包不主动删除。
+- **分钟级预约兼容性**　升级后的首次合并会用旧节次键和原有行哈希识别未改动的预约，保留尚未同步的删除。合并成功后按分钟区间保存新基线。旧客户端无法区分同名、同节次、同一时刻创建且仅分钟区间不同的预约，写回时可能合并多条记录。使用这类预约前，请先升级所有参与同步的客户端。旧版已合并丢失的记录需要从仍保留明细的备份恢复。
 - **并发与回滚**：写 `state.json` 采用 `If-Match` 乐观锁与 `412` 重试；本地写回前记录最近 3 次回滚快照（`sync_rollback/patches.json`），支持一键撤销。
 - **Android 旁挂时间戳店**：Android 用独立 SharedPreferences `archive_written_at`（`ArchiveRegistry.WRITTEN_AT_STORE`）记录各键最近写入时间，以支持按 `at` 做跨端合并；该店标为 `excluded`，**永不进入存档、同步快照或系统备份**（`data_extraction_rules.xml` 已排除）。
 
