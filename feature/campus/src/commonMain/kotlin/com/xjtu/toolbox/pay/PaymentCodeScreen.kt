@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
-import top.yukonga.miuix.kmp.basic.Card
 import io.github.dzhz.ui.controls.TextLink
 
 import io.github.dzhz.ui.glass.tabContentBottomPadding

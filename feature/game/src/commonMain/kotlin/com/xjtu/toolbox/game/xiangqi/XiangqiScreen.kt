@@ -86,7 +86,6 @@ import com.xjtu.toolbox.game.xiangqi.rules.Position
 import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.glass.toPaddingValues
@@ -296,7 +295,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             onRestart = if (online) null else ::restart,
         )
 
-        // 终局提示。按 docs/ui-guidelines.md「页面与 MIUIX 组件」，浮层必须留在 Scaffold 内容作用域里。
+        // 终局提示。浮层留在页面骨架的内容里。
         RoundDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
@@ -30,9 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.fields.SearchField
@@ -43,10 +44,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.skin.drawSkinScene
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.TextField
 
 /**
  * 控件陈列页：各页共用的真控件摆在一起，看一套主题换得齐不齐；升级 MIUIX、COUI 以后也看它有没有变样。
@@ -62,7 +59,7 @@ internal fun SkinControlsGallery() {
         Box(Modifier.padding(top = 6.dp).focusRequester(focus)) { SearchField("高等", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth()) }
         AppSegmentedTabs(listOf("日", "周", "月"), 1, {}, Modifier.fillMaxWidth())
         AppChipTabRow(listOf("全部", "2026 春", "2025 秋", "通核"), "全部", {}, { it }, bleed = 16.dp)
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 for ((name, score) in listOf("高等数学II" to 92, "大学物理" to 86, "大学化学" to 58)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,8 +91,8 @@ internal fun SkinControlsGallery() {
         }
         TextField("二手教材出一本", {}, Modifier.fillMaxWidth(), label = "标题")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(ToggleableState.On, {})
-            Checkbox(ToggleableState.Off, {})
+            AppCheckbox(true, {})
+            AppCheckbox(false, {})
             AppFilterChip(true, {}, "未读")
             AppFilterChip(false, {}, "作业")
         }

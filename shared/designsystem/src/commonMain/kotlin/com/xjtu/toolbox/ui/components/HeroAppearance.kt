@@ -105,7 +105,7 @@ data class HeroAppearance(
     /**
      * 纯色模式实际铺的底色：挑过就用挑的，没挑过就是 [primary]（主题色）。
      *
-     * 写成「外面把主题色传进来」而不是在类里读 `MiuixTheme`：这个类要能被单测直接构造，
+     * 写成「外面把主题色传进来」而不是在类里读 `DzhzTheme`：这个类要能被单测直接构造，
      * 而且 [applyTo] 那套液体配色也在纯函数里算，读 CompositionLocal 会把它绑死在组合上。
      */
     fun solidColorOn(primary: Color): Color = pickedSolidColor ?: primary

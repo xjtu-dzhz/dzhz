@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.shell
 
-import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.CountBadge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import top.yukonga.miuix.kmp.basic.Badge
 
 /**
  * 底栏 / 侧栏共用的状态：当前在哪一页、哪一格该高亮、有没有账号角标、点了怎么办。
@@ -40,9 +41,9 @@ class ShellNavState(
         if (!tab.showsAccountBadge) return null
         val count = badge.count
         return if (count != null) {
-            { Badge { Text(count.coerceAtMost(99).toString()) } }
+            { CountBadge(count, accent = DzhzTheme.colors.danger) }
         } else {
-            { Badge() }
+            { Dot(DzhzTheme.colors.danger) }
         }
     }
 }

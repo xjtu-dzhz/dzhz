@@ -90,7 +90,7 @@ private val PAPER_BASE_DARK = Color(0xFF1C1A17)
 
 @Composable
 private fun posterColors(dark: Boolean, appPrimary: Color? = null): PosterColors {
-    // 弹窗里外面包了一层固定深色的 MiuixTheme，那里的 primary 是默认色：用调用方带进来的 App 主题色（#935）
+    // 弹窗里外面包了一层固定深色的主题，那里的 primary 是默认色：用调用方带进来的 App 主题色（#935）
     val primary = appPrimary ?: DzhzTheme.colors.accent
     return remember(dark, primary) {
         if (!dark) {

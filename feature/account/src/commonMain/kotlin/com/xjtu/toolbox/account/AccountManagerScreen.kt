@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.controls.HoverTip
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalContentColor
@@ -68,7 +69,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.basic.TooltipBox
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -627,7 +627,7 @@ private fun AccountIconAction(
     tint: Color = Color.Unspecified,
     danger: Boolean = false,
 ) {
-    TooltipBox(text = contentDescription, enabled = enabled) {
+    HoverTip(contentDescription, enabled = enabled) {
         AppIconButton(onClick, enabled = enabled, danger = danger) {
             Icon(icon, contentDescription = contentDescription, tint = tint.takeOrElse { LocalContentColor.current }, modifier = Modifier.size(20.dp))
         }

@@ -59,7 +59,6 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
@@ -364,7 +363,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
 private const val HOME_LAYOUT_FILE_NAME = "xjtu-toolbox-home-layout.txt"
 
 /**
- * 主页设置里所有滑动条的**唯一**写法：和开关行、下拉行同一个 [BasicComponent]，图标位、标题、末位数值都对得齐，
+ * 主页设置里所有滑动条的**唯一**写法：和开关行、下拉行同一个 [PreferenceItem]，图标位、标题、末位数值都对得齐，
  * 下面放一条 [AppSlider]。
  *
  * @param onValueChangeFinished 松手那一刻。连续值一律是「改的时候只写盘、松手才通知首页重读」，

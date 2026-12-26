@@ -850,8 +850,6 @@ private fun TransactionRows(list: List<Transaction>) {
 private fun TransactionItem(tx: Transaction) {
     val isExpense = tx.amount < 0
     val icon = getTransactionIcon(tx)
-    val iconBg = if (isExpense) DzhzTheme.colors.errorContainer.copy(alpha = 0.5f)
-    else DzhzTheme.colors.fill
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, if (isExpense) DzhzTheme.colors.danger else DzhzTheme.colors.accent, size = 40.dp)

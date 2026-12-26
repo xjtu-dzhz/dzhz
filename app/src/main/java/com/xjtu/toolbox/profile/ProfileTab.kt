@@ -51,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
 import com.xjtu.toolbox.account.PROFILE_RADIUS

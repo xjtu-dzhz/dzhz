@@ -83,7 +83,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.feedback.overScrollVertical
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -754,7 +753,7 @@ private fun timeLabel(epoch: Long): String {
 private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val item = e.item
     val urgent = !e.dimmed && item.expiresAt > 0 && item.expiresAt - Clock.System.now().toEpochMilliseconds() < DAY_MS
-    val container = CardDefaults.defaultColors().color
+    val container = DzhzTheme.colors.card
 
     // 这一行交出自己的样子：点开的详情 / 长按的操作弹窗从这一行长出来、收起时缩回来
     val anchor = rememberElementAnchor()

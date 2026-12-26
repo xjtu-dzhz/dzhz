@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -17,7 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.basic.TextButton
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -90,7 +90,7 @@ class SportsReviewUiTest {
         compose.setContent {
             DzhzTheme {
                 val saved = rememberSaveableStateHolder()
-                if (detail) TextButton("返回成绩", { detail = false })
+                if (detail) TextLink("返回成绩", { detail = false })
                 else saved.SaveableStateProvider("fitness") {
                     FitnessScreen(source, {}, onItemClick = { year, _ ->
                         assertEquals(older, year)

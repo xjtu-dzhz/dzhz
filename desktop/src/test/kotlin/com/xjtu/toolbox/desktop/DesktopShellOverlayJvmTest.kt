@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.glass.GlassWindow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -32,7 +33,6 @@ import com.xjtu.toolbox.shell.ShellTarget
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import org.jetbrains.skia.Image
-import top.yukonga.miuix.kmp.basic.Scaffold
 import io.github.dzhz.ui.overlay.RoundDialog
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -40,7 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** 共享壳是根 Scaffold ⇒ 页里的 miuix `Overlay*` 弹窗画在整窗范围里（含底栏），页框不裁它。 */
+/** 共享壳是根 Scaffold ⇒ 页里的弹窗画在整窗范围里（含底栏），页框不裁它。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class DesktopShellOverlayJvmTest {
 
@@ -133,7 +133,7 @@ class DesktopShellOverlayJvmTest {
     /** 与功能页相同的嵌套 Scaffold，弹窗始终打开以便对照宿主边界。 */
     @Composable
     private fun pageWithDialog() {
-        Scaffold {
+        AppPageScaffold {
             RoundDialog(show = true, title = dialogTitleLabel, onDismissRequest = {}) {}
         }
     }

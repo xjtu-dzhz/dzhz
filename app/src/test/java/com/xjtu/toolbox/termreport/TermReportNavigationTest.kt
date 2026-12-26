@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.nav.TabPageTransition
+import io.github.dzhz.ui.nav.barePage
+import io.github.dzhz.ui.nav.PageHost
 import io.github.dzhz.ui.nav.pageStackOf
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.ui.test.SemanticsMatcher
@@ -36,8 +39,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -67,11 +68,11 @@ class TermReportNavigationTest {
 
         compose.setContent {
             DzhzTheme {
-                NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
-                    entry<AppRoute.TermReport> {
+                PageHost(stack, goBack) {
+                    barePage<AppRoute.TermReport>(TabPageTransition) {
                         TermReportScreen(rememberAndroidReportHost(), onBack = {}, onNavigate = { stack.add(it) })
                     }
-                    entry<AppRoute.JwappScore> {
+                    barePage<AppRoute.JwappScore>(TabPageTransition) {
                         BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
                     }
                 }

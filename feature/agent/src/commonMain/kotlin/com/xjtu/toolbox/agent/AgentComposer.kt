@@ -49,7 +49,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.TextField
 
 /**
  * 对话输入栏：输入区和发送键同处一个圆角胶囊，发送键是容器内的实心圆。

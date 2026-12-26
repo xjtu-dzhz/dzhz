@@ -87,7 +87,6 @@ import io.github.dzhz.ui.background.LocalWallpaperFrost
 import io.github.dzhz.ui.background.LocalPageWallpaper
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.DividerDefaults
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
@@ -210,7 +209,7 @@ fun ScheduleScreen(
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
         // 顶栏横跨整个页面，日程分段条和选周菜单只占课表栏。
-        val detailsWidth = if (s.twoPane) scheduleSidePaneWidth + DividerDefaults.Thickness else 0.dp
+        val detailsWidth = if (s.twoPane) scheduleSidePaneWidth + 0.75.dp else 0.dp
         ScheduleTabStrip(s, d, Modifier.padding(end = detailsWidth))
     }
 

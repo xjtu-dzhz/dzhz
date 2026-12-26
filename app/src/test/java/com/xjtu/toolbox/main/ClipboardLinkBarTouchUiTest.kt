@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import android.app.Application
@@ -40,7 +41,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.basic.Scaffold
 
 /**
  * 剪贴板消息条在**真实层级**下的触摸验收（用真实触摸注入，不只是语义点按）：
@@ -116,7 +116,7 @@ class ClipboardLinkBarTouchUiTest {
                     OverlayHost {
                         // AppRoot：壳里是页面，最后才是消息条的宿主
                         Box(Modifier.fillMaxSize()) {
-                            Scaffold(containerColor = DzhzTheme.colors.page) {
+                            AppPageScaffold(containerColor = DzhzTheme.colors.page) {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().clickable { pageTaps++ }) { Text("页面") }
                                     // 主页设置这类抽屉：在页面里声明，画在根部覆盖层
@@ -177,7 +177,7 @@ class ClipboardLinkBarTouchUiTest {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     OverlayHost {
                         Box(Modifier.fillMaxSize()) {
-                            Scaffold(containerColor = DzhzTheme.colors.page) {
+                            AppPageScaffold(containerColor = DzhzTheme.colors.page) {
                                 Box(Modifier.fillMaxSize()) { Text("页面") }
                             }
                             ClipboardLinkWatcher(bubbleSlotReady = { true })
