@@ -148,7 +148,7 @@ internal class JwxtScheduleCore(
                 var page = 1
                 var found: Double? = null
                 var matchedAny = false
-                var exhausted = false
+                var completed = false
                 while (true) {
                     val r = api.queryCourseRows(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
                     val matches = r.rows.mapNotNull { el ->
@@ -159,13 +159,17 @@ internal class JwxtScheduleCore(
                     val positive = parsed.firstOrNull { it > 0.0 }
                     if (positive != null) { found = positive; break }
                     if (found == null) found = parsed.firstOrNull()
-                    if (page >= r.totalPages) { exhausted = !matchedAny; break }
+                    if (page >= r.totalPages) { completed = true; break }
                     if (page >= MAX_CREDIT_PAGES) break
                     page++
                 }
-                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
-                // 仅在翻完全部结果且没有任何精确匹配时标记 notFound，非法/缺失 XF 保持未知，不当成 0 学分
-                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」），但必须在翻完全部结果页后才能确认，
+                // 避免达到分页上限提前停止时漏掉后续页的正学分记录并写入缓存；非法/缺失 XF 保持未知，不当成 0 学分。
+                if (found != null && found > 0.0) {
+                    credits[code] = found
+                } else if (completed) {
+                    if (found == 0.0) credits[code] = 0.0 else if (!matchedAny) notFound += code
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AccountSwitchedException) {
