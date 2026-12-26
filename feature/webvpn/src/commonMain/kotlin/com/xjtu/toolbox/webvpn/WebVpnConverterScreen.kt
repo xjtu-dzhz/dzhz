@@ -137,7 +137,7 @@ fun WebVpnConverterScreen(
                     )
                     if (onOpenApply != null) {
                         Spacer(Modifier.height(12.dp))
-                        PillButton("申请 WebVPN 权限", onClick = onOpenApply, modifier = Modifier.fillMaxWidth(), primary = true)
+                        PillButton("申请 WebVPN 权限", onClick = onOpenApply, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -184,7 +184,7 @@ fun WebVpnConverterScreen(
                             convertedUrl = ""
                             error = null
                         },
-                        embedded = true,
+                        compact = true,
                     )
                     Spacer(Modifier.height(12.dp))
                     TextField(
@@ -196,21 +196,14 @@ fun WebVpnConverterScreen(
                         },
                         label = if (!isReversed) "校内网址（如 kq.xjtu.edu.cn/）" else "WebVPN 网址",
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true, error = error,
                     )
-                    error?.let {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            it,
-                            color = DzhzTheme.colors.danger,
-                            style = DzhzTheme.type.note
-                        )
-                    }
                     Spacer(Modifier.height(12.dp))
                     PillButton(
                         text = "转换",
                         onClick = { convert() },
-                        primary = true,
+                        // 出结果以后，主按钮让给「打开」
+                        primary = convertedUrl.isBlank(),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -221,8 +214,7 @@ fun WebVpnConverterScreen(
                         SelectionContainer {
                             Text(
                                 convertedUrl,
-                                style = DzhzTheme.type.small,
-                                color = DzhzTheme.colors.accent
+                                style = DzhzTheme.type.small
                             )
                         }
                         // 仅在「原始→WebVPN」方向显示访问按钮（结果是 webvpn URL，可以直接在浏览器打开）

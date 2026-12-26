@@ -330,7 +330,7 @@ SOFTWARE.
 
 ## 玻璃底栏
 
-> 控件、玻璃和转场现在在组件库 [compose-dzhz-ui](https://github.com/yeliqin666/compose-dzhz-ui)（子模块 `thirdparty/compose-dzhz-ui`），
+> 控件、玻璃和转场现在在组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)（子模块 `thirdparty/compose-dzhz-ui`），
 > 下面几节说的源码都随它搬了过去、文件名也改过；逐个文件的来源和改动以那边的 `THIRD_PARTY_NOTICES.md` 为准。这里留着许可证与版权声明，因为安装包里仍然带着它们。
 
 手机竖屏的玻璃底栏（`shared/designsystem/src/*/kotlin/com/xjtu/toolbox/ui/glass/`）和其他几处玻璃效果，用到

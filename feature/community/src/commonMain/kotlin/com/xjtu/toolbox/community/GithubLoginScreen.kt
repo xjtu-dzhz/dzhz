@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.feedback.ClosedState
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -97,9 +98,7 @@ fun GithubLoginScreen(
             Spacer(Modifier.height(4.dp))
             when {
                 !auth.isConfigured && !auth.supportsManualToken ->
-                    Text("GitHub 登录暂不可用",
-                        color = colors.danger,
-                        style = DzhzTheme.type.small)
+                    ClosedState("GitHub 登录暂不可用", compact = true)
 
                 // 手机端：用户点了灰色链接，主动切到 token 登录
                 showManualToken && pending == null -> ManualTokenLogin(

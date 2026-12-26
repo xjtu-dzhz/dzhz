@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.gomoku
 
+import io.github.dzhz.ui.overlay.AppDropdownMenu
+import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -287,16 +289,13 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             }
             val settings: @Composable () -> Unit = {
                 if (mode == GomokuMode.AI) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            AppSegmentedTabs(
-                                tabs = GomokuDifficulty.entries.map { it.label },
-                                selectedTabIndex = GomokuDifficulty.entries.indexOf(difficulty),
-                                onTabSelected = { difficulty = GomokuDifficulty.entries[it] },
-                                embedded = true,
-                            )
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        var choosing by remember { mutableStateOf(false) }
+                        Box {
+                            AppFilterChip(choosing, { choosing = true }, "难度：${difficulty.label}", opensMenu = true)
+                            AppDropdownMenu(choosing, { choosing = false }) { GomokuDifficulty.entries.forEach { one -> option(one.label, selected = one == difficulty) { difficulty = one } } }
                         }
-                        PillButton(if (playerIsXjtu) "我执西交 ⇄" else "我执上交 ⇄", { playerIsXjtu = !playerIsXjtu }, small = true)
+                        AppFilterChip(false, { playerIsXjtu = !playerIsXjtu }, if (playerIsXjtu) "执西交，先手" else "执上交，后手")
                     }
                 }
             }
@@ -304,7 +303,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 GameActionRow(
                     listOf(
                         GameAction("悔棋", enabled = !ui.thinking && ui.board.moveCount() > 0, onClick = ::undo),
-                        GameAction("重开", primary = true, onClick = ::resetGame),
+                        GameAction("重开", primary = ui.outcome != GomokuOutcome.ONGOING, onClick = ::resetGame),
                     ),
                 )
             }

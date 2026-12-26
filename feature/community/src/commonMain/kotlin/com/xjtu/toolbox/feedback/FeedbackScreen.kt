@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.feedback.ClosedState
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.controls.PictureChoices
 import androidx.compose.ui.unit.DpSize
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -56,7 +56,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.BugReport
@@ -691,12 +690,7 @@ private fun SendButton(submitting: Boolean, justSent: Boolean, enabled: Boolean,
  */
 @Composable
 private fun SentReceipt(ticket: String, onOpenMine: () -> Unit) {
-    @Suppress("DEPRECATION")
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    NoticeBar("已收到 · $ticket", tone = NoticeTone.Success, trailing = {
-        AppIconButton({ clipboard.setText(AnnotatedString(ticket)); showBriefMessage("已复制") }) { Icon(Icons.Outlined.ContentCopy, "复制工单号", Modifier.size(18.dp)) }
-        TextLink("去我的反馈看", onOpenMine, chevron = true)
-    })
+    NoticeBar("工单号 $ticket，可在「我的反馈」查看回复", title = "已收到", tone = NoticeTone.Success, trailing = { PillButton("查看", onOpenMine, small = true) })
 }
 
 /** 页底一行灰字入口：盒子做什么、社区、GitHub。 */
@@ -1071,15 +1065,7 @@ private fun plainText(markdown: String): String =
 @Composable
 private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) -> Unit) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
-        SolidCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(22.dp))
-                    Text("这个安装包没有应用内反馈", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.SemiBold)
-                }
-                Text("此版本不能直接发送，请去社区或 GitHub 提。", style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-            }
-        }
+        ClosedState("这个安装包没有应用内反馈", "可以在社区或 GitHub 提出")
         FooterLinks(
             "社区讨论" to onOpenCommunity,
             "GitHub Issue" to { onOpenUrl(FEEDBACK_GITHUB_ISSUE_URL) },

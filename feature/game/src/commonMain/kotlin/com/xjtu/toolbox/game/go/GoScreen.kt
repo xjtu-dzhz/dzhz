@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.go
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -274,12 +275,7 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
                 style = DzhzTheme.type.body,
                 color = DzhzTheme.colors.muted,
             )
-            PillButton(
-                text = "再来一局",
-                onClick = { state.newGame(); onDismiss() },
-                primary = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            DialogButtons("再来一局", { state.newGame(); onDismiss() }, cancel = "查看棋盘", onCancel = onDismiss)
         }
     }
     // 认输场景没有经过数子阶段（confirmScore 里已经记过一次），没有 ScoreResult 就是这种情况，

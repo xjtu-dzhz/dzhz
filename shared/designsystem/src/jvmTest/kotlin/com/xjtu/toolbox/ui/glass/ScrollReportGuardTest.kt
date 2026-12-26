@@ -24,7 +24,7 @@ class ScrollReportGuardTest {
     )
     private val scrollReport = Regex(
         """\b(ReportScrollPosition|ReportScrollOffset|rememberReportedLazyListState|""" +
-            """rememberReportedLazyGridState|rememberReportedScrollState|rememberRetainedLazyListState)\b""",
+            """rememberReportedLazyGridState|rememberReportedScrollState|rememberRetainedLazyListState|PageList|PageColumn)\b""",
     )
 
     /**
@@ -62,7 +62,7 @@ class ScrollReportGuardTest {
         assertTrue(
             offenders.isEmpty(),
             "以下页面使用了 PageScaffold / CommunityPage 且含滚动容器，但未接入真实滚动位置上报；\n" +
-                "请改用 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
+                "请改用 PageList，或 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
                 "或调用 ReportScrollPosition：\n" + offenders.joinToString("\n"),
         )
     }

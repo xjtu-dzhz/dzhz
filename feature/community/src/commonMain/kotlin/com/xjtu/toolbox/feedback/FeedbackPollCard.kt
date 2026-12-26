@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -146,7 +149,7 @@ private fun PollChoices(
     ChoiceList(choice, poll.options, poll.allowOther)
     val selected = choice.answers
     if (failed) {
-        Text("没投上，检查下网络再试", style = DzhzTheme.type.note, color = colors.danger)
+        NoticeBar("投票失败，请检查网络后重试", tone = NoticeTone.Danger)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onCancel != null) {
@@ -154,9 +157,8 @@ private fun PollChoices(
         }
         PillButton(
             text = when {
-                sending -> "提交中…"
-                choice.otherMissing -> "填一下「其他」再投"
-                selected.isEmpty() -> "选一项再投"
+                choice.otherMissing -> "请填写「其他」"
+                selected.isEmpty() -> "请选择一项"
                 else -> "投票"
             },
             onClick = {
@@ -164,7 +166,8 @@ private fun PollChoices(
                 failed = false
                 onVote(selected) { ok -> sending = false; failed = !ok }
             },
-            enabled = selected.isNotEmpty() && !choice.otherMissing && !sending,
+            enabled = selected.isNotEmpty() && !choice.otherMissing,
+            phase = if (sending) ButtonPhase.Busy else ButtonPhase.Idle,
             primary = true,
             modifier = Modifier.weight(1f),
         )

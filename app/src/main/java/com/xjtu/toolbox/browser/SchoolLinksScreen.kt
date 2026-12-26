@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.browser
 
+import androidx.compose.ui.semantics.semantics
+import io.github.dzhz.ui.lists.SwitchPreference
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.strong
@@ -26,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,23 +52,20 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.theme.SemanticColors
-import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
 internal const val CLIPBOARD_LINK_EFFECT =
-    "进入盒子或切回盒子时，自动看看剪贴板里有没有校园链接，不拖慢启动。" +
-        "发现有，主界面小岱会冒个泡；不在主界面或主界面开着半屏抽屉时，底部会弹一条消息条，点它直接用内置浏览器打开，带着统一认证登录态。" +
-        "通过系统「默认打开」把链接交给盒子时不会再弹剪贴板提醒。"
+    "切回盒子时检查剪贴板里有没有校园链接，发现后提示打开，带着统一认证登录态。通过系统「默认打开」交给盒子的链接不再提醒。"
 
 /** 开关打开时的状态说明。 */
 internal const val CLIPBOARD_LINK_EFFECT_ON =
-    "已开启 · 只在盒子处于前台时读取，每次复制只提醒一次（重新复制同一条会再提醒），内容不会上传。"
+    "只在前台读取，每次复制提醒一次，内容不上传"
 
 /** 开关关闭时的状态说明（默认关）。 */
 internal const val CLIPBOARD_LINK_EFFECT_OFF =
-    "未开启 · 打开后才会读取剪贴板。"
+    "打开后才会读取剪贴板"
 
 /**
  * 「校园链接」（#1056）独立功能页：不是设置页里的一行。
@@ -234,7 +231,6 @@ private fun DefaultOpenCard(
             PillButton(
                 text = copy.actionLabel,
                 onClick = onOpenSettings,
-                primary = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             CollapsedSection(title = "怎么开启", expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
@@ -287,46 +283,11 @@ private fun ClipboardCard(
     onEnabledChange: (Boolean) -> Unit,
 ) {
     SolidCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.ContentPaste,
-                    contentDescription = null,
-                    tint = DzhzTheme.colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "自动识别剪贴板",
-                    style = DzhzTheme.type.small.strong,
-                    fontWeight = FontWeight.Bold,
-                    color = DzhzTheme.colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onEnabledChange,
-                    modifier = Modifier.semantics { contentDescription = "自动识别剪贴板" },
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                CLIPBOARD_LINK_EFFECT,
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (enabled) CLIPBOARD_LINK_EFFECT_ON else CLIPBOARD_LINK_EFFECT_OFF,
-                style = DzhzTheme.type.note,
-                color = if (enabled) {
-                    SemanticColors.current.success.foreground
-                } else {
-                    DzhzTheme.colors.muted
-                },
-            )
-        }
+        SwitchPreference(
+            "自动识别剪贴板", enabled, onEnabledChange, Modifier.semantics { contentDescription = "自动识别剪贴板" },
+            summary = if (enabled) CLIPBOARD_LINK_EFFECT_ON else CLIPBOARD_LINK_EFFECT_OFF,
+        )
+        Text(CLIPBOARD_LINK_EFFECT, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), DzhzTheme.colors.muted, style = DzhzTheme.type.note)
     }
 }
 
@@ -341,28 +302,7 @@ private fun OpenLinkCard(
 ) {
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Language,
-                    contentDescription = null,
-                    tint = DzhzTheme.colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "粘贴链接，直接打开",
-                    style = DzhzTheme.type.small.strong,
-                    fontWeight = FontWeight.Bold,
-                    color = DzhzTheme.colors.ink,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "粘贴或输入 xjtu.edu.cn 的校园链接，直接用内置浏览器打开。",
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-            Spacer(Modifier.height(12.dp))
+            Text("粘贴链接，直接打开", Modifier.padding(bottom = 12.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             TextField(
                 value = input,
                 onValueChange = onInputChange,
@@ -378,16 +318,8 @@ private fun OpenLinkCard(
                         }
                     }
                 } else null,
+                error = error,
             )
-            if (error != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    error,
-                    color = DzhzTheme.colors.danger,
-                    style = DzhzTheme.type.note,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
             Spacer(Modifier.height(12.dp))
             PillButton(
                 text = "打开链接",

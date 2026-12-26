@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.Alignment
@@ -121,23 +122,11 @@ fun FeedbackPromptSheet(
                 .padding(bottom = 8.dp)
         ) {
             if (sent) {
-                Text(
-                    "收到，谢谢。",
-                    style = DzhzTheme.type.small,
-                    color = DzhzTheme.colors.muted,
-                )
-                Spacer(Modifier.height(16.dp))
-                PillButton(
-                    text = "知道了",
-                    onClick = { show = false },
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                LaunchedEffect(Unit) { showBriefMessage("已收到，感谢反馈"); show = false }
                 return@Column
             }
 
-            // 原来是"选好用/有问题 → 换一屏填备注 → 再点发送"两步；合并成一步：
-            // 备注框和评价按钮一开始就都在，点评价按钮直接带上当前备注一并提交。
+            // 备注框和评价按钮一开始就都在，点评价按钮带上当前备注一并提交
             Text(
                 "反馈会公开展示，请勿留个人信息。",
                 style = DzhzTheme.type.small,
@@ -147,14 +136,14 @@ fun FeedbackPromptSheet(
             TextField(
                 value = note,
                 onValueChange = { note = it; needDetail = false; privacyNotice = null },
-                label = if (needDetail) "哪里有问题？在哪个页面、做了什么" else "有什么想说的？（选填）",
+                label = if (needDetail) "在哪个页面、做了什么" else "备注（选填）",
                 singleLine = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 96.dp),
             )
             val warn = privacyNotice
-                ?: if (needDetail) "写一句就够我们定位了。" else null
+                ?: if (needDetail) "请写明页面和操作" else null
             if (warn != null) {
                 Text(
                     warn,
@@ -172,8 +161,6 @@ fun FeedbackPromptSheet(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            // 底部弹窗惯例：左次要、右主要，两个。「别问了」删了——下滑/点外面关掉就是不再问，
-            // 和两个评价并排反而像三选一。
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton(
                     text = "有问题",

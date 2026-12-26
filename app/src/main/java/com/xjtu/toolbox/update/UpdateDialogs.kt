@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -11,7 +14,6 @@ import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +21,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -316,19 +317,9 @@ fun AutoUpdateDialog(
                 )
             } else if (downloadUrl.isNotEmpty()) {
                 if (running != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = DzhzTheme.colors.accent, progress = { running.percent / 100f })
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "正在下载 ${running.percent}%",
-                            style = DzhzTheme.type.body,
-                            color = DzhzTheme.colors.accent
-                        )
-                    }
+                    PillButton(
+                        "下载", { }, Modifier.fillMaxWidth(), primary = true, phase = ButtonPhase.Busy, progress = { running.percent / 100f }, busyText = "正在下载 ${running.percent}%",
+                    )
                 } else {
                     if (download is UpdateDownloads.State.Failed) {
                         Text(
@@ -368,7 +359,6 @@ fun AutoUpdateDialog(
                         show.value = false
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    primary = true, tonal = true,
                 )
             }
 
@@ -377,19 +367,10 @@ fun AutoUpdateDialog(
                 text = if (running != null) "后台下载" else dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
-                primary = true, tonal = true,
             )
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                PillButton(
-                    text = "取消下载",
-                    onClick = {
-                        waited = false
-                        UpdateDownloads.cancel()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    primary = true, tonal = true,
-                )
+                TextLink("取消下载", { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
             }
         }
     }

@@ -63,10 +63,7 @@ class GlassHostGuardTest {
     /**
      * 查过、确认不用改或还没改的几处：（文件, 报的外层效果）→ 为什么。条目对不上实际报出来的就算过时，测试照样失败。
      */
-    private val reviewed = mapOf(
-        ("feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ProactiveBubble.kt" to "fadeIn") to
-            "待修：气泡从尖角弹出的淡入、缩放还套在 AnimatedVisibility / AnimatedContent 上，要改成宿主变换并保住尖角支点",
-    )
+    private val reviewed = emptyMap<Pair<String, String>, String>()
 
     @Test
     fun `玻璃件的祖先上不做整体透明度、模糊、裁切`() {

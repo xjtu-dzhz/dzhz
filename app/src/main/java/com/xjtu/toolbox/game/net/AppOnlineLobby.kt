@@ -1,8 +1,13 @@
 package com.xjtu.toolbox.game.net
 
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.Icons
+import io.github.dzhz.ui.media.CodePlate
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
-import io.github.dzhz.ui.feedback.ProgressLine
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -10,17 +15,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,7 +41,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.qrlogin.QrScannerView
-import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -161,7 +161,7 @@ fun OnlineLobbyContent(
                 Text("联机对战", style = DzhzTheme.type.title)
                 Spacer12()
                 Text(
-                    "跟朋友各拿一台手机，蓝牙直连对弈，不用联网，也不改你手机的网络设置。",
+                    "两台手机用蓝牙直连对弈，不需要联网。",
                     style = DzhzTheme.type.small,
                     color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
@@ -181,9 +181,9 @@ fun OnlineLobbyContent(
                     it()
                 }
                 Spacer12()
-                PillButton("创建房间（我显示二维码）", onClick = { withBlePermission(::startHost) }, modifier = Modifier.fillMaxWidth(), primary = true)
+                EntryCard("创建房间", "对方扫描这台手机上的二维码", Icons.Default.QrCode2, { withBlePermission(::startHost) })
                 Spacer(8.dp)
-                PillButton("加入房间（我扫对方的码）", onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
+                EntryCard("加入房间", "扫描对方手机上的二维码", Icons.Default.QrCodeScanner, { withBlePermission { state.beginScanning() } })
                 Spacer(8.dp)
                 Text(
                     "规则由开房的一方决定，加入方自动跟随。",
@@ -196,9 +196,7 @@ fun OnlineLobbyContent(
             LobbyStage.HOST_WAITING -> {
                 HostQrCard(state.qrText)
                 Spacer12()
-                ProgressLine(progress = null, modifier = Modifier.width(120.dp))
-                Spacer(8.dp)
-                Text(state.statusText, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
+                LoadingState(state.statusText, compact = true)
                 Spacer12()
                 io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
             }
@@ -225,16 +223,14 @@ fun OnlineLobbyContent(
             }
 
             LobbyStage.JOIN_CONNECTING -> {
-                ProgressLine(progress = null, modifier = Modifier.width(120.dp))
-                Spacer(8.dp)
-                Text(state.statusText, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
+                LoadingState(state.statusText, compact = true)
                 Spacer12()
                 io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
 
             LobbyStage.FAILED -> {
                 io.github.dzhz.ui.feedback.ErrorState(
-                    title = "没能连上", message = state.failReason, onRetry = { state.reset() }, compact = true,
+                    title = "连接失败", message = state.failReason, onRetry = { state.reset() }, compact = true,
                     secondaryAction = { io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = cancel) },
                 )
             }
@@ -260,14 +256,8 @@ private fun HostQrCard(qrText: String?) {
             color = DzhzTheme.colors.danger,
             textAlign = TextAlign.Center,
         )
-        bitmap != null -> Image(
-            bitmap = bitmap!!.asImageBitmap(),
-            contentDescription = "联机对局二维码",
-            modifier = Modifier.size(232.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp),
-        )
-        else -> Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
-            ProgressLine(progress = null, modifier = Modifier.width(80.dp))
-        }
+        bitmap != null -> CodePlate(qrText) { Image(bitmap!!.asImageBitmap(), "联机对局二维码", Modifier.size(220.dp)) }
+        else -> Box(Modifier.size(256.dp), Alignment.Center) { LoadingState(message = null, compact = true) }
     }
 }
 

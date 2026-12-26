@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.qrlogin
 
+import androidx.compose.foundation.layout.Row
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -303,54 +305,18 @@ private fun QrLoginContent(
                     }
 
                     is UiState.Error -> CenterCard {
-                        StatusIcon(Icons.Filled.ErrorOutline, Color(0xFFFF3B30))
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            s.title,
-                            fontWeight = FontWeight.Bold,
-                            color = DzhzTheme.colors.ink,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            s.message,
-                            textAlign = TextAlign.Center,
-                            color = DzhzTheme.colors.muted,
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        if (s.canRescan) {
-                            PillButton(
-                                text = "重新扫描",
-                                onClick = { state = UiState.Scanning },
-                                modifier = Modifier.fillMaxWidth(),
-                                primary = true,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
-                        } else {
-                            PillButton(
-                                text = "返回",
-                                onClick = onBack,
-                                modifier = Modifier.fillMaxWidth(),
-                                primary = true,
-                            )
-                        }
+                        ErrorState(s.message, title = s.title, compact = true, secondaryAction = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PillButton("返回", onBack, Modifier.weight(1f))
+                                if (s.canRescan) PillButton("重新扫描", { state = UiState.Scanning }, Modifier.weight(1f), primary = true)
+                            }
+                        })
                     }
 
                     is UiState.PermissionDenied -> CenterCard {
-                        Text(
-                            "需要相机权限才能扫码",
-                            fontWeight = FontWeight.Bold,
-                            color = DzhzTheme.colors.ink,
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        PillButton(
-                            text = "重新授权",
-                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            modifier = Modifier.fillMaxWidth(),
-                            primary = true,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        io.github.dzhz.ui.controls.TextLink(text = "返回", onClick = onBack)
+                        ErrorState("需要相机权限才能扫码", compact = true, secondaryAction = {
+                            DialogButtons("重新授权", { permissionLauncher.launch(Manifest.permission.CAMERA) }, cancel = "返回", onCancel = onBack)
+                        })
                     }
 
                     is UiState.NeedPermission -> { }

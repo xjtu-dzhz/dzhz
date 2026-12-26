@@ -313,7 +313,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                         resultDialogOpen = false
                         restart()
                     },
-                    cancel = "看看棋盘",
+                    cancel = "查看棋盘",
                     onCancel = { resultDialogOpen = false },
                 )
             }
