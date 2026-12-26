@@ -43,6 +43,7 @@ import platform.EventKit.EKEntityType
 import platform.EventKit.EKEvent
 import platform.EventKit.EKEventStatusCanceled
 import platform.EventKit.EKEventStore
+import platform.EventKit.EKEventStoreChangedNotification
 import platform.EventKit.EKRecurrenceEnd
 import platform.EventKit.EKRecurrenceFrequency
 import platform.EventKit.EKRecurrenceRule
@@ -50,10 +51,12 @@ import platform.EventKit.EKSource
 import platform.EventKit.EKSourceType
 import platform.EventKit.EKSpan
 import platform.Foundation.NSError
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
 import platform.Foundation.timeZoneWithName
 import platform.UIKit.UIColor
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 
@@ -372,22 +375,28 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
                 requireCurrent(isCurrent)
                 val calendar = openDestination(plan, sample.accountNamespace, isCurrent, onCommitted)
                 val calendarId = calendar.numericId()
-                // 前一批提交期间，用户可能只改了后面某组的一次课。整组操作前必须重新取全体实例。
                 fun currentEvents() = ownedEvents(calendar, sample.accountNamespace, sample.term, sample.source)
-                val singleEvents = if (hasSeries) null else currentEvents()
-                // 一批一提交、一批一记：中途被打断时，已写进去的仍认得出是本应用写的
-                for (batch in plan.changes.chunked(MAX_BATCH)) {
-                    val existing = singleEvents ?: currentEvents()
-                    commitBatch(isCurrent) { batch.forEach { upsert(calendar, it, existing[it.key].orEmpty()) } }
-                    onCommitted(calendarId, batch, emptyList())
+                suspend fun submit(batch: CalendarSyncBatchPlan) {
+                    commitBatch(isCurrent) {
+                        val existing = currentEvents()
+                        // 两种同步可能先后通过预览。拿到写锁后双向复核，避免同一课次同时属于单条和系列。
+                        check(plan.seriesMembers.none { it in existing }) { "重复课程已有单周日程，请重新预览" }
+                        batch.changes.firstOrNull()?.verifyIndependent?.invoke()
+                        requireCurrent(isCurrent)
+                        batch.changes.forEach { upsert(calendar, it, existing[it.key].orEmpty()) }
+                        batch.removals.forEach { remove(calendar, it, existing[it.key].orEmpty()) }
+                    }
+                    // 提交成功不等于系统接受了全部字段。每一批连提醒一起回读通过，才记为应用写入。
+                    verify(batch, currentEvents())
+                    onCommitted(calendarId, batch.changes, batch.removals)
                 }
-                for (batch in plan.removals.chunked(MAX_BATCH)) {
-                    val existing = singleEvents ?: currentEvents()
-                    commitBatch(isCurrent) { batch.forEach { remove(it, existing[it.key].orEmpty()) } }
-                    onCommitted(calendarId, emptyList(), batch)
+                for (changes in plan.changes.chunked(MAX_BATCH)) {
+                    submit(plan.copy(changes = changes, removals = emptyList()))
+                }
+                for (removals in plan.removals.chunked(MAX_BATCH)) {
+                    submit(plan.copy(changes = emptyList(), removals = removals))
                 }
                 requireCurrent(isCurrent)
-                verify(plan, currentEvents())
             }
         }
     }
@@ -417,23 +426,38 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
             .also { onCommitted(it.numericId(), emptyList(), emptyList()) }
     }
 
-    private suspend fun commitBatch(isCurrent: () -> Boolean, edit: () -> Unit) {
+    private class BatchStatus {
+        @Volatile var changed = false
+    }
+
+    private suspend fun commitBatch(isCurrent: () -> Boolean, edit: suspend () -> Unit) {
         requireCurrent(isCurrent)
+        // 写锁只约束本应用。其他日历客户端在查询到提交之间的修改会使这一批的预览失效。
+        val status = BatchStatus()
+        val center = NSNotificationCenter.defaultCenter
+        val token = center.addObserverForName(EKEventStoreChangedNotification, `object` = store, queue = null) {
+            status.changed = true
+        }
         try {
             edit()
             requireCurrent(isCurrent)
+            check(!status.changed) { "系统日历已变化，请重新预览" }
             commitOrThrow("系统日历写入失败") { store.commit(it) }
         } catch (failure: Throwable) {
             // 这一批只写了一半，丢掉没提交的
             store.reset()
             throw failure
+        } finally {
+            center.removeObserver(token)
         }
     }
 
+    private fun marker(key: CalendarSyncKey) = IOS_CALENDAR_MARKER + key.identifier + SystemCalendarRules.OWN_UID_SUFFIX
+
     private fun upsert(calendar: EKCalendar, change: CalendarSyncChange, matches: List<EKEvent>) {
-        val event = target(change.previous, matches) ?: EKEvent.eventWithEventStore(store).also {
+        val event = target(calendar, change.key, change.previous, matches) ?: EKEvent.eventWithEventStore(store).also {
             it.calendar = calendar
-            it.URL = NSURL.URLWithString(IOS_CALENDAR_MARKER + change.key.identifier + SystemCalendarRules.OWN_UID_SUFFIX)
+            it.URL = NSURL.URLWithString(marker(change.key))
             checkNotNull(it.URL) { "日程标记无效" }
         }
         val fields = change.fields
@@ -464,19 +488,29 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
         }
     }
 
-    private fun remove(removal: CalendarSyncRemoval, matches: List<EKEvent>) {
-        val event = checkNotNull(target(removal.previous, matches)) { "系统日历已变化，请重新预览" }
+    private fun remove(calendar: EKCalendar, removal: CalendarSyncRemoval, matches: List<EKEvent>) {
+        val event = checkNotNull(target(calendar, removal.key, removal.previous, matches)) { "系统日历已变化，请重新预览" }
         val span = if (removal.previous.fields.recurrence != null) EKSpan.EKSpanFutureEvents else EKSpan.EKSpanThisEvent
         commitOrThrow("旧日程没有清理掉") {
             store.removeEvent(event, span, commit = false, error = it)
         }
     }
 
-    /** 核对日历里的还是规划时读到的那条；新增时要求原来没有。 */
-    private fun target(previous: CalendarSyncSnapshot?, matches: List<EKEvent>): EKEvent? {
+    /** EventKit 保存已被外部删除的对象时会重建日程。原对象必须仍存在并且仍属于本次预览。 */
+    private fun target(
+        calendar: EKCalendar,
+        key: CalendarSyncKey,
+        previous: CalendarSyncSnapshot?,
+        matches: List<EKEvent>,
+    ): EKEvent? {
         if (previous == null) {
             check(matches.isEmpty()) { "系统日历已变化，请重新预览" }
             return null
+        }
+        val expectedMarker = marker(key)
+        for (event in matches) {
+            check(event.refresh() && event.calendar?.calendarIdentifier == calendar.calendarIdentifier &&
+                event.URL?.absoluteString == expectedMarker) { "日程已删除或变化，请重新预览" }
         }
         val now = groupSnapshot(matches, previous.fields, previous.reminders != null)
         check(now == previous) { "系统日历已变化，请重新预览" }
