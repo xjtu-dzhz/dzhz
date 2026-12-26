@@ -78,6 +78,26 @@ fun StudyReminderPanel(
     onExperimentalChange: (Boolean) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
+    StudyPreview(running)
+    StudyActions(running, selected, access, onAction, onPick = { picking = true })
+    StudySection {
+        Text(
+            if (experimental) "窗口切换检测" else "低频检测（默认）",
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold,
+        )
+        StudyDetectionMode(running, experimental, onExperimentalChange)
+    }
+    Text(
+        "不保存或上传使用记录，不调用 AI。应用名单随存档和 WebDAV 同步，权限与检测方式不同步。",
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
+    if (picking) StudyPicker(selected, loadApps, saveSelection, dismiss = { picking = false })
+}
+
+@Composable
+private fun StudyPreview(running: Boolean) {
     val colors = MiuixTheme.colorScheme
     var preview by remember { mutableIntStateOf(1) }
     Column(
@@ -101,71 +121,76 @@ fun StudyReminderPanel(
             color = colors.onSurfaceVariantSummary,
         )
     }
+}
+
+@Composable
+private fun StudyActions(
+    running: Boolean,
+    selected: Set<String>,
+    access: StudyAccess,
+    onAction: () -> Unit,
+    onPick: () -> Unit,
+) {
+    val needsSelection = !running && selected.isEmpty()
     Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-        if (running || selected.isNotEmpty()) {
+        if (!needsSelection) {
             CouiPreferenceItem(
                 title = "提醒应用",
                 value = "已选 ${selected.size} 个",
                 showChevron = !running,
-                onClick = if (running) null else ({ picking = true }),
+                onClick = if (running) null else onPick,
             )
         }
         TextButton(
             text = when {
                 running -> "停止督学"
-                selected.isEmpty() -> "选择应用"
+                needsSelection -> "选择应用"
                 else -> access.action
             },
             modifier = Modifier.fillMaxWidth().padding(
                 start = 16.dp, end = 16.dp, bottom = 16.dp,
-                top = if (selected.isEmpty() && !running) 16.dp else 0.dp,
+                top = if (needsSelection) 16.dp else 0.dp,
             ),
             colors = ButtonDefaults.textButtonColorsPrimary(),
-            onClick = { if (!running && selected.isEmpty()) picking = true else onAction() },
+            onClick = if (needsSelection) onPick else onAction,
         )
     }
-    StudySection {
-        Text(
-            if (experimental) "窗口切换检测" else "低频检测（默认）",
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.SemiBold,
-        )
-        StudyDetectionMode(running, experimental, onExperimentalChange)
-    }
-    Text(
-        "不保存或上传使用记录，不调用 AI。应用名单随存档和 WebDAV 同步，权限与检测方式不同步。",
-        style = MiuixTheme.textStyles.footnote1,
-        color = colors.onSurfaceVariantSummary,
-    )
-    if (picking) {
-        val apps by produceState<List<StudyApp>?>(null) { value = loadApps() }
-        var draft by remember { mutableStateOf(selected) }
-        var query by remember { mutableStateOf("") }
-        WindowDialog(show = true, title = "在哪些应用里提醒我", onDismissRequest = { picking = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜索应用")
-                val matches = remember(apps, query) {
-                    apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) }
-                }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-                    if (matches.isEmpty()) item {
-                        Text(if (apps == null) "正在读取应用列表…" else "没有找到应用")
-                    }
-                    items(matches, key = { it.id }) { app ->
-                        AppCheckRow(app.name, app.id in draft) {
-                            draft = if (app.id in draft) draft - app.id else draft + app.id
-                        }
-                    }
-                }
-                TextButton(
-                    text = "确认（${draft.size}）",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        saveSelection(draft)
-                        picking = false
-                    },
-                )
+}
+
+@Composable
+private fun StudyPicker(
+    selected: Set<String>,
+    loadApps: suspend () -> List<StudyApp>,
+    saveSelection: (Set<String>) -> Unit,
+    dismiss: () -> Unit,
+) {
+    val apps by produceState<List<StudyApp>?>(null) { value = loadApps() }
+    var draft by remember { mutableStateOf(selected) }
+    var query by remember { mutableStateOf("") }
+    WindowDialog(show = true, title = "在哪些应用里提醒我", onDismissRequest = dismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜索应用")
+            val matches = remember(apps, query) {
+                apps.orEmpty().filter { query.isBlank() || it.name.matchesSearch(query.trim()) }
             }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                if (matches.isEmpty()) item {
+                    Text(if (apps == null) "正在读取应用列表…" else "没有找到应用")
+                }
+                items(matches, key = { it.id }) { app ->
+                    AppCheckRow(app.name, app.id in draft) {
+                        draft = if (app.id in draft) draft - app.id else draft + app.id
+                    }
+                }
+            }
+            TextButton(
+                text = "确认（${draft.size}）",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    saveSelection(draft)
+                    dismiss()
+                },
+            )
         }
     }
 }

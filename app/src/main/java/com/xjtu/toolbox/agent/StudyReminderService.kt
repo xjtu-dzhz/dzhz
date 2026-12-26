@@ -3,6 +3,7 @@ package com.xjtu.toolbox.agent
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.usage.UsageEvents
 import android.app.usage.UsageEvents.Event
 import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
@@ -193,15 +194,7 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
                     // 等待系统返回时发生了锁屏，丢弃整批并保留广播更新的起点。
                     if (from != since || !unlocked()) continue
                     since = now
-                    if (events == null) reminder.clearForeground()
-                    val event = Event()
-                    while (events?.hasNextEvent() == true && events.getNextEvent(event)) {
-                        when (event.eventType) {
-                            Event.ACTIVITY_RESUMED -> reminder.resumed(event.packageName)
-                            Event.ACTIVITY_PAUSED -> reminder.paused(event.packageName)
-                            Event.SCREEN_NON_INTERACTIVE, Event.KEYGUARD_SHOWN -> reminder.clearForeground()
-                        }
-                    }
+                    applyUsageEvents(reminder, events)
                 }
                 updateBubble(reminder)
                 // 平时每十秒查一次，气泡在场时加快，以便离开应用就收起。
@@ -209,6 +202,18 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
             }
         } finally {
             unregisterReceiver(screen)
+        }
+    }
+
+    private fun applyUsageEvents(reminder: StudyReminder, events: UsageEvents?) {
+        if (events == null) return reminder.clearForeground()
+        val event = Event()
+        while (events.hasNextEvent() && events.getNextEvent(event)) {
+            when (event.eventType) {
+                Event.ACTIVITY_RESUMED -> reminder.resumed(event.packageName)
+                Event.ACTIVITY_PAUSED -> reminder.paused(event.packageName)
+                Event.SCREEN_NON_INTERACTIVE, Event.KEYGUARD_SHOWN -> reminder.clearForeground()
+            }
         }
     }
 
