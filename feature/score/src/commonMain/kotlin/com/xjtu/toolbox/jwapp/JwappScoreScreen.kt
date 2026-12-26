@@ -294,7 +294,7 @@ fun JwappScoreScreen(
             grades = vm.reportGrades,
             filled = vm.reportFilled.values.toSet(),
             loading = vm.reportLoading,
-            failed = vm.reportFailed,
+            error = vm.reportError,
             onRetry = { vm.loadReport(force = true) },
             onDismiss = { showReport = false },
         )
@@ -974,7 +974,7 @@ private fun ReportSheet(
     grades: List<com.xjtu.toolbox.score.ReportedGrade>?,
     filled: Set<com.xjtu.toolbox.score.ReportedGrade>,
     loading: Boolean,
-    failed: Boolean,
+    error: String?,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -989,12 +989,15 @@ private fun ReportSheet(
                 grades == null && loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(size = 22.dp)
                 }
-                grades == null -> Text(
-                    if (failed) "成绩报表暂时拉不到，点此重试" else "还没有报表数据，点此加载",
-                    style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry).padding(vertical = 12.dp),
-                )
-                grades.isEmpty() -> Text("报表里这一学期还没有成绩", style = MiuixTheme.textStyles.body2, color = summary,
+                grades == null -> Column {
+                    if (error != null) Text(error, style = MiuixTheme.textStyles.body2, color = summary, modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        if (error != null) "重试" else "加载报表",
+                        style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry).padding(vertical = 12.dp),
+                    )
+                }
+                grades.isEmpty() -> Text("报表中暂无该学期成绩", style = MiuixTheme.textStyles.body2, color = summary,
                     modifier = Modifier.padding(vertical = 12.dp))
                 else -> PrivacyGroup { Column(
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),

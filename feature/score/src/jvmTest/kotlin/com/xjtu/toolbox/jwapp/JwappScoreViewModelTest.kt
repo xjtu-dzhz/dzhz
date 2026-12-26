@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jwapp
 
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.score.ReportedGrade
+import com.xjtu.toolbox.score.ScoreReportException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -132,6 +133,25 @@ class JwappScoreViewModelTest {
         assertEquals(1, vm.reportGrades?.size, "抽屉只放最新学期")
         assertEquals("最新学期有 1 门看不到成绩，已从成绩报表补上 1 门", vm.reportHint)
         assertEquals(1, jwxt.reportCalls)
+    }
+
+    @Test
+    fun `报表服务出错和报表里没有成绩分得开，重试成功后错误清掉`() {
+        val hidden = coarseGrade.copy(scoreList = coarseGrade.scoreList +
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
+        val jwxt = FakeJwxtScoreSupplement(reportFailure = ScoreReportException(ScoreReportException.Reason.SERVER_ERROR))
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(hidden)), jwxt)
+
+        assertTrue(awaitIdle(vm), "加载应当在超时前落地")
+        assertNull(vm.reportGrades, "没取到不能落成空列表")
+        assertEquals("学校成绩报表服务异常，请稍后重试", vm.reportError)
+        assertEquals("最新学期有 1 门看不到成绩。学校成绩报表服务异常，请稍后重试", vm.reportHint)
+        assertEquals(2, vm.allTermScores.single().scoreList.size, "报表坏了不影响成绩列表")
+
+        jwxt.reportFailure = null
+        vm.loadReport(force = true)
+        assertNull(vm.reportError)
+        assertEquals(emptyList(), vm.reportGrades)
     }
 
     @Test
@@ -292,6 +312,7 @@ class JwappScoreViewModelTest {
     private class FakeJwxtScoreSupplement(
         var precise: List<CjcxScore> = emptyList(),
         var reported: List<ReportedGrade> = emptyList(),
+        var reportFailure: Exception? = null,
     ) : JwxtScoreSupplement {
         var preciseCalls = 0
         var reportCalls = 0
@@ -303,6 +324,7 @@ class JwappScoreViewModelTest {
 
         override suspend fun reportedGrades(): List<ReportedGrade> {
             reportCalls++
+            reportFailure?.let { throw it }
             return reported
         }
     }

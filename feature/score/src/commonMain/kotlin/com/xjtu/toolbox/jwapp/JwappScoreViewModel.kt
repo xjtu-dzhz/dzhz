@@ -57,7 +57,8 @@ class JwappScoreViewModel(
     var reportGrades by mutableStateOf<List<ReportedGrade>?>(null); private set
     private var reportLoadingTerm by mutableStateOf<String?>(null)
     val reportLoading: Boolean get() = reportLoadingTerm != null && reportLoadingTerm == reportTerm
-    var reportFailed by mutableStateOf(false); private set
+    /** 报表没拉到的原因；null = 没失败。 */
+    var reportError by mutableStateOf<String?>(null); private set
     /** 补全了哪几行：成绩行 id → 报表那门。 */
     var reportFilled by mutableStateOf<Map<String, ReportedGrade>>(emptyMap()); private set
     private val loads = LatestRequest(viewModelScope)
@@ -167,7 +168,7 @@ class JwappScoreViewModel(
         reportFilled = emptyMap()
         if (hidden.isEmpty()) return grades
         val report = fetchReport(latest) ?: return grades.also {
-            reportHint = "最新学期有 ${hidden.size} 门看不到成绩，成绩报表暂时拉不到，可点学期右侧「报表」重试"
+            if (reportTerm == latest) reportHint = "最新学期有 ${hidden.size} 门看不到成绩。${reportError.orEmpty()}"
         }
         val fills = ScoreReportFill.match(hidden, visible, report)
         if (reportTerm != latest) return grades
@@ -188,7 +189,7 @@ class JwappScoreViewModel(
         if (reportTerm == term) return
         reportTerm = term
         reportGrades = null
-        reportFailed = false
+        reportError = null
         reportFilled = emptyMap()
         reportHint = null
     }
@@ -203,7 +204,7 @@ class JwappScoreViewModel(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "报表加载失败: ${e.message}")
-            if (reportTerm == term) reportFailed = true
+            if (reportTerm == term) reportError = FriendlyError.of(e, "加载成绩报表")
             null
         } finally {
             if (reportLoadingTerm == term) reportLoadingTerm = null
@@ -215,7 +216,7 @@ class JwappScoreViewModel(
         val term = ScoreReportFill.latestTerm(allTermScores) ?: return
         reportFor(term)
         if (reportLoading || (!force && reportGrades != null)) return
-        reportFailed = false
+        reportError = null
         viewModelScope.launch { fetchReport(term) }
     }
 
