@@ -125,7 +125,10 @@ fun ReactionMenu(
     onReact: (String) -> Unit,
 ) {
     AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        ReactionPanel(reactions, canReact) { onDismiss(); onReact(it) }
+        // 菜单放不下八个一排，分两排
+        Column(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(4.dp)) {
+            ReactionPanel(reactions, canReact, perRow = 4) { onDismiss(); onReact(it) }
+        }
     }
 }
 
