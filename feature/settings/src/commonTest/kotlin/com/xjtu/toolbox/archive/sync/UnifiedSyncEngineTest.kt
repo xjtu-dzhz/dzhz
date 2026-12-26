@@ -8,6 +8,7 @@ import com.xjtu.toolbox.archive.ArchiveImportTarget
 import com.xjtu.toolbox.archive.ArchiveInspection
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
@@ -642,6 +643,81 @@ class UnifiedSyncEngineTest {
         localEngine.undoLastAutoSync().getOrThrow()
         assertEquals(StoreValue.S("light"), localHost.store("app_settings")?.keys?.get("dark_mode"))
         assertEquals(null, localHost.file("", shelfRel))
+    }
+
+    private val coursePath = ArchiveRowFamilies.CUSTOM_COURSES_REL
+    private val appointment = """{"id":7,"accountId":"2210000001","termCode":"2025-2026-2","courseName":"预约","dayOfWeek":1,"startSection":1,"endSection":1,"weekBits":"1","createdAt":5,"startMinuteOfDay":480,"endMinuteOfDay":490}"""
+    private val sectionKey = listOf(account.accountId, "2025-2026-2", "预约", "1", "1", "1", "1", "5").joinToString("\u0001")
+
+    private fun legacyRowHashes(): Map<String, String> {
+        val row = ArchiveFile("", coursePath, "[$appointment]")
+        val hash = SyncRowMerger.hashLocalRows(listOf(row)).values.single()
+        return mapOf(SyncValueCodec.entryKey(coursePath, sectionKey) to hash)
+    }
+
+    @Test
+    fun `旧节次基线只匹配哈希相同的分钟预约且双向删除均生效`() {
+        fun files(rows: String) = listOf(ArchiveFile("", coursePath, "[$rows]"))
+        val base = legacyRowHashes()
+        val first = files(appointment)
+        // 自增 id 是本机的，不影响旧哈希匹配。
+        val otherId = files(appointment.replace("\"id\":7", "\"id\":9"))
+        val localDeleted = SyncRowMerger.merge(base, emptyList(), otherId)
+        assertTrue(localDeleted.remoteChanged)
+        assertTrue(localDeleted.localMutations.isEmpty())
+        assertTrue(localDeleted.mergedFiles.isEmpty())
+        assertTrue(localDeleted.rowHashes.isEmpty())
+
+        val remoteDeleted = SyncRowMerger.merge(base, first, emptyList())
+        assertFalse(remoteDeleted.remoteChanged)
+        val businessKey = listOf(sectionKey, "480", "490").joinToString("\u0001")
+        assertEquals(setOf(businessKey), remoteDeleted.localMutations.single().removeBusinessKeys)
+        assertTrue(remoteDeleted.rowHashes.isEmpty())
+
+        val second = appointment.replace("480", "495").replace("490", "505")
+        val retained = SyncRowMerger.merge(base, emptyList(), files("$appointment,$second"))
+        assertEquals(SyncRowMerger.hashLocalRows(files(second)), retained.rowHashes)
+        assertEquals("495", retained.localMutations.single().add.single()["startMinuteOfDay"].toString())
+        assertTrue(retained.remoteChanged)
+        val upgraded = SyncRowMerger.merge(base, first, otherId)
+        assertEquals(SyncRowMerger.hashLocalRows(first), upgraded.rowHashes)
+        assertFalse(upgraded.remoteChanged)
+        assertTrue(upgraded.localMutations.isEmpty())
+
+        val edited = files(appointment.dropLast(1) + ""","location":"新教室"}""")
+        val remoteEdit = SyncRowMerger.merge(base, first, edited)
+        assertEquals(SyncRowMerger.hashLocalRows(edited), remoteEdit.rowHashes)
+        assertEquals(1, remoteEdit.localMutations.single().replace.size)
+        assertEquals(SyncRowMerger.hashLocalRows(edited), SyncRowMerger.merge(base, emptyList(), edited).rowHashes)
+    }
+
+    @Test
+    fun `升级后上传并发变动触发重试仍可应用远端对旧基线预约的删除`() = runTest {
+        val transport = FakeSyncTransport()
+        val remote = FakeHost(listOf(account)).apply { seedFile("", coursePath, "[$appointment]") }
+        val local = FakeHost(listOf(account))
+        val baseline = MemoryBaselineStorage()
+        val otherEngine = engineFor(transport, remote, DeviceFormFactor.TABLET_WIDE, "other-calendar")
+        val engine = engineFor(transport, local, DeviceFormFactor.MOBILE_COMPACT, "local-calendar", baseline)
+        assertIs<SyncOutcome.Synced>(otherEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        val key = "${config.serverUrl.trimEnd('/')}|${config.remoteDir.trim('/')}|${config.username}"
+        baseline.save(key, checkNotNull(baseline.load(key)).copy(rowHashes = legacyRowHashes()))
+        assertTrue(local.file("", coursePath) != null)
+        remote.removeFileDirect("", coursePath)
+        assertIs<SyncOutcome.Synced>(otherEngine.syncNow(SyncTrigger.MANUAL_SYNC))
+
+        local.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("dark"))))
+        transport.onAfterStatePut = {
+            transport.onAfterStatePut = null
+            local.seed(StoreSnapshot("app_settings", mapOf("dark_mode" to StoreValue.S("light"))))
+        }
+        assertIs<SyncOutcome.Synced>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
+        assertTrue(transport.onAfterStatePut == null)
+        assertEquals(1, local.rowDeleteCalls)
+        assertEquals(null, local.file("", coursePath))
+        assertTrue(checkNotNull(baseline.load(key)).rowHashes.isEmpty())
+        assertIs<SyncOutcome.UpToDate>(engine.syncNow(SyncTrigger.MANUAL_SYNC))
     }
 
     @Test

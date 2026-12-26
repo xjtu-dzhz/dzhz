@@ -3,7 +3,6 @@ package com.xjtu.toolbox.archive.sync
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
-import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta
 import com.xjtu.toolbox.core.net.webdav.WebDavClient
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
@@ -342,7 +341,12 @@ class UnifiedSyncEngine(
         revertKeys(binaryHashes, oldBase?.binaryHashes, ok.localBinaryMutations.map { SyncValueCodec.fileKey(it.suffix, it.relPath) })
 
         val rowHashes = LinkedHashMap(nextBase.rowHashes)
-        revertMutatedRows(rowHashes, oldBase?.rowHashes.orEmpty(), ok.localRowMutations)
+        // 合并时可能已将旧节次键映射到分钟键，直接用新键回查 oldBase 会丢失尚未落盘的删除。
+        for (mutation in ok.localRowMutations) {
+            for ((key, previous) in mutation.previousHashes) {
+                if (previous == null) rowHashes.remove(key) else rowHashes[key] = previous
+            }
+        }
 
         val accountIds = if (preUploadLocal.accountIds != nextBase.accountIds) oldBase?.accountIds.orEmpty() else nextBase.accountIds
         return nextBase.copy(
@@ -363,22 +367,6 @@ class UnifiedSyncEngine(
         for (k in keys) {
             val prev = previous?.get(k)
             if (prev != null) target[k] = prev else target.remove(k)
-        }
-    }
-
-    private fun revertMutatedRows(
-        rowHashes: MutableMap<String, String>,
-        oldRowHashes: Map<String, String>,
-        rowMutations: List<RowMutation>,
-    ) {
-        for (m in rowMutations) {
-            val family = ArchiveRowFamilies.of(m.relPath) ?: continue
-            val businessKeys = buildSet {
-                addAll(m.removeBusinessKeys)
-                m.add.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
-                m.replace.forEach { ArchiveRowFamilies.businessKey(family, it)?.let(::add) }
-            }
-            revertKeys(rowHashes, oldRowHashes, businessKeys.map { SyncValueCodec.entryKey(m.relPath, it) })
         }
     }
 
