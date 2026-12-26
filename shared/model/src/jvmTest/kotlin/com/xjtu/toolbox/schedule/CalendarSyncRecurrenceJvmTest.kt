@@ -67,6 +67,58 @@ class CalendarSyncRecurrenceJvmTest {
     }
 
     @Test
+    fun matchingSeriesRecoversMissingReceiptAndRemindersButNotManualEdits() {
+        val desired = slots(lecture)
+        val first = plan(desired)
+        val change = first.changes.single()
+        assertEquals(desired.keys - change.key, first.seriesMembers)
+        val event = CalendarSyncSnapshot(1, change.fields, reminders = listOf(10))
+        calendar[change.key] = listOf(event)
+        val policy = CalendarReminderPolicy(listOf(10), emptyMap())
+        fun retry() = buildTermSyncPlan(
+            destination, desired, calendar, managed(), reminders = policy, recurrenceAccountId = owner,
+        )
+        val same = retry()
+        assertFalse(same.hasMutations)
+        assertEquals(1, same.unchangedCount)
+        assertEquals(mapOf(change.key.uid to listOf(10)), same.recoveredReminders)
+        assertTrue(plan(desired, setOf(change.key)).protectedCount > 0)
+        calendar[change.key] = listOf(event.copy(fields = event.fields.copy(location = "手动改动")))
+        assertTrue(retry().protectedCount > 0)
+        assertTrue(retry().recoveredReminders.isEmpty())
+        calendar[change.key] = listOf(event)
+        commit(desired, same)
+        assertEquals(change.fields, managed().getValue(change.key.uid))
+        val moved = slots(lecture.copy(location = "新教室"))
+        assertEquals(1, plan(moved).updateCount)
+    }
+
+    @Test
+    fun committedUpdateWithStaleReceiptCanBeRecovered() {
+        val desired = slots(lecture)
+        commit(desired, plan(desired))
+        val moved = slots(lecture.copy(location = "新教室"))
+        val change = plan(moved).changes.single()
+        calendar[change.key] = listOf(checkNotNull(change.previous).copy(fields = change.fields))
+        val retry = plan(moved)
+        assertEquals(1, retry.unchangedCount)
+        commit(moved, retry)
+        assertEquals(change.fields, managed()[change.key.uid])
+        assertEquals(1, plan(desired).updateCount)
+    }
+
+    @Test
+    fun previousPlannerSeesReceiptsForEveryWeekAfterDowngrade() {
+        val desired = slots(lecture)
+        commit(desired, plan(desired))
+        val oldReceipts = snapshotsForOlderReaders(managed(), CalendarSyncIds.timetableSlots(owner, term), term)
+        assertEquals(desired.keys.map { it.uid }.toSet(), oldReceipts.keys)
+        val legacy = buildTermSyncPlan(destination, desired, emptyMap(), oldReceipts, calendar.keys)
+        assertFalse(legacy.hasMutations)
+        assertEquals(1, managed().size)
+    }
+
+    @Test
     fun externalCalendarAndLegacySingleEventsKeepTheirIndividualSlots() {
         val desired = slots(lecture)
         val external = buildTermSyncPlan(

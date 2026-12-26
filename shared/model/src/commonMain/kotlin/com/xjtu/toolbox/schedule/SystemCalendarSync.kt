@@ -122,6 +122,9 @@ data class CalendarSyncBatchPlan(
     /** 日历现有内容已与课表完全一致的键，与被保护的键区分开，供 [CalendarSyncStateStore.prepareSnapshots] 补快照。 */
     val unchangedUids: Set<String> = emptySet(),
     val unchangedSeries: Map<String, CalendarSyncFields> = emptyMap(),
+    /** 本次写入的重复日程所覆盖的后续课次，平台需在写锁内检查没有并发写入的单周记录。 */
+    val seriesMembers: Set<CalendarSyncKey> = emptySet(),
+    val recoveredReminders: Map<String, List<Int>> = emptyMap(),
 ) {
     val insertCount: Int get() = changes.count { it.previous == null }
     val updateCount: Int get() = changes.count { it.previous != null }
@@ -246,6 +249,8 @@ data class CalendarSyncFields(
     val startMs: Long,
     val endMs: Long,
     val recurrence: CalendarSyncRecurrence? = null,
+    /** 只用于兼容旧版的逐课次快照，系统日历中没有这条独立日程。 */
+    val seriesAnchorUid: String? = null,
 ) {
     init {
         require(title.isNotBlank() && title.length <= 5000 && location.length <= 5000 &&
@@ -273,6 +278,8 @@ data class CalendarSyncChange(
     val destination: CalendarSyncDestination? = null,
     /** 要写成的提醒；null 表示不动。 */
     val reminders: List<Int>? = null,
+    /** 单周同步在平台写锁内再次检查系列归属。 */
+    @kotlinx.serialization.Transient val verifyIndependent: (suspend () -> Unit)? = null,
 )
 
 data class CalendarSyncOccurrence(val course: CustomCourse, val week: Int, val fields: CalendarSyncFields)
@@ -334,6 +341,7 @@ object CalendarSyncStateStore {
         return synchronizedBlock(lock) {
             val raw = store(accountId).getString(snapshotKey(term, calendarId)) ?: return@synchronizedBlock emptyMap()
             runCatching { AppJson.decodeFromString<Map<String, CalendarSyncFields>>(raw) }
+                .map { rows -> rows.filterValues { it.seriesAnchorUid == null } }
                 .getOrElse { emptyMap() }
         }
     }
@@ -392,7 +400,9 @@ object CalendarSyncStateStore {
     ) {
         val key = desired.keys.firstOrNull() ?: return
         val same = desired.filterKeys { it.uid in plan.unchangedUids }.mapKeys { it.key.uid }
-        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { it }) { it + same + plan.unchangedSeries }
+        merge(accountId, key.accountNamespace, key.term, calendarId ?: return, { it + plan.recoveredReminders }) {
+            it + same + plan.unchangedSeries
+        }
     }
 
     private fun merge(
@@ -404,12 +414,15 @@ object CalendarSyncStateStore {
         transform: (Map<String, CalendarSyncFields>) -> Map<String, CalendarSyncFields>,
     ) {
         require(accountId.isNotEmpty() && calendarId > 0)
+        // 先取课次索引，避免持有状态锁时再获取身份锁。
+        val slots = CalendarSyncIds.timetableSlots(accountId, term)
         synchronizedBlock(lock) {
             if (CalendarSyncIds.knownNamespace(accountId) != accountNamespace) return@synchronizedBlock
             val previous = readManagedSnapshots(accountId, term, calendarId)
             val updated = transform(previous)
             if (updated != previous) {
-                store(accountId).putStringDurably(snapshotKey(term, calendarId), AppJson.encodeToString(updated))
+                val compatible = snapshotsForOlderReaders(updated, slots, term)
+                store(accountId).putStringDurably(snapshotKey(term, calendarId), AppJson.encodeToString(compatible))
             }
             val previousReminders = readReminders(accountId, term, calendarId)
             val updatedReminders = reminders(previousReminders)
@@ -721,11 +734,14 @@ fun buildTermSyncPlan(
     recurrenceAccountId: String? = null,
 ): CalendarSyncBatchPlan {
     val series = if (recurrenceAccountId != null && destination.isAppOwned && desired.isNotEmpty()) {
-        prepareTimetableSeries(recurrenceAccountId, desired, existing, managedSnapshots, protectedKeys)
+        prepareTimetableSeries(recurrenceAccountId, desired, existing, managedSnapshots, protectedKeys, reminders)
     } else null
-    return planTermChanges(
+    val plan = planTermChanges(
         destination, series?.entries ?: desired, existing, managedSnapshots, series?.protectedKeys ?: protectedKeys, reminders,
     )
+    if (series == null) return plan
+    val covered = plan.changes.flatMapTo(mutableSetOf()) { series.members[it.key].orEmpty() }
+    return plan.copy(seriesMembers = covered, recoveredReminders = series.recoveredReminders)
 }
 
 private fun planTermChanges(

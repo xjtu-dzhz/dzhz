@@ -738,8 +738,10 @@ internal class ScheduleCalendarSync(
                 }
                 requireSaved(expected.course, expected.isCurrent)
                 val account = host.login.accountId
-                withContext(host.io) {
-                    writer.requireIndependentLessons(account, expected.destination, expected.changes.map { it.key })
+                val checkMembership: suspend () -> Unit = {
+                    withContext(host.io) {
+                        writer.requireIndependentLessons(account, expected.destination, expected.changes.map { it.key })
+                    }
                 }
                 val confirmed = expected.changes.map { change ->
                     if (reviewedChange(change.key, change.fields, writer.preview(change.key)) != change) {
@@ -747,9 +749,10 @@ internal class ScheduleCalendarSync(
                         return@run
                     }
                     val destination = change.destination
-                    if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
-                        change.copy(destination = destination.copy(displayName = calendarSyncDisplayName(change.key, alias)))
-                    } else change
+                    val target = if (destination != null && destination.calendarId == null && alias.isNotBlank()) {
+                        destination.copy(displayName = calendarSyncDisplayName(change.key, alias))
+                    } else destination
+                    change.copy(destination = target, verifyIndependent = checkMembership)
                 }
                 writer.write(confirmed, expected.isCurrent, CalendarSyncStateStore.recorder(account, confirmed.first().destination))
                 confirmed.first().destination?.let { writer.colorNewCalendar(account, it) }

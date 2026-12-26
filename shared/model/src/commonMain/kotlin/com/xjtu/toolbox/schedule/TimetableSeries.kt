@@ -3,6 +3,8 @@ package com.xjtu.toolbox.schedule
 internal data class TimetableSeriesPlan(
     val entries: Map<CalendarSyncKey, CalendarSyncFields>,
     val protectedKeys: Set<CalendarSyncKey>,
+    val members: Map<CalendarSyncKey, List<CalendarSyncKey>>,
+    val recoveredReminders: Map<String, List<Int>>,
 )
 
 /** 用首节原有的 UID 标识整个系列，后续周的 UID 仍保留，便于处理调课和单周同步。 */
@@ -24,15 +26,46 @@ private class TimetableSlots(accountId: String, private val sample: CalendarSync
         return slots.filterKeys { it.endsWith(":$identity") }.values.map { sample.copy(uid = it) }
     }
 
-    fun members(uid: String, recurrence: CalendarSyncRecurrence): List<CalendarSyncKey> {
-        val parts = checkNotNull(byUid[uid]) { "缺少重复日程的课次记录" }.split(':', limit = 4)
-        val start = parts[2].toInt()
-        return List(recurrence.count) { index ->
-            val week = start + recurrence.intervalWeeks * index
-            val member = slots["class:${sample.term}:$week:${parts[3]}"]
-            sample.copy(uid = checkNotNull(member) { "重复日程的课次记录不完整" })
+    fun members(uid: String, recurrence: CalendarSyncRecurrence): List<CalendarSyncKey> =
+        memberUids(slots, sample.term, byUid[uid], recurrence).map { sample.copy(uid = it) }
+}
+
+private fun memberUids(
+    slots: Map<String, String>,
+    term: String,
+    slot: String?,
+    recurrence: CalendarSyncRecurrence,
+): List<String> {
+    val parts = checkNotNull(slot) { "缺少重复日程的课次记录" }.split(':', limit = 4)
+    val start = parts[2].toInt()
+    return List(recurrence.count) { index ->
+        val week = start + recurrence.intervalWeeks * index
+        checkNotNull(slots["class:$term:$week:${parts[3]}"]) { "重复日程的课次记录不完整" }
+    }
+}
+
+/** 旧版同步只认逐课次 UID。随首节一并存入其余周的记录，防止降级时重复插入。 */
+internal fun snapshotsForOlderReaders(
+    snapshots: Map<String, CalendarSyncFields>,
+    slots: Map<String, String>,
+    term: String,
+): Map<String, CalendarSyncFields> {
+    if (snapshots.values.none { it.recurrence != null }) return snapshots
+    val byUid = slots.entries.associate { it.value to it.key }
+    val result = snapshots.toMutableMap()
+    for ((uid, fields) in snapshots) {
+        val rule = fields.recurrence ?: continue
+        memberUids(slots, term, byUid[uid], rule).forEachIndexed { index, child ->
+            if (child !in result) {
+                val shift = index * rule.intervalWeeks * 604_800_000L
+                result[child] = fields.copy(
+                    startMs = fields.startMs + shift, endMs = fields.endMs + shift,
+                    recurrence = null, seriesAnchorUid = uid,
+                )
+            }
         }
     }
+    return result
 }
 
 internal fun prepareTimetableSeries(
@@ -41,13 +74,43 @@ internal fun prepareTimetableSeries(
     existing: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
     managed: Map<String, CalendarSyncFields>,
     protectedKeys: Set<CalendarSyncKey>,
+    reminders: CalendarReminderPolicy?,
 ): TimetableSeriesPlan? {
     val sample = desired.keys.first()
     if (desired.keys.any { it.source != CalendarSyncKey.TIMETABLE || it.term != sample.term ||
             it.accountNamespace != sample.accountNamespace }) return null
     val slots = TimetableSlots(accountId, sample)
-    val blocked = slots.protectedLessons(sample, existing, managed, protectedKeys)
-    return TimetableSeriesPlan(slots.combineLessons(desired, existing, managed, blocked), blocked)
+    // 平台写入成功后进程可能在保存快照前退出。只认领完全匹配本次计划、无例外且归属明确的系列。
+    val recovered = slots.recoverSeries(desired, existing, managed, protectedKeys)
+    val trusted = managed + recovered
+    val blocked = slots.protectedLessons(sample, existing, trusted, protectedKeys)
+    val entries = slots.combineLessons(desired, existing, trusted, blocked)
+    val members = entries.mapNotNull { (key, fields) ->
+        fields.recurrence?.let { key to slots.members(key.uid, it).drop(1) }
+    }.toMap()
+    val verified = existing.mapNotNull { (key, rows) ->
+        val actual = rows.singleOrNull()?.reminders ?: return@mapNotNull null
+        if (key !in blocked && key.uid in recovered && actual == reminders?.desired) key.uid to actual else null
+    }.toMap()
+    return TimetableSeriesPlan(entries, blocked, members, verified)
+}
+
+private fun TimetableSlots.recoverSeries(
+    desired: Map<CalendarSyncKey, CalendarSyncFields>,
+    existing: Map<CalendarSyncKey, List<CalendarSyncSnapshot>>,
+    managed: Map<String, CalendarSyncFields>,
+    protectedKeys: Set<CalendarSyncKey>,
+): Map<String, CalendarSyncFields> {
+    val candidates = existing.mapNotNull { (key, rows) ->
+        val actual = rows.singleOrNull()?.fields ?: return@mapNotNull null
+        val saved = managed[key.uid]
+        if (actual.recurrence == null || key in protectedKeys || saved == actual) return@mapNotNull null
+        if (saved != null && saved.recurrence == null) return@mapNotNull null
+        key.uid to actual
+    }.toMap()
+    if (candidates.isEmpty()) return emptyMap()
+    val expected = combineLessons(desired, existing, managed + candidates, protectedKeys).mapKeys { it.key.uid }
+    return candidates.filter { (uid, actual) -> expected[uid] == actual }
 }
 
 private fun TimetableSlots.protectedLessons(
