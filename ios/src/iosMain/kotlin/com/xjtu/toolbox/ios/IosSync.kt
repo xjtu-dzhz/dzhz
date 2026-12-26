@@ -172,7 +172,7 @@ internal object IosSync {
 
         override val store: WebDavSyncStore = IosSync.store
         override val channel: RemoteBackupChannel = WebDavBackupChannel(store, webDavClient())
-        override val platformNotice: String = "仅支持 HTTPS 地址，密码保存在系统钥匙串中。"
+        override val platformNotice: String? = null
         override val persistCredentialsSupported: Boolean = true
         override val syncEngine: UnifiedSyncEngine = engine
         override val formFactor: DeviceFormFactor = IosSync.formFactor

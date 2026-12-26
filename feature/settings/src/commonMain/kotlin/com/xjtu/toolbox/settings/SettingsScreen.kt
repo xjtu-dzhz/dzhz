@@ -86,6 +86,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +94,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -654,10 +656,16 @@ fun SettingsScreen(
         }
     }
 
+    val overlayHost = remember { SettingsOverlayHost() }
+    LaunchedEffect(host.dataPrivacySection == null) {
+        if (host.dataPrivacySection == null) overlayHost.close()
+    }
+
     // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
     // 返回目标按「关于」的稳定键定位：开发者选项追加或前序分类消失都不会错位（#843 CodeRabbit）
     // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
+    CompositionLocalProvider(LocalSettingsOverlayHost provides overlayHost) {
     com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
         paneWidth = SettingsGroupPaneWidth,
         minMainWidth = 360.dp,
@@ -665,6 +673,7 @@ fun SettingsScreen(
     ) { twoPane ->
     val backToAbout = !twoPane
     val aboutChild = page in ABOUT_CHILD_PAGES
+    val customChild = overlayHost.activeContent != null
     val openGroupPresent = openGroupKey != null && groups.any { it.key == openGroupKey && !it.fullPage }
     LaunchedEffect(openGroupKey, openGroupPresent) {
         if (openGroupKey != null && !openGroupPresent) openGroupKey = null
@@ -677,10 +686,12 @@ fun SettingsScreen(
         aboutChild && backToAbout -> GROUP_ABOUT
         else -> null
     }
-    val hasOverlay = page != NO_PAGE || activeGroup != null
+    val hasOverlay = page != NO_PAGE || activeGroup != null || customChild
     // 退场滑出时 page 已经换掉，画的仍是刚才那页
     var shownAboutChild by remember { mutableIntStateOf(CREDITS_PAGE) }
     if (aboutChild) shownAboutChild = page
+    var shownCustomChild by remember { mutableStateOf<(@Composable (onBack: () -> Unit) -> Unit)?>(null) }
+    if (overlayHost.activeContent != null) shownCustomChild = overlayHost.activeContent
     // 退场滑出时 groupPageKey 已回 null，画的仍是刚才那页
     var shownGroupKey by remember { mutableStateOf<String?>(null) }
     if (groupPageKey != null) shownGroupKey = groupPageKey
@@ -691,8 +702,8 @@ fun SettingsScreen(
         animationSpec = tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
         label = "subPageCover",
     )
-    val creditsCover by animateFloatAsState(
-        targetValue = if (aboutChild && backToAbout) 1f else 0f,
+    val childCover by animateFloatAsState(
+        targetValue = if ((aboutChild || customChild) && backToAbout) 1f else 0f,
         animationSpec = tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
         label = "creditsCover",
     )
@@ -718,11 +729,11 @@ fun SettingsScreen(
                 tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
             ) { if (rtl) -it else it },
         ) {
-            BackHandler(enabled = activeGroup != null && page == NO_PAGE) { openGroupKey = null }
+            BackHandler(enabled = activeGroup != null && page == NO_PAGE && !customChild) { openGroupKey = null }
             Box(
-                Modifier.fillMaxSize().coveredPage(aboutChild).graphicsLayer {
-                    translationX = (if (rtl) 1f else -1f) * creditsCover * size.width * 0.25f
-                    alpha = 1f - creditsCover
+                Modifier.fillMaxSize().coveredPage(aboutChild || customChild).graphicsLayer {
+                    translationX = (if (rtl) 1f else -1f) * childCover * size.width * 0.25f
+                    alpha = 1f - childCover
                 },
             ) {
                 groups.firstOrNull { it.key == shownGroupKey && !it.fullPage }?.let { group ->
@@ -744,7 +755,7 @@ fun SettingsScreen(
                 openGroupKey = if (backToAbout) GROUP_ABOUT else null
                 page = NO_PAGE
             }
-            BackHandler(enabled = aboutChild) { close() }
+            BackHandler(enabled = aboutChild && !customChild) { close() }
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
                 EULA_PAGE -> SettingsSubPage(title = "用户协议与隐私政策", onBack = close) {
@@ -753,6 +764,18 @@ fun SettingsScreen(
                 STORY_PAGE -> SettingsSubPage(title = STORY_TITLE, onBack = close) { host.projectStoryPage?.invoke() }
                 else -> CreditsScreen(host = host, onBack = close)
             }
+        }
+        AnimatedVisibility(
+            visible = customChild,
+            enter = slideInHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+            exit = slideOutHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+        ) {
+            BackHandler(enabled = customChild) { overlayHost.close() }
+            shownCustomChild?.invoke { overlayHost.close() }
         }
         // 小岱设置整页：面板本身是 LazyColumn，塞不进二级页那层 verticalScroll，只能整页盖上来
         AnimatedVisibility(
@@ -795,7 +818,34 @@ fun SettingsScreen(
         }
     }
     }
+    }
 }
+
+/** 设置页内可按需压入的全屏二级页宿主（如 WebDAV 云端备份）。 */
+internal class SettingsOverlayHost {
+    var activeKey by mutableStateOf<String?>(null)
+        private set
+    var activeContent by mutableStateOf<(@Composable (onBack: () -> Unit) -> Unit)?>(null)
+        private set
+
+    fun open(key: String, content: @Composable (onBack: () -> Unit) -> Unit) {
+        activeKey = key
+        activeContent = content
+    }
+
+    fun updateIfOpen(key: String, content: @Composable (onBack: () -> Unit) -> Unit) {
+        if (activeKey == key) activeContent = content
+    }
+
+    fun close(key: String? = null) {
+        if (key == null || activeKey == key) {
+            activeKey = null
+            activeContent = null
+        }
+    }
+}
+
+internal val LocalSettingsOverlayHost = staticCompositionLocalOf<SettingsOverlayHost?> { null }
 
 /** 双栏时左边分类列表的宽度。 */
 private val SettingsGroupPaneWidth = 240.dp

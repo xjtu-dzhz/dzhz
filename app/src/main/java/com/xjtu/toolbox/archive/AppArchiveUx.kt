@@ -191,8 +191,7 @@ object AppArchiveUx {
 
             override val store: WebDavSyncStore = syncStore
             override val channel: RemoteBackupChannel = backupChannel
-            override val platformNotice: String =
-                "Android 默认仅允许 HTTPS 连接（系统网络安全配置会拦截非白名单明文 HTTP）。"
+            override val platformNotice: String? = null
             override val persistCredentialsSupported: Boolean = true
             override val syncEngine: UnifiedSyncEngine = engine
             override val formFactor: DeviceFormFactor = engine.formFactor

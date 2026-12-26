@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -85,5 +86,44 @@ class WebDavRemoteStateTest {
             previewBackupFileUrl("https://dav.jianguoyun.com/dav", "/").getOrThrow(),
         )
         assertTrue(previewBackupFileUrl("https://dav.jianguoyun.com/dav", "../bad").isFailure)
+    }
+
+    @Test
+    fun `serverUrlInputError only warns on http or invalid urls`() {
+        assertNull(serverUrlInputError("", evaluateServerUrl("")))
+        assertNull(serverUrlInputError("https://dav.example.com/dav", evaluateServerUrl("https://dav.example.com/dav")))
+
+        val publicHttp = serverUrlInputError("http://dav.example.com/dav", evaluateServerUrl("http://dav.example.com/dav"))
+        assertTrue(publicHttp != null && "HTTPS" in publicHttp)
+
+        val localHttp = serverUrlInputError("http://192.168.1.2/dav", evaluateServerUrl("http://192.168.1.2/dav"))
+        assertTrue(localHttp != null && "局域网" in localHttp)
+
+        val upperHttp = serverUrlInputError("HTTP://", evaluateServerUrl("HTTP://"))
+        assertTrue(upperHttp != null && "HTTPS" in upperHttp)
+
+        val malformed = serverUrlInputError("dav.example.com", evaluateServerUrl("dav.example.com"))
+        assertTrue(malformed != null && "地址格式不正确" in malformed)
+    }
+
+    @Test
+    fun `remoteDirInputError and displayRemoteDir handle empty root and traversal`() {
+        assertNull(remoteDirInputError(""))
+        assertNull(remoteDirInputError("/"))
+        assertNull(remoteDirInputError("dzhz-backup"))
+        assertTrue(remoteDirInputError("../bad") != null)
+
+        assertEquals("/", displayRemoteDir(""))
+        assertEquals("/", displayRemoteDir(" / "))
+        assertEquals("dzhz-backup", displayRemoteDir("dzhz-backup"))
+        assertEquals("nested/dir", displayRemoteDir("/nested/dir/"))
+    }
+
+    @Test
+    fun `resolveWebDavScreenMode covers unconfigured configured and editing`() {
+        assertEquals(WebDavScreenMode.UNCONFIGURED, resolveWebDavScreenMode(isConfigured = false, editingConfig = false))
+        assertEquals(WebDavScreenMode.UNCONFIGURED, resolveWebDavScreenMode(isConfigured = false, editingConfig = true))
+        assertEquals(WebDavScreenMode.CONFIGURED, resolveWebDavScreenMode(isConfigured = true, editingConfig = false))
+        assertEquals(WebDavScreenMode.EDITING, resolveWebDavScreenMode(isConfigured = true, editingConfig = true))
     }
 }
