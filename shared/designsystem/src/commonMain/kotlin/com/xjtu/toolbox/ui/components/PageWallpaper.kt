@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.graphics.BlurEffect
@@ -83,7 +84,12 @@ val hasUserWallpaper: Boolean
 
 /** 直接画在页面背景上的数量、说明等小字。 */
 val pageSummaryColor: Color
-    @Composable get() = if (hasUserWallpaper) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    @Composable get() = when {
+        !hasUserWallpaper -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        // 与 WallpaperCover 测算遮罩时的文字色一致。深色主题的 onSurface 略暗于白色。
+        LocalIsDarkTheme.current -> Color.White
+        else -> Color.Black
+    }
 
 /** 只供页面底层使用，卡片和弹窗仍从主题取自己的颜色。 */
 val pageBackgroundColor: Color
