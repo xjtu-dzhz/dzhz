@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
-import io.github.dzhz.ui.head.LiquidMood
-import io.github.dzhz.ui.useplanes.LiquidPalettes
+import com.xjtu.toolbox.ui.heroart.LiquidMood
+import com.xjtu.toolbox.ui.heroart.LiquidPalettes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import kotlin.test.Test

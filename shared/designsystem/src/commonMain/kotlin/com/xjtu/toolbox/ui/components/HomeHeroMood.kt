@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.heroart.HeroPixelBackground
+import com.xjtu.toolbox.ui.heroart.HeroForestBackground
+import com.xjtu.toolbox.ui.heroart.LiquidBackground
+import com.xjtu.toolbox.ui.heroart.LiquidMood
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,11 +16,10 @@ import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.singletonState
 import io.github.dzhz.ui.background.HeroFrame
 import io.github.dzhz.ui.head.HeadImage
-import io.github.dzhz.ui.head.LiquidMood
 import io.github.dzhz.ui.skin.SkinHero
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import io.github.dzhz.ui.useplanes.LiquidColors
-import io.github.dzhz.ui.useplanes.LiquidPalettes
+import com.xjtu.toolbox.ui.heroart.LiquidColors
+import com.xjtu.toolbox.ui.heroart.LiquidPalettes
 import kotlinx.datetime.LocalDateTime
 
 /** 首页量到的 [HeroFrame]；设置页里的弹窗拿不到首页，从这里读。 */
@@ -34,12 +37,15 @@ fun rememberHeadImage(appearance: HeroAppearance, skin: SkinHero?, nextStartAt: 
             skin != null -> HeadImage.Skin(skin)
             appearance.background == "none" -> HeadImage.None
             appearance.background == "solid" -> HeadImage.Solid(appearance.solidColorOn(primary))
-            appearance.background == "forest" -> HeadImage.Forest
-            appearance.background == "pixel" -> HeadImage.Pixel
+            appearance.background == "forest" -> HeadImage.Drawn("forest") { HeroForestBackground() }
+            appearance.background == "pixel" -> HeadImage.Drawn("pixel", moving = true, shade = 0.7f) { animated -> HeroPixelBackground(animated = animated) }
             appearance.background == "custom" -> HeadImage.Photo(appearance.imageData, appearance.imageBlur, appearance.imageBrightness)
             else -> {
                 val now = nowOnCampus()
-                HeadImage.Liquid(appearance.applyTo(LiquidMood.at(now, primary, dark, tensionOf(now, nextStartAt, examSoon)), primary))
+                val mood = appearance.applyTo(LiquidMood.at(now, primary, dark, tensionOf(now, nextStartAt, examSoon)), primary)
+                HeadImage.Drawn(mood, moving = true) { animated ->
+                    LiquidBackground(mood.colors, seed = mood.seed, speed = mood.speed, crease = mood.crease, animated = mood.animated && animated)
+                }
             }
         }
     }
