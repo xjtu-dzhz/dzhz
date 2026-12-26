@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -38,7 +38,7 @@ fun NoticePickItem(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(color))
+            Dot(color, Modifier.padding(top = 7.dp), size = 6.dp)
             Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 9.dp).weight(1f))

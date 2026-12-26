@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.background
@@ -39,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -565,15 +566,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.width(8.dp))
                 // 学分标签
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-                    Text(
-                        "${course.credit}学分",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.primary
-                    )
-                }
+                Tag("${course.credit}学分")
             }
 
             Spacer(Modifier.height(10.dp))
@@ -679,15 +672,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
 
 @Composable
 private fun SmallTag(text: String, color: Color) {
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.1f)), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = color,
-            maxLines = 1
-        )
-    }
+    Tag(text, color = color)
 }
 
 // ── 分页控件 ────────────────────────────────
@@ -854,13 +839,7 @@ private fun CourseDetailSheet(
                                 Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Box(
-                                    Modifier
-                                        .padding(top = 6.dp)
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(MiuixTheme.colorScheme.primary)
-                                )
+                                Dot(MiuixTheme.colorScheme.primary, Modifier.padding(top = 6.dp), size = 6.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Text(slot, style = MiuixTheme.textStyles.body2)
                             }

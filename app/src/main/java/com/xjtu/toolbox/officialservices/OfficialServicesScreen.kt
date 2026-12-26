@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appCombinedClickable
@@ -28,7 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -63,7 +64,6 @@ import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.feedback.AppPullToRefresh
 import io.github.dzhz.ui.fields.AppSearchBar
@@ -358,14 +358,7 @@ private fun ServiceInfoSheet(
 /** 一个分类：标题、数量和服务宫格，装在一张圆角卡片里。 */
 @Composable
 private fun SectionCard(title: String, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(AppCardColor)
-            .padding(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
-    ) {
+    SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
@@ -405,12 +398,7 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
         Box {
             ServiceIcon(s, 46.dp)
             // 专区：右上角标出里面有几项
-            if (s.isZone) Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp).size(18.dp).clip(CircleShape).background(MiuixTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("${s.children.size}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onPrimary)
-            }
+            if (s.isZone) Tag("${s.children.size}", Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
         }
         Spacer(Modifier.height(6.dp))
         Text(

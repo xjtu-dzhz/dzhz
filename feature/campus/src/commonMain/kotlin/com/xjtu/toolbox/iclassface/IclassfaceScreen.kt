@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.iclassface
 
+import io.github.dzhz.ui.controls.StripDay
+import io.github.dzhz.ui.controls.DayStrip
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -11,24 +14,19 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 
 import io.github.dzhz.ui.feedback.AppPullToRefresh
 import io.github.dzhz.ui.feedback.FullPageState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -42,11 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppDatePickerDialog
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -245,32 +241,15 @@ private fun DateSwitchRow(
     val today = remember { todayOnCampus() }
     val recent = remember(today) { (13 downTo 0).map { today.minus(it, DateTimeUnit.DAY) } }
     val days = if (date in recent) recent else listOf(date) + recent
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    // 一进来滚到最右边（今天）；选中的日期在屏幕外时把它滚进来
-    LaunchedEffect(date) {
-        val index = days.indexOf(date).coerceAtLeast(0)
-        runCatching { listState.animateScrollToItem(index) }
-    }
     SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            androidx.compose.foundation.lazy.LazyRow(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(days, key = { it.toString() }) { d ->
-                    DateCell(
-                        date = d,
-                        selected = d == date,
-                        isToday = d == today,
-                        onClick = { if (d != date) onDateChange(d) },
-                    )
-                }
-            }
+            DayStrip(
+                days.map { StripDay(if (it == today) "今天" else weekdayZh(it.dayOfWeek.isoDayNumber), "${it.dayOfMonth}", if (it.dayOfMonth == 1 || it == date) "${it.monthNumber}月" else "") },
+                days.indexOf(date), { if (days[it] != date) onDateChange(days[it]) }, Modifier.weight(1f), today = days.indexOf(today),
+            )
             AppIconButton(onClick = onPickDate) {
                 Icon(
                     Icons.Default.CalendarMonth,
@@ -283,39 +262,6 @@ private fun DateSwitchRow(
 }
 
 @Composable
-private fun DateCell(date: LocalDate, selected: Boolean, isToday: Boolean, onClick: () -> Unit) {
-    val weekday = weekdayZh(date.dayOfWeek.isoDayNumber)
-    val scheme = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .width(48.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .background(if (selected) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            if (isToday) "今天" else weekday,
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (selected) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "${date.dayOfMonth}",
-            style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) scheme.onPrimary else if (isToday) scheme.primary else scheme.onSurface,
-        )
-        // 每月 1 号标一下月份，跨月时知道是哪个月
-        Text(
-            if (date.dayOfMonth == 1 || selected) "${date.monthNumber}月" else " ",
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (selected) scheme.onPrimary.copy(alpha = 0.85f) else scheme.onSurfaceVariantSummary,
-        )
-    }
-}
-@Composable
 private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?) {
     SolidCard(Modifier.fillMaxWidth()) {
         Row(
@@ -327,12 +273,7 @@ private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?
             } else {
                 Icons.Default.Warning to MiuixTheme.colorScheme.error
             }
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            }
+            IconTile(icon, tint, size = 44.dp)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text(

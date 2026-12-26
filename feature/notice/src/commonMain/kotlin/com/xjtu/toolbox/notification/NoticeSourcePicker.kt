@@ -1,26 +1,16 @@
 package com.xjtu.toolbox.notification
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.xjtudzhz.pinyin.matchesSearch
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.controls.AppCheckRow
@@ -80,15 +70,7 @@ internal fun NoticeSourceSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(category.displayName, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-                            Text(
-                                if (allOn) "清空" else "全选",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = colors.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { selected = if (allOn) selected - matching.toSet() else selected + matching }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                            TextLink(if (allOn) "清空" else "全选", { selected = if (allOn) selected - matching.toSet() else selected + matching }, color = colors.primary)
                         }
                         AppOptionGroup {
                             matching.forEach { item ->

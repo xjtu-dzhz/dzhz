@@ -2,11 +2,11 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -203,12 +203,7 @@ internal fun ConfigPanel(
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
-                            Text(
-                                "去 DeepSeek 开放平台创建",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.clickable { uriHandler.openUri(AgentConfig.DEEPSEEK_KEYS_URL) },
-                            )
+                            TextLink("去 DeepSeek 开放平台创建", { uriHandler.openUri(AgentConfig.DEEPSEEK_KEYS_URL) })
                         }
                     }
                     TextField(
@@ -324,15 +319,10 @@ internal fun ConfigPanel(
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.error
                             )
-                            Text(
-                                "不再提示",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier.clickable {
-                                    relayWarningDismissed = true
-                                    uiPrefs.putBoolean("relay_warning_dismissed", true)
-                                }
-                            )
+                            TextLink("不再提示", {
+                                                                relayWarningDismissed = true
+                                                                uiPrefs.putBoolean("relay_warning_dismissed", true)
+                                                            })
                         }
                     }
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK) {

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.background
@@ -112,11 +116,8 @@ private fun MaterialCard(
     val allowed = canSend && (text.isNotBlank() || item.images.isNotEmpty()) &&
         (hints.isEmpty() || confirmed) && (item.images.isEmpty() || supportsImages)
 
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.045f))
-            .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.Top) {
             Text(lines.firstOrNull() ?: "图片", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -157,6 +158,7 @@ private fun MaterialCard(
             SendChip("发给小岱", enabled = allowed) { onSend(text) }
         }
     }
+}
 }
 
 @Composable

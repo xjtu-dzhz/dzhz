@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.AnimatedVisibility
@@ -42,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.PollResult
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.ChoiceList
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.rememberChoiceState
@@ -138,14 +139,7 @@ private fun OpenPollCard(
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    "改投",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { changing = true }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                TextLink("改投", { changing = true }, color = colors.primary)
             }
         }
     }
@@ -353,16 +347,7 @@ private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Uni
 
 @Composable
 private fun Pill(text: String, tint: Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Medium,
-        color = tint,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(tint.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
+    Tag(text, color = tint)
 }
 
 /** 往期一句话：「X」最多 · 63% · 128 人参与；还没出最终统计就说一声。 */

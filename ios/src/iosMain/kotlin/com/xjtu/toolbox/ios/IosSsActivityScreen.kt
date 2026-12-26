@@ -1,15 +1,14 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.feedback.LoadingArc
-import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
@@ -36,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -275,17 +272,11 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
 
 /** 站内封面（要带会话 cookie）：有地址就先占位，文字不会在图到了以后再被挤开；图到了淡入，缓存过的直接显示。 */
 @Composable
-private fun Cover(url: String?, vm: IosSsActivityViewModel, modifier: Modifier) {
+private fun Cover(url: String?, vm: SsActivityViewModel, modifier: Modifier) {
     if (url == null) return
     val image by produceState(vm.cachedCover(url), url) { if (value == null) value = vm.cover(url) }
-    val alpha by animateFloatAsState(if (image != null) 1f else 0f, tween(260), label = "cover")
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))) {
-        image?.let {
-            Image(
-                it, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().graphicsLayer { this.alpha = alpha },
-            )
-        }
+    PictureBox(if (image != null) PictureState.Ready else PictureState.Loading, modifier) {
+        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
     }
 }
 
@@ -308,14 +299,7 @@ private fun highlightTagWords(text: String): AnnotatedString {
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    val fg = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Text(
-        label, style = MiuixTheme.textStyles.footnote1, color = fg,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) = AppFilterChip(selected, onClick, label)
 
 @Composable
 private fun statusColor(s: SsActivityStatus) = when (s) {
@@ -325,22 +309,10 @@ private fun statusColor(s: SsActivityStatus) = when (s) {
 }
 
 @Composable
-private fun StatusPill(s: SsActivityStatus) {
-    val c = statusColor(s)
-    Text(
-        s.label, style = MiuixTheme.textStyles.footnote2, color = c,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
+private fun StatusPill(s: SsActivityStatus) = Tag(s.label, color = statusColor(s))
 
 @Composable
-private fun Tag(text: String, highlight: Boolean) {
-    val c = if (highlight) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Text(
-        text, style = MiuixTheme.textStyles.footnote2, color = c, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
+private fun Tag(text: String, highlight: Boolean) = Tag(text, color = if (highlight) MiuixTheme.colorScheme.primary else Color.Unspecified)
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsActivityViewModel.CardInfo?, onClick: () -> Unit) {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberPageGlass
@@ -65,26 +66,12 @@ private fun ForumRoleTag(role: String) {
         "助教" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
         else -> MiuixTheme.colorScheme.surfaceVariant to MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(role, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = textColor)
-    }
+    Tag(role)
 }
 
 @Composable
 private fun ForumStatusBadge(text: String, color: Color) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
-    }
+    Tag(text, color = color)
 }
 
 @Composable

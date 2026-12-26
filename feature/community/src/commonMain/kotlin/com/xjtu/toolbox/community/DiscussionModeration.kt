@@ -1,14 +1,9 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassMenuScope
-import io.github.dzhz.ui.input.appSinkFeedback
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
@@ -188,19 +181,6 @@ fun MinimizedNotice(reason: String, onExpand: () -> Unit) {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "显示",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = appSinkFeedback(),
-                    onClick = onExpand,
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        TextLink("显示", onExpand)
     }
 }

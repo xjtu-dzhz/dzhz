@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.dzhz.ui.surface.AppCardColor
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -182,12 +181,7 @@ fun GithubLoginScreen(
                 } else {
                     "手动输入token登录" to { showManualToken = true }
                 }
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                    modifier = Modifier.clickable(onClick = onClick),
-                )
+                TextLink(label, onClick, color = colors.onSurfaceVariantSummary)
             }
         }
     }

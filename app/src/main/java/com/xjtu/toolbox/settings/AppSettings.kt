@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
@@ -13,11 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -952,12 +950,7 @@ private fun NoticeSourceSheet(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        if (all) "清空" else "全选",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { selected = if (all) selected - sources.toSet() else selected + sources },
-                    )
+                    TextLink(if (all) "清空" else "全选", { selected = if (all) selected - sources.toSet() else selected + sources })
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

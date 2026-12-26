@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.markdown.CodeBlock
@@ -569,15 +570,7 @@ private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholde
                 if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
                 style = MiuixTheme.textStyles.footnote1, color = summary,
             )
-            Text(
-                "在浏览器中打开",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { runCatching { uriHandler.openUri(url) } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
+            TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
         }
         ImageStatus.READY -> Unit
     }

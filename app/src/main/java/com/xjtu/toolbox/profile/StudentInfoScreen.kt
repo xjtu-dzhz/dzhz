@@ -1,12 +1,19 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Avatar
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.motion.SkeletonBlock
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.effect.PrivacyVeilPrefs
 import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -20,8 +27,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -31,8 +36,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -174,19 +177,10 @@ private fun HelloProfile.mentorLines(): List<String> = buildList {
 @Composable
 private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
     val cs = MiuixTheme.colorScheme
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.22f), cs.primary.copy(alpha = 0.04f))))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                Text(p.name.take(1).ifBlank { "?" }, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = cs.onPrimary)
-            }
+            Avatar(p.name.ifBlank { "?" }, size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 if (p.name.isNotBlank()) Text(p.name, style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = cs.onSurface)
@@ -199,18 +193,12 @@ private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 chips.forEach { chip ->
-                    Text(
-                        chip,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = cs.primary,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(cs.primary.copy(alpha = 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Tag(chip)
                 }
             }
         }
     }
+}
 }
 
 @Composable
@@ -377,20 +365,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
         }
         if (numbers.isNotEmpty()) {
             Box {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(cs.primary.copy(alpha = 0.12f))
-                        .appCombinedClickable(
-                            onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
-                            onLongClickLabel = "复制号码",
-                            onLongClick = { copy(shownPhone) },
-                        ) { if (numbers.size == 1) dial(numbers[0]) else choosing = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Call, contentDescription = "拨打$role", tint = cs.primary, modifier = Modifier.size(20.dp))
-                }
+                PillButton("拨打", { if (numbers.size == 1) dial(numbers[0]) else choosing = true }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(shownPhone) })
                 AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                     numbers.forEach { number ->
                         AppDropdownMenuItem(text = { Text("拨打 $number") }, onClick = { choosing = false; dial(number) })
@@ -444,23 +419,19 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
         },
     ) {
         if (revealed) {
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(cs.onSurface.copy(alpha = 0.08f))) {
-                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(50)).background(cs.primary))
-            }
+            ProgressLine(progress, Modifier.fillMaxWidth(), height = 3.dp)
             if (sections.sensitive.isNotEmpty()) FieldGrid(sections.sensitive, copyable = false)
             sections.restricted.forEach { part ->
                 Text(part.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                 part.rows.forEach { row ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.onSurface.copy(alpha = 0.05f)).padding(12.dp),
-                    ) { FieldGrid(row, copyable = false) }
+                    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) { FieldGrid(row, copyable = false) }
                 }
             }
             Text("显示期间本页禁止截图", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
         } else {
             // 占位条：只示意「这里有内容」，宽度固定，不泄露任何长度
             listOf(0.72f, 0.5f, 0.86f).forEach { w ->
-                Box(Modifier.fillMaxWidth(w).height(12.dp).clip(RoundedCornerShape(6.dp)).background(cs.onSurface.copy(alpha = 0.07f)))
+                SkeletonBlock(Modifier.fillMaxWidth(w).height(12.dp), cornerRadius = 6.dp)
             }
             Text(
                 "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -151,15 +152,8 @@ internal fun ScheduleCalendarSheet(
                         },
                         onClick = { sync.prepareTermTimetable(enableAutoSyncOnConfirm = false) },
                     )
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .clip(ContinuousRoundedShape(Corners.Block))
-                            .background(statusPair.second.container)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,7 +185,8 @@ internal fun ScheduleCalendarSheet(
                             color = statusPair.second.foreground,
                             fontSize = TextSizes.Note,
                         )
-                    }
+    }
+}
                 }
             }
             if (platformContent != null) {

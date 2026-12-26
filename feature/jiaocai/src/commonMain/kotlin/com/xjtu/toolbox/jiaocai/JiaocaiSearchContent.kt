@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
@@ -224,19 +225,7 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                 }
                 if (book.hasFullText) {
                     Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.background(
-                            MiuixTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            RoundedCornerShape(8.dp)
-                        ).padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            "本地全文",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Tag("本地全文")
                 }
             }
         }

@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.border
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import io.github.dzhz.ui.glass.LocalTabRoot
@@ -48,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -648,16 +647,7 @@ fun GpaCard(
                         fontWeight = FontWeight.SemiBold,
                         color = textColor
                     )
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(accentColor).border(0.5.dp, textColor.copy(alpha = 0.15f), RoundedCornerShape(12.dp))) {
-                        Text(
-                            "已选 $totalCourses 门",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = textColor.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Tag("已选 $totalCourses 门")
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -776,17 +766,7 @@ private fun shortTermName(name: String): String {
 
 @Composable
 internal fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, container: androidx.compose.ui.graphics.Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = color,
-        fontWeight = FontWeight.Medium,
-        // 和筛选胶囊同一种形状
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(container)
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    )
+    Tag(text, color = color)
 }
 
 @Composable

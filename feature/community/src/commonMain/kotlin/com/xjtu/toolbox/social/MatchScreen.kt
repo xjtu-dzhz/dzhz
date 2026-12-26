@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.lists.Dot
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
@@ -78,7 +80,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -1220,7 +1221,7 @@ private fun GridLegend(hasEncounters: Boolean) {
 @Composable
 private fun LegendDot(color: Color, label: String) {
     Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Dot(color, size = 10.dp)
         Spacer(Modifier.width(4.dp))
         Text(
             label,
@@ -1236,19 +1237,7 @@ private fun FreeBlockRow(block: MatchProfile.FreeBlock) {
         Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text(
-                MatchProfile.DAY_NAMES[block.day],
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
+        Tag(MatchProfile.DAY_NAMES[block.day])
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1308,23 +1297,7 @@ private fun FacetBar(facet: MatchProfile.Facet, index: Int) {
 
 @Composable
 private fun TagChip(label: String, accent: Boolean = false) {
-    Box(
-        Modifier
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (accent) MiuixTheme.colorScheme.primaryContainer
-                else MiuixTheme.colorScheme.secondaryContainer
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (accent) MiuixTheme.colorScheme.onPrimaryContainer
-            else MiuixTheme.colorScheme.onSecondaryContainer,
-        )
-    }
+    Tag(label)
 }
 
 @Composable

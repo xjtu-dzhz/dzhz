@@ -1,16 +1,15 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -34,11 +33,9 @@ import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
@@ -477,8 +474,7 @@ private fun PluginNavDrawer(
                         .groupBy { it.group }
                         .forEach { (group, items) ->
                             val isCollapsed = collapsed[group] == true
-                            val arrow by animateFloatAsState(if (isCollapsed) -90f else 0f, label = "groupArrow")
-                            Row(
+                                    Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
@@ -496,18 +492,9 @@ private fun PluginNavDrawer(
                                     color = MiuixTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (isCollapsed) "展开" else "收起",
-                                    modifier = Modifier.rotate(arrow),
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
+                                ExpandArrow(!isCollapsed)
                             }
-                            AnimatedVisibility(
-                                visible = !isCollapsed,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
-                            ) {
+                            ExpandBody(!isCollapsed) {
                                 Column {
                                     items.forEach { item ->
                                         NavPageRow(item, item.id == selectedPageId, indent = true) { onSelect(item.id) }

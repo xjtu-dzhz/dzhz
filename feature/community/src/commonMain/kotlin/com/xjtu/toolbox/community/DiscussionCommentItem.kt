@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.previewMenuAnchor
 import io.github.dzhz.ui.overlay.rememberPreviewMenu
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,13 +100,7 @@ fun CommentItem(
                     Text(meta, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
                     if (canReply) {
                         Text(" · ", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
-                        Text(
-                            "回复",
-                            style = MiuixTheme.textStyles.footnote2,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onSurface,
-                            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onReply).padding(horizontal = 2.dp),
-                        )
+                        TextLink("回复", onReply, color = colors.onSurface)
                     }
                 }
                 Spacer(Modifier.height(6.dp))

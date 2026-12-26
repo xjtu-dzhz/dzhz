@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.SemanticColors
@@ -67,14 +67,8 @@ internal fun WebDavAutoSyncSection(
         if (defaultExpanded || state.pausedAuth || state.pendingConfirmReason.isNotBlank()) expanded = true
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(AppCardColor)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -131,6 +125,7 @@ internal fun WebDavAutoSyncSection(
             }
         }
     }
+}
 }
 
 @Composable

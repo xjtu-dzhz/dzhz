@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
@@ -725,11 +727,9 @@ private fun LmsActivityCardBody(
             .background(io.github.dzhz.ui.surface.AppCardColor)
             .appCombinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
+        if (divider) SectionDivider(startInset = 68.dp, endInset = 0.dp)
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
-            }
+            IconTile(icon, color, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,

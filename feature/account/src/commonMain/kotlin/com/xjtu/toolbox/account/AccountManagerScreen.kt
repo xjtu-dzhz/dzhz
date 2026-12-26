@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
@@ -649,16 +650,7 @@ private fun AccountAvatar(
 
 @Composable
 private fun AccountInfoChip(text: String, color: Color) {
-    Box(Modifier.clip(RoundedCornerShape(50.dp)).background(color.copy(alpha = 0.10f)), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    Tag(text, color = color)
 }
 
 @Composable

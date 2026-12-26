@@ -1,23 +1,16 @@
 package com.xjtu.toolbox.home
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 发布版本名决定频道，Android 本地调试包另传 debug。Beta 优先于调试标记。 */
 fun homeChannel(versionName: String, debug: Boolean = false): String? = when {
@@ -54,29 +47,7 @@ fun HomeChannelBadgePill(
         else -> Color(0xFF7C3AED)
     }
     val (core, build) = splitChannelVersion(badge.version)
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (pr && !dark) Color(0xFFDBEAFE) else tint.copy(alpha = if (dark) 0.20f else 0.13f))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 7.dp, vertical = 1.dp),
-    ) {
-        Text(
-            if (badge.label != null) AnnotatedString(badge.label) else buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) }
-                if (!compact) {
-                    append(" ")
-                    append(core)
-                    if (build != null) append(" · $build")
-                }
-            },
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            color = tint,
-        )
-    }
+    Tag(if (badge.label != null) AnnotatedString(badge.label) else buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) } if (!compact) { append(" ") append(core) if (build != null) append(" · $build") } }, modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), color = tint)
 }
 
 /** `6.6.6-dev.19` → (`6.6.6`, `19`)；`-dev.local` 的序号写「本地」；没有渠道后缀 → (原样, null)。 */

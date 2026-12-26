@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.theme.Corners
@@ -2118,14 +2119,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                     }
                     if (seatCount != null) {
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
-                            Text(
-                                "${seatCount}座",
-                                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
+                        Tag("${seatCount}座")
                     }
                 }
             }

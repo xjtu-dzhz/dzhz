@@ -1,12 +1,11 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.outlined.Rule
@@ -14,13 +13,11 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -96,10 +93,7 @@ private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) 
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(group.color.copy(alpha = .12f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(service.icon, null, Modifier.size(22.dp), tint = group.color)
-                    }
+                    IconTile(service.icon, group.color, size = 40.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(service.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
                         Text(service.summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

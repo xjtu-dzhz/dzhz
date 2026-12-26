@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -580,14 +583,7 @@ internal fun ImportanceBadge(level: Int) {
         InboxRules.IMPORTANCE_MEDIUM -> Color(0xFFF97316)
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(tint.copy(alpha = 0.14f))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
-    ) {
-        Text(label, style = MiuixTheme.textStyles.footnote2, color = tint, fontWeight = FontWeight.Medium)
-    }
+    Tag(label, color = tint)
 }
 
 /** 分区标题：左边名称，右边一句实时摘要。和日程面板同一个样子。 */
@@ -614,14 +610,4 @@ private fun SheetSection(title: String, trailing: String? = null) {
  * 抽屉里的分组块，和日程面板的 GroupCard 一致。
  */
 @Composable
-private fun SheetCard(content: @Composable ColumnScope.() -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(LayerColors.card)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-    ) {
-        Column(content = content)
-    }
-}
+private fun SheetCard(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp), content = content)

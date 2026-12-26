@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
@@ -96,14 +96,7 @@ fun MobileBrowserToolbar(
                         )
                         if (isWebVpn) {
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                "WebVPN",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp),
-                            )
+                            Tag("WebVPN")
                         }
                     }
                 }

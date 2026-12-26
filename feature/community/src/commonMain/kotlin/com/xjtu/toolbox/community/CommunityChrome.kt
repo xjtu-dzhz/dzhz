@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -313,18 +312,7 @@ fun CommunityTag(
     color: Color = MiuixTheme.colorScheme.primary,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
 ) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Medium,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(shape)
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    )
+    Tag(text, color = color)
 }
 
 /** 仓库主人和协作者发的内容带这个标签。 */

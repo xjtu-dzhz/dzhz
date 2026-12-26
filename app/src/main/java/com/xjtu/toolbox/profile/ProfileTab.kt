@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.demo.DemoStudent
@@ -13,7 +15,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +36,6 @@ import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.motion.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
@@ -402,14 +402,7 @@ internal fun ProfileTab(
 
             if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
-                Column(
-                    Modifier
-                        .enterOnce()
-                        .fillMaxWidth()
-                        .squircleClip(PROFILE_RADIUS)
-                        .background(AppCardColor)
-                        .padding(20.dp)
-                ) {
+                SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
                     Text("统一身份认证", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
                     Text(
                         "用学号（或手机号）和统一认证密码登录",

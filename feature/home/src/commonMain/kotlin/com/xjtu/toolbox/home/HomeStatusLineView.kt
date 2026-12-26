@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -7,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
@@ -29,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -96,7 +94,7 @@ internal fun HeroStatusLine(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (busy) StatusSpinner(tint) else Box(Modifier.size(6.dp).clip(CircleShape).background(tint))
+            if (busy) StatusSpinner(tint) else Dot(tint, size = 6.dp)
             Spacer(Modifier.width(5.dp))
             Text(
                 status.label,

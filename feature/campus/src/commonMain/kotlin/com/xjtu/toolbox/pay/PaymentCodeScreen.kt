@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.pay
 
+import io.github.dzhz.ui.media.CodePlate
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.background
@@ -22,7 +23,6 @@ import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.code128Modules
 import com.xjtu.toolbox.platform.qrCodeModules
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -200,20 +199,11 @@ fun PaymentCodeScreen(
                 errorMessage != null -> ErrorState(errorMessage.orEmpty(), onRetry = { refreshTrigger++ }, compact = true)
 
                 else -> {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { refreshTrigger++ }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CodePlate(barCodeNumber, Modifier.fillMaxWidth(), onRefresh = { refreshTrigger++ }) {
                         Text(
                             "点击二维码刷新",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            fontSize = 12.sp
                         )
 
                         Spacer(Modifier.height(16.dp))
@@ -223,7 +213,6 @@ fun PaymentCodeScreen(
                             Text(
                                 "付款码图片暂不可用，下方为数字付款码。",
                                 fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 textAlign = TextAlign.Center,
                             )
                         } else {
@@ -252,16 +241,15 @@ fun PaymentCodeScreen(
                             barCodeNumber,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.outline,
                             letterSpacing = 1.5.sp
                         )
+                        }
 
                         Spacer(Modifier.height(10.dp))
 
                         Text(
                             "${countdown}s",
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.outline
+                            fontSize = 11.sp
                         )
 
                         Spacer(Modifier.height(14.dp))

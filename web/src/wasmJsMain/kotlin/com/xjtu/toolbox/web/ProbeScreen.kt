@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -184,35 +184,20 @@ fun ProbeScreen() {
                 }
                 Spacer(Modifier.height(6.dp))
                 Row {
-                    Text(
-                        "要一下通知权限",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable {
-                            WebPwa.requestNotificationPermission { value ->
-                                action = "权限现在是：$value"
-                                recheck++
-                            }
-                        },
-                    )
+                    TextLink("要一下通知权限", {
+                                                WebPwa.requestNotificationPermission { value ->
+                                                    action = "权限现在是：$value"
+                                                    recheck++
+                                                }
+                                            }, color = cs.primary)
                     Spacer(Modifier.width(16.dp))
-                    Text(
-                        "发一条测试通知",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable {
-                            WebPwa.showTestNotification("岱宗盒子","这是一条测试通知（点它会把窗口拉到前台）。") { ok, why ->
-                                action = if (ok) "发出去了（点通知试试）" else "发不出去：$why"
-                            }
-                        },
-                    )
+                    TextLink("发一条测试通知", {
+                                                WebPwa.showTestNotification("岱宗盒子","这是一条测试通知（点它会把窗口拉到前台）。") { ok, why ->
+                                                    action = if (ok) "发出去了（点通知试试）" else "发不出去：$why"
+                                                }
+                                            }, color = cs.primary)
                     Spacer(Modifier.width(16.dp))
-                    Text(
-                        "重查",
-                        color = cs.primary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable { recheck++ },
-                    )
+                    TextLink("重查", { recheck++ }, color = cs.primary)
                 }
                 if (action.isNotEmpty()) {
                     Text(action, color = cs.onBackgroundVariant, fontSize = 10.sp)

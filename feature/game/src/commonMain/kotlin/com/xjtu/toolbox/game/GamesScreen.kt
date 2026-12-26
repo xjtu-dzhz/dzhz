@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game
 
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import androidx.compose.foundation.clickable
@@ -17,7 +20,6 @@ import androidx.compose.ui.platform.LocalDensity
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.controls.GradientAppIcon
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.input.appSinkFeedback
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -212,13 +214,7 @@ fun GamesScreen(
                     modifier = Modifier.padding(start = 4.dp),
                 )
                 Spacer(Modifier.height(10.dp))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .squircleClip(24.dp)
-                        .background(AppCardColor)
-                        .padding(vertical = 6.dp),
-                ) {
+                SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
                     boards.filter { canOpen(it.route) }.forEach { entry -> BoardGameRow(entry, onClick = { onNavigate(entry.route) }) }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -289,14 +285,7 @@ private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier
                 .size(118.dp),
         )
         Column(Modifier.padding(16.dp)) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .squircleBackground(Color.White.copy(alpha = 0.22f), 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(entry.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
+            IconTile(entry.icon, Color.White, size = 36.dp)
             Spacer(Modifier.height(14.dp))
             Text(entry.title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Bold, color = Color.White)
             Text(entry.summary, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(alpha = 0.8f))

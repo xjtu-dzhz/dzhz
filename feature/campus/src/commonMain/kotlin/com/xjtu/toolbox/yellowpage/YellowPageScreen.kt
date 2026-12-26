@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.yellowpage
 
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
-import io.github.dzhz.ui.input.appCombinedClickable
 import com.xjtu.toolbox.util.searchRanked
 import io.github.dzhz.ui.glass.PageScaffold
 
@@ -12,26 +14,17 @@ import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.dzhz.ui.motion.enterOnce
-import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,11 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +45,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -205,14 +193,7 @@ private fun DepartmentCard(
 ) {
     val copy = rememberCopyText()
     val primary = MiuixTheme.colorScheme.primary
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(io.github.dzhz.ui.surface.AppCardColor)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
+    SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             department.name,
             style = MiuixTheme.textStyles.body1,
@@ -228,25 +209,8 @@ private fun DepartmentCard(
             department.phoneItems.forEach { raw ->
                 val item = raw.withXianAreaCode()
                 val number = department.dialNumber(raw)
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(primary.copy(alpha = 0.10f))
-                        .then(
-                            if (number.isBlank()) Modifier.copyOnLongPress(item, copy)
-                            else Modifier.appCombinedClickable(
-                                onClickLabel = "拨打",
-                                onLongClickLabel = "复制号码",
-                                onLongClick = { copy(item) },
-                            ) { onDial(number) }
-                        )
-                        .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(15.dp), tint = primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(item, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = primary)
-                }
+                if (number.isBlank()) Tag(item, Modifier.copyOnLongPress(item, copy))
+                else PillButton(item, { onDial(number) }, small = true, tonal = true, icon = Icons.Default.Call, onLongClick = { copy(item) })
             }
         }
     }

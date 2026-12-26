@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -35,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
@@ -121,13 +121,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
 
 @Composable
 private fun TipAction(text: String, primary: Boolean = true, tone: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
-    Text(
-        text,
-        style = if (primary) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.footnote1,
-        fontWeight = if (primary) FontWeight.Bold else FontWeight.Normal,
-        color = tone ?: if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
-    )
+    TextLink(text, onClick, color = tone ?: if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
 /** 「小贴士与常见问题」：全部小贴士按类分组，顶上是首页开关。 */

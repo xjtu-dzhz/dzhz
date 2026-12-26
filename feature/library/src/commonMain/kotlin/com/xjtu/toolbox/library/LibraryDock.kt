@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
@@ -207,13 +208,7 @@ internal fun LibraryDock(
                     Text(location, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (freeText != null) Text(freeText, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
                 }
-                Text(
-                    "切换区域",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = primary,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onSwitchArea).padding(horizontal = 8.dp, vertical = 6.dp),
-                )
+                TextLink("切换区域", onSwitchArea)
             }
             // 已选座位 ⇄ 推荐 ⇄ 都没有：互换时淡入淡出，卡片高度跟着平滑变
             androidx.compose.animation.AnimatedContent(
@@ -594,13 +589,7 @@ private val AREA_SHEET_BODY_HEIGHT = 360.dp
 private fun AreaSheetNote(text: String, action: String? = null, onAction: () -> Unit = {}) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (action != null) Text(
-            action,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 6.dp),
-        )
+        if (action != null) TextLink(action, onAction, Modifier.padding(top = 8.dp))
     }
 }
 

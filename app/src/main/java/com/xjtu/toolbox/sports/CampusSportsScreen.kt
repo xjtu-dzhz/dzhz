@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.TextLink
@@ -24,9 +25,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -53,7 +51,6 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.background
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -327,10 +324,7 @@ internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Un
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = .12f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
-                }
+                IconTile(icon, MiuixTheme.colorScheme.primary, size = 40.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)

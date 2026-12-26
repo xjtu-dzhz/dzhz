@@ -3,6 +3,10 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.AppFilterChip
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
@@ -58,7 +62,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PersonSearch
@@ -519,36 +522,8 @@ private const val KEY_AS_LIST = "as_list"
 
 /** 筛选胶囊：没选时写类别名，选了写出选中的值（主题色），末尾 ▾ 表示能点开选。 */
 @Composable
-private fun FilterChip(label: String, value: String?, trailing: Boolean = true, onClick: () -> Unit) {
-    val active = value != null
-    val cs = MiuixTheme.colorScheme
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (active) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant)
-            .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = if (trailing) 8.dp else 14.dp, top = 7.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            value ?: label,
-            style = MiuixTheme.textStyles.body2,
-            color = if (active) cs.primary else cs.onSurface,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 180.dp),
-        )
-        if (trailing) {
-            Icon(
-                Icons.Outlined.ExpandMore,
-                contentDescription = null,
-                tint = if (active) cs.primary else cs.onSurfaceVariantSummary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
+private fun FilterChip(label: String, value: String?, trailing: Boolean = true, onClick: () -> Unit) =
+    AppFilterChip(value != null, onClick, value ?: label, Modifier.widthIn(max = 220.dp), trailingIcon = if (trailing) ({ Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp)) }) else null)
 
 // ==================== 详情 ====================
 
@@ -873,80 +848,14 @@ private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui
 
 // ==================== 细粒度组件 ====================
 
-/** 条件栏里的一段：上面小字写维度，下面写当前值（没选就是「全部」）。 */
-@Composable
-private fun FilterSegment(
-    label: String,
-    value: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                label,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text(
-                value ?: "全部",
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = if (value != null) FontWeight.Medium else FontWeight.Normal,
-                color = if (value != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(
-            Icons.Outlined.ExpandMore,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun FilterSegmentDivider() {
-    Box(
-        Modifier
-            .width(0.5.dp)
-            .height(28.dp)
-            .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.3f)),
-    )
-}
-
 @Composable
 private fun TagPill(text: String, onTonal: Boolean = false) {
-    Box(Modifier.clip(RoundedCornerShape(50.dp)).background(if (onTonal) MiuixTheme.colorScheme.surface
-        else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    Tag(text)
 }
 
 @Composable
 private fun MetaChip(text: String, emphasized: Boolean = false) {
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (emphasized) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (emphasized) MiuixTheme.colorScheme.primary
-            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    Tag(text)
 }
 
 /**
@@ -979,22 +888,7 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
             modifier = Modifier.weight(1f),
         )
         if (action != null && onAction != null) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(action, style = MiuixTheme.textStyles.footnote1, color = ink.copy(alpha = 0.78f))
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    Icons.AutoMirrored.Outlined.OpenInNew,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
+            TextLink(action, onAction, chevron = true, color = ink)
         }
     }
 }
@@ -1084,16 +978,7 @@ private fun ContentSection(
 /** 正文卡片底部的小号文字按钮。 */
 @Composable
 private fun TextAction(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.primary,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-    )
+    TextLink(text, onClick)
 }
 
 /** 没内嵌正文的栏目排成一排胶囊，点了去学校页面；系统列表带上条数；太多时先露 8 个。 */
@@ -1115,31 +1000,8 @@ private fun ColumnChips(columns: List<FacultyColumn>, counts: Map<Long, Int>, on
 }
 
 @Composable
-private fun LinkChip(text: String, count: Int? = null, accent: Boolean = false, onClick: () -> Unit) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Text(
-        androidx.compose.ui.text.buildAnnotatedString {
-            append(text)
-            if (count != null) {
-                withStyle(androidx.compose.ui.text.SpanStyle(color = summary)) { append("  $count") }
-            }
-        },
-        style = MiuixTheme.textStyles.footnote1,
-        color = if (accent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .widthIn(max = 220.dp)
-            .clip(RoundedCornerShape(50))
-            // 弹窗底色就是 surfaceVariant，用它胶囊会隐形；叠一层浅前景色在哪种底上都看得出
-            .background(
-                if (accent) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
+private fun LinkChip(text: String, count: Int? = null, accent: Boolean = false, onClick: () -> Unit) =
+    PillButton(if (count != null) "$text  $count" else text, onClick, Modifier.widthIn(max = 240.dp), small = true, tonal = accent)
 
 @Composable
 private fun HintText(text: String) {

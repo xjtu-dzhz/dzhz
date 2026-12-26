@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.sports
 
-import androidx.compose.foundation.background
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
@@ -15,7 +13,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun SportsHero(label: String, value: String, summary: String) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(AppCardColor)) {
+    SolidCard(Modifier.fillMaxWidth()) {
+Box {
         HeroMesh(base = AppCardColor, accent = MiuixTheme.colorScheme.primary, modifier = Modifier.matchParentSize())
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -23,6 +22,7 @@ internal fun SportsHero(label: String, value: String, summary: String) {
             Text(summary, style = MiuixTheme.textStyles.body2)
         }
     }
+}
 }
 
 @Composable

@@ -17,7 +17,6 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.head.LiquidMood
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -258,15 +257,7 @@ fun HeroAppearanceDialog(
                 // 放在标题下：长按卡片后手指就在上半屏，不用再够到底部
                 if (onOpenHomeSettings != null) {
                     Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            "打开主页设置",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenHomeSettings)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                        TextLink("打开主页设置", onOpenHomeSettings)
                     }
                 }
                 Column(

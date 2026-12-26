@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.SolidCard
@@ -14,7 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -59,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.EmptyState
@@ -970,12 +969,7 @@ private fun CategoryMark(label: String, tinted: Boolean = false) {
     else MiuixTheme.colorScheme.primaryContainer
     val fg = if (tinted) MiuixTheme.colorScheme.primary
     else MiuixTheme.colorScheme.onPrimaryContainer
-    Box(
-        Modifier
-            .size(36.dp)
-            .squircleSurface(color = bg, cornerRadius = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    IconTile(bg, size = 36.dp) {
         Text(
             ch,
             style = MiuixTheme.textStyles.subtitle,

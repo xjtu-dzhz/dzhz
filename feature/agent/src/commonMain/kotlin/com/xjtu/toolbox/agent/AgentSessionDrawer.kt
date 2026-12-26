@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
@@ -20,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -269,10 +269,7 @@ private fun SessionRow(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(swatch.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
+        IconTile(swatch, size = 34.dp) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
             } else {

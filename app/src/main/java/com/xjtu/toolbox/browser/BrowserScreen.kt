@@ -3,6 +3,9 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.ui.draw.clip
@@ -22,16 +25,12 @@ import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.ui.focus.FocusRequester
@@ -58,7 +57,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -760,14 +758,7 @@ fun BrowserScreen(
                                     )
                                     if (WebVpnUtil.isWebVpnUrl(currentUrl)) {
                                         Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            "WebVPN",
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp),
-                                        )
+                                        Tag("WebVPN")
                                     }
                                 }
                             }
@@ -1292,18 +1283,7 @@ fun BrowserScreen(
             }
             // 渲染在 loadError 之上，避免首载失败时遮住单次跨账号存储清理提示
             storageWarning?.let { message ->
-                Box(Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(padding)
-                        .padding(12.dp)
-                        .clickable { storageWarning = null }.clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)), propagateMinConstraints = true) {
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
+                NoticeBar(message, Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp), tone = NoticeTone.Warning, onClose = { storageWarning = null })
             }
         }
         io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,

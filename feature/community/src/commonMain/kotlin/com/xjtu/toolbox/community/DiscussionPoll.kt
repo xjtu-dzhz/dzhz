@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,15 +34,8 @@ fun GithubPoll.votedFor(optionId: String) = copy(
 fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
     val colors = MiuixTheme.colorScheme
     val results = poll.voted || !poll.canVote
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(top = 8.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(poll.question, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
         poll.options.forEach { option ->
             val share = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f
@@ -73,4 +70,5 @@ fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
             color = colors.onSurfaceVariantSummary,
         )
     }
+}
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -91,11 +91,7 @@ internal fun CourseBand(
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = height * 0.12f, y = height * 0.22f)
                 .size(height * 1.25f).rotate(-14f),
         )
-        Box(
-            Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp).size(glyphSize + 14.dp)
-                .clip(RoundedCornerShape(12.dp)).background(accent),
-            contentAlignment = Alignment.Center,
-        ) { Icon(glyph, null, tint = Color.White, modifier = Modifier.size(glyphSize * 0.62f)) }
+        IconTile(glyph, Color.White, Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp), size = glyphSize + 14.dp)
         content()
     }
 }

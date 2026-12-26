@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -437,14 +438,7 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "开新对话",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onNewChat)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        TextLink("开新对话", onNewChat)
     }
 }
 

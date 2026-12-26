@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.degree
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -63,7 +69,6 @@ import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.controls.AppOptionGroup
@@ -318,7 +323,7 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
     val cs = MiuixTheme.colorScheme
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     val unmet = p.nodes.count { !it.satisfied }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCardColor), propagateMinConstraints = true) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroCore(
                 p,
@@ -355,7 +360,7 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
 private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = MiuixTheme.colorScheme
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCardColor), propagateMinConstraints = true) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroCore(p, headline = if (remaining > 0) "转过去还差 ${credits(remaining)}" else "转过去已修满", onChoose = onChoose, onJump = onJump)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -368,12 +373,7 @@ private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: ()
 
 @Composable
 private fun LinkText(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.primary,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
+    TextLink(text, onClick)
 }
 
 @Composable
@@ -459,7 +459,7 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 @Composable
 private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan: Boolean, onToggle: () -> Unit, onPick: (DegreeLooseCourse) -> Unit, onAskAgent: (() -> Unit)?) {
     val cs = MiuixTheme.colorScheme
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -517,7 +517,7 @@ private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses
 private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     val cs = MiuixTheme.colorScheme
     val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
             Row(
                 Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.set(node.id, !open) }.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -560,10 +560,7 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
  */
 @Composable
 private fun Tile(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f)).padding(vertical = 4.dp),
-    ) { content() }
+    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(vertical = 4.dp)) { content() }
 }
 
 @Composable
@@ -640,7 +637,7 @@ private fun NodeBody(node: DegreeNode, actions: ConfirmedActions) {
 @Composable
 private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: ConfirmedActions) {
     val cs = MiuixTheme.colorScheme
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Text(
                 "手动抵扣 ${items.size} 门",
@@ -869,13 +866,7 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
 /** 课名后的小标签：手动抵扣、按课名对上、在修。 */
 @Composable
 private fun Tag(text: String, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = color,
-        maxLines = 1,
-        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 4.dp, vertical = 1.dp),
-    )
+    Tag(text, color = color)
 }
 
 /** 课程前面的小记号：通过实心勾、在修主题色圆点、挂科红点、没修空心圈。 */
@@ -886,7 +877,7 @@ private fun CourseMark(status: DegreeCourseStatus) {
         when (status) {
             DegreeCourseStatus.PASSED -> Icon(Icons.Default.Check, null, tint = cs.primary, modifier = Modifier.size(14.dp))
             DegreeCourseStatus.IN_PROGRESS -> Box(Modifier.size(7.dp).clip(CircleShape).background(cs.primary))
-            DegreeCourseStatus.FAILED -> Box(Modifier.size(7.dp).clip(CircleShape).background(cs.error))
+            DegreeCourseStatus.FAILED -> Dot(cs.error, size = 7.dp)
             else -> Box(Modifier.size(8.dp).clip(CircleShape).border(1.2.dp, cs.onSurface.copy(alpha = 0.3f), CircleShape))
         }
     }

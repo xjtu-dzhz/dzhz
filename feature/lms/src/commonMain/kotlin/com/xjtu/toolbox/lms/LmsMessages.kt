@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import androidx.compose.foundation.background
@@ -252,9 +254,7 @@ internal fun MessagesEntryCard(unread: Int, onClick: () -> Unit, modifier: Modif
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Notifications, null, Modifier.size(20.dp), tint = cs.primary)
-        }
+        IconTile(Icons.Default.Notifications, cs.primary, size = 36.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("学堂消息与公告", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
@@ -465,16 +465,14 @@ private fun MessageRow(
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(18.dp), tint = tint)
-        }
+        IconTile(icon, tint, size = 34.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
                 if (unread) {
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(cs.error))
+                    Dot(cs.error, size = 7.dp)
                 }
             }
             if (title.isNotBlank()) {

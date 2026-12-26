@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.feedback.EmptyState
@@ -589,15 +589,7 @@ private fun NotificationCardBody(
                 ) {
                     // 合并模式下显示来源标签
                     if (showSource) {
-                        Box(Modifier.clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
-                            Text(
-                                notification.source.displayName,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Bold,
-                                color = MiuixTheme.colorScheme.primary
-                            )
-                        }
+                        Tag(notification.source.displayName)
                     }
                     // 标签只是说明，不能点：写成和右边来源、日期同一种小字。
                     // 以前套的是可点的 AppSuggestionChip，还把高度硬压到 24dp，比组件自己要的矮，字被上下切掉。

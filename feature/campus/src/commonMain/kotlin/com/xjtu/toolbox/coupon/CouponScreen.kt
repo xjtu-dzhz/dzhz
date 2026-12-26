@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.coupon
 
+import io.github.dzhz.ui.media.PictureState
+import io.github.dzhz.ui.media.PictureBox
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
@@ -11,7 +15,6 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,8 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -42,7 +43,6 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +54,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.platform.decodeImageFull
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -279,20 +278,7 @@ private fun CouponSummaryCard(
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Restaurant,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+            IconTile(Icons.Default.Restaurant, MiuixTheme.colorScheme.primary, size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(stateLabel, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -418,28 +404,8 @@ private fun CouponImage(source: CouponSource, url: String) {
 
     // 解码那半用 `:core` 的图片缝（Android = BitmapFactory，桌面 = skiko），与 `:app` 原实现同一条路
     val bitmap = remember(imageBytes) { imageBytes?.let { decodeImageFull(it) } }
-    Box(
-        modifier = Modifier
-            .size(74.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Icon(
-                Icons.Default.ConfirmationNumber,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(30.dp)
-            )
-        }
+    PictureBox(if (bitmap != null) PictureState.Ready else PictureState.Loading, Modifier.size(74.dp)) {
+        if (bitmap != null) Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -459,13 +425,5 @@ private fun CouponStatusPill(coupon: CouponRecord, filter: CouponFilter) {
         CouponFilter.USED_UP -> "已用完" to gray
         CouponFilter.EXPIRED -> "已过期" to gray
     }
-    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MiuixTheme.textStyles.footnote1,
-            color = color,
-            fontWeight = FontWeight.Medium
-        )
-    }
+    Tag(text, color = color)
 }

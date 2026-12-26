@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.BubbleTail
+import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.feedback.Bubble
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.motion.pressScale
@@ -7,9 +14,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,25 +32,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BeachAccess
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Celebration
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.EventNote
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -62,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -201,47 +195,8 @@ private val WELCOME_RADIUS = 22.dp
 
 /** 首屏最上面的一条：接着上次的对话聊。 */
 @Composable
-private fun RecentChatRow(session: AgentSession, onClick: () -> Unit) {
-    val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .pressScale(source, pressed = 0.98f)
-            .clip(RoundedCornerShape(WELCOME_RADIUS))
-            .background(io.github.dzhz.ui.surface.AppCardColor)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(Icons.Outlined.History, primary, 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                session.title.ifBlank { "上次的对话" },
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text("接着聊 · ${formatSessionTime(session.updatedAt)}", fontSize = 12.sp, color = muted, maxLines = 1)
-        }
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = muted.copy(alpha = 0.5f), modifier = Modifier.size(15.dp))
-    }
-}
-
-/** 浅色底的小图标块，首屏各处统一用它。 */
-@Composable
-private fun IconTile(icon: ImageVector, tint: Color, size: androidx.compose.ui.unit.Dp) {
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.34f)).background(tint.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.56f))
-    }
-}
+private fun RecentChatRow(session: AgentSession, onClick: () -> Unit) =
+    EntryCard(session.title.ifBlank { "上次的对话" }, "接着聊 · ${formatSessionTime(session.updatedAt)}", Icons.Outlined.History, onClick)
 
 /** 一件要串好几个工具才办得成的事：[steps] 是会用到的那几步，卡上照实写出来。 */
 private class Chain(
@@ -320,7 +275,7 @@ private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit
                     .clickable(interactionSource = source, indication = null) { onAsk(c.question) }
                     .padding(14.dp),
             ) {
-                IconTile(c.icon, c.tint, 30.dp)
+                IconTile(c.icon, c.tint, size = 30.dp)
                 Spacer(Modifier.height(10.dp))
                 // 卡片宽度固定 176dp，字号放大后两行也放不下标题，末尾给省略号（#622）
                 Text(c.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 2, lineHeight = 20.sp, overflow = TextOverflow.Ellipsis)
@@ -569,7 +524,7 @@ private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> U
             groups.forEach { (group, items) ->
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(group.icon, group.tint, 22.dp)
+                        IconTile(group.icon, group.tint, size = 22.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(group.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
                     }
@@ -602,17 +557,7 @@ private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> U
 fun agentWelcomePlainHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
     val primary = MiuixTheme.colorScheme.primary
     val line = remember(facts) { plainHeroLine(facts, now) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(primary.copy(alpha = 0.12f), TintViolet.copy(alpha = 0.08f)),
-                )
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             title,
             fontSize = 18.sp,
@@ -658,24 +603,12 @@ private fun SetupCard(onOpenConfig: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
     val enter = rememberEnter(2)
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = enter.value
-                translationY = (1f - enter.value) * 16.dp.toPx()
-            }
-            .pressScale(source, pressed = 0.95f)
-            .clip(RoundedCornerShape(24.dp))
-            .background(primary)
-            .drawBehind {
-                // 右上角两圈半透明的光环当装饰
-                drawCircle(onPrimary.copy(alpha = 0.10f), radius = 90.dp.toPx(), center = Offset(size.width, 0f))
-                drawCircle(onPrimary.copy(alpha = 0.07f), radius = 140.dp.toPx(), center = Offset(size.width, 0f))
-            }
-            .clickable(interactionSource = source, indication = null, onClick = onOpenConfig)
-            .padding(18.dp),
+    SolidCard(
+        Modifier.fillMaxWidth().graphicsLayer {
+            alpha = enter.value
+            translationY = (1f - enter.value) * 16.dp.toPx()
+        },
+        onClick = onOpenConfig, color = primary, padding = PaddingValues(18.dp),
     ) {
         Text("先接一个模型", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = onPrimary)
         Spacer(Modifier.height(4.dp))
@@ -706,14 +639,8 @@ private fun SetupCard(onOpenConfig: () -> Unit) {
 @Composable
 private fun DemoBubble(text: String, mine: Boolean, onPrimary: Color) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Text(
-            text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = onPrimary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(onPrimary.copy(alpha = if (mine) 0.26f else 0.16f))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+        Bubble(tail = if (mine) BubbleTail.TopEnd else BubbleTail.TopStart, color = lerp(MiuixTheme.colorScheme.primary, onPrimary, if (mine) 0.26f else 0.16f), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(text, style = MiuixTheme.textStyles.footnote1, color = onPrimary)
+        }
     }
 }

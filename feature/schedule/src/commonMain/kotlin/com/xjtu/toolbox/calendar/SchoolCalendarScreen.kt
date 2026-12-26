@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
@@ -37,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
@@ -535,12 +533,7 @@ private fun EventTimelineItem(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(accentColor.copy(alpha = if (isPast) 0.4f else 1f))
-            )
+            Dot(accentColor.copy(alpha = if (isPast) 0.4f else 1f), size = 8.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -555,16 +548,7 @@ private fun EventTimelineItem(
                     )
                     if (isCurrent) {
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "进行中",
-                            fontSize = 10.sp,
-                            color = accentColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(accentColor.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
+                        Tag("进行中", color = accentColor)
                     }
                 }
                 val span = if (event.startDate == event.endDate) "${event.days}天"

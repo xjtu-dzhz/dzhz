@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.background
@@ -611,23 +613,12 @@ private fun LeadingIconWell(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tint: Color = MiuixTheme.colorScheme.primary,
 ) {
-    Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        }
-    }
+    IconTile(icon, tint, size = 42.dp)
 }
 
 @Composable
 private fun MetaChip(text: String) {
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    Tag(text)
 }
 
 @Composable

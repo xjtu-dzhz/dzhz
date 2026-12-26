@@ -1,11 +1,16 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.AppCheckRow
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,8 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
@@ -51,8 +54,7 @@ internal fun RunCardHeader(
         Text(title, Modifier.weight(1f).then(sharedTitle.modifier), style = MiuixTheme.textStyles.body1,
             fontWeight = FontWeight.SemiBold, onTextLayout = sharedTitle.onTextLayout)
         if (action != null) Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (onAction != null) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
-            Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (onAction != null) ExpandArrow(expanded)
     }
 }
 
@@ -79,9 +81,7 @@ internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: 
 @Composable
 private fun RunCountBadge(kind: SportsRunKind, count: Int) {
     val color = runKindColor(kind)
-    Text("${kind.name} $count 次", Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = .12f))
-        .padding(horizontal = 8.dp, vertical = 3.dp), style = MiuixTheme.textStyles.footnote2, color = color,
-        fontWeight = FontWeight.Medium)
+    Tag("${kind.name} $count 次", color = color)
 }
 
 @Composable
@@ -113,15 +113,7 @@ internal fun RunOptionPicker(
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 options.forEach { (value, name) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.RadioButton) { show = false; if (selected != value) onSelect(value) }
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
-                            color = if (value == selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
-                        if (value == selected) Icon(Icons.Outlined.Check, "当前选择", Modifier.size(20.dp),
-                            tint = MiuixTheme.colorScheme.primary)
-                    }
+                    AppCheckRow(name, value == selected) { show = false; if (selected != value) onSelect(value) }
                 }
             }
             PillButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
@@ -130,25 +122,13 @@ internal fun RunOptionPicker(
 }
 
 @Composable
-internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit) {
-    val tone = SemanticColors.current.warning
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(tone.container).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Info, null, Modifier.size(20.dp), tint = tone.foreground)
-            Text(title, style = MiuixTheme.textStyles.body2, color = tone.foreground, fontWeight = FontWeight.SemiBold)
-        }
-        Text(message, style = MiuixTheme.textStyles.footnote1, color = tone.foreground)
-        TextLink("重试", onRetry, modifier = Modifier.align(Alignment.End), color = tone.foreground,
-            contentPadding = TextLinkDefaults.TouchPadding)
-    }
-}
+internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit) =
+    NoticeBar(message, tone = NoticeTone.Warning, title = title, trailing = { PillButton("重试", onRetry, small = true) })
 
 @Composable
 internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) {
     val color = runKindColor(kind)
-    Box(modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = .1f)),
-        contentAlignment = Alignment.Center) {
+    IconTile(color, modifier, size = 36.dp) {
         Text(kind?.name ?: "—", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = color)
     }
 }

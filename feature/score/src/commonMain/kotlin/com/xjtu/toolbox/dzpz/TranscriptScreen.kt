@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppRadio
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.ReportScrollPosition
@@ -12,12 +13,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -323,20 +322,7 @@ private fun StepsPreview() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(56.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.primary
-                    )
-                }
+                IconTile(icon, MiuixTheme.colorScheme.primary, size = 36.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     label,
@@ -373,15 +359,7 @@ private fun DownloadSuccessCard(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(fileColors.container),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = fileColors.foreground)
-                }
+                IconTile(Icons.Default.PictureAsPdf, fileColors.foreground, size = 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

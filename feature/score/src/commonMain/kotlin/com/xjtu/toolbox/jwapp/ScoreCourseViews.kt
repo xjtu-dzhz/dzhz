@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.ui.PrivateThings
@@ -34,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -172,10 +174,7 @@ internal fun TermPanel(
             Column(Modifier.fillMaxWidth()) {
                 scores.forEachIndexed { index, item ->
                     if (index > 0) {
-                        Box(
-                            Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(0.5.dp)
-                                .background(MiuixTheme.colorScheme.dividerLine)
-                        )
+                        SectionDivider(startInset = 16.dp, endInset = 16.dp)
                     }
                     row(item)
                 }
@@ -312,12 +311,7 @@ internal fun ScoreRow(
                     )
                     detail != null -> DetailBreakdown(detail.itemList)
                     isDetailLoading -> DetailSkeleton()
-                    else -> Text(
-                        "分项成绩没加载出来，点此重试",
-                        style = MiuixTheme.textStyles.body2,
-                        color = primary,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onRetry).padding(vertical = 4.dp),
-                    )
+                    else -> TextLink("分项成绩没加载出来，点此重试", onRetry)
                 }
             }
         }
@@ -344,7 +338,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
         Spacer(Modifier.height(10.dp))
         items.forEachIndexed { i, item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(primary.copy(alpha = SegmentAlphas[i % SegmentAlphas.size])))
+                Dot(primary.copy(alpha = SegmentAlphas[i % SegmentAlphas.size]), size = 8.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(item.itemName, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
                 Text(
@@ -364,7 +358,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
         if (items.size > 1 && values.all { it != null } && totalPercent in 0.99..1.01) {
             val sum = items.sumOf { it.itemScoreValue!! * it.itemPercent }
             Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.dividerLine))
+            SectionDivider(startInset = 0.dp, endInset = 0.dp)
             Spacer(Modifier.height(8.dp))
             PrivateContent(PrivateThings.Amounts, "总评算式", color = summary) {
                 Text(
@@ -444,7 +438,7 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textCo
 @Composable
 internal fun TranscriptFooter(onClick: () -> Unit, textColor: Color) {
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(textColor.copy(alpha = 0.12f)))
+        SectionDivider(startInset = 0.dp, endInset = 0.dp)
         Row(
             Modifier
                 .fillMaxWidth()

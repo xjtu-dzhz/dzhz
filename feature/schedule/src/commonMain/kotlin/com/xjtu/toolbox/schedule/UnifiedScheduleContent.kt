@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
-import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.ui.layout.layout
 import io.github.dzhz.ui.surface.SolidCard
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -35,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditCalendar
@@ -57,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.xjtu.toolbox.attendance.WaterType
@@ -468,33 +468,11 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
 
 @Composable
 private fun AllDayBadge() {
-    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(SystemCalendarAccent.copy(alpha = 0.9f)), propagateMinConstraints = true) {
-        Text(
-            "全天",
-            Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = Color.White,
-        )
-    }
+    Tag("全天", solid = true)
 }
 
 @Composable
-private fun NoCourseTodayCard() {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Outlined.EventAvailable, null, Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "今天暂无安排，下面还有近期提醒",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
+private fun NoCourseTodayCard() = NoticeBar("今天暂无安排，下面还有近期提醒")
 
 @Composable
 private fun TimelineRow(
@@ -544,11 +522,7 @@ private fun TimelineRow(
             }
         }
         Spacer(Modifier.width(4.dp))
-        Box(
-            Modifier.padding(top = 14.dp).size(8.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = alpha)),
-        )
+        Dot(accent.copy(alpha = alpha), Modifier.padding(top = 14.dp), size = 8.dp)
         Spacer(Modifier.width(10.dp))
         val cardColor = accent.copy(alpha = 0.12f * alpha)
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
@@ -613,7 +587,7 @@ private fun TimelineCardBody(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             e.todo?.let { todo ->
-                TodoCheck(accent, e.title, onCheck = { onTodoCheck(todo) })
+                TodoCheck(e.title, onCheck = { onTodoCheck(todo) })
                 Spacer(Modifier.width(8.dp))
             }
             val badge = when (e.kind) {
@@ -669,36 +643,21 @@ private fun TimelineCardBody(
 @Composable
 private fun TodayAttendanceBadge(status: WaterType) {
     val colors = SemanticColors.current
-    val (fg, bg) = when (status) {
-        WaterType.NORMAL -> colors.success.foreground to colors.success.container
-        WaterType.LATE -> colors.warning.foreground to colors.warning.container
-        WaterType.ABSENCE -> colors.danger.foreground to colors.danger.container
-        WaterType.LEAVE, WaterType.UNKNOWN ->
-            MiuixTheme.colorScheme.onSurfaceVariantSummary to MiuixTheme.colorScheme.surfaceVariant
-    }
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(bg), propagateMinConstraints = true) {
-        Text(
-            status.displayName,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-        )
-    }
+    Tag(
+        status.displayName,
+        color = when (status) {
+            WaterType.NORMAL -> colors.success.foreground
+            WaterType.LATE -> colors.warning.foreground
+            WaterType.ABSENCE -> colors.danger.foreground
+            WaterType.LEAVE, WaterType.UNKNOWN -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+    )
 }
 
 /** 待办前面的空心圆：点一下就勾掉（勾完这条会从今日里消失，收纳里进「已完成」）。 */
 @Composable
-private fun TodoCheck(accent: Color, title: String, onCheck: () -> Unit) {
-    Box(
-        Modifier
-            .size(20.dp)
-            .clip(CircleShape)
-            .border(1.6.dp, accent, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "完成", onClick = onCheck)
-            .semantics { contentDescription = "完成待办：$title" },
-    )
-}
+private fun TodoCheck(title: String, onCheck: () -> Unit) =
+    AppCheckbox(false, { onCheck() }, Modifier.semantics { contentDescription = "完成待办：$title" })
 
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
@@ -710,7 +669,7 @@ private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
         padding = PaddingValues(),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TodoCheck(TodoAccent, stripDatePrefix(todo.title), onCheck)
+            TodoCheck(stripDatePrefix(todo.title), onCheck)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(

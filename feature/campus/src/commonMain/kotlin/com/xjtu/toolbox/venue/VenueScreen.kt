@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.controls.SlotPicker
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
@@ -9,21 +16,15 @@ import androidx.compose.animation.*
 import io.github.dzhz.ui.motion.drillTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -482,12 +483,8 @@ fun VenueScreen(
                         )
                     }
                     // 场地明细一块：每行「日期 时段 场地」+ 价格，合计压在下面
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(cs.onSurface.copy(alpha = 0.04f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (order.details.isEmpty()) {
                             Text("暂无场地明细", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
                         } else {
@@ -500,12 +497,13 @@ fun VenueScreen(
                                 }
                             }
                         }
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.10f)))
+                        SectionDivider(startInset = 0.dp, endInset = 0.dp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("合计", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
                             Text("¥${money2(order.price)}", style = MiuixTheme.textStyles.body1, color = cs.primary, fontWeight = FontWeight.Bold)
                         }
-                    }
+    }
+}
                     // 订单号、下单时间是备查信息，放小字
                     Text(
                         "订单号 ${order.orderId}" + if (order.createdAt.isNotBlank()) "\n下单时间 ${order.createdAt}" else "",
@@ -736,12 +734,7 @@ private fun VenueCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val primary = MiuixTheme.colorScheme.primary
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(22.dp), tint = primary)
-            }
+            IconTile(Icons.Default.Place, primary, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -851,7 +844,7 @@ private fun SlotSelectionContent(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
-            Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
+            SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -944,78 +937,19 @@ private fun TimeSlotGroup(
                     modifier = Modifier.weight(1f),
                 )
                 val price = slots.firstOrNull()?.price ?: 0.0
-                Text(
-                    "¥${money0(price)}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Tag("¥${money0(price)}")
             }
             Spacer(Modifier.height(12.dp))
 
             // 场地网格
             val now = com.xjtu.toolbox.ui.rememberCampusNow()
             @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                slots.forEach { slot ->
-                    val isSelected = slot in selectedSlots
-                    // 结束时间不晚于此刻的时段不再允许预订
-                    val canSelect = selectable && slot.isAvailable && !slot.hasEnded(now)
-
-                    SlotChip(
-                        areaName = slot.areaName,
-                        isAvailable = canSelect,
-                        isSelected = isSelected,
-                        onClick = { if (canSelect) onToggleSlot(slot) }
-                    )
-                }
-            }
+            SlotPicker(
+                slots.map { it.areaName }, { slots[it] in selectedSlots }, { onToggleSlot(slots[it]) },
+                // 结束时间不晚于此刻的时段不再允许预订
+                isTaken = { !(selectable && slots[it].isAvailable && !slots[it].hasEnded(now)) },
+            )
         }
     }
 }
 
-@Composable
-private fun SlotChip(
-    areaName: String,
-    isAvailable: Boolean,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    // 可订：淡主题色底；选中：实心主题色；订满：几乎看不见的灰底 + 删除线，一眼分得开
-    val primary = MiuixTheme.colorScheme.primary
-    val ink = MiuixTheme.colorScheme.onSurface
-    val bgColor = when {
-        isSelected -> primary
-        isAvailable -> primary.copy(alpha = 0.10f)
-        else -> ink.copy(alpha = 0.04f)
-    }
-    val textColor = when {
-        isSelected -> MiuixTheme.colorScheme.onPrimary
-        isAvailable -> primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
-    }
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgColor)
-            .clickable(enabled = isAvailable) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            areaName,
-            style = MiuixTheme.textStyles.body2,
-            color = textColor,
-            fontWeight = if (isSelected || isAvailable) FontWeight.SemiBold else FontWeight.Normal,
-            textDecoration = if (!isAvailable && !isSelected) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-        )
-    }
-}

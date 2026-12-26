@@ -1,8 +1,7 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
@@ -16,7 +15,6 @@ import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ThumbUp
@@ -232,14 +230,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (card.tag.isNotBlank()) {
-                        Box(Modifier.height(24.dp).clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
-                            Text(
-                                card.tag,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
+                        Tag(card.tag, Modifier.height(24.dp))
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(

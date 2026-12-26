@@ -1,11 +1,16 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
@@ -180,7 +185,7 @@ private fun ChangelogVersionHeader(version: String, quote: String?, first: Boole
             color = cs.primary,
         )
         Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).height(1.dp).background(cs.outline.copy(alpha = 0.22f)))
+        SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = Modifier.weight(1f))
     }
     if (quote != null) {
         Text(
@@ -199,10 +204,7 @@ private fun ChangelogVersionHeader(version: String, quote: String?, first: Boole
 private fun ChangelogLine(emoji: String, text: String) {
     val cs = MiuixTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.size(32.dp).background(cs.primary.copy(alpha = 0.08f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
+        IconTile(cs.primary, size = 32.dp) {
             Text(emoji, fontSize = 15.sp)
         }
         Spacer(Modifier.width(12.dp))
@@ -220,13 +222,7 @@ private fun ChangelogLine(emoji: String, text: String) {
 @Composable
 private fun ChangelogIssues(issues: List<String>) {
     val cs = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp)
-            .background(cs.error.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(top = 10.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
         Text("已知问题", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = cs.error)
         issues.forEach { issue ->
             Row(Modifier.padding(top = 6.dp)) {

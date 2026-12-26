@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.layout.Box
@@ -31,9 +34,7 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -42,9 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.MeetingRoom
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import androidx.compose.runtime.*
@@ -546,16 +545,7 @@ fun EmptyRoomScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     if (showNow && currentPeriod >= 0) {
-                        Text(
-                            "现在第${currentPeriod + 1}节",
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Tag("现在第${currentPeriod + 1}节", color = MiuixTheme.colorScheme.primary)
                     }
                 }
                 if (counts != null) {
@@ -629,18 +619,7 @@ fun EmptyRoomScreen(
                                 }
                                 if (isLive) {
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
-                                    Text(
-                                        if (snap == null) "实时"
-                                        else "实时 · " + campusClockText(snap.fetchedAt),
-                                        modifier = Modifier
-                                            .padding(start = 6.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Tag(if (snap == null) "实时" else "实时 · " + campusClockText(snap.fetchedAt), Modifier.padding(start = 6.dp), color = MiuixTheme.colorScheme.primary)
                                 }
                                 if (!isLive && availableDates.isNotEmpty()) io.github.dzhz.ui.controls.AppSegmentedTabs(
                                     tabs = availableDates.mapIndexed { index, date ->
@@ -781,26 +760,7 @@ fun EmptyRoomScreen(
                 // 与下面 vm.errorMessage 的区别：vm.errorMessage 是红字无数据；vm.staleNote 是黄底有数据可看。
                 vm.staleNote?.let { note ->
                     fullLineItem(key = "stale") {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(16.dp)).background(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)), propagateMinConstraints = true) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    androidx.compose.material.icons.Icons.Outlined.CloudOff,
-                                    contentDescription = "网络不可用提示",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    note,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        NoticeBar(note, Modifier.padding(horizontal = 4.dp), tone = NoticeTone.Warning)
                     }
                 }
 
@@ -911,14 +871,7 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
-                                        Icon(
-                                            Icons.Default.Apartment,
-                                            contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(7.dp).size(17.dp)
-                                        )
-                                    }
+                                    IconTile(Icons.Default.Apartment, MiuixTheme.colorScheme.primary, size = 32.dp)
                                     Spacer(Modifier.width(9.dp))
                                     Text(building, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.weight(1f))
@@ -1010,14 +963,7 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
-                                        Icon(
-                                            Icons.Default.Apartment,
-                                            contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(7.dp).size(17.dp)
-                                        )
-                                    }
+                                    IconTile(Icons.Default.Apartment, MiuixTheme.colorScheme.primary, size = 32.dp)
                                     Spacer(Modifier.width(9.dp))
                                     Text(building, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.weight(1f))
@@ -1230,15 +1176,7 @@ private fun LiveRoomCard(
                     }
                 }
                 if (badge != null) {
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(badgeColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-                        Text(
-                            badge,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = badgeColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Tag(badge, color = badgeColor)
                 }
             }
             if (status.isNotEmpty()) {
@@ -1301,18 +1239,7 @@ private fun CombinedBuildingHeader(building: String, freeNow: Int, freeLater: In
 }
 
 @Composable
-private fun CountTag(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
-}
+private fun CountTag(text: String, color: androidx.compose.ui.graphics.Color) = Tag(text, color = color)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1358,15 +1285,7 @@ private fun UpcomingRoomCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(badgeColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-                    Text(
-                        badge,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = badgeColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Tag(badge, color = badgeColor)
             }
             if (status.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))

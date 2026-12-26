@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -96,7 +96,7 @@ internal fun AndroidTextbookAgentLayout(
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) { reader(ask) }
             if (showSidebar) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(MiuixTheme.colorScheme.outline))
+                VerticalSectionDivider()
                 Box(Modifier.width(sidebarWidth).fillMaxHeight()) {
                     savedPane.SaveableStateProvider(epoch) {
                         CompositionLocalProvider(LocalIsWideLayout provides false) {

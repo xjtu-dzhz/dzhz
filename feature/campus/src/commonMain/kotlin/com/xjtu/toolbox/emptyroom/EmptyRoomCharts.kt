@@ -1,7 +1,12 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.motion.SegmentedBar
+import io.github.dzhz.ui.media.MiniBars
+import io.github.dzhz.ui.media.MiniBar
+import io.github.dzhz.ui.media.HeatGrid
+import io.github.dzhz.ui.lists.ExpandRow
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,8 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.dzhz.ui.surface.AppCardColor
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -46,22 +43,6 @@ internal val IN_USE_COLOR: Color
 /** 一栋楼每节的空闲间数。 */
 internal class BuildingFree(val name: String, val total: Int, val free: List<Int>)
 
-/** 一排节次格，分段处留宽缝，和 [com.xjtu.toolbox.ui.components.SlotStripe] 对齐。格子自己加 weight。 */
-@Composable
-private fun PeriodCells(
-    count: Int,
-    modifier: Modifier = Modifier,
-    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
-    cell: @Composable RowScope.(Int) -> Unit,
-) {
-    Row(modifier, verticalAlignment = verticalAlignment) {
-        for (i in 0 until count) {
-            cell(i)
-            if (i < count - 1) Spacer(Modifier.width(if (count == 11 && i in DaySlotBreaks) 8.dp else 3.dp))
-        }
-    }
-}
-
 /** 节次滑条上方的柱子：每节有多少间空着，点一根就只看这一节。 */
 @Composable
 internal fun PeriodFreeBars(
@@ -71,34 +52,12 @@ internal fun PeriodFreeBars(
     onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
     val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    PeriodCells(counts.size, modifier.fillMaxWidth().height(50.dp), Alignment.Bottom) { i ->
-        val n = counts[i]
-        val inRange = i in selected
-        Column(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).clickable { onPick(i) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Text(
-                "$n",
-                fontSize = 9.sp,
-                color = if (inRange) primary else muted,
-                fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth(0.7f)
-                    .height(3.dp + 30.dp * (n.toFloat() / max))
-                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                    .background(primary.copy(alpha = if (inRange) 0.85f else 0.22f)),
-            )
-        }
-    }
+    MiniBars(
+        counts.mapIndexed { i, n -> MiniBar(listOf(n.toFloat() to primary), label = "$n", note = "第 ${i + 1} 节${if (i == current) "，现在" else ""}，空 $n 间") },
+        max = (counts.maxOrNull() ?: 0).coerceAtLeast(1).toFloat(),
+        modifier = modifier.fillMaxWidth(), height = 36.dp, isPicked = { it in selected }, onPick = onPick,
+    )
 }
 
 /** 楼栋 × 节次的空闲热力图，默认收起；点一格只看那一节。 */
@@ -111,76 +70,18 @@ internal fun BuildingHeatmap(
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val periods = buildings.firstOrNull()?.free?.size ?: 0
     SolidCard(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("各楼空闲分布", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            if (open) Text("越深空教室越多", style = MiuixTheme.textStyles.footnote1, color = muted)
-            Icon(
-                Icons.Default.KeyboardArrowDown,
-                contentDescription = if (open) "收起" else "展开",
-                tint = muted,
-                modifier = Modifier.padding(start = 4.dp).size(18.dp).graphicsLayer { rotationZ = if (open) 180f else 0f },
+        ExpandRow("各楼空闲分布", open, { open = !open }, summary = if (open) "越深空教室越多" else null) {
+            HeatGrid(
+                buildings.map { it.name }, List(periods) { "${it + 1}" },
+                value = { r, c -> buildings[r].let { b -> if (b.total > 0) b.free[c].toFloat() / b.total else 0f } },
+                text = { r, c -> "${buildings[r].free[c]}" },
+                picked = selected, marked = current, onPick = onPick,
             )
-        }
-        AnimatedVisibility(open) {
-            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
-                Row {
-                    Spacer(Modifier.width(HEATMAP_LABEL_WIDTH))
-                    PeriodCells(periods, Modifier.weight(1f)) { i ->
-                        Text(
-                            "${i + 1}",
-                            modifier = Modifier.weight(1f),
-                            fontSize = 9.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            color = if (i in selected) primary else muted,
-                            fontWeight = if (i == current) FontWeight.Bold else FontWeight.Normal,
-                        )
-                    }
-                }
-                buildings.forEach { b ->
-                    Row(Modifier.fillMaxWidth().padding(top = 3.dp).height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            b.name,
-                            modifier = Modifier.width(HEATMAP_LABEL_WIDTH).padding(end = 6.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        PeriodCells(periods, Modifier.weight(1f).fillMaxHeight()) { i ->
-                            val n = b.free[i]
-                            val ratio = if (b.total > 0) n.toFloat() / b.total else 0f
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(primary.copy(alpha = 0.06f + 0.84f * ratio))
-                                    .clickable { onPick(i) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "$n",
-                                    fontSize = 9.sp,
-                                    color = if (ratio > 0.5f) Color.White else primary,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
-
-private val HEATMAP_LABEL_WIDTH = 58.dp
 
 /**
  * 实时状态的分段条：空闲 / 其它使用 / 上课中按间数分段，点一段只看这一类，再点回到全部。
@@ -237,13 +138,7 @@ internal fun LiveStatusBar(
                 modifier = Modifier.weight(1f),
             )
             if (selected != "全部") {
-                Text(
-                    "显示全部",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onSelect("全部") }.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                TextLink("显示全部", { onSelect("全部") })
             }
         }
     }
@@ -259,11 +154,7 @@ internal fun LiveMiniBar(rooms: List<LiveRoom>, modifier: Modifier = Modifier) {
         rooms.count { it.isInClass } to MiuixTheme.colorScheme.error,
     )
     val rest = rooms.size - parts.sumOf { it.first }
-    Row(modifier.width(48.dp).height(5.dp).clip(RoundedCornerShape(50))) {
-        (parts + (rest to MiuixTheme.colorScheme.outline.copy(alpha = 0.3f))).forEach { (n, color) ->
-            if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(color))
-        }
-    }
+    SegmentedBar((parts + (rest to MiuixTheme.colorScheme.outline.copy(alpha = 0.3f))).filter { it.first > 0 }.map { (n, color) -> n.toFloat() to color }, modifier.width(48.dp), height = 5.dp)
 }
 
 /** 一天 11 节的分段处：第 4、8 节之后（上午 / 下午 / 晚上）。 */

@@ -3,6 +3,10 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.AppInsetColor
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
@@ -80,16 +83,7 @@ fun DiscussionReplies(
     if (shown.isEmpty() && !full && total == 0) return
 
     val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surfaceContainer)
-            // 剩下的留白在每一条自己身上：长按浮起来的是整条，四周要有边
-            .padding(start = 2.dp, top = 5.dp, bottom = 3.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().animateContentSize().padding(bottom = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 2.dp, top = 5.dp, bottom = 3.dp)) {
         shown.forEach { reply ->
             key(reply.id) {
                 CommentItem(

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -723,13 +725,7 @@ private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPrevie
             Text("附加详细诊断", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
         }
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
-            Text(
-                "预览",
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-                modifier = Modifier.padding(start = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onPreview)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-            )
+            TextLink("预览", onPreview, Modifier.padding(start = 2.dp), color = colors.onSurfaceVariantSummary)
         }
     }
 }
@@ -810,14 +806,7 @@ private fun SentReceipt(ticket: String, onOpenMine: () -> Unit) {
                 .padding(10.dp),
         )
         Spacer(Modifier.weight(1f))
-        Text(
-            "去我的反馈看 ›",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = ok.foreground,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOpenMine)
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-        )
+        TextLink("去我的反馈看", onOpenMine, chevron = true, color = ok.foreground)
     }
 }
 
@@ -828,13 +817,7 @@ private fun FooterLinks(vararg links: Pair<String, () -> Unit>) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         links.forEachIndexed { i, (label, onClick) ->
             if (i > 0) Text("·", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-            Text(
-                label,
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-            )
+            TextLink(label, onClick, color = colors.onSurfaceVariantSummary)
         }
     }
 }
@@ -1209,12 +1192,7 @@ private fun CategoryIcon(category: String, size: Dp) {
     val style = styleOf(category)
     val tint = style.color
     val dark = LocalIsDarkTheme.current
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(tint.copy(alpha = if (dark) 0.22f else 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(style.icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.56f))
-    }
+    IconTile(style.icon, tint, size = size)
 }
 
 /** 开发者回复的标记：主色圆底上一个「答」。 */

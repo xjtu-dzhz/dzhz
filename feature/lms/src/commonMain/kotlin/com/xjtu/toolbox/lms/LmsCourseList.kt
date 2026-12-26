@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -16,10 +18,8 @@ import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.schedule.CourseColors
@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -297,7 +296,7 @@ private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(lmsAccent(course)))
+        Dot(lmsAccent(course), size = 8.dp)
         Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
             Text(activity.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -365,22 +364,7 @@ private fun LmsCourseTile(
             if (pending.isNotEmpty()) {
                 val due = pending.first().deadlineInstant()
                 val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
-                Row(
-                    Modifier.clip(ContinuousRoundedShape(Corners.Block)).background(tint.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = tint, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        "${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""),
-                        style = MiuixTheme.textStyles.footnote2,
-                        fontWeight = FontWeight.Medium,
-                        color = tint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Tag("${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""), color = tint)
             } else {
                 Text(
                     listOfNotNull(

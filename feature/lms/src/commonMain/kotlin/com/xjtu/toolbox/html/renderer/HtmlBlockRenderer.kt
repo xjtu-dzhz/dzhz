@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -44,12 +45,7 @@ fun HtmlBlockRenderer(
             ListRenderer(block, style, imageLoader, baseUrl, modifier)
         }
         is HtmlBlock.HorizontalRule -> {
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(style.dividerColor)
-            )
+            SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = modifier)
         }
         is HtmlBlock.ImageBlock -> {
             HtmlImage(

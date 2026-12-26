@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -1077,7 +1079,7 @@ private fun LazyListScope.replayItems(
                 }
             }
             videos.forEachIndexed { index, video ->
-                if (index > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
+                if (index > 0) SectionDivider(startInset = 68.dp, endInset = 0.dp)
                 val downloadUrl = video.fileDownloadUrl
                 ReplayVideoRow(
                     video,
@@ -1111,9 +1113,7 @@ private fun ReplayVideoRow(
         Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, null, tint = cs.primary, modifier = Modifier.size(22.dp))
-        }
+        IconTile(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, cs.primary, size = 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(video.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)

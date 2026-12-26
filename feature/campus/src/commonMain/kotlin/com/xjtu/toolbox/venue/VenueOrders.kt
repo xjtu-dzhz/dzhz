@@ -1,9 +1,10 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,14 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,22 +106,7 @@ fun VenueOrdersContent(
             ) {
                 if (error != null) {
                     fullLineItem(key = "refresh-error") {
-                        Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.errorContainer), propagateMinConstraints = true) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    error,
-                                    modifier = Modifier.weight(1f),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onErrorContainer,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                TextLink(text = "重试", onClick = onRetry)
-                            }
-                        }
+                        NoticeBar(error, tone = NoticeTone.Danger, trailing = { TextLink(text = "重试", onClick = onRetry) })
                     }
                 }
 
@@ -207,16 +191,7 @@ private fun OrderCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    order.statusText,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = statusColor,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(statusContainer)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
+                Tag(order.statusText, color = statusColor)
             }
 
             // 场地明细：空的明细行不参与拼接，字段缺失时不要把空串冒充成一条明细
@@ -269,26 +244,11 @@ private fun OrderCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    val cs = MiuixTheme.colorScheme
-                    if (cancel) OrderAction("取消订单", colors.danger.container, colors.danger.foreground, onCancel)
-                    if (pay) OrderAction("去支付", cs.primary, cs.onPrimary, onPay)
+                    if (cancel) PillButton("取消订单", onCancel, small = true, danger = true, tonal = true)
+                    if (pay) PillButton("去支付", onPay, small = true, primary = true)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun OrderAction(text: String, container: Color, content: Color, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(container)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
-        style = MiuixTheme.textStyles.body2,
-        fontWeight = FontWeight.Medium,
-        color = content,
-    )
-}

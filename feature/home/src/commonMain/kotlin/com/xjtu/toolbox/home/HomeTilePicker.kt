@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -49,7 +50,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.dzhz.ui.surface.AppCardColor
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -164,12 +164,7 @@ private fun PickerCell(service: AppService, modifier: Modifier, onClick: () -> U
             .padding(horizontal = 4.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(42.dp).background(tint.copy(alpha = 0.14f), RoundedCornerShape(13.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(HomeIcons.of(service.route, service.iconName), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        }
+        IconTile(HomeIcons.of(service.route, service.iconName), tint, size = 42.dp)
         Spacer(Modifier.height(6.dp))
         Text(
             service.title,

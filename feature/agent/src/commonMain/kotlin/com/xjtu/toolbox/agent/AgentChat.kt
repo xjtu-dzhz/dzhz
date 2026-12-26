@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.Constraints
@@ -880,17 +881,7 @@ private fun MessageBubble(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 // 这条消息还悄悄带了 App 给的上下文：标出来源，用户才知道小岱看到的不只是这一句
                 msg.contextLabel?.let { label ->
-                    Row(
-                        Modifier.padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text("附带：$label", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.primary)
-                    }
+                    Tag("附带：$label")
                 }
                 if (msg.images.isNotEmpty()) {
                     Row(

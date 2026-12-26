@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.feedback.ProgressLine
+import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.PillButton
@@ -20,7 +23,6 @@ import com.xjtu.toolbox.plugin.api.UiWeightNode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.LinkAnnotation
@@ -66,7 +68,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -323,23 +324,7 @@ internal fun PluginUiTree(
                     )
                     Spacer(Modifier.height(6.dp))
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                ) {
-                    if (fraction > 0f) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(fraction)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MiuixTheme.colorScheme.primary),
-                        )
-                    }
-                }
+                ProgressLine(fraction, Modifier.fillMaxWidth(), height = 8.dp)
             }
         }
 
@@ -363,24 +348,12 @@ internal fun PluginUiTree(
         }
 
         is UiBadgeNode -> {
-            val background = when (node.tone) {
-                UiBadgeTone.Accent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
-                UiBadgeTone.Warning -> WarningColor.copy(alpha = 0.18f)
-                UiBadgeTone.Neutral -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            }
             val foreground = when (node.tone) {
                 UiBadgeTone.Accent -> MiuixTheme.colorScheme.primary
                 UiBadgeTone.Warning -> WarningColor
-                UiBadgeTone.Neutral -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                UiBadgeTone.Neutral -> Color.Unspecified
             }
-            Box(
-                modifier = modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(background)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(text = node.text, style = MiuixTheme.textStyles.footnote2, color = foreground)
-            }
+            Tag(node.text, modifier, color = foreground)
         }
 
         is UiListItemNode -> {
@@ -466,20 +439,7 @@ internal fun PluginUiTree(
 
         is UiIconButtonNode -> {
             val known = HomeIcons.semantic(node.name)
-            Box(
-                // clickable 一直挂着、把 enabled 传进去：停用时不光点不动，读屏也能读出「不可用」。
-                modifier = modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback(),
-                        enabled = node.enabled,
-                        role = Role.Button,
-                        onClick = { onAction(node.actionId, null) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+            AppIconButton({ onAction(node.actionId, null) }, modifier, enabled = node.enabled) {
                 Icon(
                     imageVector = known ?: PluginIconFallback,
                     contentDescription = node.description.ifBlank { null },

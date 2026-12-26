@@ -3,6 +3,9 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -182,10 +185,7 @@ fun DiscussionsScreen(
                             }
                         }
                         // 改过默认筛选时亮一个小点，免得忘了自己筛过
-                        if (customized) Box(
-                            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(7.dp)
-                                .background(MiuixTheme.colorScheme.primary, CircleShape),
-                        )
+                        if (customized) Dot(MiuixTheme.colorScheme.primary, Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp), size = 7.dp)
                     }
                 }
             },
@@ -806,14 +806,8 @@ fun DiscussionComposer(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 灰色输入框要放在白卡片上：直接放在同样灰的页面上就分不出来了
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AppCardColor)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DiscussionCategoryRow(
                     categories = postable,
                     selectedId = state.categoryId,
@@ -842,7 +836,8 @@ fun DiscussionComposer(
                     mentionCandidates = candidates,
                     diagnostics = diagnostics,
                 )
-            }
+    }
+}
             if (postable.firstOrNull { it.id == state.categoryId }?.acceptsAnswers == true) {
                 Text(
                     "这是问答分类：别人的回复可以被你采纳为答案。",
@@ -939,15 +934,7 @@ private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) {
             color = colors.onSurfaceVariantSummary,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            "移除",
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = enabled, onClick = onRemove)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
+        TextLink("移除", onRemove, enabled = enabled, color = colors.primary)
     }
 }
 

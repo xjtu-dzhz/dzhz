@@ -1,11 +1,16 @@
 package com.xjtu.toolbox.zyxf
 
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.lists.GlowSpots
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -43,16 +47,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
@@ -129,18 +129,9 @@ private fun ZyxfEntryPreview(entry: ZyxfApi.Entry, location: String) {
     }
 }
 
-/** 分组卡片里一行的形状：首行圆上角、末行圆下角，连起来是一整张卡。 */
-internal fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
-    val r = io.github.dzhz.ui.theme.Corners.Card
-    return RoundedCornerShape(
-        topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
-        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
-    )
-}
-
 @Composable
 private fun GroupDivider(start: Dp) {
-    Box(Modifier.padding(start = start).fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.dividerLine))
+    SectionDivider(startInset = start, endInset = 0.dp)
 }
 
 // ── 一镜到底：文件夹卡上的首字色块 ↔ 文件夹页顶上的色带 ─────────────────────
@@ -159,21 +150,8 @@ internal fun zyxfFolderNameKey(folderId: Int) = "zyxf-folder-name-$folderId"
 internal fun FolderBadge(entry: ZyxfApi.Entry, size: Dp = 36.dp) {
     val tone = folderTone(entry.name)
     val shape = RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block)
-    Box(
-        Modifier
-            .sharedContainer(zyxfFolderKey(entry.id), shape)
-            .size(size)
-            .clip(shape)
-            .background(tone.copy(alpha = 0.16f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            folderInitial(entry.name),
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.Bold,
-            color = tone,
-            maxLines = 1,
-        )
+    IconTile(tone, Modifier.sharedContainer(zyxfFolderKey(entry.id), shape), size = size) {
+        Text(folderInitial(entry.name), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = tone, maxLines = 1)
     }
 }
 
@@ -198,32 +176,10 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
             .fillMaxWidth()
             .height(112.dp),
     ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .sharedContainer(zyxfFolderKey(crumb.id), shape)
-                .clip(shape)
-                .background(Brush.linearGradient(listOf(tone.copy(alpha = 0.30f), tone.copy(alpha = 0.10f)))),
-        ) {
-            // 水印：放大、倾斜、很淡，压在右下角
-            Text(
-                initial,
-                fontSize = 96.sp,
-                fontWeight = FontWeight.Black,
-                color = tone.copy(alpha = 0.14f),
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-8).dp, y = 26.dp).rotate(-12f),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .offset(14.dp, 12.dp)
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block))
-                    .background(tone),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(initial, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        Box(Modifier.matchParentSize().sharedContainer(zyxfFolderKey(crumb.id), shape).clip(shape)) {
+            GlowSpots(tone, crumb.name, Modifier.matchParentSize())
+            IconTile(tone, Modifier.align(Alignment.TopStart).offset(14.dp, 12.dp), size = 40.dp) {
+                Text(initial, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = tone, maxLines = 1)
             }
         }
         // 名字和计数压在色带上，但不放进色带那一块：放进去名字就嵌在色带的共享过渡里，
@@ -261,7 +217,7 @@ internal fun FolderLine(entry: ZyxfApi.Entry, first: Boolean, last: Boolean, onC
     Column(
         Modifier
             .padding(horizontal = 16.dp)
-            .clip(groupShape(first, last))
+            .clip(GroupRowShape(first, last))
             .background(AppCardColor)
             .entryClicks(entry, actions, onClick),
     ) {
@@ -322,12 +278,7 @@ internal fun fileKind(ext: String): FileKind {
 @Composable
 private fun FileKindBadge(entry: ZyxfApi.Entry, size: Dp) {
     val kind = fileKind(entry.ext)
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(io.github.dzhz.ui.theme.Corners.Block)).background(kind.tone.copy(alpha = 0.13f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(kind.icon, contentDescription = null, tint = kind.tone, modifier = Modifier.size(size * 0.55f))
-    }
+    IconTile(kind.icon, kind.tone, size = size)
 }
 
 /**
@@ -372,42 +323,12 @@ private fun FileMeta(entry: ZyxfApi.Entry, state: String?) {
  */
 @Composable
 private fun FileAction(state: String?, onClick: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val scheme = MiuixTheme.colorScheme
     when (state) {
-        DOWNLOADING -> Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            LoadingArc(size = 18.dp, strokeWidth = 2.dp)
-        }
-        ZYXF_DOWNLOADED -> Row(
-            Modifier
-                .clip(CircleShape)
-                .background(cs.primary.copy(alpha = 0.10f))
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(3.dp))
-            Text("打开", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary, maxLines = 1)
-        }
-        else -> {
-            val failed = state == ZYXF_DOWNLOAD_FAILED
-            val tint = if (failed) cs.error else cs.primary
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.10f))
-                    .clickable(role = Role.Button, onClick = onClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (failed) Icons.Filled.Refresh else Icons.Filled.Download,
-                    contentDescription = if (failed) "下载失败，重试" else "下载",
-                    tint = tint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        DOWNLOADING -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { LoadingArc(size = 18.dp, strokeWidth = 2.dp, color = scheme.primary) }
+        ZYXF_DOWNLOADED -> PillButton("打开", onClick, small = true, tonal = true, icon = Icons.Filled.Check)
+        ZYXF_DOWNLOAD_FAILED -> AppIconButton(onClick) { Icon(Icons.Filled.Refresh, "下载失败，重试", Modifier.size(22.dp), tint = scheme.error) }
+        else -> AppIconButton(onClick) { Icon(Icons.Filled.Download, "下载", Modifier.size(22.dp), tint = scheme.primary) }
     }
 }
 
@@ -427,7 +348,7 @@ internal fun FileLine(
     Column(
         Modifier
             .padding(horizontal = 16.dp)
-            .clip(groupShape(first, last))
+            .clip(GroupRowShape(first, last))
             .background(AppCardColor)
             .entryClicks(entry, actions, onClick),
     ) {

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.zyxf
 
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,7 +21,6 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SearchOff
@@ -407,12 +408,7 @@ private const val FOLDER_SHARED_MS = 380
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
 private fun ViewToggle(listView: Boolean, onToggle: () -> Unit) {
-    Text(
-        if (listView) "卡片视图" else "列表视图",
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.primary,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(horizontal = 8.dp, vertical = 4.dp),
-    )
+    TextLink(if (listView) "卡片视图" else "列表视图", onToggle)
 }
 
 
@@ -583,7 +579,7 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, actions: ZyxfEn
  */
 @Composable
 private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifier = Modifier, cells: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    val shape = groupShape(first, last)
+    val shape = GroupRowShape(first, last)
     val line = MiuixTheme.colorScheme.dividerLine
     Column(
         modifier
@@ -606,7 +602,7 @@ private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifie
             if (count < 2) Spacer(Modifier.weight(1f))
         }
         if (!last) {
-            Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(0.5.dp).background(line))
+            SectionDivider(startInset = 14.dp, endInset = 14.dp)
         }
     }
 }

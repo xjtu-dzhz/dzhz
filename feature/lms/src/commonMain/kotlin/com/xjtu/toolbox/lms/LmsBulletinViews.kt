@@ -1,8 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.IconTile
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.controls.PillButton
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.surface.SolidCard
@@ -21,15 +23,12 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Image
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -73,16 +72,7 @@ internal fun LmsBulletinCard(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(LmsBulletinColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Campaign,
-                        contentDescription = "公告",
-                        tint = LmsBulletinColor,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-            }
+            IconTile(Icons.Default.Campaign, LmsBulletinColor, Modifier.semantics { contentDescription = "公告" }, size = 46.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

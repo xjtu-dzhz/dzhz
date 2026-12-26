@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.controls.CornerClose
+import androidx.compose.foundation.layout.offset
+import io.github.dzhz.ui.controls.TextLink
 import com.xjtu.toolbox.nav.cardSource
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,12 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,7 +57,6 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.ExpressiveIcon
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -114,14 +113,7 @@ internal fun QuickActionsGrid(
                         ?: if (LocalIsDarkTheme.current) MiuixTheme.colorScheme.onSurface else Color.Black,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    if (editing) "完成" else "编辑",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = contentColor ?: MiuixTheme.colorScheme.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .clickable { if (editing) editing = false else startEditing() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                TextLink(if (editing) "完成" else "编辑", { if (editing) editing = false else startEditing() }, color = contentColor ?: MiuixTheme.colorScheme.primary)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -166,16 +158,7 @@ internal fun QuickActionsGrid(
                             labelColor = contentColor,
                         )
                         if (editing) {
-                            Box(
-                                Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp).size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                    .clickable { order.remove(row.key); commit() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "移除${row.title}",
-                                    tint = MiuixTheme.colorScheme.surface, modifier = Modifier.size(13.dp))
-                            }
+                            CornerClose({ order.remove(row.key); commit() }, "移除${row.title}", Modifier.offset((-8).dp, 8.dp))
                         }
                     }
                 }

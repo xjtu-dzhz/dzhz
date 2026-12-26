@@ -1,22 +1,19 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.media.MiniBars
+import io.github.dzhz.ui.media.MiniBar
+import io.github.dzhz.ui.lists.LegendItem
+import io.github.dzhz.ui.lists.Legend
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -40,48 +37,20 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
             Text("每周计次", Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
             Text("14 周 · 每周 4 次", style = MiuixTheme.textStyles.footnote1, color = summary)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RunCalendarLegend(primary, "A 类 · 1 分 / 次")
-            RunCalendarLegend(bColor, "B 类 · 0.5 分 / 次")
-        }
+        Legend(listOf(LegendItem("A 类 · 1 分 / 次", primary), LegendItem("B 类 · 0.5 分 / 次", bColor)))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = (maxWidth / (40.dp * fontScale.coerceAtLeast(1f))).toInt().coerceIn(3, 7)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                value.weeks.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { week ->
-                            val known = value.complete || week.number in value.observedWeeks
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                                .background(if (selected == week.number) primary.copy(alpha = .08f) else Color.Transparent)
-                                .border(1.dp, if (selected == week.number) primary.copy(alpha = .5f) else Color.Transparent, RoundedCornerShape(8.dp))
-                                .clickable { selected = week.number }.padding(horizontal = 6.dp, vertical = 8.dp)
-                                .semantics {
-                                    this.selected = selected == week.number
-                                    contentDescription = "第${week.number}周，" + if (known) {
-                                        "${if (value.complete) "" else "已读取"}A类${week.a}次，B类${week.b}次"
-                                    } else "记录待同步"
-                                },
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Canvas(Modifier.fillMaxWidth().height(52.dp)) {
-                                    val unit = size.height / 4
-                                    drawRect(primary.copy(alpha = .07f))
-                                    if (known) {
-                                        val a = week.a.coerceIn(0, 4)
-                                        val b = week.b.coerceIn(0, 4 - a)
-                                        drawRect(primary, Offset(0f, size.height - a * unit), Size(size.width, a * unit))
-                                        drawRect(bColor, Offset(0f, size.height - (a + b) * unit), Size(size.width, b * unit))
-                                    }
-                                    for (tick in 1..3) {
-                                        drawLine(summary.copy(alpha = .14f), Offset(0f, tick * unit), Offset(size.width, tick * unit))
-                                    }
-                                }
-                                Text("${week.number}", style = MiuixTheme.textStyles.footnote2)
-                            }
-                        }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
+            MiniBars(
+                value.weeks.map { week ->
+                    val known = value.complete || week.number in value.observedWeeks
+                    MiniBar(
+                        listOf(week.a.toFloat() to primary, week.b.toFloat() to bColor), label = "${week.number}", known = known,
+                        note = if (known) "第 ${week.number} 周，A 类 ${week.a} 次，B 类 ${week.b} 次" else "第 ${week.number} 周，记录待同步",
+                    )
+                },
+                max = value.weeks.maxOf { it.a + it.b }.coerceAtLeast(3).toFloat(),
+                columns = columns, isPicked = { value.weeks[it].number == selected }, onPick = { selected = value.weeks[it].number },
+            )
         }
         SectionDivider(0.dp, 0.dp, Modifier.padding(top = 2.dp))
         val week = value.weeks[selected - 1]
@@ -92,10 +61,3 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
     }
 }
 
-@Composable
-private fun RunCalendarLegend(color: Color, label: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).clip(RoundedCornerShape(2.dp)).background(color))
-        Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}

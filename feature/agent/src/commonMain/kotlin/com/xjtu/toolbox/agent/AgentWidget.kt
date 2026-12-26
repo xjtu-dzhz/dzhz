@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.surface.SolidCard
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.background
@@ -40,7 +43,6 @@ import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.weekdayZh
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -172,22 +174,9 @@ private fun WidgetCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = LocalIsDarkTheme.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(WIDGET_RADIUS)
-            .background(AppCardColor)
-            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp)
-    ) {
+    SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .squircleBackground(accent.copy(alpha = if (dark) 0.24f else 0.12f), 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            }
+            IconTile(icon, accent, size = 32.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -747,19 +736,7 @@ private fun ZyxfItemRow(w: ZyxfWidget, item: ZyxfEntryRef, state: String?, canSa
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = !busy && (item.isFolder || canSave), onClick = onClick),
         leading = {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .squircleBackground(tint.copy(alpha = if (dark) 0.22f else 0.12f), 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (item.isFolder) Icons.Default.Folder else Icons.Default.Description,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            IconTile(if (item.isFolder) Icons.Default.Folder else Icons.Default.Description, tint, size = 36.dp)
         },
         trailing = if (!item.isFolder && !canSave) null else {
             {

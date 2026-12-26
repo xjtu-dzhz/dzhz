@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
@@ -687,8 +688,7 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
         Text(if (saved) "年度手账 · 点开回看" else "年度手账写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
         if (saved) {
-            Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
-                modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
+            TextLink("重新计算", onRefresh, enabled = enabled, color = ink.copy(alpha = 0.55f))
         }
     }
 }

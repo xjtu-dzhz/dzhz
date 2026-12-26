@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
 
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
@@ -9,11 +12,8 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -27,14 +27,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import io.github.dzhz.ui.nav.rememberZoomOrigin
-import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.ChoiceList
 import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.theme.SemanticColors
@@ -106,12 +104,7 @@ fun BulletinNoticePanel(
                             .padding(start = edge, end = 8.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(accent),
-                        )
+                        Dot(accent, size = 8.dp)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -166,79 +159,27 @@ fun BulletinNoticePanel(
                                 Spacer(Modifier.height(12.dp))
                             }
                             if (bulletin.isPoll) {
-                                Text(
-                                    "去答题",
-                                    style = MiuixTheme.textStyles.body2,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                    modifier = Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = appSinkFeedback(),
-                                        onClick = { onTap(bulletin) },
-                                    ),
-                                )
+                                TextLink("去答题", { onTap(bulletin) }, color = accent)
                                 return@AnimatedVisibility
                             }
                             when (bulletin.level) {
                                 BulletinLevel.FORCE_UPDATE -> {
-                                    Text(
-                                        "立即更新",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onTap(bulletin) },
-                                        ),
-                                    )
+                                    TextLink("立即更新", { onTap(bulletin) }, color = accent)
                                 }
                                 BulletinLevel.UPDATE -> {
-                                    Text(
-                                        "去更新",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onTap(bulletin) },
-                                        ),
-                                    )
+                                    TextLink("去更新", { onTap(bulletin) }, color = accent)
                                 }
                                 BulletinLevel.CRITICAL -> {
-                                    Text(
-                                        "知道了",
-                                        style = MiuixTheme.textStyles.body2,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = appSinkFeedback(),
-                                            onClick = { onDismiss(bulletin) },
-                                        ),
-                                    )
+                                    TextLink("知道了", { onDismiss(bulletin) }, color = accent)
                                 }
                                 BulletinLevel.INFO, BulletinLevel.WARN -> {
                                     if (!bulletin.url.isNullOrBlank() || bulletin.body.isNotBlank()) {
-                                        Text(
-                                            "查看详情",
-                                            style = MiuixTheme.textStyles.body2,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accent,
-                                            modifier = Modifier.clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = appSinkFeedback(),
-                                                onClick = {
-                                                    // 先登记起点再跳：ROM 支持 KIT 时起点给 Bitmap 源用，
-                                                    // 不支持时 AppNavigator 压栈会消费它，走 Compose 转场。
-                                                    origin.open(
-                                                        AppRoute.NoticeDetail.of(bulletin).id,
-                                                        face = snapshot,
-                                                    ) { onDetail(bulletin, origin.cardSource()) }
-                                                },
-                                            ),
-                                        )
+                                        TextLink("查看详情", {
+                                                                                            origin.open(
+                                                                                                AppRoute.NoticeDetail.of(bulletin).id,
+                                                                                                face = snapshot,
+                                                                                            ) { onDetail(bulletin, origin.cardSource()) }
+                                                                                        }, color = accent)
                                     }
                                 }
                             }
@@ -262,7 +203,7 @@ private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+            Dot(accent, size = 8.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -288,16 +229,7 @@ private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
 private fun PollMeta(bulletin: Bulletin) {
     val colors = MiuixTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (bulletin.allowMultiple) "可多选" else "单选",
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
-            color = colors.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.primary.copy(alpha = 0.12f))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
+        Tag(if (bulletin.allowMultiple) "可多选" else "单选")
         bulletin.remainingText(Clock.System.now())?.let {
             Spacer(Modifier.width(8.dp))
             Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)

@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.account
 
-import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Forum
@@ -31,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Download
@@ -93,19 +95,10 @@ fun ProfileHeroCard(
 ) {
     val primary = MiuixTheme.colorScheme.primary
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        modifier
-            .fillMaxWidth()
-            .appCardShadow(shape = RoundedCornerShape(PROFILE_RADIUS), strong = true)
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                enabled = isLoggedIn,
-                onClick = onClick,
-            ),
-    ) {
+    SolidCard(
+        modifier.fillMaxWidth().appCardShadow(shape = ContinuousRoundedShape(Corners.Card), strong = true),
+        onClick = if (isLoggedIn) onClick else null,
+    ) { Box {
         HeroMesh(
             base = AppCardColor,
             accent = primary,
@@ -195,16 +188,7 @@ fun ProfileHeroCard(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             tags.forEach { tag ->
-                                Text(
-                                    tag,
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .squircleBackground(primary.copy(alpha = 0.10f), 8.dp)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
+                                Tag(tag)
                             }
                         }
                     } else {
@@ -216,7 +200,7 @@ fun ProfileHeroCard(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = muted.copy(alpha = 0.6f))
             }
         }
-    }
+    } }
 }
 
 /** 列表行的点击：按压反馈用共享的 [pressHighlight]。 */
@@ -293,15 +277,7 @@ fun ProfileMenuRow(
 
 /** 一组菜单行的外壳。 */
 @Composable
-fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor),
-        content = content,
-    )
-}
+fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = SolidCard(modifier.fillMaxWidth(), content = content)
 
 /** 账号管理那一行；[accountCount] 为 0 时说明退回「切换或添加账号」。 */
 @Composable

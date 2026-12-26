@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.platform.showUndo
@@ -24,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import io.github.dzhz.ui.overlay.PreviewMenu
 import io.github.dzhz.ui.overlay.previewMenuAnchor
@@ -69,7 +70,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -822,22 +822,9 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
         verticalAlignment = Alignment.Top,
     ) {
         Box {
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-            }
+            IconTile(icon, tint, size = 38.dp)
             if (unread) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 3.dp, y = (-3).dp)
-                        .size(11.dp)
-                        .background(MiuixTheme.colorScheme.surface, CircleShape)
-                        .padding(2.dp)
-                        .background(MiuixTheme.colorScheme.error, CircleShape),
-                )
+                Dot(MiuixTheme.colorScheme.error, Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).padding(2.dp), size = 11.dp)
             }
             if (e.done) {
                 Box(

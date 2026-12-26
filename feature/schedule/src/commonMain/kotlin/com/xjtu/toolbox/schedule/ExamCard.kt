@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.Tag
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -91,15 +92,7 @@ internal fun ExamCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.14f)), propagateMinConstraints = true) {
-                        Text(
-                            label,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                        )
-                    }
+                    Tag(label, color = accent)
                 }
                 val detail = listOfNotNull(
                     exam.examDate.takeIf { it.isNotBlank() },
