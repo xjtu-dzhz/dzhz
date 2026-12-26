@@ -54,7 +54,7 @@ fun HomeScreen(
     searching: Boolean = false,
     searchContent: (@Composable (topPadding: Dp) -> Unit)? = null,
 ) {
-    VisiblePageEffect { CampusWeatherStore.refresh() }
+    if (host.showsCampusWeather) VisiblePageEffect { CampusWeatherStore.refresh() }
     val layout = remember(HomeLayoutRevision.current) { SettingsStore().homeLayout }
     // 两套布局共用一份滚动位置：切换功能区样式时页面不跳回顶部，只有头卡以下的内容换掉。
     val scrollState = rememberScrollState()

@@ -331,11 +331,13 @@ internal fun HomeGreeting(
     drawn: Boolean = true,
 ) {
     val name = host.greetingName
-    val weather by CampusWeatherStore.snapshots.collectAsState()
-    val minute = rememberCampusNow()
-    val weatherLabel = remember(weather, minute) {
-        weather?.takeIf { it.isUsable(Clock.System.now()) }?.current?.label
-    }
+    val weatherLabel = if (host.showsCampusWeather) {
+        val weather by CampusWeatherStore.snapshots.collectAsState()
+        val minute = rememberCampusNow()
+        remember(weather, minute) {
+            weather?.takeIf { it.isUsable(Clock.System.now()) }?.current?.label
+        }
+    } else null
     val greeting = AppSkins.greeting()
     val bright = look.lightInk || LocalIsDarkTheme.current
     Column(modifier.then(if (touchable) Modifier.tabTitleSwipe() else Modifier.clearAndSetSemantics {})) {

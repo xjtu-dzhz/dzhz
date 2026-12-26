@@ -7,7 +7,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-class WeatherAgentTools(private val refresh: Boolean = false) : AgentTools {
+/** 用户主动查询时可以刷新；后台小岱只读本机缓存。 */
+class WeatherAgentTools(private val refresh: Boolean) : AgentTools {
     override val toolDefinitions = JsonArray(listOf(agentTool(
         "get_campus_weather",
         "查西安交大附近此刻和未来约 48 小时的逐小时天气（北京时间）。用户问带伞、" +

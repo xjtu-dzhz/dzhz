@@ -301,6 +301,7 @@ internal fun rememberAppHome(
 
         override val audience get() = audienceNow.value
         override val greetingName: String get() = greetingNow.value
+        override val showsCampusWeather: Boolean get() = demo == null
         override val dateLabel: String get() = dateNow.value
         override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value

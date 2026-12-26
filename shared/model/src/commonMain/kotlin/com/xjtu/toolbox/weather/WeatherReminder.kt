@@ -29,7 +29,7 @@ fun CampusWeather.classRainHint(
     if (endSection > section) "第 $section–$endSection 节课期间有雨" else "第 $section 节有雨"
 } else null
 
-data class ReservationRainHint(val text: String, val start: Instant)
+data class ReservationRainHint(val text: String, val start: Instant, val validUntil: Instant)
 
 fun CampusWeather.reservationRainHint(order: OrderInfo, now: Instant): ReservationRainHint? {
     if (order.status != 1) return null
@@ -39,14 +39,19 @@ fun CampusWeather.reservationRainHint(order: OrderInfo, now: Instant): Reservati
         val (start, end) = detail.minutes() ?: return@mapNotNull null
         if (!rainDuring(today, start, end, now)) return@mapNotNull null
         val startAt = LocalDateTime(today, LocalTime(start / 60, start % 60)).toInstant(CampusTimeZone)
-        startAt.takeIf { it >= now }?.let { ReservationRainHint("${detail.timeSlot} 场地预约时段有雨", it) }
+        startAt.takeIf { it > now }?.let {
+            val expiresAt = Instant.fromEpochSeconds(fetchedAt + CampusWeather.MAX_AGE_SECONDS)
+            ReservationRainHint("${detail.timeSlot} 场地预约时段有雨", it, minOf(it, expiresAt))
+        }
     }.minByOrNull { it.start }
 }
 
-suspend fun CampusWeather.cachedReservationRainHint(cache: ScheduleCacheStore, now: Instant): ReservationRainHint? {
-    val saved = VenueOrderCache.read(SavedPages(cache), awaitPageSettled = false) ?: return null
+suspend fun CampusWeather.cachedReservationRainHint(cache: ScheduleCacheStore, owner: String, now: Instant): ReservationRainHint? {
+    val saved = VenueOrderCache.readForReminder(SavedPages(cache), owner) ?: return null
     if (now.toEpochMilliseconds() - saved.at !in 0 until 86_400_000L) return null
+    val expiry = Instant.fromEpochMilliseconds(saved.at + 86_400_000L)
     return saved.value.mapNotNull { reservationRainHint(it, now) }.minByOrNull { it.start }
+        ?.let { it.copy(validUntil = minOf(it.validUntil, expiry)) }
 }
 
 private fun OrderDetail.minutes(): Pair<Int, Int>? {

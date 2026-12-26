@@ -162,7 +162,7 @@ internal class IosAgentHost(private val workspace: IosWorkspace) : AgentHost {
         return CompositeAgentTools(
             primary = IosAgentTools(workspace, session, source, memory, settings, interactive),
             extras = listOfNotNull(
-                com.xjtu.toolbox.agent.WeatherAgentTools(),
+                com.xjtu.toolbox.agent.WeatherAgentTools(refresh = interactive),
                 IosTodoAgentTools,
                 DegreeAgentTools(session.degreeProgress(workspace.cache, interactive = false), workspace::isCurrent),
                 CampusMapAgentTools(),

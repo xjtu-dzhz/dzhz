@@ -22,6 +22,7 @@ import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.ReservationRainHint
 import com.xjtu.toolbox.weather.cachedReservationRainHint
 import com.xjtu.toolbox.weather.classRainHint
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -63,6 +64,11 @@ internal object IosReminderOptions {
  * 能提前算出时刻的提醒：课前、考试、自建待办、自习座位、图书馆。
  * iOS 不让 App 在后台按点醒来，所以趁打开时把后面两周的一次交给系统，到点由系统弹。
  */
+internal data class IosScheduledNotices(
+    val notices: List<IosNotice> = emptyList(),
+    val reservationRain: ReservationRainHint? = null,
+)
+
 internal object IosReminderPlan {
     /** 往后排几天。超过系统上限时留最近的，之后每次打开都会补上。 */
     private const val DAYS = 14
@@ -71,28 +77,22 @@ internal object IosReminderPlan {
     private const val BEFORE_EXAM_MS = 60 * 60_000L
 
     /** [term] 是本学期的课表和考试，还没同步过是 null。 */
-    suspend fun build(accountId: String, term: ScheduleCards.TermSchedule?, cache: ScheduleCacheStore): List<IosNotice> {
-        if (accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return emptyList()
+    suspend fun build(accountId: String, term: ScheduleCards.TermSchedule?, cache: ScheduleCacheStore): IosScheduledNotices {
+        if (accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return IosScheduledNotices()
         val now = iosNowMs()
         val instant = Instant.fromEpochMilliseconds(now)
         val weather = CampusWeatherStore.cached(instant)
-        val reservation = weather?.cachedReservationRainHint(cache, instant)
-        return buildList {
+        val reservation = weather?.cachedReservationRainHint(cache, accountId, instant)
+        val notices = buildList {
             if (term != null) {
-                val classes = classes(term, now, IosReminderOptions.classAheadMinutes, weather)
-                val upcoming = if (reservation != null) classes.indexOfFirst {
-                    val delivery = Instant.fromEpochMilliseconds(it.at ?: return@indexOfFirst false)
-                    delivery >= instant && delivery < reservation.start && weather?.isUsable(delivery) == true
-                } else -1
-                addAll(classes.mapIndexed { index, notice ->
-                    if (index == upcoming && reservation != null) notice.copy(body = "${notice.body} · ${reservation.text}") else notice
-                })
+                addAll(classes(term, now, IosReminderOptions.classAheadMinutes, weather))
                 if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(term, now))
             }
             addAll(IosTodoReminders.plan(accountId, now))
             addAll(studySeat(accountId, now))
             addAll(IosLibraryReminders.plan(accountId))
         }
+        return IosScheduledNotices(notices, reservation)
     }
 
     /** 课前提醒。节假日的教务课 [ScheduleCards.TermSchedule.coursesOn] 已经滤掉，自建日程照常。 */

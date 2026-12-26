@@ -113,7 +113,7 @@ internal object DynamicScheduleScheduler {
             val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
             val instant = Instant.fromEpochMilliseconds(nowMs)
             val weather = if (notifyOn && !plan.ongoing && plan.current != null) CampusWeatherStore.cached(instant) else null
-            val venueRain = weather?.cachedReservationRainHint(cache, instant)
+            val venueRain = weather?.cachedReservationRainHint(cache, account, instant)
             val classRain = plan.current?.let { item ->
                 val course = item.course
                 weather?.classRainHint(
@@ -125,7 +125,7 @@ internal object DynamicScheduleScheduler {
             val weatherExpiry = weather?.takeIf { rainHint != null }?.let {
                 (it.fetchedAt + CampusWeather.MAX_AGE_SECONDS) * 1000
             }
-            val nextRefreshAt = listOfNotNull(plan.nextRefreshAt, weatherExpiry, venueRain?.start?.toEpochMilliseconds())
+            val nextRefreshAt = listOfNotNull(plan.nextRefreshAt, weatherExpiry, venueRain?.validUntil?.toEpochMilliseconds())
                 .filter { it > nowMs }.min()
             // 查 Room 期间切了账号/关了开关，旧账号这一轮必须失效。
             if (accounts.activeAccountId() != account ||
@@ -142,7 +142,7 @@ internal object DynamicScheduleScheduler {
             com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
                 if (notifyOn && isEnabled(context)) {
                     DynamicScheduleNotifier.post(
-                        context, plan.copy(nextRefreshAt = nextRefreshAt), nowMs, walk?.let { walkHintText(it, nowMs) }, rainHint,
+                        context, plan, nowMs, walk?.let { walkHintText(it, nowMs) }, rainHint,
                     )
                 }
                 else DynamicScheduleNotifier.cancel(context)

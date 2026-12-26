@@ -190,6 +190,7 @@ internal class IosHomeHost(
     }
 
     override val audience: AccountType get() = workspace.accountType
+    override val showsCampusWeather: Boolean get() = demo == null
     override val greetingName: String =
         demo?.student?.name ?: workspace.session?.cachedProfile()?.name?.ifBlank { null } ?: workspace.nickname.orEmpty()
     override val dateLabel: String = homeDateLabel(today)

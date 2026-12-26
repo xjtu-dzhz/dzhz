@@ -59,7 +59,7 @@ internal object IosSystem {
         if (demo) clearOwner()
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
-        val planned = if (demo || !allowed) emptyList() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
+        val planned = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
         val widget = IosWidgets.schedule(term)
         val card = if (demo) null else IosWidgets.card(workspace.accountId)
         val previous = IosNotify.plannedIds()

@@ -33,6 +33,7 @@ class WeatherReminderTest {
         val detail = OrderDetail(day.toString(), "10:15-11:15", "2 号场", 0.0, "2", "室外网球场")
         val order = OrderInfo("1", 1, "2026-12-24", 0.0, listOf(detail))
         assertEquals("10:15-11:15 场地预约时段有雨", weather.reservationRainHint(order, now)?.text)
+        assertNull(weather.reservationRainHint(order, Instant.parse("2026-12-26T02:15:00Z")))
         assertNull(weather.reservationRainHint(order.copy(status = 0), now))
         assertNull(weather.reservationRainHint(order.copy(status = 2), now))
     }

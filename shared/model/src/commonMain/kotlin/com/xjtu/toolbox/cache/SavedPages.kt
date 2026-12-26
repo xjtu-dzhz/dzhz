@@ -50,6 +50,10 @@ class SavedPages(
 
     suspend inline fun <reified T> write(key: String, value: T) = put(key, runCatching { AppJson.encodeToString(value) }.getOrNull())
 
+    internal suspend fun drop(key: String) = withContext(dispatcher) {
+        runCatching { store.dropJson(PREFIX + key) }
+    }
+
     @PublishedApi internal suspend fun raw(key: String): Pair<String, Long>? = withContext(dispatcher) {
         runCatching {
             val json = store.readJsonStale(PREFIX + key) ?: return@runCatching null
