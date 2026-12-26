@@ -59,6 +59,7 @@ internal class WebDavBackupController(
     private var activeJob by mutableStateOf<Job?>(null)
     private var loadedProxyRevision = -1
     private val previewGuard = PreviewGuard()
+    private var ownsPreview = false
 
     val isBusy: Boolean get() = busy || activeJob?.isActive == true
     val urlPolicy: UrlPolicyState get() = evaluateServerUrl(serverUrl)
@@ -321,6 +322,7 @@ internal class WebDavBackupController(
         if (mirrorPlan != null || mirrorLoading) return
         val token = previewGuard.token
         mirrorLoading = true
+        ownsPreview = true
         var job: Job? = null
         job = scope.launch {
             try {
@@ -367,7 +369,10 @@ internal class WebDavBackupController(
         mirrorPlan = null
         importNote = null
         mirrorLoading = false
-        host.discardRemotePreview()
+        if (ownsPreview) {
+            ownsPreview = false
+            host.discardRemotePreview()
+        }
     }
 
     fun dispose() {
@@ -485,8 +490,9 @@ internal class WebDavBackupController(
         }.onFailure { status = BackupStatus(errorTextOf(it), BackupStatusTone.DANGER) }
     }
 
-    private suspend fun handleArchiveDownloaded(bytes: ByteArray): String? =
-        when (val outcome = runPlanSafely(host, bytes, ArchiveImportMode.MERGE)) {
+    private suspend fun handleArchiveDownloaded(bytes: ByteArray): String? {
+        ownsPreview = true
+        return when (val outcome = runPlanSafely(host, bytes, ArchiveImportMode.MERGE)) {
             is ArchivePlanOutcome.Ok -> {
                 previewGuard.advanceAndCancel()
                 pendingZipBytes = bytes
@@ -503,6 +509,7 @@ internal class WebDavBackupController(
                 message
             }
         }
+    }
 }
 
 private suspend fun runPlanSafely(

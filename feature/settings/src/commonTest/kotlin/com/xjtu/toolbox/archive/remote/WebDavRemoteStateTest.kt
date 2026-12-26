@@ -2,6 +2,8 @@ package com.xjtu.toolbox.archive.remote
 
 import com.xjtu.toolbox.core.net.webdav.WebDavConfig
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -128,40 +130,89 @@ class WebDavRemoteStateTest {
     }
 
     @Test
-    fun `dispose keeps import preview while restore is in flight`() {
-        var discarded = 0
-        val host = object : RemoteBackupHost {
-            override val store = WebDavSyncStore(EmptyKv(), EmptyKv())
-            override val platformNotice: String? = null
-            override val persistCredentialsSupported: Boolean = true
-            override suspend fun exportArchiveZip(): Result<ByteArray> = Result.success(byteArrayOf())
-            override suspend fun planRemoteZip(
-                zipBytes: ByteArray,
-                mode: com.xjtu.toolbox.archive.ArchiveImportMode,
-            ): com.xjtu.toolbox.archive.ArchivePlanOutcome =
-                com.xjtu.toolbox.archive.ArchivePlanOutcome.Failed("unused")
-            override suspend fun applyRemotePlan(
-                plan: com.xjtu.toolbox.archive.ArchiveImportPlan,
-            ): com.xjtu.toolbox.archive.ImportResult =
-                com.xjtu.toolbox.archive.ImportResult.Failed("unused")
-            override fun discardRemotePreview() {
-                discarded++
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `in-flight applyImport keeps preview across owner and sibling dispose until completion`() =
+        kotlinx.coroutines.test.runTest {
+            var discarded = 0
+            val applyStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val releaseApply = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val store = WebDavSyncStore(EmptyKv(), EmptyKv()).apply {
+                saveConfig("https://dav.example.com/dav", "dzhz-backup", "alice", "secret")
             }
+            val host = object : RemoteBackupHost {
+                override val store = store
+                override val channel = object : RemoteBackupChannel {
+                    override val id = "fake"
+                    override val displayName = "Fake"
+                    override suspend fun testConnection() =
+                        Result.success(com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta(exists = true, fileName = "b.zip"))
+                    override suspend fun fetchMetadata() =
+                        Result.success(com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta(exists = true, fileName = "b.zip"))
+                    override suspend fun uploadArchive(zipBytes: ByteArray) =
+                        Result.success(com.xjtu.toolbox.core.net.webdav.RemoteBackupMeta(exists = true, fileName = "b.zip"))
+                    override suspend fun downloadArchive() = Result.success(byteArrayOf(1, 2, 3))
+                }
+                override val platformNotice: String? = null
+                override val persistCredentialsSupported: Boolean = true
+                override suspend fun exportArchiveZip(): Result<ByteArray> = Result.success(byteArrayOf())
+                override suspend fun planRemoteZip(
+                    zipBytes: ByteArray,
+                    mode: com.xjtu.toolbox.archive.ArchiveImportMode,
+                ): com.xjtu.toolbox.archive.ArchivePlanOutcome =
+                    com.xjtu.toolbox.archive.ArchivePlanOutcome.Ok(
+                        com.xjtu.toolbox.archive.ArchiveImportPlan(
+                            mode = mode,
+                            diff = com.xjtu.toolbox.archive.ArchiveImportDiff(),
+                            steps = emptyList(),
+                        ),
+                    )
+                override suspend fun applyRemotePlan(
+                    plan: com.xjtu.toolbox.archive.ArchiveImportPlan,
+                ): com.xjtu.toolbox.archive.ImportResult {
+                    applyStarted.complete(Unit)
+                    releaseApply.await()
+                    return com.xjtu.toolbox.archive.ImportResult.Ok(
+                        keysWritten = 1,
+                        keysKept = 0,
+                        filesWritten = 0,
+                    )
+                }
+                override fun discardRemotePreview() {
+                    discarded++
+                }
+            }
+            val controllerA = WebDavBackupController(host, this, onConfigChanged = {}, onRestored = {})
+            controllerA.initialize(0)
+            controllerA.pull()
+            advanceUntilIdle()
+            assertTrue(
+                controllerA.mergePlan != null,
+                "status=${controllerA.status}, busy=${controllerA.isBusy}, pending=${controllerA.pendingZipBytes?.size}",
+            )
+            assertEquals(3, controllerA.pendingZipBytes?.size)
+
+            controllerA.applyImport(com.xjtu.toolbox.archive.ArchiveImportMode.MERGE)
+            runCurrent()
+            applyStarted.await()
+            assertTrue(controllerA.importBusy)
+
+            controllerA.dispose()
+            assertEquals(0, discarded)
+            assertEquals(3, controllerA.pendingZipBytes?.size)
+
+            val controllerB = WebDavBackupController(host, this, onConfigChanged = {}, onRestored = {})
+            controllerB.dispose()
+            assertEquals(0, discarded)
+
+            releaseApply.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(controllerA.importBusy)
+            assertEquals(1, discarded)
+            assertNull(controllerA.pendingZipBytes)
+
+            controllerA.dispose()
+            assertEquals(1, discarded)
         }
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
-        val controller = WebDavBackupController(host, scope, onConfigChanged = {}, onRestored = {})
-        controller.pendingZipBytes = byteArrayOf(1, 2, 3)
-        controller.importBusy = true
-
-        controller.dispose()
-        assertEquals(0, discarded)
-        assertEquals(3, controller.pendingZipBytes?.size)
-
-        controller.importBusy = false
-        controller.dispose()
-        assertEquals(1, discarded)
-        assertNull(controller.pendingZipBytes)
-    }
 }
 
 private class EmptyKv : com.xjtu.toolbox.platform.KeyValueStore {
