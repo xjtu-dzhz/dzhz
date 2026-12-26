@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -12,7 +13,6 @@ import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.page.AppPageScaffold
-import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.network.APP_UA
@@ -32,13 +32,7 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,8 +47,6 @@ import android.webkit.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -68,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
@@ -1282,14 +1273,9 @@ fun BrowserScreen(
         }
         io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("留在页面", { confirmLeave = null }, Modifier.fillMaxWidth())
-                PillButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, Modifier.fillMaxWidth(), danger = true, tonal = true)
-            }
+            DialogButtons("离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, cancel = "留在页面", onCancel = { confirmLeave = null }, danger = true)
         }
         // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
-        // 必须写在 Scaffold 的内容作用域里：MIUIX 的 Overlay* 靠组合里最近的 Scaffold 宿主渲染，写在它外面
-        // （根层）拿不到宿主，弹层静默不出现——点了「在外部浏览器打开」什么都不发生。
         val picker = externalBrowserPicker
         if (picker != null) {
             RoundSheet(

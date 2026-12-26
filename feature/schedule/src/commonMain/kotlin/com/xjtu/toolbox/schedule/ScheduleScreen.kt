@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.lists.EntryCard
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.clip
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -20,7 +18,6 @@ import io.github.dzhz.ui.controls.NumberGrid
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import androidx.compose.foundation.layout.Box
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.material.icons.outlined.Palette
@@ -31,7 +28,6 @@ import io.github.dzhz.ui.background.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.graphicsLayer
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.delay
@@ -53,10 +49,8 @@ import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.draw.alpha
 
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Place
@@ -85,9 +79,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
-import io.github.dzhz.ui.background.LocalWallpaperFrost
-import io.github.dzhz.ui.background.LocalPageWallpaper
-import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.theme.SemanticColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1025,13 +1016,7 @@ private fun SchedulePageHeader(
         }
         // 没有独立的「考试」tab，改成横幅，点开是完整考试列表
         examBanner?.let { n ->
-            ExamCountdownBanner(
-                n,
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(ContinuousRoundedShape(Corners.Card)).clickable(role = Role.Button, onClick = onOpenExams),
-            )
+            ExamCountdownBanner(n, onOpenExams, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         unscheduled?.let { pending ->
             UnscheduledBanner(
@@ -2119,79 +2104,12 @@ private fun UnscheduledBanner(
  * 下一场考试的倒计时条。常驻在页面顶部，点开是完整考试列表（ExamListSheet）。
  */
 @Composable
-fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
-    // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
+fun ExamCountdownBanner(next: ExamCountdown.Next, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val urgent = next.daysLeft <= 3
-    val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
-    val accent = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent
-    val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
-    val ink = if (wallpaper == null) accent else semantic.foreground
-    // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
-    val needsBacking = wallpaper != null && !wallpaper.system && LocalWallpaperFrost.current == null
-    WallpaperPanel(modifier, color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f)) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 考试就在明天或今天：图标每隔 4 秒轻晃一下，一共三次就停，提醒到了就不再打扰
-            val wiggle = remember { androidx.compose.animation.core.Animatable(0f) }
-            if (next.daysLeft <= 1) {
-                LaunchedEffect(next.exam.courseName) {
-                    repeat(3) {
-                        delay(if (it == 0) 800L else 4_000L)
-                        for (angle in listOf(14f, -12f, 8f, -5f, 0f)) {
-                            wiggle.animateTo(angle, androidx.compose.animation.core.tween(70))
-                        }
-                    }
-                }
-            }
-            Icon(
-                Icons.Default.Schedule, null,
-                Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value },
-                tint = ink,
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 天数变化时翻牌：旧的往上走、新的从下面上来
-                    androidx.compose.animation.AnimatedContent(
-                        targetState = next.label,
-                        transitionSpec = {
-                            androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn() togetherWith
-                                androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
-                        },
-                        label = "examDays",
-                    ) { label ->
-                        Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
-                    }
-                    Text(
-                        " · ${next.exam.courseName}",
-                        style = DzhzTheme.type.small,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                }
-                val detail = listOfNotNull(
-                    next.exam.examDate.takeIf { it.isNotBlank() },
-                    next.exam.examTime.takeIf { it.isNotBlank() },
-                    next.exam.location.takeIf { it.isNotBlank() },
-                ).joinToString("  ")
-                if (detail.isNotBlank()) {
-                    Text(
-                        detail,
-                        style = DzhzTheme.type.note,
-                        color = when {
-                            needsBacking -> ink
-                            wallpaper != null -> DzhzTheme.colors.ink
-                            else -> DzhzTheme.colors.muted
-                        },
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    EntryCard(
+        next.exam.courseName,
+        listOf(next.exam.examDate, next.exam.examTime, next.exam.location).filter { it.isNotBlank() }.joinToString("  "),
+        Icons.Default.Schedule, onClick, modifier,
+        color = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent, status = next.label, highlight = urgent,
+    )
 }

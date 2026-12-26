@@ -97,7 +97,7 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("B 类记录").performScrollTo().performClick()
         compose.onNodeWithText("4 条记录").assertIsDisplayed()
         compose.onNodeWithText("全部月份").performClick()
-        compose.onNode(hasText("2026年10月") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("2026年10月").performClick()
         compose.onNodeWithText("没有符合筛选的记录").assertIsDisplayed()
         compose.onNodeWithText("清除筛选").performClick()
         compose.onNodeWithText("全部").assertIsSelected()
@@ -176,7 +176,7 @@ class SportsRunQueryUiTest {
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {
         content()
         compose.onNodeWithText("学期进度").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第1周，A类4次，B类0次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，A 类 4 次，B 类 0 次").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun largeFontTermCalendarAndLongRulesStayWithinTheViewport() {
@@ -185,7 +185,7 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText(terms.first().name).assertIsDisplayed()
         val term = compose.onNodeWithText(terms.first().name).getUnclippedBoundsInRoot()
         assertTrue(term.left >= viewport.left && term.right <= viewport.right)
-        compose.onNodeWithContentDescription("第14周，A类0次，B类0次").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("第 14 周，A 类 0 次，B 类 0 次").performScrollTo().assertIsDisplayed().performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithContentDescription("学校乐跑规则").performClick()
         compose.onNodeWithText("跑步提示").performScrollTo().assertIsDisplayed()

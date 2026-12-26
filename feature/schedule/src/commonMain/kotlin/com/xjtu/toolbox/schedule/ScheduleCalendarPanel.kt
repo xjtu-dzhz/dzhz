@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.controls.ChoiceTile
+import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -216,32 +222,31 @@ private fun ReminderPickerDialog(initial: List<Int>?, onDismiss: () -> Unit, onC
         halfFirst = false,
         show = true,
         title = "课前提醒",
-        summary = "最多选 $MAX_CALENDAR_REMINDERS 个；你在系统日历里单独改过提醒的课不受影响",
+        summary = "最多选 $MAX_CALENDAR_REMINDERS 个；在系统日历里单独改过提醒的课不受影响",
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                AppCheckRow("不设置", picked == null) { picked = null }
-                AppCheckRow("不提醒", picked?.isEmpty() == true) { picked = emptyList() }
-                reminderChoices.forEach { minutes ->
-                    val selected = picked.orEmpty().contains(minutes)
-                    AppCheckRow("提前 $minutes 分钟", selected) {
-                        val now = picked.orEmpty()
-                        picked = when {
-                            selected -> now - minutes
-                            now.size < MAX_CALENDAR_REMINDERS -> (now + minutes).sorted()
-                            else -> now
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                    ChoiceTile("不设置", picked == null, multiple = false, { picked = null }, Modifier.weight(1f))
+                    ChoiceTile("不提醒", picked?.isEmpty() == true, multiple = false, { picked = emptyList() }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                AppOptionGroup(Modifier.fillMaxWidth()) {
+                    reminderChoices.forEach { minutes ->
+                        val selected = picked.orEmpty().contains(minutes)
+                        AppCheckRow("提前 $minutes 分钟", selected) {
+                            val now = picked.orEmpty()
+                            picked = when {
+                                selected -> now - minutes
+                                now.size < MAX_CALENDAR_REMINDERS -> (now + minutes).sorted()
+                                else -> now
+                            }
                         }
                     }
                 }
             }
-            PillButton(
-                text = "确定",
-                onClick = { onConfirm(picked) },
-                modifier = Modifier.fillMaxWidth(),
-                primary = true,
-            )
-            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            DialogButtons("确定", { onConfirm(picked) }, cancel = "取消", onCancel = onDismiss)
         }
     }
 }

@@ -370,8 +370,10 @@ fun TodayTimeline(
             if (upcoming.isNotEmpty()) {
                 val base = (timedBase + timedEntries.size).coerceAtLeast(1)
                 item(key = "upcoming_label") { Box(Modifier.enterOnce()) { SectionLabel("接下来") } }
-                itemsIndexed(upcoming, key = { index, _ -> upcomingKeys[index] }) { i, item ->
-                    Box(Modifier.enterOnce()) { UpcomingRow(item, onNavigate, onCalendarClick) }
+                item(key = "upcoming") {
+                    SolidCard(Modifier.enterOnce().fillMaxWidth()) {
+                        Column(Modifier.padding(vertical = 4.dp)) { upcoming.forEach { UpcomingRow(it, onNavigate, onCalendarClick) } }
+                    }
                 }
             }
             dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
@@ -797,23 +799,7 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         UpcomingKind.HOMEWORK -> DzhzTheme.colors.accent
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
-    SolidCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        color = accent.copy(alpha = 0.10f),
-        padding = PaddingValues(),
-    ) {
-        ListRow(
-            item.title,
-            note = item.subtitle,
-            noteColor = accent,
-            noteLines = Int.MAX_VALUE,
-            titleWeight = FontWeight.Bold,
-            titleLines = 1,
-            leading = if (item.allDay) ({ AllDayBadge() }) else null,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        )
-    }
+    ListRow(item.title, note = item.subtitle, noteLines = Int.MAX_VALUE, marker = accent, leading = if (item.allDay) ({ AllDayBadge() }) else null, onClick = onClick)
 }
 
 /**

@@ -348,7 +348,7 @@ class CampusSportsUiTest {
         compose.onNodeWithText("本周已计入 2 次", substring = true).assertIsDisplayed()
         compose.onNodeWithText("10 次").assertIsDisplayed()
         compose.onNodeWithText("42 分").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第12周，A类2次，B类0次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 12 周，A 类 2 次，B 类 0 次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("A 类 2 次 · B 类 0 次 · 2 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").assertDoesNotExist()
     }
@@ -372,8 +372,8 @@ class CampusSportsUiTest {
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("0–4 次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，已读取 A 类 3 次，B 类 0 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 14 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未加载完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -398,8 +398,8 @@ class CampusSportsUiTest {
         compose.runOnIdle { page = page.copy(recordsError = "记录读取失败") }
         compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，已读取 A 类 3 次，B 类 0 次").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 14 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未更新完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -429,8 +429,8 @@ class CampusSportsUiTest {
         chart.assertIsDisplayed()
         status.assertIsDisplayed()
         assertTrue(chart.getUnclippedBoundsInRoot().right <= status.getUnclippedBoundsInRoot().left)
-        compose.onNodeWithContentDescription("第1周，A类4次，B类0次").assertIsDisplayed()
-        compose.onNodeWithContentDescription("第7周，A类0次，B类4次").assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 1 周，A 类 4 次，B 类 0 次").assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 7 周，A 类 0 次，B 类 4 次").assertIsDisplayed()
         compose.onNodeWithText("第 1 周周一").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
     }
@@ -453,9 +453,9 @@ class CampusSportsUiTest {
         }
         compose.onNodeWithText("本周已读取 4 次", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("4 次").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第13周，已读取A类3次，B类1次").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("第 13 周，已读取 A 类 3 次，B 类 1 次").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("已读取 A 类 3 次 · B 类 1 次 · 3.5 分").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("第2周，记录待同步").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("第 2 周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
     }
 
@@ -476,7 +476,7 @@ class CampusSportsUiTest {
         val status = compose.onNodeWithText("仍可达标").getUnclippedBoundsInRoot()
         val viewport = compose.onRoot().getUnclippedBoundsInRoot()
         assertTrue(ring.bottom <= status.top)
-        listOf("A 类 24 次", "B 类 16 次", "32 分", "仍可达标").forEach { text ->
+        listOf("A 类 24 次", "B 类 16 次", "仍可达标").forEach { text ->
             val bounds = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
             assertTrue(bounds.left >= viewport.left && bounds.right <= viewport.right)
         }

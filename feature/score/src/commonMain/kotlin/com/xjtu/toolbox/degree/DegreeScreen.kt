@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.degree
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -23,7 +27,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
-import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.PageScaffold
 
@@ -342,14 +345,10 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
                 )
                 val diffs = p.reconcileCount()
                 if (diffs > 0) TextLink("对账 · $diffs 处", onReconcile)
-                if (vm.recalculating) {
-                    Spacer(Modifier.width(8.dp))
-                    LoadingArc(size = 14.dp)
-                } else {
-                    TextLink("重新计算", vm::recalculate)
-                }
+                Spacer(Modifier.width(8.dp))
+                PillButton("重新计算", vm::recalculate, small = true, phase = if (vm.recalculating) ButtonPhase.Busy else ButtonPhase.Idle)
             }
-            vm.notice?.let { Text(it, style = DzhzTheme.type.note, color = cs.danger) }
+            vm.notice?.let { NoticeBar(it, tone = NoticeTone.Danger) }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.lists.Station
+import io.github.dzhz.ui.lists.StationLine
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -15,7 +17,6 @@ import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.PageScaffold
 
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
@@ -287,35 +288,7 @@ private fun WorkflowProgressCard(
 
 @Composable
 private fun StepsPreview() {
-    val steps = listOf(
-        Icons.Default.Person to "验证学籍",
-        Icons.Default.Description to "生成成绩单",
-        Icons.AutoMirrored.Filled.Send to "提交审核",
-        Icons.Default.Verified to "签章认证",
-        Icons.Default.Download to "下载文件"
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        steps.forEachIndexed { index, (icon, label) ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(56.dp)
-            ) {
-                IconTile(icon, DzhzTheme.colors.accent, size = 36.dp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    label,
-                    fontSize = TextSizes.Note,
-                    color = DzhzTheme.colors.ink.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
-        }
-    }
+    StationLine(listOf("验证学籍", "生成成绩单", "提交审核", "签章认证", "下载文件").map { Station(it) }, Modifier.fillMaxWidth())
 }
 
 // ══════════════════════════════════════

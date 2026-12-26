@@ -42,7 +42,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
@@ -323,22 +322,18 @@ fun JwappScoreScreen(
                     ) {
                     // 整页依次登场：总览卡（成绩单入口收在卡里）→ 筛选 → 各学期面板
                     fullLineItem {
-                      Box(Modifier.enterOnce()) {
+                      // 选课时结果看底部那条，这张总览先收起
+                      AnimatedVisibility(!gpaSelectMode, Modifier.enterOnce()) {
                         GpaCard(
-                            gpaInfo = if (gpaSelectMode) selectedGpaInfo else displayGpaInfo,
-                            totalCourses = if (gpaSelectMode) selectedCourseIds.size else filteredScores.size,
-                            totalCredits = if (gpaSelectMode) {
-                                allTermScores.flatMap { it.scoreList }
-                                    .filter { it.id in selectedCourseIds }
-                                    .sumOf { it.coursePoint }
-                            } else filteredScores.sumOf { it.coursePoint },
-                            isSelectMode = gpaSelectMode,
+                            gpaInfo = displayGpaInfo,
+                            totalCourses = filteredScores.size,
+                            totalCredits = filteredScores.sumOf { it.coursePoint },
                             precision = gpaPrecision,
                             onPrecisionToggle = { gpaPrecision = if (gpaPrecision >= 4) 2 else gpaPrecision + 1 },
-                            trend = if (gpaSelectMode) emptyList() else termTrend,
-                            onOpenTranscript = onOpenTranscript.takeIf { !gpaSelectMode },
+                            trend = termTrend,
+                            onOpenTranscript = onOpenTranscript,
                         ) {
-                            if (!gpaSelectMode && filteredScores.isNotEmpty()) {
+                            if (filteredScores.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
                                 GpaModeBreakdown(
                                     scores = filteredScores,
@@ -538,7 +533,6 @@ private fun GpaSelectionBar(
         enter = androidx.compose.animation.slideInVertically { it } + fadeIn(),
         exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
     ) {
-        val accent = gpaSelectAccent()
         val textColor = DzhzTheme.colors.ink
         SolidCard(
             Modifier
@@ -548,7 +542,6 @@ private fun GpaSelectionBar(
                 .fillMaxWidth()
                 .appCardShadow(ContinuousRoundedShape(Corners.Card), strong = true),
             onClick = onPrecisionToggle,
-            color = androidx.compose.ui.graphics.lerp(DzhzTheme.colors.card, accent, 0.18f),
             padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -562,8 +555,8 @@ private fun GpaSelectionBar(
                 }
                 StatTiles(
                     listOf(
-                        StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
-                        StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                        StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
+                        StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { gpaInfo?.gpa != null }),
                     ),
                     Modifier.width(168.dp), plain = true,
                 )
@@ -577,7 +570,6 @@ fun GpaCard(
     gpaInfo: GpaInfo?,
     totalCourses: Int,
     totalCredits: Double,
-    isSelectMode: Boolean,
     precision: Int = 2,
     onPrecisionToggle: () -> Unit = {},
     /** 各学期 GPA 走势，按时间从早到晚；少于两个点不画。 */
@@ -586,50 +578,25 @@ fun GpaCard(
     onOpenTranscript: (() -> Unit)? = null,
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val selectAccent = gpaSelectAccent()
-    val cardBase = io.github.dzhz.ui.surface.AppCardColor
-    val containerColor by androidx.compose.animation.animateColorAsState(
-        if (isSelectMode) androidx.compose.ui.graphics.lerp(cardBase, selectAccent, 0.18f)
-        else cardBase,
-        animationSpec = tween(260),
-        label = "gpaCardBg"
-    )
+    val containerColor = io.github.dzhz.ui.surface.AppCardColor
     val textColor = DzhzTheme.colors.ink
     val accentColor = textColor.copy(alpha = 0.12f)
 
     SolidCard(Modifier.fillMaxWidth(), color = containerColor) {
       Box(Modifier.fillMaxWidth()) {
         // 平时是这页的主角，铺一层主题色流动底色（6 秒后停，它在玻璃顶栏下面）；
-        // 选课算均分时换成一种非主题色，表示「这是临时的计算结果」，但不褪成一片灰（#358）
         io.github.dzhz.ui.motion.HeroMesh(
             base = containerColor,
-            accent = if (isSelectMode) selectAccent else DzhzTheme.colors.accent,
+            accent = DzhzTheme.colors.accent,
             modifier = Modifier.matchParentSize(),
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-            if (isSelectMode) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "选课均分",
-                        style = DzhzTheme.type.body,
-                        fontWeight = FontWeight.SemiBold,
-                        color = textColor
-                    )
-                    Tag("已选 $totalCourses 门")
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
             // 4 列统计 — GPA / 均分 / 课程 / 学分
             // 点一下切换小数位
             StatTiles(
                 listOf(
-                    StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
-                    StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts),
+                    StatItem("GPA", gpaInfo?.gpa?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { gpaInfo?.gpa != null }),
+                    StatItem("均分", gpaInfo?.averageScore?.takeIf { it > 0 }?.let { formatFixed(it.toFloat(), precision) } ?: "—", private = PrivateThings.Amounts.takeIf { (gpaInfo?.averageScore ?: 0.0) > 0 }),
                     StatItem("课程", "${gpaInfo?.courseCount ?: totalCourses}"),
                     StatItem("学分", formatFixed((gpaInfo?.totalCredits ?: totalCredits).toFloat(), 1)),
                 ),
@@ -834,20 +801,3 @@ private fun ReportSheet(
         }
     }
 }
-
-/** 「选课算 GPA」专用色：故意不跟主题走。默认琥珀；主题本身偏橙黄时换青色，别和主题撞。 */
-internal fun gpaSelectAccentFor(primary: androidx.compose.ui.graphics.Color): androidx.compose.ui.graphics.Color {
-    val max = maxOf(primary.red, primary.green, primary.blue)
-    val min = minOf(primary.red, primary.green, primary.blue)
-    val delta = max - min
-    val hue = when {
-        delta == 0f -> return androidx.compose.ui.graphics.Color(0xFFF59E0B)
-        max == primary.red -> 60f * (((primary.green - primary.blue) / delta + 6f) % 6f)
-        max == primary.green -> 60f * ((primary.blue - primary.red) / delta + 2f)
-        else -> 60f * ((primary.red - primary.green) / delta + 4f)
-    }
-    return if (hue in 15f..70f) androidx.compose.ui.graphics.Color(0xFF00897B) else androidx.compose.ui.graphics.Color(0xFFF59E0B)
-}
-
-@Composable
-internal fun gpaSelectAccent(): androidx.compose.ui.graphics.Color = gpaSelectAccentFor(DzhzTheme.colors.accent)

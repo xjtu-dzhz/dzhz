@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -143,10 +144,7 @@ fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave:
     io.github.dzhz.ui.overlay.RoundDialog(
         show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("留在页面", { stay() }, Modifier.fillMaxWidth())
-            PillButton("仍要离开", { leave() }, Modifier.fillMaxWidth())
-        }
+        DialogButtons("离开", leave, cancel = "留在页面", onCancel = stay, danger = true)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -11,13 +13,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.FieldRow
 import androidx.compose.material.icons.filled.Phone
 import io.github.dzhz.ui.surface.SolidCard
-import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.clickable
@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -395,8 +394,6 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
             onLongClick = onLongClick,
             art = { ServiceIcon(s, 48.dp) },
         )
-        // 专区：图标右上角标出里面有几项。放在格子外层，不会被图标那一格裁掉
-        if (s.isZone) Tag("${s.children.size}", Modifier.align(Alignment.TopCenter).offset(x = 19.dp, y = 10.dp).clearAndSetSemantics { })
     }
 }
 
@@ -528,7 +525,7 @@ private fun ServiceDetail(
             }
             s.openIssue?.let { issue ->
                 Spacer(Modifier.height(14.dp))
-                Text(issue, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
+                NoticeBar(issue, tone = NoticeTone.Danger)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))

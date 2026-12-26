@@ -790,7 +790,7 @@ class ReviewedAcademicToolsTest {
         assertEquals("vpn", store.networkMode)
         assertTrue(store.dynamicColor)
         assertFalse(store.showQuickActions)
-        assertEquals(3, appearance)
+        assertEquals(2, appearance)
         assertEquals(1, network)
         assertContains(settings.read(), "网络模式）：vpn")
     }

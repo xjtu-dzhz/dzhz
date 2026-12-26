@@ -45,7 +45,7 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
                     val known = value.complete || week.number in value.observedWeeks
                     MiniBar(
                         listOf(week.a.toFloat() to primary, week.b.toFloat() to bColor), label = "${week.number}", known = known,
-                        note = if (known) "第 ${week.number} 周，A 类 ${week.a} 次，B 类 ${week.b} 次" else "第 ${week.number} 周，记录待同步",
+                        note = if (known) "第 ${week.number} 周，${if (value.complete) "" else "已读取 "}A 类 ${week.a} 次，B 类 ${week.b} 次" else "第 ${week.number} 周，记录待同步",
                     )
                 },
                 max = value.weeks.maxOf { it.a + it.b }.coerceAtLeast(3).toFloat(),

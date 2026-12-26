@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -8,7 +10,6 @@ import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
-import io.github.dzhz.ui.motion.SkeletonBlock
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
@@ -375,18 +376,14 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
             }
             Text("显示期间本页禁止截图", style = DzhzTheme.type.note, color = cs.muted)
         } else {
-            // 占位条：只示意「这里有内容」，宽度固定，不泄露任何长度
-            listOf(0.72f, 0.5f, 0.86f).forEach { w ->
-                SkeletonBlock(Modifier.fillMaxWidth(w).height(12.dp), cornerRadius = 6.dp)
-            }
             Text(
                 "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",
                 style = DzhzTheme.type.note,
                 color = cs.muted,
             )
-            ss.error?.let { Text(it, style = DzhzTheme.type.note, color = cs.danger) }
+            ss.error?.let { NoticeBar(it, tone = NoticeTone.Danger) }
             if (keyguardMissing) {
-                Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = DzhzTheme.type.note, color = cs.danger)
+                NoticeBar("手机未设置锁屏密码或指纹，请先在系统设置中设置", tone = NoticeTone.Danger)
             }
             PillButton(
                 text = "验证后查看",

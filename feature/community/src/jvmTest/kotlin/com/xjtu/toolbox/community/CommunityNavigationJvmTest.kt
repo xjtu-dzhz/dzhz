@@ -261,11 +261,11 @@ class CommunityNavigationJvmTest {
                     assertEquals(emptySet(), sections.value)
                 }
 
-                // 「更多」菜单里包含「GitHub 账号」入口
+                // 「更多」菜单里有账号入口
                 click("更多")
                 render()
-                assertTrue(contains("GitHub 账号"))
-                click("GitHub 账号")
+                assertTrue(contains("退出 GitHub 账号"))
+                click("退出 GitHub 账号")
                 render()
                 assertTrue(accountClicked)
             } finally {

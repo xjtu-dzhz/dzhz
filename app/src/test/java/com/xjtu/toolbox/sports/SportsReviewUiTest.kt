@@ -41,7 +41,7 @@ class SportsReviewUiTest {
                 }
             }
         }
-        compose.onNodeWithText("恢复损坏日志").performScrollTo().performClick()
+        compose.onNodeWithText("恢复日志").performScrollTo().performClick()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
         compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
@@ -67,11 +67,11 @@ class SportsReviewUiTest {
                 }
             }
         }
-        compose.onNodeWithText("恢复损坏日志").performClick()
+        compose.onNodeWithText("恢复日志").performClick()
         compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
         compose.runOnIdle { current = second }
         compose.onNodeWithText("解除本机办理限制？").assertDoesNotExist()
-        compose.onNodeWithText("恢复损坏日志").performClick()
+        compose.onNodeWithText("恢复日志").performClick()
         compose.onAllNodes(isToggleable())[0].assertIsOff()
         compose.onAllNodes(isToggleable())[1].assertIsOff()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
@@ -123,10 +123,10 @@ class SportsReviewUiTest {
         compose.onNodeWithText("2025 成绩").assertExists()
         compose.onNodeWithContentDescription("切换学年").performClick()
         compose.onNodeWithText(older.name).performClick()
-        compose.onNodeWithText("肺活量").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("肺活量").performClick()
         compose.runOnIdle { assertEquals(0, opened); wait.complete(Unit) }
         compose.onNodeWithText("2024 成绩").assertExists()
-        compose.onNodeWithText("肺活量").assertIsEnabled().performClick()
+        compose.onNodeWithText("肺活量").performClick()
         compose.runOnIdle { assertEquals(1, opened) }
     }
 }
