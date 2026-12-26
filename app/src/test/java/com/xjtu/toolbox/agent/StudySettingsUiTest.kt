@@ -45,6 +45,7 @@ class StudySettingsUiTest {
             .performClick()
         compose.onNodeWithText("选择检测方式").assertDoesNotExist()
         compose.onNodeWithText("切换到无障碍检测？").assertExists()
+        compose.onNodeWithText("系统提示「受限设置」，可返回选择低频检测", substring = true).assertExists()
     }
 
     @Test fun experimentalChoiceIsConfirmedAndEndsWithSettingsPage() {

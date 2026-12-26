@@ -318,7 +318,7 @@ private fun StudyDetectionConsent(dismiss: () -> Unit, confirm: () -> Unit) {
             Text(
                 "Android 无障碍服务属于高敏感权限，可感知其他应用的窗口变化。督学期间，小岱只使用窗口切换时的应用包名，在本机判断是否要提醒你。" +
                     "不读取页面内容，不代你点击，不保存或上传使用记录。\n\n" +
-                    "同意仅切换检测模式。你还需在系统设置中手动开启服务。停止督学不会撤销授权，请到系统设置的「无障碍」中手动关闭服务。",
+                    "同意仅切换检测模式。服务需在系统设置中手动开启，停止督学后也需手动关闭。若安装 APK 后系统提示「受限设置」，可返回选择低频检测。",
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 style = MiuixTheme.textStyles.body2,
             )
