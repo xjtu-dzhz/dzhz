@@ -489,8 +489,9 @@ internal class IosCalendarWriter(private val store: EKEventStore) : SystemCalend
 
     private fun verify(plan: CalendarSyncBatchPlan, written: Map<CalendarSyncKey, List<EKEvent>>) {
         for (change in plan.changes) {
-            val now = groupSnapshot(written[change.key].orEmpty(), change.fields, withReminders = false)
-            check(now?.fields == change.fields) {
+            val expected = change.reminders?.sorted()
+            val now = groupSnapshot(written[change.key].orEmpty(), change.fields, withReminders = expected != null)
+            check(now != null && now.fields == change.fields && (expected == null || now.reminders == expected)) {
                 "系统日历结果无法确认，请重新同步"
             }
         }
