@@ -23,7 +23,8 @@
 
 - 证书库密码：自签时随机生成并存为 `serve.p12.password`（`0600`）；自带证书库用环境变量 `XJTU_TOOLBOX_TLS_PASSWORD` 传，不要写在命令行上。
 - 证书缺失、密码不对、不是证书库、只给 `--cert` 不给 `--https`，一律报错退出（码 2），不回落成明文。
-- 想换自签证书：删掉 `tls/serve.p12` 与 `.password` 后重启。换访问令牌：删 `serve.properties`。
+- 更换自签证书时，删掉 `tls/serve.p12` 与 `.password` 后重启。更换访问令牌时，先停止 Serve，仅删除 `serve.properties` 再启动。保留数据根下的 `serve_schedule.properties`，它保存 Web 日程分区密钥，不参与同步或存档。
+- 如果旧版把日程密钥放在 `serve.properties` 里，先保留原文件，用新版在可写模式下启动一次。迁移成功后再更换令牌。密钥丢失后，浏览器将无法关联已分配到账号的自建日程。
 - 反馈后端地址在启动时从环境变量 `FEEDBACK_BASE_URL` 注入（见 `ServeFeedback`，默认 `https://api.dzhz.top/feedback`），显式置空时反馈端点回 `502` 并给出指引。
 
 ## 安全口径
@@ -60,6 +61,8 @@
 4. `attendance/records` 流水里的上课教师名。
 
 `accounts` 的 `id` 是打码学号（`2023****0001`），密码、指纹、公钥一律不投影。契约测试要在夹具里确实有这些值的前提下断言它们没出现。
+
+`GET /api/accounts` 的 `data.activeScheduleKey` 和写操作的 `snapshot.activeScheduleKey` 是当前账号在该 Serve 数据目录中的匿名标识，供 Web 分区保存本地自建日程。它由独立的持久密钥与账号生成，切号后切回仍相同，不能用作登录凭证。未登录、密钥不可用或旧版 Serve 缺少此字段时，Web 暂停本地日程编辑，避免混用打码后重名的账号。
 
 ## 端点
 
