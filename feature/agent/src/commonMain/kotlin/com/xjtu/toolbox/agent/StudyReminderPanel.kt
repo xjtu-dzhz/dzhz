@@ -27,6 +27,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceItem
 import com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper
 import com.xjtu.toolbox.ui.components.Switch
 import com.xjtu.toolbox.ui.overlay.OverlayLayer
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import io.github.xjtudzhz.pinyin.matchesSearch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -222,9 +223,28 @@ private fun StudyDetectionMode(
     )
     val label = "无障碍检测（实验性）"
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MiuixTheme.textStyles.body2)
-            Text("高敏感权限", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+        val status = SemanticColors.current
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("无障碍检测", style = MiuixTheme.textStyles.body1)
+                Text(
+                    "实验性",
+                    modifier = Modifier.background(status.warning.container, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = status.warning.foreground,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                "高敏感权限，停止督学后需手动撤销",
+                style = MiuixTheme.textStyles.footnote1,
+                color = status.danger.foreground,
+            )
         }
         Switch(
             checked = experimental,

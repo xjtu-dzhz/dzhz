@@ -30,6 +30,8 @@ class StudySettingsUiTest {
         toggle.assertDoesNotExist()
         compose.onNodeWithText("小岱督学").performClick()
         compose.onNodeWithText("选择应用").assertExists()
+        compose.onNodeWithText("实验性").assertExists()
+        compose.onNodeWithText("高敏感权限，停止督学后需手动撤销").assertExists()
         compose.onNodeWithText("说好的只看一眼呢？").performClick()
         compose.onNodeWithText("小岱探头，学习进度如何？").assertExists()
         toggle.assertIsOff().performClick()
