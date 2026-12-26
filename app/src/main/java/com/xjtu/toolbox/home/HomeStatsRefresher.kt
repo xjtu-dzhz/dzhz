@@ -410,8 +410,7 @@ object HomeStatsRefresher {
         Source(AppRoute.Notification, 4 * 60 * 60 * 1000L, null) { ctx, _ ->
             if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled()) {
                 val cached = com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles(ctx)
-                val top = cached.firstOrNull() ?: return@Source null
-                return@Source HomeStat(top.take(16), cached.getOrNull(1)?.take(16))
+                return@Source cached.firstOrNull()?.let { HomeStat(it) }
             }
             val result = com.xjtu.toolbox.notification.NoticeWatchSync.sync(
                 ctx,
@@ -420,10 +419,8 @@ object HomeStatsRefresher {
             )
             Log.d(TAG, "notice: titles=${result.titles.size} new=${result.newCount} cache=${result.usedCache}")
             val top = result.newestTitle ?: result.titles.firstOrNull() ?: return@Source null
-            HomeStat(
-                top.take(16),
-                result.titles.getOrNull(1)?.take(16) ?: "所选来源最新通知",
-            )
+            // 这里存原标题，首页显示的短标题由 HomeStats 读小组件缓存时现算
+            HomeStat(top)
         },
     )
 

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.lms.withLmsDue
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.GradeCursorStore
+import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -212,6 +213,7 @@ object HomeStats {
         title: String,
         markUnseen: Boolean = true,
         unseenLink: String? = null,
+        unseenSource: NotificationSource? = null,
     ): Boolean = runCatching {
         val prefs = context.getSharedPreferences("home_stats_cursor", Context.MODE_PRIVATE)
         val prev = prefs.getString(KEY_LATEST_NOTICE, null)
@@ -222,6 +224,7 @@ object HomeStats {
             val link = unseenLink
             if (link.isNullOrBlank()) editor.remove("proactive_notice_unseen_link")
             else editor.putString("proactive_notice_unseen_link", link)
+            editor.putString("proactive_notice_unseen_source", unseenSource?.name)
         }
         editor.apply()
         // 首次记录不算"新通知"：这是基线，报出来等于把一条老通知当新的推一次
@@ -241,6 +244,13 @@ object HomeStats {
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /** 未读通知是哪个来源发的；旧版本没存，返回 null。 */
+    fun unseenNoticeSource(context: Context): NotificationSource? = runCatching {
+        val name = context.getSharedPreferences("home_stats_cursor", Context.MODE_PRIVATE)
+            .getString("proactive_notice_unseen_source", null)
+        NotificationSource.entries.firstOrNull { it.name == name }
+    }.getOrNull()
+
     /** 提醒已经冒过，清掉待提醒标记，避免重复推同一条。 */
     fun clearUnseenNotice(context: Context) {
         runCatching {
@@ -248,6 +258,7 @@ object HomeStats {
                 .edit()
                 .remove("proactive_notice_unseen")
                 .remove("proactive_notice_unseen_link")
+                .remove("proactive_notice_unseen_source")
                 .apply()
         }
     }
@@ -317,9 +328,17 @@ object HomeStats {
      */
     private suspend fun withDetailLines(context: Context, cache: DataCache, out: MutableMap<String, HomeStat>) {
         runCatching {
-            val notices = com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries
-            out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-                notices.take(4).map { HomeLine(it.title, it.link) })
+            val notices = com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries.take(4)
+            val newest = notices.firstOrNull() ?: return@runCatching
+            val today = com.xjtu.toolbox.util.todayOnCampus()
+            // 来源单独放在说明里，不占标题的宽度；窄卡（badge）不写
+            val lines = notices.map { HomeLine(it.shortTitle(today), it.link, it.labelledSource?.displayName, badge = "") }
+            // 大字和第一条明细是同一句，大卡据此只画一遍
+            out[AppRoute.Notification.id] = HomeStat(
+                lines.first().text,
+                newest.source?.takeIf { newest.labelledSource == null }?.displayName ?: "所选来源最新通知",
+                lines,
+            )
         }
         runCatching {
             val books = com.xjtu.toolbox.data.AppDatabase.getInstance(context).jiaocai1ShelfDao().homePreview()

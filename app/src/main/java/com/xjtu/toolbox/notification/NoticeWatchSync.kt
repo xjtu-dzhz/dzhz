@@ -72,11 +72,11 @@ internal object NoticeWatchSync {
         NoticeWatchStore.setLastSyncAt(app, now)
 
         val multi = selected.size > 1
-        val titles = items.take(3).map { formatTitle(it, multi) }
+        val titles = items.take(3).map { NoticeWatchRefresh.formatTitle(it, multi) }
         NoticeWatchStore.setLastTitles(app, titles)
         NoticeWidgetUpdater.publish(
             app,
-            items.take(NoticeWidgetStore.MAX_ENTRIES).map { NoticeWidgetStore.Entry(formatTitle(it, multi), it.date.toEpochDays().takeIf { _ -> it.dated }, it.link.takeIf { l -> l.startsWith("http") }) },
+            NoticeCard.entries(items, multi).take(NoticeWidgetStore.MAX_ENTRIES),
         )
 
         val newest = items.firstOrNull()?.title
@@ -96,6 +96,7 @@ internal object NoticeWatchSync {
                 bubble.title,
                 markUnseen = true,
                 unseenLink = bubble.link,
+                unseenSource = bubble.source,
             )
         } else if (!newest.isNullOrBlank()) {
             HomeStats.putLatestNoticeTitle(app, newest, markUnseen = false)
@@ -103,7 +104,4 @@ internal object NoticeWatchSync {
 
         Result(titles, newest, fresh.size, usedCache = false)
     }
-
-    private fun formatTitle(item: Notification, multi: Boolean): String =
-        if (multi) "${item.source.displayName} · ${item.title}" else item.title
 }

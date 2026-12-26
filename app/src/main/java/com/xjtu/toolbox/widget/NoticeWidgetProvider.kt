@@ -26,7 +26,7 @@ import java.time.LocalDate
  * 放几行按卡片高度算，整体按卡片大小放大（[WidgetScale]）。没有通知时显示一句说明，点击进通知页。
  */
 object NoticeWidgetUpdater {
-    internal fun publish(context: Context, entries: List<NoticeWidgetStore.Entry>) {
+    internal fun publish(context: Context, entries: List<com.xjtu.toolbox.notification.NoticeCard.Entry>) {
         NoticeWidgetStore.write(context, entries)
         requestUpdate(context)
         // 智能卡片底部也报「新通知」
@@ -70,6 +70,8 @@ object NoticeWidgetUpdater {
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
         // 「今天 / 昨天」按日期算，过零点要重画（#1011）
         WidgetRollover.schedule(context, NoticeWidgetProvider::class.java, RequestCodes.NOTICE_WIDGET_ROLLOVER, WidgetRollover.nextMidnight())
+        // 只在显示时变短，缓存里是原标题；「下学期」这类说法按当天算
+        val campusToday = com.xjtu.toolbox.util.todayOnCampus()
         val noSource = entries.isEmpty() && com.xjtu.toolbox.notification.NoticeWatchStore.sources().isEmpty()
 
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Notification.id)
@@ -94,7 +96,7 @@ object NoticeWidgetUpdater {
                         val row = RemoteViews(context.packageName, R.layout.widget_notice_row)
                         WidgetScale.apply(context, row, R.layout.widget_notice_row, scale)
                         row.setTextViewText(R.id.widget_notice_date, dayLabel(entry.day, today))
-                        row.setTextViewText(R.id.widget_notice_title, entry.title)
+                        row.setTextViewText(R.id.widget_notice_title, entry.shortLabel(campusToday))
                         // 点哪条进哪条的正文（#138），没有链接的行走整卡的通知列表
                         entry.link?.let { row.setOnClickPendingIntent(R.id.widget_notice_row, rowIntent(context, i, AppRoute.Browser(it).id)) }
                         views.addView(R.id.widget_notice_list, row)
@@ -112,7 +114,7 @@ object NoticeWidgetUpdater {
                 appWidgetManager.updateAppWidget(id, views)
             }.onFailure {
                 val fallback = RemoteViews(context.packageName, R.layout.widget_fallback)
-                fallback.setTextViewText(R.id.widget_fallback_text, entries.firstOrNull()?.title ?: context.getString(R.string.notice_widget_name))
+                fallback.setTextViewText(R.id.widget_fallback_text, entries.firstOrNull()?.shortLabel(campusToday) ?: context.getString(R.string.notice_widget_name))
                 fallback.setOnClickPendingIntent(R.id.widget_fallback_root, pendingIntent)
                 appWidgetManager.updateAppWidget(id, fallback)
             }
