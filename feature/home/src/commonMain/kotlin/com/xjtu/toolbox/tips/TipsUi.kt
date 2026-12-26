@@ -1,10 +1,13 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.appSinkFeedback
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
@@ -19,8 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +48,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val PANEL_RADIUS = 18.dp
-
 /**
  * 首页「接下来」弹层里的小贴士：和公告条同一副卡面，标签用中性色。默认收起只露标题，点开看正文和「去试试」。
  * 今天没有该出的（关了、今天刚关过一条、全看完了）就什么都不画，连 [bottomGap] 也不留。
@@ -58,7 +57,7 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
     // 记住的键要带上「这一端能打开哪些页面」：同一份组合里形态变了（Web 首页切模式）要重新筛
     val tip = remember(TipsStore.revision, openableRouteIds) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
     Column {
-        SolidCard(Modifier.fillMaxWidth(), corner = PANEL_RADIUS) { TipRows(tip, onRoute) }
+        SolidCard(Modifier.fillMaxWidth()) { TipRows(tip, onRoute) }
         Spacer(Modifier.height(bottomGap))
     }
 }
@@ -95,17 +94,12 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = muted,
-                modifier = Modifier.size(22.dp),
-            )
+            ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
             AppIconButton(onClick = { TipsStore.dismiss(tip) }) {
                 Icon(Icons.Default.Close, contentDescription = "不再显示这条", tint = muted, modifier = Modifier.size(16.dp))
             }
         }
-        AnimatedVisibility(visible = expanded) {
+        ExpandBody(expanded) {
             Column(Modifier.fillMaxWidth().padding(start = edge + 22.dp, end = edge, bottom = 14.dp)) {
                 Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = muted)
                 Spacer(Modifier.height(12.dp))

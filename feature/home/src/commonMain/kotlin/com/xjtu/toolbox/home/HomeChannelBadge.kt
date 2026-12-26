@@ -4,13 +4,6 @@ import io.github.dzhz.ui.controls.Tag
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 /** 发布版本名决定频道，Android 本地调试包另传 debug。Beta 优先于调试标记。 */
 fun homeChannel(versionName: String, debug: Boolean = false): String? = when {
@@ -34,20 +27,11 @@ fun HomeChannelBadgePill(
     modifier: Modifier = Modifier,
     /** 只写渠道名：首页那一行还要放周次和网络，写不下版本号。 */
     compact: Boolean = false,
-    dark: Boolean = LocalIsDarkTheme.current,
 ) {
-    val beta = badge.channel == "Beta"
-    val pr = badge.channel == "PR"
-    val tint = when {
-        pr && dark -> Color(0xFF93C5FD)
-        pr -> Color(0xFF1D4ED8)
-        beta && dark -> Color(0xFFFACC15)
-        beta -> Color(0xFFA16207)
-        dark -> Color(0xFFC4B5FD)
-        else -> Color(0xFF7C3AED)
-    }
     val (core, build) = splitChannelVersion(badge.version)
-    Tag(if (badge.label != null) AnnotatedString(badge.label) else buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) } if (!compact) { append(" ") append(core) if (build != null) append(" · $build") } }, modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), color = tint)
+    val text = badge.label ?: if (compact) badge.channel else "${badge.channel} $core" + if (build != null) " · $build" else ""
+    // 正式版没有徽章，画出来的都是测试渠道
+    Tag(text, modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), solid = true)
 }
 
 /** `6.6.6-dev.19` → (`6.6.6`, `19`)；`-dev.local` 的序号写「本地」；没有渠道后缀 → (原样, null)。 */

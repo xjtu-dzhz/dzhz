@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.IconTile
@@ -9,14 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -34,23 +33,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.lists.SectionDivider
 import com.xjtu.toolbox.ui.theme.serviceColor
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -138,7 +132,6 @@ private fun SearchEmptyHints(
             SectionLabel("问小岱")
             ResultGroup {
                 SearchResultRow(SearchIcon.Agent, "今天还有哪些课？", "", onClick = { onAskAgent("今天我还有哪些课？") })
-                SectionDivider(startInset = ROW_TEXT_INSET)
                 SearchResultRow(SearchIcon.Agent, "帮我查空教室", "", onClick = { onAskAgent("帮我查空教室") })
             }
         } else if (chips.isEmpty()) {
@@ -170,7 +163,6 @@ private fun SearchResultList(
                 ResultGroup {
                     SearchResultRow(SearchIcon.Link, "直接访问", url, onClick = { onOpenUrl(url) })
                     if (onOpenWithWebVpn != null) {
-                        SectionDivider(startInset = ROW_TEXT_INSET)
                         SearchResultRow(SearchIcon.Link, "通过 WebVPN 访问", "校外访问校内网站", onClick = { onOpenWithWebVpn(url) })
                     }
                 }
@@ -181,8 +173,7 @@ private fun SearchResultList(
             item(key = "screens") {
                 SectionLabel("功能")
                 ResultGroup {
-                    screens.forEachIndexed { i, entry ->
-                        if (i > 0) SectionDivider(startInset = ROW_TEXT_INSET)
+                    screens.forEach { entry ->
                         SearchResultRow(SearchIcon.Route(entry.route), entry.title, entry.subtitle, onClick = { onNavigate(entry.route) })
                     }
                 }
@@ -195,7 +186,6 @@ private fun SearchResultList(
                 ResultGroup {
                     prompts.forEach { entry ->
                         SearchResultRow(SearchIcon.Agent, entry.prompt, "", onClick = { onAskAgent(entry.prompt) })
-                        SectionDivider(startInset = ROW_TEXT_INSET)
                     }
                     SearchResultRow(SearchIcon.Agent, query, "用这句话提问", onClick = { onAskAgent(query) })
                 }
@@ -213,8 +203,6 @@ private sealed interface SearchIcon {
     data object Link : SearchIcon
 }
 
-/** 行内文字起点：16 边距 + 34 图标 + 12 间距。 */
-private val ROW_TEXT_INSET = 62.dp
 private val SEARCH_GROUP_GAP = 20.dp
 
 @Composable
@@ -245,36 +233,15 @@ private fun SearchResultRow(
         SearchIcon.Agent -> Icons.Default.TravelExplore to primary
         SearchIcon.Link -> Icons.Default.Language to primary
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = if (icon == SearchIcon.Agent) "问小岱：$title" else title
-            }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(vector, tint, size = 34.dp)
-        Spacer(Modifier.size(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            Icons.Outlined.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-        )
-    }
+    ListRow(
+        title,
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = if (icon == SearchIcon.Agent) "问小岱：$title" else title
+        },
+        note = subtitle,
+        noteLines = 1,
+        leading = { IconTile(vector, tint, size = 34.dp) },
+        chevron = true,
+        onClick = onClick,
+    )
 }

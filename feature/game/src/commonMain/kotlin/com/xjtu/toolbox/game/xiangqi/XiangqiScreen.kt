@@ -1,17 +1,14 @@
 package com.xjtu.toolbox.game.xiangqi
 
-import androidx.compose.foundation.layout.Spacer
-import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.surface.appTonalTextButtonColors
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.xjtu.toolbox.game.ui.Contender
@@ -48,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -60,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -697,31 +692,25 @@ private fun XiangqiOnlineSection(
             else -> "等待对方走子…"
         }
         GameHint(statusText, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (match.pendingDrawFromPeer) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LayerColors.card)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+        NoticeBar(
+            "对方提议和棋",
+            Modifier.padding(bottom = 8.dp),
+            visible = match.pendingDrawFromPeer,
+            tone = NoticeTone.Info,
+            trailing = {
                 PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                }, tonal = true)
-                Spacer(Modifier.width(8.dp))
+                }, tonal = true, small = true)
                 PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     game.agreeDraw()
                     match.version += 1
                     match.recordIfFinished()
-                }, primary = true)
-            }
-        }
+                }, primary = true, small = true)
+            },
+        )
         XiangqiBoard(
             game = game,
             version = version,

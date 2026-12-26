@@ -1,13 +1,8 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.input.appSinkFeedback
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -29,9 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,21 +40,6 @@ private val StatusBlue = Color(0xFF1E88E5)
 private val StatusGreenBright = Color(0xFF5BD08A)
 private val StatusBlueBright = Color(0xFF7CC0FF)
 private val StatusRedBright = Color(0xFFFF9E8F)
-
-/** 后台刷新时代替圆点的小圈；只在刷新时组合，平时不跑动画。 */
-@Composable
-private fun StatusSpinner(color: Color) {
-    val angle = rememberInfiniteTransition(label = "homeBusy").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "homeBusyAngle",
-    )
-    Canvas(Modifier.size(9.dp)) {
-        val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
-        inset(stroke.width / 2f) {
-            drawCircle(color, alpha = 0.25f, style = stroke)
-            drawArc(color, angle.value - 90f, 110f, useCenter = false, style = stroke)
-        }
-    }
-}
 
 /** 问候语下面那行网络状态：点开就地展开各子系统的连接情况。 */
 @Composable
@@ -94,7 +71,7 @@ internal fun HeroStatusLine(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (busy) StatusSpinner(tint) else Dot(tint, size = 6.dp)
+            if (busy) LoadingArc(size = 9.dp, color = tint) else Dot(tint, size = 6.dp)
             Spacer(Modifier.width(5.dp))
             Text(
                 status.label,

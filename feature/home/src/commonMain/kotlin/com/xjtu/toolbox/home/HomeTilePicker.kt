@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.home
 
-import io.github.dzhz.ui.controls.IconTile
-import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.controls.AppTile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
@@ -10,10 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,21 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -49,12 +43,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import io.github.dzhz.ui.surface.AppCardColor
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val PICKER_COLUMNS = 3
-private val PickerShape = RoundedCornerShape(22.dp)
+private val PickerShape = ContinuousRoundedShape(Corners.Card)
 
 /**
  * 往一个组里放功能：三列的图标格，按分类分段（已经放过的**也列**，允许再放一块）。
@@ -104,37 +97,29 @@ internal fun TilePickerPanel(
         ) {
             // 四周留出投影的地方，不然被弹窗边界裁掉
             Box(Modifier.padding(10.dp)) {
-                Column(
-                    Modifier
-                        .width(312.dp)
-                        .shadow(18.dp, PickerShape, clip = false)
-                        .clip(PickerShape)
-                        .background(AppCardColor)
-                        .border(0.6.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.14f), PickerShape)
-                        .heightIn(max = 430.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                ) {
-                    if (candidates.isEmpty()) {
-                        Text(
-                            "这一端没有可添加的功能",
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
-                    // 内置功能按分类分段；插件页一个插件一段，小标题就是插件名（副标题）
-                    pickerSections(candidates).forEachIndexed { index, (title, services) ->
-                        Text(
-                            title,
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
-                        )
-                        services.chunked(PICKER_COLUMNS).forEach { row ->
-                            Row(Modifier.fillMaxWidth()) {
-                                row.forEach { service -> PickerCell(service, Modifier.weight(1f)) { onPick(service) } }
-                                repeat(PICKER_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                SolidCard(Modifier.width(312.dp).shadow(18.dp, PickerShape, clip = false)) {
+                    Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp)) {
+                        if (candidates.isEmpty()) {
+                            Text(
+                                "这一端没有可添加的功能",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                        // 内置功能按分类分段；插件页一个插件一段，小标题就是插件名（副标题）
+                        pickerSections(candidates).forEachIndexed { index, (title, services) ->
+                            Text(
+                                title,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
+                            )
+                            services.chunked(PICKER_COLUMNS).forEach { row ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    row.forEach { service -> AppTile(HomeIcons.of(service.route, service.iconName), service.title, { onPick(service) }, Modifier.weight(1f), serviceTint(service)) }
+                                    repeat(PICKER_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }
@@ -154,25 +139,3 @@ internal fun pickerSections(candidates: List<AppService>): List<Pair<String, Lis
     return sections.map { it.key to it.value }
 }
 
-@Composable
-private fun PickerCell(service: AppService, modifier: Modifier, onClick: () -> Unit) {
-    val tint = serviceTint(service)
-    Column(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        IconTile(HomeIcons.of(service.route, service.iconName), tint, size = 42.dp)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            service.title,
-            fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
-    }
-}

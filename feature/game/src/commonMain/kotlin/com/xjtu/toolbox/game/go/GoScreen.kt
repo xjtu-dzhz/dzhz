@@ -1,16 +1,12 @@
 package com.xjtu.toolbox.game.go
 
-import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.surface.appTonalTextButtonColors
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.text.font.FontWeight
 import com.xjtu.toolbox.game.ui.Contender
 import com.xjtu.toolbox.game.ui.GameAction
 import com.xjtu.toolbox.game.ui.GameActionRow
@@ -23,7 +19,6 @@ import com.xjtu.toolbox.game.ui.rememberDropProgress
 import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -237,28 +231,13 @@ private fun GoSizePicker(state: GoGameState) {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(end = 12.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(9, 13, 19).forEach { size ->
-                val selected = state.boardSize == size
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (selected) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.surfaceContainer
-                        )
-                        .clickable { if (!selected) state.newGame(size) }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        "$size 路",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
+        AppSegmentedTabs(
+            tabs = GO_SIZES.map { "$it 路" },
+            selectedTabIndex = GO_SIZES.indexOf(state.boardSize).coerceAtLeast(0),
+            onTabSelected = { state.newGame(GO_SIZES[it]) },
+            modifier = Modifier.weight(1f),
+            compact = true,
+        )
     }
 }
 
@@ -415,8 +394,8 @@ private fun GoBoardView(
     }
 }
 
-/** 联机能选的路数。二维码之后的 hello 里带着它，加入方按房主的来。 */
-private val ONLINE_GO_SIZES = listOf(9, 13, 19)
+/** 能选的路数。联机时二维码之后的 hello 里带着它，加入方按房主的来。 */
+private val GO_SIZES = listOf(9, 13, 19)
 
 /**
  * 联机对局的全部状态。放在整页（[GoScreen]）里记住而不是联机区块里：
@@ -552,16 +531,16 @@ private fun GoOnlineSection(
             ruleParam = "${match.hostSize}",
             onSessionReady = { s, isHost, hostFirst, rule ->
                 // 加入方的 rule 来自房主的 hello；认不出就退回 9 路（两边都会按 hello 里的值建盘）
-                val size = rule?.toIntOrNull()?.takeIf { it in ONLINE_GO_SIZES } ?: match.hostSize.takeIf { isHost } ?: 9
+                val size = rule?.toIntOrNull()?.takeIf { it in GO_SIZES } ?: match.hostSize.takeIf { isHost } ?: 9
                 match.begin(s, iAmFirst = isHost == hostFirst, size = size)
             },
             onCancel = {},
             hostOptions = {
                 LobbyOptionRow("棋盘") {
                     io.github.dzhz.ui.controls.AppSegmentedTabs(
-                        tabs = ONLINE_GO_SIZES.map { "$it 路" },
-                        selectedTabIndex = ONLINE_GO_SIZES.indexOf(match.hostSize).coerceAtLeast(0),
-                        onTabSelected = { match.hostSize = ONLINE_GO_SIZES[it] },
+                        tabs = GO_SIZES.map { "$it 路" },
+                        selectedTabIndex = GO_SIZES.indexOf(match.hostSize).coerceAtLeast(0),
+                        onTabSelected = { match.hostSize = GO_SIZES[it] },
                         compact = true,
                     )
                 }
@@ -632,30 +611,24 @@ private fun GoOnlineSection(
             statusText,
             color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        if (match.pendingDrawFromPeer) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LayerColors.card)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("对方提议按现有盘面数子", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+        NoticeBar(
+            "对方提议按现有盘面数子",
+            Modifier.padding(bottom = 8.dp),
+            visible = match.pendingDrawFromPeer,
+            tone = NoticeTone.Info,
+            trailing = {
                 PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                }, tonal = true)
-                Spacer(Modifier.width(8.dp))
+                }, tonal = true, small = true)
                 PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     match.result = GoScoring.score(board, emptySet())
                     match.recordIfFinished()
-                }, primary = true)
-            }
-        }
+                }, primary = true, small = true)
+            },
+        )
         GoBoardView(
             board = board,
             version = match.moveCount,

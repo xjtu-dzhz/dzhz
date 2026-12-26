@@ -1,11 +1,15 @@
 package com.xjtu.toolbox.game.board
 
+import io.github.dzhz.ui.lists.RankRow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -156,7 +158,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { silent = !silent }
+                    .toggleable(silent, remember { MutableInteractionSource() }, appSinkFeedback(), role = Role.Checkbox) { silent = it }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -257,7 +259,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                             .heightIn(max = 380.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        board.rows.forEach { row -> BoardRowView(row, isMe = row.rank == mine?.rank, muted) }
+                        board.rows.forEach { row -> BoardRowView(row, isMe = row.rank == mine?.rank) }
                     }
                 }
                 // 自己那一行固定在底部：名次（百名开外也看得见）+ 改名入口。
@@ -291,7 +293,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                             onTextLayout = renameLabel.onTextLayout,
                         )
                     }
-                    BoardRowView(mine, isMe = true, muted)
+                    BoardRowView(mine, isMe = true)
                 }
             }
         }
@@ -383,44 +385,9 @@ private fun RenameDialog(
 }
 
 @Composable
-private fun BoardRowView(row: BoardRow, isMe: Boolean, muted: Color) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isMe) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                else Color.Transparent
-            )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            when (row.rank) {
-                1 -> "🥇"
-                2 -> "🥈"
-                3 -> "🥉"
-                else -> "${row.rank}"
-            },
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (row.rank <= 3) muted else muted.copy(alpha = 0.8f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(30.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            row.name,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "${row.score}",
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
+private fun BoardRowView(row: BoardRow, isMe: Boolean) = RankRow(
+    row.rank, row.name, "${row.score}",
+    // 读屏一句念完，不拆成名次、名字、分数三段
+    Modifier.clearAndSetSemantics { contentDescription = "第 ${row.rank} 名，${row.name}，${row.score} 分" },
+    mine = isMe,
+)

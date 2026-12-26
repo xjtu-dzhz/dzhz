@@ -1,18 +1,13 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.controls.SwatchRow
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,11 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,12 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.platform.BackHandler
@@ -52,7 +40,6 @@ import io.github.dzhz.ui.controls.AppDatePickerDialog
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.AppOptionGroup
-import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -65,7 +52,6 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -258,20 +244,23 @@ private fun shortDate(date: LocalDate): String =
 /** 颜色一行：右边几个快捷色片 + 调色盘，点色片直接用。 */
 @Composable
 private fun TodoColorRow(current: Int?, onPick: (Int?) -> Unit) {
+    PreferenceItem(title = "颜色", below = { TodoSwatches(current, onPick) })
+}
+
+/** 待办能用的颜色：「自动」是待办自己的颜色，中间取课程用过的，最后那颗彩虹点开调色盘。 */
+@Composable
+private fun TodoSwatches(current: Int?, onPick: (Int?) -> Unit) {
     var showPalette by remember { mutableStateOf(false) }
-    val fallback = Color(InboxCategories.argb(InboxCategories.SELF))
-    val quick = remember(CourseColors.revision) { CourseColors.palette().take(5) }
-    // 自选色不在快捷色片里时，放在最前面，始终看得到当前用的是哪个。
-    // 色片总数固定最多 5 个：多出一片会把行尾的调色盘挤出这一行（选了新颜色后入口就没了）
-    val swatches = remember(quick, current) {
-        val custom = current?.let { Color(it) }?.takeIf { c -> quick.none { it.toArgb() == current } }
-        (listOfNotNull(custom) + quick.ifEmpty { listOf(fallback) }).take(MAX_SWATCHES)
+    // revision 变了说明课程颜色改过，跟着重读一遍。自选色不在课程颜色里时放在最前面，始终看得到现在用的是哪个
+    val colors = remember(CourseColors.revision, current) {
+        val quick = CourseColors.palette().map { it.toArgb() }
+        (listOfNotNull(current?.takeIf { it !in quick }) + quick).distinct().map { Color(it) }
     }
     if (showPalette) {
         CourseColorPickerDialog(
             title = "待办颜色",
             summary = "仅修改当前项图标颜色",
-            initial = current?.let { Color(it) } ?: fallback,
+            initial = current?.let { Color(it) } ?: Color(InboxCategories.argb(InboxCategories.SELF)),
             onDismiss = { showPalette = false },
             onConfirm = { picked ->
                 onPick(picked?.toArgb())
@@ -279,40 +268,14 @@ private fun TodoColorRow(current: Int?, onPick: (Int?) -> Unit) {
             },
         )
     }
-    PreferenceItem(
-        title = "颜色",
-        trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                swatches.forEach { color ->
-                    val argb = color.toArgb()
-                    val chosen = argb == (current ?: fallback.toArgb())
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .then(if (chosen) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, CircleShape) else Modifier)
-                            .padding(if (chosen) 3.dp else 0.dp)
-                            .clip(CircleShape)
-                            .background(color)
-                            .clickable { onPick(argb) }
-                            .semantics {
-                                contentDescription = "颜色 " + CourseColors.toHex(color)
-                                selected = chosen
-                            },
-                    )
-                }
-                Icon(
-                    Icons.Default.Palette,
-                    contentDescription = "调色盘",
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                    modifier = Modifier.size(22.dp).clip(CircleShape).clickable { showPalette = true }.padding(1.dp),
-                )
-            }
-        },
+    SwatchRow(
+        colors = colors,
+        selected = current?.let { Color(it) },
+        onSelect = { onPick(it.toArgb()) },
+        onAuto = { onPick(null) },
+        more = { showPalette = true },
     )
 }
-
-/** 颜色行里色片的上限（含自选色），留出调色盘的位置。 */
-private const val MAX_SWATCHES = 5
 
 /** 重要程度的四档；文案与 [InboxRules.importanceLabel] 一致，这里多一个「普通」。 */
 private val IMPORTANCE_CHOICES = listOf(
@@ -347,26 +310,9 @@ private fun DueEditor(
     onMinute: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PreferenceItem(title = "日期", value = dateText(day, termStart), showChevron = true, enabled = enabled, onClick = onPickDate)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled) { onPickDate() }
-                .alpha(if (enabled) 1f else 0.45f)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("日期", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface)
-            Spacer(Modifier.weight(1f))
-            Text(
-                dateText(day, termStart),
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f),
+            modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -450,6 +396,7 @@ internal fun EditDueDialog(
                         tabs = listOf("按时截止", "不设截止"),
                         selectedTabIndex = if (noDue) 1 else 0,
                         onTabSelected = { noDue = it == 1 },
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         compact = true,
                     )
                 }
@@ -490,71 +437,13 @@ internal fun EditDueDialog(
  */
 @Composable
 internal fun TodoColorField(current: Int?, onPick: (Int?) -> Unit) {
-    var showPalette by remember { mutableStateOf(false) }
-    // revision 变了说明课程颜色改过，跟着重读一遍
-    val quickColors = remember(CourseColors.revision) { CourseColors.palette() }
-    if (showPalette) {
-        CourseColorPickerDialog(
-            title = "待办颜色",
-            summary = "仅修改当前项图标颜色",
-            initial = current?.let { Color(it) } ?: Color(InboxCategories.argb(InboxCategories.SELF)),
-            onDismiss = { showPalette = false },
-            onConfirm = { picked ->
-                onPick(picked?.toArgb())
-                showPalette = false
-            },
-        )
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("颜色", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        // 现在用的是哪个色：自选色可能不在下面那排色片里，这里始终能看到
-        Spacer(Modifier.width(6.dp))
-        Spacer(
-            Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(current?.let { Color(it) } ?: Color(InboxCategories.argb(InboxCategories.SELF))),
-        )
-        Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.clip(RoundedCornerShape(12.dp)).clickable { showPalette = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(Icons.Default.Palette, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.primary)
-            Text("调色盘", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
-        }
-    }
-    if (quickColors.isNotEmpty()) {
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            quickColors.forEach { color ->
-                val argb = color.toArgb()
-                Box(
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(color)
-                        .clickable { onPick(argb) }
-                        .then(
-                            if (argb == current) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, CircleShape)
-                            else Modifier
-                        )
-                        // 色片没有字，读屏靠这句；选中的那个也标出来
-                        .semantics {
-                            contentDescription = "颜色 " + CourseColors.toHex(color)
-                            selected = argb == current
-                        },
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(6.dp))
+    val empty = remember(CourseColors.revision) { CourseColors.palette().isEmpty() }
+    Text("颜色", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Spacer(Modifier.height(4.dp))
+    TodoSwatches(current, onPick)
+    Spacer(Modifier.height(4.dp))
     Text(
-        if (quickColors.isEmpty()) "色片取自课程颜色，日程里还没有课；调色盘可以自己挑"
+        if (empty) "色片取自课程颜色，日程里还没有课；调色盘可以自己挑"
         else "色片取自课程颜色；想要别的颜色用调色盘",
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -572,18 +461,6 @@ internal fun ImportanceRow(level: Int, onPick: (Int) -> Unit) {
         onTabSelected = { onPick(IMPORTANCE_CHOICES[it].second) },
         compact = true,
     )
-}
-
-/** 列表里的重要程度角标：紧急红、重要橙、次要灰；普通不画。 */
-@Composable
-internal fun ImportanceBadge(level: Int) {
-    val label = InboxRules.importanceLabel(level) ?: return
-    val tint = when (level) {
-        InboxRules.IMPORTANCE_HIGH -> Color(0xFFEF4444)
-        InboxRules.IMPORTANCE_MEDIUM -> Color(0xFFF97316)
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    Tag(label, color = tint)
 }
 
 /** 分区标题：左边名称，右边一句实时摘要。和日程面板同一个样子。 */
@@ -610,4 +487,4 @@ private fun SheetSection(title: String, trailing: String? = null) {
  * 抽屉里的分组块，和日程面板的 GroupCard 一致。
  */
 @Composable
-private fun SheetCard(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp), content = content)
+private fun SheetCard(content: @Composable ColumnScope.() -> Unit) = SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(top = 4.dp, bottom = 12.dp), content = content)

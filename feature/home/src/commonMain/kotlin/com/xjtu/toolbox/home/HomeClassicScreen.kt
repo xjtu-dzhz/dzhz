@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.home
 
-import io.github.dzhz.ui.board.cardHairline
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.board.CardTintOverlay
 import androidx.compose.foundation.layout.PaddingValues
 import com.xjtu.toolbox.nav.cardSource
@@ -41,7 +44,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -52,7 +54,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
 import com.xjtu.toolbox.settings.HomeLayoutRevision
-import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.isWideLayout
@@ -61,8 +62,6 @@ import com.xjtu.toolbox.ui.theme.serviceColor
 import kotlin.math.abs
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -313,35 +312,29 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
     val ink = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val tile = if (dark) lerp(AppCardColor, Color.White, 0.045f)
-        else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
-    val hairline = cardHairline(ink, dark)
-    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
-    val radius = 15.dp
     // 原卡与转场快照画同一张卡面
     val face: @Composable (Modifier) -> Unit = { m ->
-        Box(
-            m.squircleClip(radius).background(tile).squircleBorder(hairlineWidth, hairline, radius),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            CardTintOverlay(
-                icon = row.icon,
-                color = tintColor,
-                dark = dark,
-                glass = false,
-                cornerRadius = radius,
-                useSquircle = true,
-                modifier = Modifier.matchParentSize(),
-            )
-            IndexEntryBody(
-                row, dark, ink, muted, iconColor,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-            )
+        SolidCard(m, color = AppInsetColor, corner = Corners.Block) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
+                CardTintOverlay(
+                    icon = row.icon,
+                    color = tintColor,
+                    dark = dark,
+                    glass = false,
+                    cornerRadius = Corners.Block,
+                    useSquircle = true,
+                    modifier = Modifier.matchParentSize(),
+                )
+                IndexEntryBody(
+                    row, dark, ink, muted, iconColor,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                )
+            }
         }
     }
-    face(modifier.opensRow(row, radius) { m -> face(m) })
+    face(modifier.opensRow(row, Corners.Block) { m -> face(m) })
 }
 
 @Composable
@@ -388,10 +381,10 @@ private fun balancedColumns(count: Int, weight: (Int) -> Int): List<List<Int>> {
 @Composable
 private fun Modifier.opensRow(
     row: HomeServiceRow,
-    radius: Dp = 12.dp,
+    radius: Dp,
     snapshot: (@Composable (Modifier) -> Unit)? = null,
 ): Modifier {
-    val shape = RoundedCornerShape(radius)
+    val shape = remember(radius) { ContinuousRoundedShape(radius) }
     val origin = rememberZoomOrigin(shape, face = snapshot)
     return this
         .zoomOrigin(origin)

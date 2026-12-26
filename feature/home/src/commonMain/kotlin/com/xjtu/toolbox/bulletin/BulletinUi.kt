@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.bulletin
 
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.lists.ExpandBody
+import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
@@ -56,8 +61,6 @@ internal fun bulletinLevelLabel(level: BulletinLevel) = when (level) {
     BulletinLevel.INFO -> "通知"
 }
 
-private val NOTICE_PANEL_RADIUS = 18.dp
-
 /** 公告堆叠条：一张卡里逐条列，默认展开第一条。 */
 @Composable
 fun BulletinNoticePanel(
@@ -78,7 +81,7 @@ fun BulletinNoticePanel(
     }
 
     // 「卡片 → 公告详情」的起点：KIT 走 Bitmap 源要矩形，Compose 回落的放大转场也要它。
-    val origin = rememberZoomOrigin(NOTICE_PANEL_RADIUS)
+    val origin = rememberZoomOrigin(Corners.Card)
 
     val rows: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
@@ -122,12 +125,7 @@ fun BulletinNoticePanel(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Icon(
-                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "收起" else "展开",
-                            tint = mutedColor,
-                            modifier = Modifier.size(22.dp),
-                        )
+                        ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
                         if (!bulletin.isPoll && (
                             bulletin.level == BulletinLevel.INFO ||
                                 bulletin.level == BulletinLevel.WARN ||
@@ -144,7 +142,7 @@ fun BulletinNoticePanel(
                             }
                         }
                     }
-                    AnimatedVisibility(visible = expanded) {
+                    ExpandBody(expanded) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -160,7 +158,7 @@ fun BulletinNoticePanel(
                             }
                             if (bulletin.isPoll) {
                                 TextLink("去答题", { onTap(bulletin) }, color = accent)
-                                return@AnimatedVisibility
+                                return@ExpandBody
                             }
                             when (bulletin.level) {
                                 BulletinLevel.FORCE_UPDATE -> {
@@ -189,16 +187,13 @@ fun BulletinNoticePanel(
             }
         }
     }
-    SolidCard(modifier = Modifier
-            .fillMaxWidth()
-            .then(origin.modifier),
-        corner = NOTICE_PANEL_RADIUS) { rows() }
+    SolidCard(Modifier.fillMaxWidth().then(origin.modifier)) { rows() }
 }
 
 @Composable
 private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
     val accent = bulletinAccent(bulletin.level)
-    SolidCard(modifier.fillMaxSize(), corner = NOTICE_PANEL_RADIUS) {
+    SolidCard(modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

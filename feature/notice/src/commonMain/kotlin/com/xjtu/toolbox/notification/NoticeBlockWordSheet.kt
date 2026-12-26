@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.notification
 
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.controls.AppFilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -11,8 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -64,16 +59,12 @@ internal fun NoticeBlockWordSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         choices.forEach { word ->
-                            val picked = word in selected
-                            Box(Modifier.toggleable(picked, role = Role.Checkbox) { checked ->
-                                    selected = if (checked) selected + word else selected - word
-                                }.clip(RoundedCornerShape(20.dp)).background(if (picked) colors.primaryContainer else colors.surfaceVariant), propagateMinConstraints = true) {
-                                Text(
-                                    word,
-                                    color = if (picked) colors.onPrimaryContainer else colors.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                )
-                            }
+                            AppFilterChip(
+                                selected = word in selected,
+                                onClick = { selected = if (word in selected) selected - word else selected + word },
+                                label = word,
+                                multi = true,
+                            )
                         }
                     }
                 }
