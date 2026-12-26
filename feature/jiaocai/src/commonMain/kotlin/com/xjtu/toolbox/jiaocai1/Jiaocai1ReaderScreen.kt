@@ -1,28 +1,19 @@
 package com.xjtu.toolbox.jiaocai1
 
 
-import androidx.compose.foundation.layout.fillMaxHeight
+import io.github.dzhz.ui.controls.PenColor
+import io.github.dzhz.ui.controls.PenBar
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.tabContentPadding
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -68,15 +58,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import io.github.dzhz.ui.overlay.AppDropdownMenu
 import androidx.compose.foundation.layout.PaddingValues
-import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -426,109 +412,39 @@ private fun ReaderContent(
 
 }
 
-/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊差不多宽（多出的 0.5dp 是给字宽取整的余量）。 */
-private val AnnotationBarLinkPadding: PaddingValues
-    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
-
 @Composable
 private fun TextbookAnnotationBar(
     pen: TextbookPenControls,
     modifier: Modifier,
 ) {
-    val colors = when (pen.tool) {
+    val tool = pen.tool
+    val colors = when (tool) {
         TextbookPenTool.Ink -> pen.palette?.ink.orEmpty()
         TextbookPenTool.Highlight -> pen.palette?.highlighter.orEmpty()
         else -> emptyList()
     }
-    val selected = if (pen.tool == TextbookPenTool.Ink) pen.ink else pen.highlighter
     val editor = pen.activeEditor
-    val pageLabel = pen.activePage?.second
-    Row(
-        modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(48.dp)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            colors.forEach { color ->
-                val active = color == selected
-                Box(
-                    Modifier.size(44.dp).selectable(active, role = Role.RadioButton) {
-                        if (pen.tool == TextbookPenTool.Ink) pen.ink = color else pen.highlighter = color
-                    }.semantics { contentDescription = color.label },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(24.dp).background(Color(color.argb), CircleShape)
-                            .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.3f), CircleShape),
-                    )
-                    if (active) {
-                        Box(Modifier.size(32.dp).border(2.dp, MiuixTheme.colorScheme.onSurface, CircleShape))
-                    }
-                }
-            }
+    val widths = pen.widthsFor(tool)
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        editor?.error?.let {
+            Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MiuixTheme.colorScheme.error)
         }
-        val tool = pen.tool
-        val width = pen.widthFor(tool)
-        val widths = pen.widthsFor(tool)
-        if (width != null && widths != null) {
-            Box {
-                var widthMenu by remember(tool) { mutableStateOf(false) }
-                TextLink(
-                    "笔宽",
-                    { widthMenu = true },
-                    modifier = Modifier.fillMaxHeight().semantics { stateDescription = "${width.roundToInt()}%" },
-                    contentPadding = AnnotationBarLinkPadding,
-                )
-                AppDropdownMenu(
-                    expanded = widthMenu,
-                    onDismissRequest = { widthMenu = false },
-                    morph = MenuMorph.FromRow,
-                ) {
-                    Column(
-                        Modifier.widthIn(min = 200.dp, max = 250.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("笔宽 ${width.roundToInt()}%")
-                        val kind = if (tool == TextbookPenTool.Ink) Jiaocai1AnnotationKind.Ink
-                            else Jiaocai1AnnotationKind.Highlighter
-                        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
-                            val previewWidth = 480.dp.toPx() * kind.strokeWidthFraction(width)
-                            drawLine(
-                                color = selected?.let { Color(it.argb) } ?: Color.Black,
-                                start = Offset(size.width * 0.2f, size.height / 2),
-                                end = Offset(size.width * 0.8f, size.height / 2),
-                                strokeWidth = previewWidth,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                        AppSlider(
-                            value = width,
-                            onValueChange = {
-                                if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it
-                            },
-                            valueRange = widths.minPercent.toFloat()..widths.maxPercent.toFloat(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-        if (pageLabel != null) {
-            Text(
-                editor?.error?.let { "$pageLabel · $it" } ?: pageLabel,
-                modifier = Modifier.widthIn(max = 76.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+        // 笔色由插件给，多了一屏放不下，横着滑
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            PenBar(
+                colors.map { PenColor(Color(it.argb), it.label) },
+                selected = colors.indexOf(if (tool == TextbookPenTool.Ink) pen.ink else pen.highlighter),
+                onSelect = { if (tool == TextbookPenTool.Ink) pen.ink = colors[it] else pen.highlighter = colors[it] },
+                width = pen.widthFor(tool).takeIf { widths != null },
+                onWidth = { if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it },
+                widthRange = if (widths != null) widths.minPercent.toFloat()..widths.maxPercent.toFloat() else 0f..1f,
+                onUndo = { editor?.undo() },
+                canUndo = editor?.canUndo == true,
+                onRedo = { editor?.redo() },
+                canRedo = editor?.canRedo == true,
+                title = pen.activePage?.second,
             )
         }
-        TextLink("撤销", { editor?.undo() }, enabled = editor?.canUndo == true,
-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
-        TextLink("重做", { editor?.redo() }, enabled = editor?.canRedo == true,
-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
     }
 }
 

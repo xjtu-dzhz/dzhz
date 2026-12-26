@@ -1,18 +1,17 @@
 package com.xjtu.toolbox.html.renderer
 
-import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.overlay.elementAnchor
+import io.github.dzhz.ui.overlay.ElementAnchor
+import io.github.dzhz.ui.media.PictureViewer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,15 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import io.github.dzhz.ui.platform.imageMemoryCacheBudgetBytes
@@ -38,7 +34,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.dzhz.ui.media.ZoomableBox
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -87,6 +82,7 @@ fun HtmlImage(
     if (url.isBlank()) return
     val resolved = resolveHtmlUrl(url, baseUrl)
     var viewing by remember(resolved) { mutableStateOf(false) }
+    val anchor = rememberElementAnchor()
 
     // 占位底色始终跟随主题（图还没到时别闪一块纯白）
     val placeholderColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f)
@@ -104,13 +100,15 @@ fun HtmlImage(
                 ?: ImageState.Failed
         }
 
-        if (viewing && state is ImageState.Ready) {
-            HtmlImageViewer(resolved, (state as ImageState.Ready).bitmap, alt, imageLoader, onDismiss = { viewing = false })
+        (state as? ImageState.Ready)?.let {
+            HtmlImageViewer(viewing, resolved, it.bitmap, alt, imageLoader, anchor, onDismiss = { viewing = false })
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                // 点开时从这张图长到满屏，关掉缩回来
+                .elementAnchor(anchor)
                 .clip(RoundedCornerShape(cornerRadius))
                 .background(placeholderColor)
                 // 只有真拿到位图才让点：加载中和失败状态点开是个空的全屏，等于许一个点了不会动的响应
@@ -145,29 +143,21 @@ fun HtmlImage(
  * 字节通常还在加载器的缓存里，不会真的再联网。
  */
 @Composable
-private fun HtmlImageViewer(url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?, onDismiss: () -> Unit) {
+private fun HtmlImageViewer(
+    open: Boolean, url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?,
+    anchor: ElementAnchor, onDismiss: () -> Unit,
+) {
     val detailWidth = (LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
-    val bitmap by produceState(preview, url) {
-        val bytes = imageLoader?.let { load -> runCatching { load(url) }.getOrNull() } ?: return@produceState
-        decodeImageForWidth(bytes, detailWidth)?.let { value = it }
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            // 换上清楚的那张时不重置缩放：按地址认
-            ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = alt ?: "图片",
-                    contentScale = ContentScale.Fit,
-                    modifier = zoom,
-                )
-            }
-            AppIconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
-            }
+    PictureViewer(
+        open, onDismiss, description = alt ?: "图片",
+        anchor = { anchor },
+        ratio = { preview.width.toFloat() / preview.height },
+    ) { _, zoom ->
+        // 看着的时候才去取清楚的那张，关掉就放掉
+        val bitmap by produceState(preview, url) {
+            val bytes = imageLoader?.let { load -> runCatching { load(url) }.getOrNull() } ?: return@produceState
+            decodeImageForWidth(bytes, detailWidth)?.let { value = it }
         }
+        Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = zoom)
     }
 }

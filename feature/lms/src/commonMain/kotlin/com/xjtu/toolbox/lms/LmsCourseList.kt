@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.theme.Corners
-import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -15,8 +15,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 
 
 import com.xjtu.toolbox.platform.Log
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,8 +25,6 @@ import com.xjtu.toolbox.schedule.defaultCourseColor
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -290,26 +286,28 @@ private fun DueOverviewCard(
 private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse: (LmsCourseSummary) -> Unit) {
     val due = activity.deadlineInstant()
     val soon = due?.isWithinDay() == true
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppInsetColor)
-            .clickable { onOpenCourse(course) }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    SolidCard(
+        Modifier.fillMaxWidth(),
+        onClick = { onOpenCourse(course) },
+        color = AppInsetColor, corner = Corners.Block,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Dot(lmsAccent(course), size = 8.dp)
-        Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
-            Text(activity.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(course.name, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        due?.let {
-            Text(
-                dueLabel(it),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (soon) FontWeight.Bold else FontWeight.Normal,
-                color = if (soon) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(lmsAccent(course), size = 8.dp)
+            Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
+                Text(activity.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(course.name, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            due?.let {
+                Text(
+                    dueLabel(it),
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = if (soon) FontWeight.Bold else FontWeight.Normal,
+                    color = if (soon) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
     }
 }
@@ -336,7 +334,6 @@ private fun LmsCourseTile(
     ) {
         CourseBand(
             course,
-            height = 64.dp,
             shape = RoundedCornerShape(topStart = Corners.Card, topEnd = Corners.Card),
             modifier = Modifier.fillMaxWidth().height(64.dp),
             glyphSize = 26.dp,

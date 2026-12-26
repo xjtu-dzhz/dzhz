@@ -33,8 +33,6 @@ data class HtmlStyle(
     val linkColor: Color,
     val codeBackgroundColor: Color,
     val codeTextColor: Color,
-    val quoteBorderColor: Color,
-    val quoteBackgroundColor: Color,
     val dividerColor: Color,
     val bodyStyle: TextStyle,
     val imageCornerRadius: Dp = 8.dp,
@@ -66,8 +64,6 @@ data class HtmlStyle(
                 linkColor = accent,
                 codeBackgroundColor = LightInk.copy(alpha = 0.08f),
                 codeTextColor = LightInk,
-                quoteBorderColor = accent.copy(alpha = 0.7f),
-                quoteBackgroundColor = LightInk.copy(alpha = 0.04f),
                 dividerColor = LightInk.copy(alpha = 0.12f),
                 // bodyStyle 的 color 也要钉成明亮模式的原色：MIUIX 的 textStyles 已经带当前主题的
                 // 文字色，深色模式下它本身就是浅色，再反一次会翻成深色（渲染时虽被 textColor 覆盖，
@@ -119,8 +115,6 @@ data class HtmlStyle(
         linkColor = cssInvertHueRotate180(linkColor),
         codeBackgroundColor = cssInvertHueRotate180(codeBackgroundColor),
         codeTextColor = cssInvertHueRotate180(codeTextColor),
-        quoteBorderColor = cssInvertHueRotate180(quoteBorderColor),
-        quoteBackgroundColor = cssInvertHueRotate180(quoteBackgroundColor),
         dividerColor = cssInvertHueRotate180(dividerColor),
         bodyStyle = bodyStyle.copy(
             color = cssInvertHueRotate180(

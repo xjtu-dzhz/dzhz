@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai
 
+import io.github.dzhz.ui.media.BookCover
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
@@ -19,16 +20,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,7 +36,6 @@ import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -180,20 +176,12 @@ internal fun JiaocaiSearchContent(
 private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
     SolidCard(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
+        modifier = Modifier.fillMaxWidth(),
         color = MiuixTheme.colorScheme.surfaceVariant,
         padding = PaddingValues(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            Box(
-                Modifier.width(52.dp).height(68.dp).background(
-                    Brush.verticalGradient(listOf(Color(0xFF5168CC), Color(0xFF344B9E))),
-                    RoundedCornerShape(12.dp)
-                ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.MenuBook, null, Modifier.size(25.dp), tint = Color.White)
-            }
+            BookCover(book.title, Modifier.width(52.dp).height(68.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
