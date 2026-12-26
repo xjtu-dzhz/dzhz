@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bulletin
 
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.foundation.background
@@ -38,8 +39,6 @@ import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -124,11 +123,7 @@ fun NoticeDetailScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(14.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 18.dp,
-                    colors = CardDefaults.defaultColors(color = AppCardColor),
-                ) {
+                SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
                             current.body.ifBlank { "这条公告没有更多内容。" },

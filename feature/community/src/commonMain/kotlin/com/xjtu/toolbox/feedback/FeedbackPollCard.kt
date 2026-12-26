@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,9 +49,6 @@ import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -282,7 +281,7 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
     var open by remember { mutableStateOf<String?>(null) }
     PollCardShell(padded = false) {
         polls.forEachIndexed { i, poll ->
-            if (i > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            if (i > 0) SectionDivider(16.dp, 16.dp)
             PastPollRow(poll, votes[poll.id].orEmpty(), expanded = open == poll.id) {
                 open = if (open == poll.id) null else poll.id
             }
@@ -343,11 +342,7 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
 
 @Composable
 private fun PollCardShell(padded: Boolean = true, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         if (padded) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
         } else {

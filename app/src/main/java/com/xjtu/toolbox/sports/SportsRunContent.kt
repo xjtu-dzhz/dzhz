@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.sportsRun(

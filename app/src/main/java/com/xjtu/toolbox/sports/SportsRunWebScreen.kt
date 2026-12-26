@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.AppIconButton
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -17,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.browser.BrowserScreen
@@ -86,7 +86,7 @@ internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: 
     Box(Modifier.fillMaxSize().testTag("sports-run-web")) {
         val failure = entry.exceptionOrNull()
         if (failure != null) Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            IconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+            AppIconButton(onClick = { onClose(false) }, modifier = Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
             ErrorState(failure.message.orEmpty(), { onClose(false) })
         } else SportsRunBrowser(site, entry.getOrThrow(), ::matchingAccount, onClose)
     }

@@ -32,7 +32,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -178,7 +177,7 @@ private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit
 @Composable
 internal fun WebGapNote(text: String) {
     val cs = MiuixTheme.colorScheme
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), insideMargin = PaddingValues(10.dp)) {
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), padding = PaddingValues(10.dp)) {
         Text(text, color = cs.onBackgroundVariant, fontSize = 11.sp)
     }
 }

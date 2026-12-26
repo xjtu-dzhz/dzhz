@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.platform.BackHandler
@@ -30,7 +33,8 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -470,16 +474,11 @@ fun AgentScreen(
         if (isWide) {
             // 常驻会话列表。宽屏上让人点一下按钮才能看到历史对话，
             // 是把手机上的妥协搬到了放得下的屏幕上。
-            Surface(
-                modifier = Modifier
+            Box(Modifier
                     .width(300.dp)
                     .fillMaxHeight()
                     // 顶部让出玻璃顶栏
-                    .padding(top = contentTopPadding),
-                // 和顶栏、聊天区同一个底色，两栏之间只靠那条竖分隔线分开。原来是 surfaceContainer（白），
-                // 从顶栏下沿才开始，灰色顶栏和白色面板之间就出现一道横向断口
-                color = MiuixTheme.colorScheme.surface,
-            ) {
+                    .padding(top = contentTopPadding).background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
                 SessionListPane(
                     sessions = vm.sessions,
                     currentId = vm.currentSessionId,
@@ -487,7 +486,7 @@ fun AgentScreen(
                     onLongPress = { actionTarget = it },
                 )
             }
-            VerticalDivider()
+            VerticalSectionDivider()
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             body(PaddingValues())

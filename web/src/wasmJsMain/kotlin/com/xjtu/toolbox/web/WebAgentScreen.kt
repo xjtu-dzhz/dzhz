@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,6 @@ import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -254,10 +254,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
     val memories = items ?: return
     if (memories.isEmpty()) return
 
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        insideMargin = PaddingValues(16.dp),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(16.dp), padding = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
             Text(

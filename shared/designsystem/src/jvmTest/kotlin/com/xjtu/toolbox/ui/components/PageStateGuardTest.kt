@@ -33,14 +33,12 @@ class PageStateGuardTest {
         Rule(
             "整块加载用 LoadingState，放不进去的用 ThemedLoader",
             Regex("""\b(?:InfiniteProgressIndicator|MorphingLoader)\s*\("""),
-            mapOf(
-                "plugin/PluginsPage.kt" to "安装弹窗里和一行进度文字并排的小圈",
-            ),
+            mapOf(),
         ),
         Rule(
             "不写尺寸的大转圈：整块加载用 LoadingState，小圈写明 size",
             Regex("""\bCircularProgressIndicator\s*\("""),
-            mapOf("desktop/DesktopTermReport.kt" to "手账是自己的深色封面，不跟主题"),
+            mapOf(),
             ok = { code, at -> Regex("""\bsize\s*[=(]|\.size\(""").containsMatchIn(call(code, at.range.last)) },
         ),
         Rule(

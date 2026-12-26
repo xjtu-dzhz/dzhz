@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,7 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class SportsService(
@@ -86,10 +89,9 @@ internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
 private fun SportsDirectorySection(group: SportsServiceGroup, enabled: Boolean) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SportsSectionTitle(group.title)
-        Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             group.services.forEachIndexed { index, service ->
-                if (index > 0) HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
+                if (index > 0) SectionDivider(68.dp, 16.dp)
                 Row(Modifier.fillMaxWidth()
                     .clickable(enabled = enabled, role = Role.Button, onClickLabel = "打开${service.title}", onClick = service.onOpen)
                     .padding(horizontal = 16.dp, vertical = 14.dp),

@@ -3,6 +3,8 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -87,14 +89,9 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -276,7 +273,7 @@ fun FacultyScreen(
         }
 
         if (isWide) {
-            top.yukonga.miuix.kmp.basic.VerticalDivider()
+            VerticalSectionDivider()
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 // 宽屏选中的老师不算一层页面：返回直接退出教师主页，不先清右栏
                 val picked = vm.detail
@@ -644,11 +641,7 @@ private fun FacultyDetailBody(
     modifier: Modifier = Modifier,
 ) {
         Column(modifier) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 16.dp,
-                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -769,13 +762,10 @@ private fun FacultyDetailBody(
             }
             if (openUrl.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
-                Surface(
-                    modifier = Modifier
+                Box(Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onOpenUrl(openUrl) },
-                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
-                ) {
+                        .clickable { onOpenUrl(openUrl) }.background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
                     Row(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -852,7 +842,7 @@ private fun OptionPickerSheet(
             ) {
                 item {
                     PickerRow("不限", chosen = selected == null, indent = 0.dp) { onPick(null) }
-                    HorizontalDivider()
+                    SectionDivider(0.dp, 0.dp)
                 }
                 items(filtered, key = { it.id }) { option ->
                     // depth 是服务端 `|--` 前缀的字符数，除以 2 换算成层级
@@ -934,11 +924,8 @@ private fun FilterSegmentDivider() {
 
 @Composable
 private fun TagPill(text: String, onTonal: Boolean = false) {
-    Surface(
-        shape = RoundedCornerShape(50.dp),
-        color = if (onTonal) MiuixTheme.colorScheme.surface
-        else MiuixTheme.colorScheme.surfaceVariant,
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(50.dp)).background(if (onTonal) MiuixTheme.colorScheme.surface
+        else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -950,11 +937,8 @@ private fun TagPill(text: String, onTonal: Boolean = false) {
 
 @Composable
 private fun MetaChip(text: String, emphasized: Boolean = false) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (emphasized) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MiuixTheme.colorScheme.surface,
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (emphasized) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -973,11 +957,7 @@ private fun MetaChip(text: String, emphasized: Boolean = false) {
  */
 @Composable
 private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), content = content)
     }
 }

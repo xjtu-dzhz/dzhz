@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,10 +59,7 @@ import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -196,10 +196,10 @@ internal fun LibraryDock(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("预约状态没查到，点一下重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                            if (bookingLoading) CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
+                            if (bookingLoading) LoadingArc(size = 14.dp, strokeWidth = 2.dp)
                         }
                     }
-                    HorizontalDivider()
+                    SectionDivider(0.dp, 0.dp)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -227,10 +227,10 @@ internal fun LibraryDock(
             ) { (sel, sugs) ->
                 Column {
                     if (sel != null) {
-                        HorizontalDivider()
+                        SectionDivider(0.dp, 0.dp)
                         SelectedSeatRow(sel, onToggleFavorite, onClearSelected)
                     } else if (sugs.isNotEmpty()) {
-                        HorizontalDivider()
+                        SectionDivider(0.dp, 0.dp)
                         SuggestionRow(sugs)
                     }
                 }
@@ -345,7 +345,7 @@ private fun BookingRow(
         if (extraActions.isNotEmpty()) {
             var open by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.size(36.dp)) {
+                AppIconButton(onClick = { open = true }, modifier = Modifier.size(36.dp), enabled = !busy) {
                     Icon(Icons.Default.MoreHoriz, contentDescription = "预约的其他操作", tint = muted)
                 }
                 AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -373,7 +373,7 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = { onToggleFavorite(seat.seatId) }, modifier = Modifier.size(40.dp)) {
+        AppIconButton(onClick = { onToggleFavorite(seat.seatId) }, modifier = Modifier.size(40.dp)) {
             Icon(
                 if (seat.favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = if (seat.favorite) "取消收藏" else "收藏座位",
@@ -381,7 +381,7 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
                 modifier = Modifier.size(22.dp),
             )
         }
-        IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
+        AppIconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Default.Close, contentDescription = "取消选中", tint = muted)
         }
     }
@@ -501,7 +501,7 @@ internal fun AreaPickerSheet(
                 ) else Spacer(Modifier.weight(1f))
                 if (hasFloorPlans) {
                     Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
+                    AppIconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
                         Icon(
                             if (showFloorPlan) Icons.AutoMirrored.Filled.ViewList else Icons.Default.Map,
                             contentDescription = if (showFloorPlan) "看区域列表" else "看整层图",

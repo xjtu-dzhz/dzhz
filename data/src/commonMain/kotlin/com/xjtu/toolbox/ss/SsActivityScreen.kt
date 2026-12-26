@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ss
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.controls.PillButton
@@ -81,7 +82,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.withoutTop
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -214,7 +214,7 @@ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassT
                     if (a.id == vm.activities.last().id) LaunchedEffect(a.id, vm.endReached, vm.loading || vm.refreshing) { vm.loadMore() }
                 }
                 if (!vm.endReached) item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(size = 24.dp) }
+                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { LoadingArc(size = 24.dp) }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,11 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -336,12 +333,7 @@ fun AutoUpdateDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        CircularProgressIndicator(
-                            progress = running.percent / 100f,
-                            size = 20.dp,
-                            strokeWidth = 2.dp,
-                            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = MiuixTheme.colorScheme.primary)
-                        )
+                        LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = MiuixTheme.colorScheme.primary, progress = { running.percent / 100f })
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "正在下载 ${running.percent}%",

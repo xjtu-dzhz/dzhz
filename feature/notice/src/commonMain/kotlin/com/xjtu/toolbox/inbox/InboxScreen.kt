@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appCombinedClickable
@@ -102,9 +104,7 @@ import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.withoutTop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.lists.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -614,7 +614,7 @@ private fun RowMarksDialog(
 private fun LazyListScope.section(title: String, entries: List<Entry>) {
     item(key = "h:$title") { SmallTitle(title) }
     item(key = "c:$title") {
-        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
             entries.forEachIndexed { i, e ->
                 key(e.key) {
                     SwipeActionRow(
@@ -692,7 +692,7 @@ fun InboxBell(
     val count = remember(data, now.date, now.hour, now.minute) { InboxRules.badge(data, Clock.System.now().toEpochMilliseconds()) }
     Box {
         if (clickable) {
-            IconButton(onClick = onClick) {
+            AppIconButton(onClick = onClick) {
                 Icon(
                     Icons.Default.Notifications,
                     contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",

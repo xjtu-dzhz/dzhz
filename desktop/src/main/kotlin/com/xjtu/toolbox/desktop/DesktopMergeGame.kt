@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
@@ -61,7 +61,7 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
     // 有菜单或询问盖在主窗口上时，让页面里的游戏停住
     LaunchedEffect(flow.menuShown) { page.send(if (flow.menuShown) "pause" else "resume") }
 
-    Scaffold(topBar = { MergeGameTopBar(flow, if (dark) TOP_DARK else TOP_LIGHT) }) { padding ->
+    AppPageScaffold(topBar = { MergeGameTopBar(flow, if (dark) TOP_DARK else TOP_LIGHT) }) { padding ->
         Column(
             Modifier.fillMaxSize().background(if (dark) TOP_DARK else TOP_LIGHT).padding(padding).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),

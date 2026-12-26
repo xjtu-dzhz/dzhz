@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.theme
 
+import io.github.dzhz.ui.feedback.LocalClosedNotice
+import com.xjtu.toolbox.error.isClosedNotice
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -51,6 +54,7 @@ fun XJTUToolBoxTheme(
         skin = AppSkins.current?.look,
         applySystemBars = applySystemBars,
         inputProfile = inputProfile,
-        content = content,
+        // 学校说「没开放、还没到时间」的不算故障，不画成红色的错误
+        content = { CompositionLocalProvider(LocalClosedNotice provides ::isClosedNotice, content = content) },
     )
 }

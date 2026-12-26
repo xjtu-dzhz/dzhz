@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.settings.SettingsStore
 import androidx.compose.foundation.background
@@ -149,7 +150,6 @@ import com.xjtu.toolbox.shell.ShellTarget
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import io.github.dzhz.ui.theme.ThemeReveal
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.library.LibraryScreen
@@ -243,8 +243,6 @@ internal fun ToolboxDesktopApp(
         }
     }
     val dynamicColor = remember(appearanceTick) { desktopSettings.dynamicColor }
-    // 界面风格（`nav_bar_style`）：与深色模式同一条路 —— 设置页改完走 `onAppearanceChanged`（appearanceTick++）重读
-    val navBarStyle = remember(appearanceTick) { desktopSettings.navBarStyle }
 
     val customColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = false) }
     val customDarkColorHex = remember(appearanceTick) { desktopSettings.themeSeedHex(dark = true) }
@@ -255,7 +253,7 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
-    GlassWindow(glass = isGlassStyle(navBarStyle)) {
+    GlassWindow(glass = glassBarSupported) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val banner = remember { io.github.dzhz.ui.overlay.BannerState() }
@@ -286,7 +284,7 @@ internal fun ToolboxDesktopApp(
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
     } else AccountPageScope(account, demo != null) {
-        DesktopMainShell(auth, options, demo, audience, appearanceTick, navBarStyle, target, backTarget,
+        DesktopMainShell(auth, options, demo, audience, appearanceTick, target, backTarget,
             bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }
 
@@ -330,7 +328,6 @@ private fun DesktopMainShell(
     demo: DemoScheduleHost?,
     audience: AccountType,
     appearanceTick: Int,
-    navBarStyle: String,
     target: DesktopTarget,
     backTarget: DesktopTarget,
     bulletins: DesktopBulletins,
@@ -392,7 +389,7 @@ private fun DesktopMainShell(
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
                 // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-                glassStyle = isGlassStyle(navBarStyle),
+                glassStyle = glassBarSupported,
                 sideOnRight = remember(appearanceTick) { SettingsStore().wideNavigationOnRight },
             // 没有系统栏、没有刘海：窗口 chrome 全是 0（壳那边于是只剩底栏本体）
             bottomInset = 0.dp,

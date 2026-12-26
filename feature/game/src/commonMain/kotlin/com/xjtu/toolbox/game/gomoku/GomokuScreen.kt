@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.gomoku
 
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.appTonalTextButtonColors
 import androidx.compose.foundation.clickable
@@ -80,13 +81,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -656,17 +651,17 @@ private fun GomokuOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+                PillButton("拒绝", {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
+                }, tonal = true)
                 Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                PillButton("同意", {
                     online.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     online.outcome = GomokuOutcome.DRAW
                     online.recordIfFinished(GomokuOutcome.DRAW)
-                })
+                }, primary = true)
             }
         }
         GomokuBoardView(uiState, Modifier.fillMaxWidth(), onCellTap = ::onCellTap)

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
@@ -42,10 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
@@ -439,7 +438,7 @@ internal fun ProfileTab(
                         visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                            AppIconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
                                 Icon(
                                     if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                     contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
@@ -465,13 +464,7 @@ internal fun ProfileTab(
                         primary = true,
                     ) {
                         if (isLoggingIn) {
-                            CircularProgressIndicator(
-                                size = 20.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                    foregroundColor = MiuixTheme.colorScheme.onPrimary
-                                ),
-                                strokeWidth = 2.dp
-                            )
+                            LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = MiuixTheme.colorScheme.onPrimary)
                             Spacer(Modifier.width(12.dp))
                             Text(loginStage, color = MiuixTheme.colorScheme.onPrimary)
                         } else {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.foundation.background
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Orange as cOrange
@@ -69,11 +70,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
@@ -408,13 +405,13 @@ internal fun SettingsSliderRow(
     if (peek != null && peek.owner == title) {
         SideEffect { peek.valueText = valueText }
     }
-    BasicComponent(
+    PreferenceItem(
         title = title,
-        startAction = { SettingsIcon(icon, color) },
-        endActions = {
+        icon = { SettingsIcon(icon, color) },
+        trailing = {
             Text(valueText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantActions)
         },
-        bottomAction = {
+        below = {
             Column {
                 // 滑条正上方的 0 高锚点：拖动时按它找出那根滑条照常画、摆数值小字
                 if (peek != null) Box(Modifier.fillMaxWidth().height(0.dp).onGloballyPositioned { peek.anchor(title, it) })

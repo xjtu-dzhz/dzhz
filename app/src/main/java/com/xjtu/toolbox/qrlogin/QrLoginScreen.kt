@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.qrlogin
 
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.enterOnce
 import android.Manifest
@@ -43,7 +45,6 @@ import com.xjtu.toolbox.library.parseLibrarySeatQr
 import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.feedback.ThemedLoader
 import androidx.compose.foundation.layout.WindowInsets
@@ -51,7 +52,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -248,10 +248,7 @@ private fun QrLoginContent(
                         // "将用当前账号登录"——多账号的人根本无从判断当前是哪个。
                         accountLabel?.let { label ->
                             Spacer(Modifier.height(12.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
-                            ) {
+                            Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
                                 Text(
                                     label,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -448,12 +445,7 @@ private fun ScanningContent(onResult: (String) -> Unit) {
 private fun CenterCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         // 页面底色是 background，卡片再用默认色就几乎看不出边界。
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-                color = MiuixTheme.colorScheme.surface,
-            ),
-        ) {
+        SolidCard(Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.surface) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

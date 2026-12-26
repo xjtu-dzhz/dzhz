@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -24,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import androidx.compose.ui.text.style.TextDecoration
 import okio.IOException
@@ -134,14 +137,9 @@ fun GithubLoginScreen(
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 GitHub 登录", color = colors.onPrimary)
+                    if (busy) LoadingArc(size = 18.dp) else Text("用 GitHub 登录", color = colors.onPrimary)
                 }
-                else -> Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 16.dp,
-                    insideMargin = PaddingValues(16.dp),
-                    colors = CardDefaults.defaultColors(color = AppCardColor),
-                ) {
+                else -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("在 GitHub 页面输入这个验证码", style = MiuixTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
                         Text(
@@ -161,7 +159,7 @@ fun GithubLoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(size = 14.dp)
+                            LoadingArc(size = 14.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("授权完成后会自动登录", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
                         }
@@ -262,7 +260,7 @@ private fun ManualTokenLogin(
             primary = true,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 token 登录", color = colors.onPrimary)
+            if (busy) LoadingArc(size = 18.dp) else Text("用 token 登录", color = colors.onPrimary)
         }
         PillButton(
             text = "去 GitHub 创建一个 token",

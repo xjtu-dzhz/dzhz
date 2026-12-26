@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -33,7 +34,6 @@ import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.motion.rememberRevealProgress
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -171,7 +171,7 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
     val track = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.06f)
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Schedule, "一天的饭点", "最常 $peak 点刷卡")
             Spacer(Modifier.height(16.dp))
@@ -251,7 +251,7 @@ internal fun TopMerchantsCard(monthlyStats: List<MonthlyStats>) {
     if (merchants.isEmpty()) return
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.EmojiEvents, "消费排行", "按金额")
             Spacer(Modifier.height(16.dp))

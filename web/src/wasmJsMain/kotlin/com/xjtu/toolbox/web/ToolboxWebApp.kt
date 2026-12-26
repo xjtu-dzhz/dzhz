@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.demo.*
 import androidx.compose.foundation.layout.Box
@@ -110,7 +111,6 @@ import com.xjtu.toolbox.shell.ShellTarget
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.withTimeoutOrNull
@@ -159,10 +159,8 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
     var messageClearance by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     var afterLogin by remember(demo) { mutableStateOf<WebTarget>(WebTarget.App(AppRoute.Schedule)) }
-    // 界面风格（`nav_bar_style`）：与深色模式同一条路——外壳自己读一次，设置页改完回调捅一下重读。
     val shellSettings = remember { SettingsStore() }
     var shellTick by remember { mutableIntStateOf(0) }
-    val navBarStyle = remember(shellTick) { shellSettings.navBarStyle }
     val notifyShellAppearance = {
         shellTick++
         onAppearanceChanged()
@@ -323,7 +321,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
             // 不做「进过的 tab 常驻」（那是 `:app` 五格的形态，见 ShellPageHost）。
             pageHost = ShellPageHost.CURRENT_ONLY,
             // 真读设置里的界面风格（与 `:app` 同一个键）：不宽屏时是玻璃胶囊底栏，选「经典」就是今天这一套
-            glassStyle = isGlassStyle(navBarStyle),
+            glassStyle = glassBarSupported,
             sideOnRight = remember(shellTick) { shellSettings.wideNavigationOnRight },
             bottomInset = 0.dp,
             contentWindowInsets = WindowInsets(0),

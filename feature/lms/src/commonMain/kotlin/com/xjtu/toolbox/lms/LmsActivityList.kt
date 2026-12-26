@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import androidx.compose.foundation.layout.Box
@@ -52,16 +54,15 @@ import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -530,10 +531,7 @@ private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onC
 }
 @Composable
 private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(14.dp)) {
             when (state) {
                 is LmsBatchDownload.State.Collecting -> {
@@ -757,10 +755,7 @@ private fun LmsActivityCardBody(
                 }
             }
             if (selected != null) {
-                if (enabled) Checkbox(
-                    state = androidx.compose.ui.state.ToggleableState(selected),
-                    onClick = null,
-                )
+                if (enabled) AppCheckbox(selected, null)
             } else {
                 Icon(Icons.Default.ChevronRight, null, tint = cs.onSurfaceVariantSummary)
             }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.markdown.CodeBlock
 import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.markdown.MathBlock
@@ -68,9 +70,7 @@ import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
 import io.github.dzhz.ui.media.ZoomableBox
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -562,7 +562,7 @@ private fun PostImageOverlay(status: ImageStatus, supported: Boolean, placeholde
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val uriHandler = LocalUriHandler.current
     when (status) {
-        ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
+        ImageStatus.LOADING -> if (!placeholder) LoadingArc(size = 24.dp)
         ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
             Text(
@@ -594,7 +594,7 @@ private fun ImageViewer(url: String, alt: String, onDismiss: () -> Unit) {
             ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
                 githubPictures.Render(url, alt.ifBlank { null }, zoom, width = null)
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
+            AppIconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
             }
         }

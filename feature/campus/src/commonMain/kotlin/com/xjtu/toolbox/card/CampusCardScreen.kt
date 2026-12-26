@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import com.xjtu.toolbox.ui.PrivateThings
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.PillButton
@@ -72,13 +73,8 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -552,14 +548,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
     val accent = MiuixTheme.colorScheme.primary
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val (lightVertices, darkVertices) = rememberBalanceMeshVertices(accent)
-    top.yukonga.miuix.kmp.basic.Card(
-        // 这一页的主角，托一层带主题色的柔影（和首页 Hero 卡同一档）
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .then(Modifier.appCardShadow(shape = RoundedCornerShape(24.dp), strong = true)),
-        cornerRadius = 24.dp,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = Color.Transparent)
-    ) {
+        color = Color.Transparent) {
         Box(Modifier.fillMaxWidth()) {
             MeshBackground(
                 modifier = Modifier.matchParentSize(),
@@ -593,9 +585,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                             }
                         }
                     }
-                    Surface(shape = CircleShape,
-                        color = accent.copy(alpha = 0.12f),
-                        modifier = Modifier.size(48.dp)) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.CreditCard, null,
                                 tint = accent,
@@ -721,11 +711,8 @@ private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: 
                 if (summary.changePercent != null && summary.changeCaption != null) {
                     val change = summary.changePercent
                     val isUp = change > 0
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isUp) MiuixTheme.colorScheme.errorContainer
-                        else MiuixTheme.colorScheme.secondaryContainer
-                    ) {
+                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (isUp) MiuixTheme.colorScheme.errorContainer
+                        else MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
                         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -812,10 +799,7 @@ private fun TransactionTab(
         contentPadding = tabContentPadding(PaddingValues(top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     io.github.dzhz.ui.fields.AppSearchBar(
                         query = searchQuery,
@@ -844,10 +828,7 @@ private fun TransactionTab(
         }
         grouped.forEachIndexed { dayIndex, (date, txList) ->
             item(key = "day_$date") {
-                Card(
-                    modifier = Modifier.fillMaxWidth().enterOnce(),
-                    colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-                ) {
+                SolidCard(Modifier.fillMaxWidth().enterOnce()) {
                     Column {
                         val dayTotal = -txList.filter { it.amount < 0 }.sumOf { it.amount }
                         Row(
@@ -872,7 +853,7 @@ private fun TransactionTab(
         if (searchQuery.isBlank() && transactions.size < total) {
             item {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    if (isLoadingMore) CircularProgressIndicator(size = 24.dp)
+                    if (isLoadingMore) LoadingArc(size = 24.dp)
                     else io.github.dzhz.ui.controls.TextLink(text = "加载更多", onClick = onLoadMore)
                 }
             }
@@ -902,7 +883,7 @@ private fun TransactionItem(tx: Transaction) {
     else MiuixTheme.colorScheme.secondaryContainer
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = iconBg, modifier = Modifier.size(40.dp)) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(iconBg), propagateMinConstraints = true) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(icon, null, modifier = Modifier.size(20.dp),
                         tint = if (isExpense) MiuixTheme.colorScheme.error
@@ -1078,7 +1059,7 @@ private fun CategoryCard(categories: Map<String, Double>) {
         "充值" to Icons.Default.AddCard, "其他" to Icons.Default.MoreHoriz)
     val categoryColors = categoryIcons.keys.zip(campusCardPalette()).toMap()
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.PieChart, "消费类别", "总计 ¥" + money0(total))
             Spacer(Modifier.height(16.dp))
@@ -1132,7 +1113,7 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     )
     val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(if (foodSpend > 0) foodSpend else total))
             Spacer(Modifier.height(18.dp))
@@ -1240,7 +1221,7 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
     // 月份多时隔几个标一次，最多 8 个
     val labelEvery = (months.size + 7) / 8
 
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.BarChart, "月度趋势", avg?.let { "在校月均 ¥" + money0(it) })
             Spacer(Modifier.height(18.dp))
@@ -1314,7 +1295,7 @@ private fun SpendingInsightsCard(
     if (insights.isEmpty()) return
     val tints = campusCardPalette()
 
-    top.yukonga.miuix.kmp.basic.Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
             AnalyticsHeader(Icons.Default.Lightbulb, "消费小结")
             Spacer(Modifier.height(12.dp))

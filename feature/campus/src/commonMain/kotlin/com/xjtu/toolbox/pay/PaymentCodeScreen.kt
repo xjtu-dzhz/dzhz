@@ -1,15 +1,16 @@
 package com.xjtu.toolbox.pay
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Checkbox
 
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.coupon.formatYuan
@@ -33,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -181,10 +181,7 @@ fun PaymentCodeScreen(
     // UI: Card (used inside NavHost dialog() route)
     // 限宽 480dp：弹窗关掉了平台默认宽度（手机上要贴满屏宽），平板横屏时卡片会横跨整屏，
     // 条形码按 FillBounds 被拉成一长条，扫码枪反而读不准。
-    Card(
-        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
         Column(
             Modifier
                 .padding(20.dp)
@@ -336,10 +333,7 @@ private fun VoucherSelectorCard(
     onToggle: (PaymentVoucher) -> Unit,
     onRetry: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surface)
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             // 一行标题，状态用右边一个词说：暂无可用 / 未使用 / 已选 N 张（只读那一档见 [canSelect]）
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -351,7 +345,7 @@ private fun VoucherSelectorCard(
                 )
                 val selected = vouchers.count { it.showCardId in selectedIds }
                 when {
-                    isLoading || isSyncing -> CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                    isLoading || isSyncing -> LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                     error != null -> Unit
                     vouchers.isEmpty() -> Text("暂无可用", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     !canSelect -> Text("共 ${vouchers.size} 张 · 仅供查看", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -378,9 +372,7 @@ private fun VoucherSelectorCard(
                 else -> Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     vouchers.take(4).forEach { voucher ->
                         val checked = voucher.showCardId in selectedIds
-                        Surface(
-                            // 只读那一档（canSelect = false）：没有勾选，也就没有可点的地方
-                            modifier = if (canSelect) {
+                        Box((if (canSelect) {
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
@@ -389,20 +381,14 @@ private fun VoucherSelectorCard(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                            },
-                            color = if (checked) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                            else MiuixTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
+                            }).clip(RoundedCornerShape(14.dp)).background(if (checked) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                            else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (canSelect) {
-                                    Checkbox(
-                                        state = if (checked) ToggleableState.On else ToggleableState.Off,
-                                        onClick = { onToggle(voucher) }
-                                    )
+                                    AppCheckbox(checked, { onToggle(voucher) })
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Column(Modifier.weight(1f)) {

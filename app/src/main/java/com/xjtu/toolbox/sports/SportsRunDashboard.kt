@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +25,7 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -82,7 +83,7 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(top = 2.dp))
+        SectionDivider(0.dp, 0.dp, Modifier.padding(top = 2.dp))
         val week = value.weeks[selected - 1]
         Text("第 $selected 周 · ${TermWeeks.dateOf(start, selected, 1)} 至 ${TermWeeks.dateOf(start, selected, 7)}", style = MiuixTheme.textStyles.body2)
         Text(if (value.complete || selected in value.observedWeeks) {

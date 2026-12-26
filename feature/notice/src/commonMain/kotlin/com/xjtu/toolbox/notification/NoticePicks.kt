@@ -25,15 +25,15 @@ import com.xjtu.toolbox.agent.InsightSpec
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.ui.components.PidaiChipFlow
-import com.xjtu.toolbox.ui.components.PidaiContextLine
-import com.xjtu.toolbox.ui.components.PidaiFilterChip
-import com.xjtu.toolbox.ui.components.PidaiIconAction
+import io.github.dzhz.ui.lists.InsightChipFlow
+import io.github.dzhz.ui.lists.InsightContextLine
+import io.github.dzhz.ui.lists.InsightFilterChip
+import io.github.dzhz.ui.lists.InsightIconAction
 import com.xjtu.toolbox.ui.components.PidaiInsightPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
-import com.xjtu.toolbox.ui.components.PidaiList
-import com.xjtu.toolbox.ui.components.PidaiListRow
-import com.xjtu.toolbox.ui.components.PidaiSummary
+import io.github.dzhz.ui.lists.InsightList
+import io.github.dzhz.ui.lists.InsightListRow
+import io.github.dzhz.ui.lists.InsightSummary
 import com.xjtu.toolbox.ui.components.rememberInsight
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.todayOnCampus
@@ -92,14 +92,14 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
         state = state,
         trailing = scope.trailing,
         controls = {
-            PidaiContextLine(
+            InsightContextLine(
                 lead = (if (sources.isEmpty()) "按身份" else "${sources.size} 个来源") + if (topics.isEmpty()) " · 不限主题" else " · 关注 ",
                 emphasis = topics.joinToString(" · "),
             ) {
                 FilterLabel("主题")
-                PidaiChipFlow {
+                InsightChipFlow {
                     NoticePicksPrefs.TOPICS.forEach { t ->
-                        PidaiFilterChip(t, selected = t in topics, onClick = {
+                        InsightFilterChip(t, selected = t in topics, onClick = {
                             topics = if (t in topics) topics - t else topics + t
                             NoticePicksPrefs.topics = topics
                         })
@@ -109,10 +109,10 @@ internal fun NoticePicksPanel(scope: PidaiPanelScope, onOpen: (String) -> Unit) 
             }
         },
     ) { json ->
-        PidaiSummary(json["summary"].safeStringOrNull())
+        InsightSummary(json["summary"].safeStringOrNull())
         val picks = (json["picks"] as? JsonArray).orEmpty().mapNotNull { runCatching { it.jsonObject }.getOrNull() }
             .filter { !it["title"].safeStringOrNull().isNullOrBlank() }
-        PidaiList(picks) { PickRow(it, onOpen) }
+        InsightList(picks) { PickRow(it, onOpen) }
         if (picks.isNotEmpty()) LevelLegend()
     }
 }
@@ -170,16 +170,16 @@ private fun FilterLabel(text: String) {
 @Composable
 private fun SourcePicker(selected: Set<NotificationSource>, onChange: (Set<NotificationSource>) -> Unit) {
     FilterLabel("来源")
-    PidaiChipFlow {
-        PidaiFilterChip("按身份自动", selected = selected.isEmpty(), onClick = { onChange(emptySet()) })
+    InsightChipFlow {
+        InsightFilterChip("按身份自动", selected = selected.isEmpty(), onClick = { onChange(emptySet()) })
     }
     SourceCategory.entries.forEach { cat ->
         val list = NotificationSource.entries.filter { it.category == cat }
         if (list.isEmpty()) return@forEach
         FilterLabel(cat.displayName)
-        PidaiChipFlow {
+        InsightChipFlow {
             list.forEach { s ->
-                PidaiFilterChip(s.displayName, selected = s in selected, onClick = {
+                InsightFilterChip(s.displayName, selected = s in selected, onClick = {
                     onChange(if (s in selected) selected - s else selected + s)
                 })
             }
@@ -197,7 +197,7 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
     val parsed = due?.let { SelfTodoRules.parseDue(it) }
     val today = remember { todayOnCampus() }
     val (dueText, urgent) = due?.let { dueLabel(it, today) } ?: ("" to false)
-    PidaiListRow(
+    InsightListRow(
         title = title,
         // 来源 · 日期 ·（不急的）截止；快到的截止单独用警示色接在后面
         overline = listOfNotNull(
@@ -217,7 +217,7 @@ private fun PickRow(pick: JsonObject, onOpen: (String) -> Unit) {
         onClick = if (link.startsWith("https://") || link.startsWith("http://")) ({ onOpen(link) }) else null,
         // 每条都能记待办：有截止时间的带上截止和提醒，没有的记成不限期
         trailing = {
-            PidaiIconAction(Icons.Filled.AddTask, if (added) "已记待办" else "记待办", emphasized = true, done = added, onClick = {
+            InsightIconAction(Icons.Filled.AddTask, if (added) "已记待办" else "记待办", emphasized = true, done = added, onClick = {
                 added = SelfTodoStore.create(title = title, content = link, dueDate = parsed?.first,
                     source = "agent", allDay = parsed?.second ?: false, remind = parsed != null) != null
             })

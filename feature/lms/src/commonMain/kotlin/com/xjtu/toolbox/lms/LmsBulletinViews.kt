@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
@@ -31,10 +35,10 @@ import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 公告主题强调色（暖橙金） */
@@ -62,19 +66,14 @@ internal fun LmsBulletinCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)
             // 点开时这张卡长成公告详情顶上的信息卡（一镜到底）
-            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card)),
         color = io.github.dzhz.ui.surface.AppCardColor,
-        padding = PaddingValues(),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = LmsBulletinColor.copy(alpha = 0.12f),
-                modifier = Modifier.size(46.dp)
-            ) {
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(LmsBulletinColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Campaign,
@@ -181,12 +180,9 @@ internal fun BulletinDetailPage(
                 item(key = "body") {
                     Spacer(Modifier.height(8.dp))
                     SectionHeader("公告正文")
-                    Card(
-                        modifier = Modifier
+                    SolidCard(modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-                    ) {
+                            .padding(vertical = 4.dp)) {
                         Box(Modifier.padding(16.dp)) {
                             if (bulletin.content.isNotBlank()) {
                                 HtmlContent(
@@ -214,12 +210,9 @@ internal fun BulletinDetailPage(
                     }
                     items(bulletin.uploads, key = { it.id }) { upload ->
                         var isDownloading by remember { mutableStateOf(false) }
-                        Card(
-                            modifier = Modifier
+                        SolidCard(modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-                        ) {
+                                .padding(vertical = 4.dp)) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -250,9 +243,8 @@ internal fun BulletinDetailPage(
                                 }
                                 // 本端落不下文件（serve 形态，见 `LmsSource.supportsDownload`）就不摆下载钮
                                 if (source.supportsDownload) Spacer(Modifier.width(8.dp))
-                                if (source.supportsDownload) Button(
-                                    onClick = {
-                                        if (isDownloading) return@Button
+                                if (source.supportsDownload) PillButton({
+                                        if (isDownloading) return@PillButton
                                         isDownloading = true
                                         scope.launch {
                                             try {
@@ -266,10 +258,7 @@ internal fun BulletinDetailPage(
                                                 isDownloading = false
                                             }
                                         }
-                                    },
-                                    enabled = !isDownloading,
-                                    colors = io.github.dzhz.ui.surface.appTonalButtonColors(),
-                                ) {
+                                    }, tonal = true, enabled = !isDownloading) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Download, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -287,12 +276,8 @@ internal fun BulletinDetailPage(
 
 @Composable
 private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
-    Card(
-        // 列表里那张公告卡（或那条消息）长成的（一镜到底）；在 LazyColumn 第一项，进页第一帧就在
-        modifier = Modifier.fillMaxWidth()
-            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-    ) {
+    SolidCard(modifier = Modifier.fillMaxWidth()
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(Corners.Card))) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 text = bulletin.title.ifBlank { "未命名公告" },

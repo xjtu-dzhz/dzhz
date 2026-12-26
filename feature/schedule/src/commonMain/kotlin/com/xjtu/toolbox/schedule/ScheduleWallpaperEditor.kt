@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.AppIconButton
 import com.xjtu.toolbox.platform.AlbumHandoff
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -59,7 +60,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -146,7 +146,7 @@ fun ScheduleWallpaperEditor(
                 .navigationBarsPadding(),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
+                AppIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
                 Text("课表壁纸", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Medium)
             }
 

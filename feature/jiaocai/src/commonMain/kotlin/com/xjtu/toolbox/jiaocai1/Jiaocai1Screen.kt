@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.dzhz.ui.controls.PillButton
@@ -70,10 +73,7 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -85,7 +85,6 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.page.AppTabPager
-import com.xjtu.toolbox.ui.glass.*
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.rememberZoomOrigin
@@ -396,18 +395,14 @@ private fun ShelfCard(
     // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
     val cover = rememberZoomOrigin(COVER_CORNER)
 
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(CardDefaults.CornerRadius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
                 onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title)) { onOpen() } },
-            ),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+            )) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverThumb(
                 url = row.coverUrl,
@@ -523,14 +518,10 @@ private fun SearchTab(
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
     val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
-        Card(
-            modifier = Modifier
+        SolidCard(modifier = Modifier
                 .readableWidth()
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            cornerRadius = 18.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor),
-        ) {
+                .padding(horizontal = 16.dp, vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
                 AppSearchBar(
                     query = keyword,
@@ -652,7 +643,7 @@ private fun SearchTab(
                             Box(
                                 Modifier.fillMaxWidth().padding(vertical = 16.dp),
                                 contentAlignment = Alignment.Center
-                            ) { CircularProgressIndicator(size = 24.dp) }
+                            ) { LoadingArc(size = 24.dp) }
                         }
                     }
                 }
@@ -670,18 +661,14 @@ private fun Jiaocai1BookCard(
 ) {
     // 检索结果点开同样从书封长成阅读器（与书架同一套，见 [COVER_CORNER]）
     val cover = rememberZoomOrigin(COVER_CORNER)
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(CardDefaults.CornerRadius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback(),
                 onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title)) { onClick() } },
-            ),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+            )) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
             CoverThumb(
                 url = book.coverUrl,
@@ -869,16 +856,12 @@ private fun CategoryLevel(
         contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
     ) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 16.dp,
-                colors = CardDefaults.defaultColors(color = AppCardColor),
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column {
                     if (here != null) {
                         CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
                         if (current.isNotEmpty()) {
-                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                            SectionDivider(16.dp, 16.dp)
                         }
                     }
                     current.forEachIndexed { index, node ->
@@ -887,7 +870,7 @@ private fun CategoryLevel(
                             onClick = { if (node.children.isEmpty()) onPick(node) else onOpen(node) },
                         )
                         if (index < current.lastIndex) {
-                            HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
+                            SectionDivider(62.dp, 16.dp)
                         }
                     }
                 }

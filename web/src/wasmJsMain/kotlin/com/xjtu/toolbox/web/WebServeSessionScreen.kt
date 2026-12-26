@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -158,13 +158,13 @@ fun WebServeSessionScreen(
 
         when (authenticated) {
             null -> Text("正在检查登录状态…", color = colors.onSurface, fontSize = 13.sp)
-            true -> Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            true -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("已登录", color = colors.onSurface, fontSize = 14.sp)
                     TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.error)
                 }
             }
-            false -> Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextField(
                         value = username,

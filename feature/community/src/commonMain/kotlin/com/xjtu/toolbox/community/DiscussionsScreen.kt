@@ -3,6 +3,9 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
@@ -68,7 +71,8 @@ import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -192,7 +196,7 @@ fun DiscussionsScreen(
                         visibleSections.toSet(), state.sections, state.categoriesError, onSections, onRetryCategories,
                         modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
                     )
-                    VerticalDivider(modifier = Modifier.fillMaxHeight().padding(top = top))
+                    VerticalSectionDivider(Modifier.fillMaxHeight().padding(top = top))
                 }
                 AppPullToRefresh(
                     isRefreshing = pulling && state.loading,
@@ -282,7 +286,7 @@ fun DiscussionsScreen(
                         if (state.items.isNotEmpty() && (posts.isNotEmpty() || state.loading || state.loadError)) item(key = "footer") {
                             Box(feedWidth.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
-                                    state.loading -> CircularProgressIndicator(size = 22.dp)
+                                    state.loading -> LoadingArc(size = 22.dp)
                                     state.loadError -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
                                     state.nextCursor == null -> Text(
                                         "没有更多帖子了",
@@ -322,10 +326,7 @@ private fun PinnedDiscussionSection(
     ) {
         visible.forEachIndexed { index, discussion ->
             if (index > 0) {
-                HorizontalDivider(
-                    Modifier.padding(horizontal = 14.dp),
-                    color = COMMUNITY_ORANGE.copy(alpha = 0.14f),
-                )
+                SectionDivider(14.dp, 14.dp)
             }
             Row(
                 Modifier.fillMaxWidth()
@@ -353,10 +354,7 @@ private fun PinnedDiscussionSection(
             }
         }
         if (hasMore) {
-            HorizontalDivider(
-                Modifier.padding(horizontal = 14.dp),
-                color = COMMUNITY_ORANGE.copy(alpha = 0.14f),
-            )
+            SectionDivider(14.dp, 14.dp)
             Row(
                 Modifier.fillMaxWidth()
                     .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
@@ -904,7 +902,7 @@ private fun DiscussionCategoryRow(
                 color = if (failed) colors.error else colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            if (loading) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+            if (loading) LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             else if (!failed) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
         }
         io.github.dzhz.ui.overlay.AppDropdownMenu(
@@ -1020,7 +1018,7 @@ fun MarkdownEditor(
             label = "editorPreview",
         ) { showPreview ->
             if (showPreview) {
-                Card(Modifier.fillMaxWidth(), cornerRadius = 16.dp, colors = CardDefaults.defaultColors(color = AppCardColor)) {
+                SolidCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         if (value.isBlank()) {
                             Text("还没写内容", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

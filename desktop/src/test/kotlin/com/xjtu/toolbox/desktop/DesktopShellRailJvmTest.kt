@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +26,6 @@ import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTarget
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import kotlin.test.Test

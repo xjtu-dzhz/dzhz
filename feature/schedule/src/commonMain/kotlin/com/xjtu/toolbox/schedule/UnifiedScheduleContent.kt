@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.theme.Corners
 import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.feedback.EmptyState
 import androidx.compose.ui.layout.layout
@@ -11,7 +14,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -72,12 +74,8 @@ import io.github.dzhz.ui.overlay.rememberMorphSource
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.overlay.rememberMorphViewport
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -470,7 +468,7 @@ private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
 
 @Composable
 private fun AllDayBadge() {
-    Surface(shape = RoundedCornerShape(4.dp), color = SystemCalendarAccent.copy(alpha = 0.9f)) {
+    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(SystemCalendarAccent.copy(alpha = 0.9f)), propagateMinConstraints = true) {
         Text(
             "全天",
             Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -482,11 +480,7 @@ private fun AllDayBadge() {
 
 @Composable
 private fun NoCourseTodayCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MiuixTheme.colorScheme.surfaceVariant,
-    ) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Outlined.EventAvailable, null, Modifier.size(18.dp),
@@ -556,7 +550,7 @@ private fun TimelineRow(
                 .background(accent.copy(alpha = alpha)),
         )
         Spacer(Modifier.width(10.dp))
-        val cardColors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.12f * alpha))
+        val cardColor = accent.copy(alpha = 0.12f * alpha)
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
         // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
         val grown = io.github.dzhz.ui.motion.rememberRollingValue((progress ?: 0f).toDouble(), 700)
@@ -564,24 +558,23 @@ private fun TimelineRow(
             TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
         }
         // 课程、考试、日历、待办卡能长成各自的详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
-        // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
+        // 点击和按压反馈是卡片自己的，这里只多登记一下「刚点的是它」
         val source = rememberMorphSource()
         if (e.course != null || e.exam != null || e.event != null || e.todo != null) {
-            val latestColors = rememberUpdatedState(cardColors)
+            val latestColor = rememberUpdatedState(cardColor)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
-                { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} }
+                { SolidCard(Modifier.fillMaxSize(), color = latestColor.value, corner = Corners.Block) {} }
             }
             val content: @Composable BoxScope.() -> Unit = remember(source) {
-                { CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() } }
+                { latestBody.value() }
             }
-            // miuix Card 的底是 squircleSurface：平滑圆角
-            source.Publish(cornerRadius = 12.dp, smoothCorners = true, background = background, content = content)
+            source.Publish(cornerRadius = Corners.Block, smoothCorners = true, background = background, content = content)
         }
-        Card(
+        SolidCard(
             modifier = Modifier.weight(1f).morphAnchor(source),
-            cornerRadius = 12.dp,
-            colors = cardColors,
+            color = cardColor,
+            corner = Corners.Block,
             onClick = source.clickHandler {
                 when {
                     e.course != null -> onCourseClick(e.course)
@@ -631,10 +624,7 @@ private fun TimelineCardBody(
                 EntryKind.COURSE -> null
             }
             if (badge != null) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = accent.copy(alpha = 0.9f),
-                ) {
+                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = 0.9f)), propagateMinConstraints = true) {
                     Text(
                         badge,
                         Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -686,10 +676,7 @@ private fun TodayAttendanceBadge(status: WaterType) {
         WaterType.LEAVE, WaterType.UNKNOWN ->
             MiuixTheme.colorScheme.onSurfaceVariantSummary to MiuixTheme.colorScheme.surfaceVariant
     }
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = bg,
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(bg), propagateMinConstraints = true) {
         Text(
             status.displayName,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -780,12 +767,7 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
             )
         }
         Spacer(Modifier.height(12.dp))
-        top.yukonga.miuix.kmp.basic.TextButton(
-            text = "标记完成",
-            onClick = onComplete,
-            modifier = Modifier.fillMaxWidth(),
-            colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
-        )
+        PillButton("标记完成", onComplete, Modifier.fillMaxWidth(), primary = true)
     }
 }
 
@@ -1012,18 +994,11 @@ fun SemesterCourseList(
             if (activeSchedules.isNotEmpty()) item(key = "semester_schedules_label") { SectionLabel("日程 · ${activeSchedules.size} 项") }
             items(activeSchedules, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
             if (ended.isNotEmpty()) item(key = "semester_ended_group") {
-                Card(
-                    modifier = Modifier.fillMaxWidth().animateContentSize(),
-                    cornerRadius = 14.dp,
-                    colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-                ) {
+                SolidCard(Modifier.fillMaxWidth().animateContentSize(), corner = Corners.Block) {
                     Column {
                         EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded })
                         if (coursesEndedExpanded) ended.forEach { row ->
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                color = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
-                            )
+                            SectionDivider(14.dp, 14.dp)
                             EndedSemesterRow(row, textbooks, onCourseClick)
                         }
                     }
@@ -1035,29 +1010,23 @@ fun SemesterCourseList(
 
 @Composable
 private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
-    // 页面底色就是 surface，卡片再用 surface 就等于没有卡片——
-    // 看上去是一堆字直接浮在背景上。全 app 的卡片都用 surfaceVariant。
-    val colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
     // 能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
-    // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子），只多登记一下「刚点的是它」
+    // 点击和按压反馈是卡片自己的，这里只多登记一下「刚点的是它」
     val source = rememberMorphSource()
-    val latestColors = rememberUpdatedState(colors)
     val latestRow = rememberUpdatedState(row to textbooks)
     val background: @Composable BoxScope.() -> Unit = remember(source) {
-        { Card(Modifier.fillMaxSize(), cornerRadius = 14.dp, colors = latestColors.value) {} }
+        { SolidCard(Modifier.fillMaxSize(), corner = Corners.Menu) {} }
     }
     val content: @Composable BoxScope.() -> Unit = remember(source) {
         {
             val (r, books) = latestRow.value
-            CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { SemesterRowContent(r, books) }
+            SemesterRowContent(r, books)
         }
     }
-    // miuix Card 的底是 squircleSurface：平滑圆角
-    source.Publish(cornerRadius = 14.dp, smoothCorners = true, background = background, content = content)
-    Card(
+    source.Publish(cornerRadius = Corners.Menu, smoothCorners = true, background = background, content = content)
+    SolidCard(
         modifier = Modifier.fillMaxWidth().morphAnchor(source),
-        cornerRadius = 14.dp,
-        colors = colors,
+        corner = Corners.Menu,
         onClick = source.clickHandler { onCourseClick(row.course) },
     ) {
         SemesterRowContent(row, textbooks)
@@ -1220,10 +1189,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(12.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-        ) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 perDay.forEachIndexed { i, n ->
                     val isToday = i + 1 == todayDow

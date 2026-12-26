@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.coupon
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.feedback.AppPullToRefresh
@@ -52,11 +54,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.platform.decodeImageFull
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -237,7 +235,7 @@ private fun CouponList(
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                    LoadingArc(size = 20.dp, strokeWidth = 2.dp)
                 }
             }
         } else if (loadMoreError != null) {
@@ -274,10 +272,7 @@ private fun CouponSummaryCard(
         CouponFilter.USED_UP -> "已用完"
         CouponFilter.EXPIRED -> "已过期"
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -341,10 +336,7 @@ private fun CouponRecordCard(
     isReceiving: Boolean,
     onReceive: (CouponRecord) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -404,7 +396,7 @@ private fun CouponRecordCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (isReceiving) {
-                            CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+                            LoadingArc(size = 16.dp, strokeWidth = 2.dp)
                         } else {
                             Text("领取", color = MiuixTheme.colorScheme.onPrimary)
                         }
@@ -467,10 +459,7 @@ private fun CouponStatusPill(coupon: CouponRecord, filter: CouponFilter) {
         CouponFilter.USED_UP -> "已用完" to gray
         CouponFilter.EXPIRED -> "已过期" to gray
     }
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.12f)
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.12f)), propagateMinConstraints = true) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

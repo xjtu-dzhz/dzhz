@@ -29,7 +29,7 @@ interface ShellTabArt {
 }
 
 /** 附件（小岱）在哪种栏上：两种底栏是站在栏的上沿，侧栏是从胶囊后面探出来。 */
-enum class ShellBarAccessoryForm { CLASSIC, GLASS, SIDE }
+enum class ShellBarAccessoryForm { GLASS, SIDE }
 
 /** 自绘那一格要跟着底栏变的几样。 */
 class ShellTabVariant(

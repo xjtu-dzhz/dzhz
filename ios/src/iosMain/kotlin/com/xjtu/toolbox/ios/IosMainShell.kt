@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +50,6 @@ import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.shell.ShellProactiveSource
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
@@ -100,7 +100,7 @@ internal fun IosMainShell(
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         ProvideMobileWindow(
             router = router,
-            glassStyle = isGlassStyle(look.navBarStyle),
+            glassStyle = glassBarSupported,
             reducedEffects = look.reducedEffects,
         ) {
             MobileWindowLayers(
@@ -175,7 +175,7 @@ private fun IosMainTabs(
         ),
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
-        glassStyle = isGlassStyle(look.navBarStyle),
+        glassStyle = glassBarSupported,
         sideOnRight = look.wideNavigationOnRight,
         screenCornerPx = corner,
         isRestoring = false,

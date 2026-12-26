@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sharedview
 
+import io.github.dzhz.ui.glass.glassBarSupported
+import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.nav.PageHost
 import android.content.Context
 import android.content.Intent
@@ -55,7 +57,6 @@ import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 
 /**
@@ -192,7 +193,6 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
     }
 
-    val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
 
@@ -211,7 +211,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
             }
         },
     ) {
-    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = navStyle == CredentialStore.NAV_STYLE_FLOATING, reducedEffects = reducedEffects) {
+    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported, reducedEffects = reducedEffects) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
         MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
         LeaderboardHost()
@@ -297,7 +297,7 @@ private fun releaseWindowState(windowId: String, loginState: com.xjtu.toolbox.au
 private fun PasswordInvalidatedHost(window: AppWindow, loginState: com.xjtu.toolbox.auth.AppLoginState, router: AppRouter) {
     com.xjtu.toolbox.main.WatchPasswordInvalidated(loginState)
     if (!loginState.passwordInvalidatedDialogVisible || !com.xjtu.toolbox.main.AppWindows.isActive(window.id)) return
-    top.yukonga.miuix.kmp.basic.Scaffold(containerColor = Color.Transparent) {
+    AppPageScaffold(containerColor = Color.Transparent) {
         com.xjtu.toolbox.main.WindowPasswordInvalidatedDialog(loginState, window.id) { router.open(AppRoute.Settings) }
     }
 }

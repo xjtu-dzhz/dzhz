@@ -44,16 +44,12 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class DesktopShellOverlayJvmTest {
 
-    /** 经典底栏（miuix `NavigationBar`）那一条的高度：520×900 的证据图里量到的是 y=836..900。 */
-    private val classicBarHeight = 64f
 
 
     private val dialogTitleLabel = "测试弹窗"
 
     /** 一次渲染量到的东西：语义树那一侧（底栏 / 弹窗标题）+ 像素那一侧（弹窗卡片）。 */
     private class Probe(
-        /** 底栏第一格那一块（`首页`）—— 它的 `top` 就是页框的底。 */
-        val bar: Rect?,
         /** 弹窗标题那一块：miuix 那个 popup 宿主里的文字。 */
         val dialogTitle: Rect?,
         /** 弹窗卡片占了哪几行（像素量出来的）。 */
@@ -124,7 +120,6 @@ class DesktopShellOverlayJvmTest {
                 val semantics = assertNotNull(scene.semanticsOwners.firstOrNull(), "读不到语义树")
                 val nodes = nodesOf(semantics)
                 Probe(
-                    bar = nodes.withText("首页")?.boundsInRoot,
                     dialogTitle = nodes.withText(dialogTitleLabel)?.boundsInRoot,
                     cardRows = image.cardRows(),
                     texts = nodes.flatMap { it.texts() }.distinct(),
@@ -162,16 +157,9 @@ class DesktopShellOverlayJvmTest {
     @Test
     fun `页里的弹窗按整个窗口居中，不是按底栏上面那块`() {
         val probe = probe { shellWithDialog() }
-        println("PROBE[shell] 底栏第一格=${probe.bar} 弹窗标题=${probe.dialogTitle}")
+        println("PROBE[shell] 弹窗标题=${probe.dialogTitle}")
         println("PROBE[shell] 弹窗卡片 rows=${probe.cardRows.first}..${probe.cardRows.last}")
         println("PROBE[shell] 语义树文字=${probe.texts}")
-
-        val bar = assertNotNull(probe.bar, "底栏第一格不在语义树里")
-        assertTrue(
-            bar.top >= 900f - classicBarHeight,
-            "底栏第一格的顶是 ${bar.top} —— 经典底栏应当在最下面那 64px 里（836..900）",
-        )
-        assertTrue(bar.bottom <= 900f + 0.5f, "底栏第一格的底是 ${bar.bottom} —— 越出窗口了")
 
         val title = assertNotNull(probe.dialogTitle, "弹窗标题不在语义树里 —— 提示没弹？")
 
@@ -184,8 +172,10 @@ class DesktopShellOverlayJvmTest {
                 "两边量的不是同一个东西？",
         )
 
-        // 页面只到底栏上沿：挂在页面里的话中心会高出三十来个像素
-        assertEquals(450f, (card.first + cardBottom) / 2f, 8f, "弹窗没有按窗口居中：rows=${card.first}..${card.last}")
+        // 对话框比正中略低。按整个窗口算，不是按去掉底栏的那块
+        val height = cardBottom - card.first
+        val center = (900f + 0.12f * (900f - height)) / 2f
+        assertEquals(center, (card.first + cardBottom) / 2f, 8f, "弹窗没有按窗口摆：rows=${card.first}..${card.last}")
     }
 
 }

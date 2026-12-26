@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -7,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -30,12 +30,10 @@ fun GapNote(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
+    SolidCard(modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        insideMargin = PaddingValues(10.dp),
-    ) {
+        padding = PaddingValues(10.dp)) {
         Text(
             text = text,
             color = MiuixTheme.colorScheme.onBackgroundVariant,

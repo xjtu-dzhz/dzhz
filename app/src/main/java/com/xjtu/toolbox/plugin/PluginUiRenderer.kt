@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
@@ -92,8 +93,6 @@ import com.xjtu.toolbox.plugin.api.UiTextStyle
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.LoadingState
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -507,10 +506,7 @@ internal fun PluginUiTree(
             enabled = node.options.isNotEmpty(),
         )
 
-        is UiDividerNode -> HorizontalDivider(
-            modifier = modifier,
-            color = MiuixTheme.colorScheme.dividerLine,
-        )
+        is UiDividerNode -> SectionDivider(0.dp, 0.dp, modifier)
 
         is UiSpacerNode -> Column(modifier.height(node.heightDp.dp)) {}
 

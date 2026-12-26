@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.feedback.LoadingState
@@ -36,10 +37,10 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.HtmlContent
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsForumViews"
@@ -242,10 +243,7 @@ internal fun LmsForumReplyCard(
     source: LmsSource,
 ) {
     val colors = MiuixTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        cornerRadius = 14.dp,
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp), corner = Corners.Block) {
         Column(Modifier.padding(14.dp)) {
             // 作者行
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,7 +384,7 @@ internal fun LmsForumTopicDetailPage(
             ) {
                 // 主帖卡片
                 item(key = "topic_main") {
-                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), cornerRadius = 16.dp) {
+                    SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.padding(16.dp)) {
                             // 作者信息行
                             Row(verticalAlignment = Alignment.CenterVertically) {

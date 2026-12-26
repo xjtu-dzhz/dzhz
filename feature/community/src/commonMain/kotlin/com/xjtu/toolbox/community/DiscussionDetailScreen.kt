@@ -4,6 +4,8 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
@@ -34,7 +36,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.foundation.background
@@ -75,7 +76,8 @@ import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -352,7 +354,7 @@ fun DiscussionDetailScreen(
                             comments.failed && comments.items.isEmpty() ->
                                 ErrorState("回复加载失败", onRetry = { loader.fetch(true) }, modifier = Modifier.fillMaxWidth())
                             comments.failed -> io.github.dzhz.ui.controls.TextLink(text = "加载失败，点这里重试", onClick = { loader.fetch(false) })
-                            comments.loading || !commentsReady -> CircularProgressIndicator(size = 22.dp)
+                            comments.loading || !commentsReady -> LoadingArc(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 "还没有人回复，来抢沙发",
                                 style = MiuixTheme.textStyles.body2,
@@ -393,12 +395,7 @@ private fun OriginalPost(
     var panel by remember { mutableStateOf(false) }
     // 表情面板第一次打开才建，首帧不多背一个弹窗
     var panelUsed by remember { mutableStateOf(false) }
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        insideMargin = PaddingValues(16.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
         // 作者行在上、标题在下，和列表卡片同一个顺序：点开时各自原地长大，不再交叉换位
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -781,7 +778,7 @@ private fun ReplyComposer(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (sending) {
-                                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                                LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                             } else {
                                 Icon(
                                     Icons.Filled.ArrowUpward,

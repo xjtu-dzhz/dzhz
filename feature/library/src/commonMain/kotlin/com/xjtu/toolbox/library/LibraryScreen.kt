@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -24,8 +25,6 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -69,7 +68,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.LoadingState
-import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
@@ -377,7 +375,7 @@ private fun LibraryToolbarActions(
 ) {
     val vm = s.vm
     val source = s.source
-    if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+    if (vm.campusSwitching) LoadingArc(size = 16.dp, strokeWidth = 2.dp)
     if (onScan != null && source.canBook) {
         io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
             Icon(io.github.dzhz.ui.controls.ScanIcon, contentDescription = "扫座位码")

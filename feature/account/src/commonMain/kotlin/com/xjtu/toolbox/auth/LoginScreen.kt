@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -34,7 +35,6 @@ import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -132,7 +132,7 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (busy) {
-                    CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                    LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                     // 文案要说明「可能正在等短信验证码」：MFA 是弹窗，但用户可能没立刻看到
                     Text("正在登录…", color = cs.onPrimary)

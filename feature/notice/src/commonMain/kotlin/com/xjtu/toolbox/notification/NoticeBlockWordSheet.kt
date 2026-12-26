@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -63,13 +65,9 @@ internal fun NoticeBlockWordSheet(
                     ) {
                         choices.forEach { word ->
                             val picked = word in selected
-                            Surface(
-                                color = if (picked) colors.primaryContainer else colors.surfaceVariant,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier.toggleable(picked, role = Role.Checkbox) { checked ->
+                            Box(Modifier.toggleable(picked, role = Role.Checkbox) { checked ->
                                     selected = if (checked) selected + word else selected - word
-                                },
-                            ) {
+                                }.clip(RoundedCornerShape(20.dp)).background(if (picked) colors.primaryContainer else colors.surfaceVariant), propagateMinConstraints = true) {
                                 Text(
                                     word,
                                     color = if (picked) colors.onPrimaryContainer else colors.onSurfaceVariantSummary,

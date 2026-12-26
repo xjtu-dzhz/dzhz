@@ -28,13 +28,10 @@ import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.DynamicScheduleNotifier
 import com.xjtu.toolbox.notification.LibraryCountdownNotifier
 import com.xjtu.toolbox.notification.AutoDndScheduler
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun DynamicSchedulePreference() {

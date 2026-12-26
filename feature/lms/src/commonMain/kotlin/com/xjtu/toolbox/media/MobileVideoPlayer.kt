@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -24,7 +29,8 @@ import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.AppSliderColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 双画面漂移超过这个值才纠，避免每几秒都 seek 一次造成顿挫 */
@@ -349,7 +355,7 @@ private fun MobileVideoLanes(
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBack) {
+                    AppIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
                     }
                     Text(
@@ -361,7 +367,7 @@ private fun MobileVideoLanes(
                         modifier = Modifier.weight(1f)
                     )
                     // 横竖屏切换
-                    IconButton(onClick = rotate) {
+                    AppIconButton(onClick = rotate) {
                         Icon(Icons.Default.ScreenRotation, contentDescription = "旋转屏幕", tint = Color.White)
                     }
                 }
@@ -373,7 +379,7 @@ private fun MobileVideoLanes(
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     if (!isLive) {
-                        IconButton(onClick = {
+                        AppIconButton(onClick = {
                             val newPos = (currentPosition - 10_000).coerceAtLeast(0)
                             instructorPlayer?.seekTo(newPos)
                             encoderPlayer?.seekTo(newPos)
@@ -384,8 +390,7 @@ private fun MobileVideoLanes(
                         }
                     }
 
-                    IconButton(
-                        onClick = {
+                    AppIconButton(onClick = {
                             if (isPlaying) {
                                 isPlaying = false
                             } else {
@@ -393,9 +398,7 @@ private fun MobileVideoLanes(
                                 isPlaying = true
                             }
                             setControls(true)
-                        },
-                        modifier = Modifier.size(56.dp)
-                    ) {
+                        }, modifier = Modifier.size(56.dp)) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) "暂停" else "播放",
@@ -405,7 +408,7 @@ private fun MobileVideoLanes(
                     }
 
                     if (!isLive) {
-                        IconButton(onClick = {
+                        AppIconButton(onClick = {
                             val newPos = (currentPosition + 10_000).coerceAtMost(duration)
                             instructorPlayer?.seekTo(newPos)
                             encoderPlayer?.seekTo(newPos)
@@ -477,7 +480,7 @@ private fun MobileVideoLanes(
 
                         // 双画面切换
                         if (hasBoth) {
-                            TextButton(
+                            TextLink(
                                 text = displayMode.label,
                                 onClick = {
                                     displayMode = when (displayMode) {
@@ -488,31 +491,28 @@ private fun MobileVideoLanes(
                                     showSpeedMenu = false
                                     showSourceMenu = false
                                 },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
 
                         // 倍速（非直播模式）
                         if (!isLive) {
-                            TextButton(
+                            TextLink(
                                 text = "${playbackSpeed}x",
                                 onClick = { showSpeedMenu = !showSpeedMenu; showSourceMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
 
                         // 源切换
                         if (hasBoth) {
-                            TextButton(
+                            TextLink(
                                 text = "源",
                                 onClick = { showSourceMenu = !showSourceMenu; showSpeedMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
                     }
@@ -594,13 +594,7 @@ private fun VideoPanel(
                 }
             }
         } else if (buffering) {
-            CircularProgressIndicator(
-                size = 36.dp,
-                strokeWidth = 3.dp,
-                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = Color.White
-                ),
-            )
+            LoadingArc(size = 36.dp, strokeWidth = 3.dp, color = Color.White)
         }
     }
 }
@@ -617,7 +611,7 @@ private fun SpeedMenu(
 ) {
     val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
-    Card(modifier = modifier.width(120.dp)) {
+    SolidCard(modifier.width(120.dp)) {
         Column(Modifier.padding(8.dp)) {
             Text("播放速度", fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -661,7 +655,7 @@ private fun SourceMenu(
     onAudioSourceChanged: (AudioSource) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.width(180.dp)) {
+    SolidCard(modifier.width(180.dp)) {
         Column(Modifier.padding(8.dp)) {
             if (displayMode == DisplayMode.SINGLE) {
                 Text("视频源", fontSize = 13.sp, fontWeight = FontWeight.Medium,

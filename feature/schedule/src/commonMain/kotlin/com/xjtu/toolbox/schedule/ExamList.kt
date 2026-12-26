@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -93,20 +95,12 @@ private fun ExamEndedGroup(
     onToggle: () -> Unit,
     now: LocalDateTime,
 ) {
-    top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-            color = io.github.dzhz.ui.surface.AppCardColor,
-        ),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().animateContentSize()) {
         Column {
             EndedToggleRow("已考完的考试 · ${exams.size} 场", expanded = expanded, onToggle = onToggle)
             if (expanded) {
                 exams.forEach { exam ->
-                    top.yukonga.miuix.kmp.basic.HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
-                    )
+                    SectionDivider(16.dp, 16.dp)
                     ExamCard(exam, now, inGroup = true)
                 }
             }

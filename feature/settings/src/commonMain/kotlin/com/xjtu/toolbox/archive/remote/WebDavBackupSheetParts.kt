@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,12 +30,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
 import io.github.dzhz.ui.theme.SemanticColor
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -82,11 +82,7 @@ internal fun WebDavFormFields(
     onPassword: (String) -> Unit,
 ) {
     val dangerColor = SemanticColors.current.danger.foreground
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -168,11 +164,7 @@ internal fun WebDavConfigSummaryCard(
             "上次备份 ${formatBackupTime(record.lastUploadAtMs)}"
         else -> "尚未备份"
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -196,7 +188,7 @@ internal fun WebDavConfigSummaryCard(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                IconButton(onClick = onEdit, enabled = !isBusy) {
+                AppIconButton(onClick = onEdit, enabled = !isBusy) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "编辑配置",
@@ -204,7 +196,7 @@ internal fun WebDavConfigSummaryCard(
                     )
                 }
             }
-            HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+            SectionDivider(0.dp, 0.dp)
             SummaryDetailRow("服务器地址", record.serverUrl)
             SummaryDetailRow("备份目录", displayRemoteDir(record.remoteDir))
             if (record.username.isNotBlank()) {
@@ -378,7 +370,7 @@ internal fun WebDavStatusRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+            LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             Text(
                 text = busyLabel.ifBlank { "正在处理…" },
                 style = MiuixTheme.textStyles.footnote1,

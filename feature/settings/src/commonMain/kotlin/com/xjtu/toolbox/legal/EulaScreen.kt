@@ -11,7 +11,6 @@ import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*

@@ -29,7 +29,6 @@ import com.xjtu.toolbox.game.ui.rememberLeaveGuard
 import com.xjtu.toolbox.game.ui.woodBoard
 import com.xjtu.toolbox.game.ui.woodColors
 import io.github.dzhz.ui.controls.AppSegmentedTabs
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +91,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -710,18 +708,18 @@ private fun XiangqiOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+                PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
+                }, tonal = true)
                 Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     game.agreeDraw()
                     match.version += 1
                     match.recordIfFinished()
-                })
+                }, primary = true)
             }
         }
         XiangqiBoard(

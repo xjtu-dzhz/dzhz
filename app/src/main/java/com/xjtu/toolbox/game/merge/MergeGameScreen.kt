@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.merge
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -24,7 +25,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
-import top.yukonga.miuix.kmp.basic.Scaffold
 import java.io.InputStream
 
 /** 页面顶部渐变的起始色，与 index.html 的 --bg-top 一致。 */
@@ -71,7 +71,7 @@ fun MergeGameScreen(onBack: () -> Unit) {
     }
 
     val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             // 游戏画面是 WebView，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
             // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩，见 GlassToolbarActionButton）。

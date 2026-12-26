@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import kotlinx.coroutines.flow.map
 import io.github.dzhz.ui.adaptive.isWideLayout
 import androidx.window.layout.WindowInfoTracker
@@ -66,7 +67,6 @@ internal fun MainScreen(
     val demo = pageDeps.demo
     val context = LocalContext.current
     val appearance = AppearanceSettings.get(context)
-    val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
     val wideNavigationOnRight by appearance.wideNavigationOnRight.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
     val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
@@ -131,7 +131,7 @@ internal fun MainScreen(
         isLoggedIn = demo != null || loginState.isLoggedIn,
         accountCount = accountCount,
         // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
-        glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING,
+        glassStyle = glassBarSupported,
         sideOnRight = wideNavigationOnRight,
         fold = if (isWideLayout()) rememberSeparatingFold() else null,
         screenCornerPx = rememberScreenCornerPx(),

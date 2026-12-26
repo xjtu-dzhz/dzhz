@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.controls.AppIconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.tabContentPadding
@@ -32,15 +37,9 @@ import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -188,7 +187,7 @@ private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 )
                 if (!vm.isAutoJudging) {
-                    IconButton(onClick = { vm.autoJudgeMessage = "" }, modifier = Modifier.size(44.dp)) {
+                    AppIconButton(onClick = { vm.autoJudgeMessage = "" }, modifier = Modifier.size(44.dp)) {
                         Icon(
                             Icons.Default.Close,
                             contentDescription = "关闭",
@@ -204,7 +203,7 @@ private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
 
 @Composable
 private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boolean, onUndo: (() -> Unit)?) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -233,11 +232,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (card.tag.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.height(24.dp)
-                        ) {
+                        Box(Modifier.height(24.dp).clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
                             Text(
                                 card.tag,
                                 style = MiuixTheme.textStyles.footnote1,
@@ -256,12 +251,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                 }
             }
             if (finished && onUndo != null) {
-                Button(
-                    onClick = onUndo,
-                    enabled = !undoing,
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(color = MiuixTheme.colorScheme.secondaryContainer)
-                ) {
+                PillButton(onUndo, tonal = true, enabled = !undoing) {
                     Text(
                         if (undoing) "撤回中…" else "撤回评教",
                         color = MiuixTheme.colorScheme.onSecondaryContainer,

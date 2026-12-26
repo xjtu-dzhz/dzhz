@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.controls.TextLinkDefaults
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -17,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -40,7 +44,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlin.math.abs
 import kotlinx.coroutines.*
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
@@ -492,7 +496,7 @@ private fun DualVideoPlayer(
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onBack) {
+                    AppIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
                     }
                     Text(
@@ -504,7 +508,7 @@ private fun DualVideoPlayer(
                         modifier = Modifier.weight(1f)
                     )
                     // 横竖屏切换
-                    IconButton(onClick = {
+                    AppIconButton(onClick = {
                         userOrientation =
                             if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -520,7 +524,7 @@ private fun DualVideoPlayer(
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     if (!isLive) {
-                        IconButton(onClick = {
+                        AppIconButton(onClick = {
                             val newPos = (currentPosition - 10_000).coerceAtLeast(0)
                             instructorPlayer?.seekTo(newPos)
                             encoderPlayer?.seekTo(newPos)
@@ -531,8 +535,7 @@ private fun DualVideoPlayer(
                         }
                     }
 
-                    IconButton(
-                        onClick = {
+                    AppIconButton(onClick = {
                             if (isPlaying) {
                                 isPlaying = false
                             } else {
@@ -540,9 +543,7 @@ private fun DualVideoPlayer(
                                 isPlaying = true
                             }
                             showControls = true
-                        },
-                        modifier = Modifier.size(56.dp)
-                    ) {
+                        }, modifier = Modifier.size(56.dp)) {
                         Icon(
                             if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) "暂停" else "播放",
@@ -552,7 +553,7 @@ private fun DualVideoPlayer(
                     }
 
                     if (!isLive) {
-                        IconButton(onClick = {
+                        AppIconButton(onClick = {
                             val newPos = (currentPosition + 10_000).coerceAtMost(duration)
                             instructorPlayer?.seekTo(newPos)
                             encoderPlayer?.seekTo(newPos)
@@ -627,7 +628,7 @@ private fun DualVideoPlayer(
 
                         // 双画面切换
                         if (hasBoth) {
-                            TextButton(
+                            TextLink(
                                 text = displayMode.label,
                                 onClick = {
                                     displayMode = when (displayMode) {
@@ -637,31 +638,28 @@ private fun DualVideoPlayer(
                                     syncPlayers()
                                     showSpeedMenu = false; showSourceMenu = false
                                 },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
 
                         // 倍速（非直播模式）
                         if (!isLive) {
-                            TextButton(
+                            TextLink(
                                 text = "${playbackSpeed}x",
                                 onClick = { showSpeedMenu = !showSpeedMenu; showSourceMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
 
                         // 源切换
                         if (hasBoth) {
-                            TextButton(
+                            TextLink(
                                 text = "源",
                                 onClick = { showSourceMenu = !showSourceMenu; showSpeedMenu = false },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(
-                                    color = Color.Transparent
-                                )
+                                color = Color.White,
+                                contentPadding = TextLinkDefaults.TouchPadding
                             )
                         }
                     }
@@ -755,13 +753,7 @@ private fun VideoPanel(
                 }
             }
         } else if (buffering) {
-            CircularProgressIndicator(
-                size = 36.dp,
-                strokeWidth = 3.dp,
-                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = Color.White
-                ),
-            )
+            LoadingArc(size = 36.dp, strokeWidth = 3.dp, color = Color.White)
         }
     }
 }
@@ -779,7 +771,7 @@ private fun SpeedMenu(
 ) {
     val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
-    Card(modifier = modifier.width(120.dp)) {
+    SolidCard(modifier.width(120.dp)) {
         Column(Modifier.padding(8.dp)) {
             Text("播放速度", fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -824,7 +816,7 @@ private fun SourceMenu(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.width(180.dp)) {
+    SolidCard(modifier.width(180.dp)) {
         Column(Modifier.padding(8.dp)) {
             if (displayMode == DisplayMode.SINGLE) {
                 Text("视频源", fontSize = 13.sp, fontWeight = FontWeight.Medium,

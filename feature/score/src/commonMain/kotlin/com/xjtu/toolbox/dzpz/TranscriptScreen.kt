@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.controls.AppRadio
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.controls.PillButton
@@ -36,12 +38,12 @@ import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.motion.SuccessGreen
 import io.github.dzhz.ui.motion.breath
 import io.github.dzhz.ui.motion.rememberLoopPhase
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -124,7 +126,7 @@ fun TranscriptScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        SolidCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("成绩单类型", fontWeight = FontWeight.SemiBold)
                                 ctx.typeOptions.filterNot { it.cancelled }.forEach { option ->
@@ -132,7 +134,7 @@ fun TranscriptScreen(
                                         Modifier.fillMaxWidth().clickable(enabled = vm.workflowState != WorkflowState.RUNNING) { vm.selectType(option.value) }.padding(vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        RadioButton(selected = option.value == vm.selectedType, onClick = { vm.selectType(option.value) }, enabled = vm.workflowState != WorkflowState.RUNNING)
+                                        AppRadio(selected = option.value == vm.selectedType, onClick = { vm.selectType(option.value) }, enabled = vm.workflowState != WorkflowState.RUNNING)
                                         Spacer(Modifier.width(12.dp))
                                         Text(option.name, modifier = Modifier.weight(1f))
                                     }
@@ -189,10 +191,7 @@ enum class WorkflowState {
 /** serve 模式下替代 [WorkflowProgressCard] 的那张卡（见屏的 KDoc）：契约只端了七步里的第一步，第 2~7 步没有端点——这里把哪几步没有、为什么没有写在屏幕上，而不是画一个点了会失败的按钮。 */
 @Composable
 private fun TranscriptWorkflowGapCard() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
                 "暂不支持申请成绩单",
@@ -221,10 +220,7 @@ private fun WorkflowProgressCard(
     onStart: () -> Unit,
     enabled: Boolean
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             // 必须 fillMaxWidth：IDLE/RUNNING/ERROR 三态都有撑满宽度的按钮或进度条，
             // 唯独 SUCCESS 态只有图标 + 一行字，Column 会缩到内容宽度并贴在卡片左侧，
@@ -370,10 +366,7 @@ private fun DownloadSuccessCard(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     val fileColors = SemanticColors.current.info
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             // 文件信息
             Row(

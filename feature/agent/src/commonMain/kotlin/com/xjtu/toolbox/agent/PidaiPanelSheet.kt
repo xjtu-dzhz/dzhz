@@ -6,7 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
-import com.xjtu.toolbox.ui.components.PidaiChip
+import io.github.dzhz.ui.lists.InsightChip
 import com.xjtu.toolbox.ui.components.PidaiPageContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Box
@@ -30,7 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.PidaiComposer
+import io.github.dzhz.ui.lists.InsightComposer
 import com.xjtu.toolbox.ui.components.PidaiPanel
 import com.xjtu.toolbox.ui.components.PidaiPanelScope
 import io.github.dzhz.ui.controls.TextLink
@@ -88,8 +88,8 @@ fun PidaiPanelSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 有结果了才有东西可问
-            if (PidaiPageContext.panelChat() != null) PidaiChip(panel.ask, onClick = { chat(panel.ask) })
-            PidaiComposer(
+            if (PidaiPageContext.panelChat() != null) InsightChip(panel.ask, onClick = { chat(panel.ask) })
+            InsightComposer(
                 value = draft,
                 onValueChange = { draft = it },
                 placeholder = "接着问小岱…",

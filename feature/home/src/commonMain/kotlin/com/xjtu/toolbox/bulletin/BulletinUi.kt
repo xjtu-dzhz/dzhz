@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.nav.cardSource
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -16,10 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import io.github.dzhz.ui.overlay.ElementSheet
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -86,10 +86,7 @@ fun BulletinNoticePanel(
         Column(Modifier.fillMaxWidth()) {
             bulletins.forEachIndexed { index, bulletin ->
                 if (index > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = edge),
-                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f),
-                    )
+                    SectionDivider(edge, edge)
                 }
                 val accent = bulletinAccent(bulletin.level)
                 val expanded = expandedId == bulletin.id
@@ -144,7 +141,7 @@ fun BulletinNoticePanel(
                                 bulletin.level == BulletinLevel.UPDATE
                             )
                         ) {
-                            IconButton(onClick = { onDismiss(bulletin) }) {
+                            AppIconButton(onClick = { onDismiss(bulletin) }) {
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = "关闭",
@@ -251,23 +248,16 @@ fun BulletinNoticePanel(
             }
         }
     }
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .then(origin.modifier),
-        cornerRadius = NOTICE_PANEL_RADIUS,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) { rows() }
+        corner = NOTICE_PANEL_RADIUS) { rows() }
 }
 
 @Composable
 private fun NoticePanelSnapshot(bulletin: Bulletin, modifier: Modifier) {
     val accent = bulletinAccent(bulletin.level)
-    Card(
-        modifier = modifier.fillMaxSize(),
-        cornerRadius = NOTICE_PANEL_RADIUS,
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(modifier.fillMaxSize(), corner = NOTICE_PANEL_RADIUS) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

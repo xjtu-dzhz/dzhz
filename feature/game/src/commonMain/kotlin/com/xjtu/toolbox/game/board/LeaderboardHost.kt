@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.board
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.EmptyState
@@ -36,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,9 +45,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -140,10 +139,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                IconButton(
-                    onClick = { if (!busy) decline() },
-                    modifier = Modifier.align(Alignment.TopEnd),
-                ) {
+                AppIconButton(onClick = { if (!busy) decline() }, modifier = Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Default.Close, contentDescription = "关闭", modifier = Modifier.size(20.dp))
                 }
             }
@@ -164,7 +160,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(state = if (silent) ToggleableState.On else ToggleableState.Off, onClick = null)
+                AppCheckbox(silent, null)
                 Spacer(Modifier.width(10.dp))
                 Text("后续上榜不再提示", style = MiuixTheme.textStyles.body1)
             }

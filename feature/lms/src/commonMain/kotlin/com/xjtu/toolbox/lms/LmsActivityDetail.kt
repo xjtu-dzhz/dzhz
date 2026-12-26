@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import androidx.compose.foundation.clickable
@@ -53,9 +55,9 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
@@ -322,7 +324,7 @@ internal fun ActivityDetailPage(
                             item(key = "desc") {
                                 // 正文（富文本 HTML 原生渲染；配图走 `LmsSource.imageBytes` 带登录态）
                                 SectionHeader(if (d.type == LmsActivityType.HOMEWORK) "作业描述" else "内容")
-                                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     HtmlContent(
                                         html = desc,
                                         imageLoader = rememberLmsImageLoader(source),
@@ -735,7 +737,7 @@ internal fun UploadCard(
                 }
             }
             if (isDownloading) {
-                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
             } else if (saved != null) {
                 // 已经下过：图标换成「打开」，点一下就走「我的-下载管理」里那同一条 ACTION_VIEW
                 Icon(Icons.Default.OpenInNew, null, tint = Color(0xFF22C55E))
@@ -748,7 +750,7 @@ internal fun UploadCard(
                 )
             } else if (!lookupDone) {
                 // 还在查「是不是已经下过」，先转一下，别把下载图标亮出来骗人点
-                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
             }
         }
     }
@@ -768,16 +770,11 @@ private fun UploadImagePreview(
             io.github.dzhz.ui.media.ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
                 Image(bitmap = bitmap, contentDescription = name, contentScale = ContentScale.Fit, modifier = zoom)
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
+            AppIconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
             }
-            if (canSave) top.yukonga.miuix.kmp.basic.Button(
-                onClick = onSave,
-                enabled = !saving,
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
-            ) {
-                if (saving) CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+            if (canSave) PillButton(onSave, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp), primary = true, enabled = !saving) {
+                if (saving) LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                 else Text("保存", color = MiuixTheme.colorScheme.onPrimary)
             }
         }
@@ -793,7 +790,7 @@ private fun UploadImagePreview(
 @Composable
 internal fun HomeworkMetaCard(activity: LmsActivity) {
     val deadline = activity.deadline
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -848,7 +845,7 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
 /** 没有任何提交记录时的明确说明，避免和「加载失败」混淆 */
 @Composable
 private fun NoSubmissionCard(closed: Boolean) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -945,7 +942,7 @@ private fun SubmissionCard(
     files: DownloadedFilesHost? = null,
 ) {
     val scope = rememberCoroutineScope()
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    SolidCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1060,7 +1057,7 @@ private fun LazyListScope.replayItems(
     item(key = "${keyPrefix}_group") {
         val dual = LmsReplayPlayback.dual(title, videos, headers)
         val cs = MiuixTheme.colorScheme
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        SolidCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1135,9 +1132,9 @@ private fun ReplayVideoRow(
                 Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.onSurfaceVariantSummary)
             }
             downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                LoadingArc(size = 18.dp, strokeWidth = 2.dp)
             }
-            onDownload != null -> IconButton(onClick = onDownload) {
+            onDownload != null -> AppIconButton(onClick = onDownload) {
                 Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.primary)
             }
         }

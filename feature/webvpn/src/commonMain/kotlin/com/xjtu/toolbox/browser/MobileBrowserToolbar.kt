@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +33,6 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -58,7 +59,7 @@ fun MobileBrowserToolbar(
 ) {
     val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
-    Surface(color = MiuixTheme.colorScheme.surface) {
+    Box(Modifier.background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
         Column(Modifier.statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
@@ -156,8 +157,8 @@ fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave:
         show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            top.yukonga.miuix.kmp.basic.TextButton("留在页面", { stay() }, modifier = Modifier.fillMaxWidth())
-            top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { leave() }, modifier = Modifier.fillMaxWidth())
+            PillButton("留在页面", { stay() }, Modifier.fillMaxWidth())
+            PillButton("仍要离开", { leave() }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -174,7 +175,7 @@ fun MobileBrowserError(
     io.github.dzhz.ui.feedback.ErrorState(
         message, retry, modifier,
         secondaryAction = if (openOriginal == null) null else {
-            { top.yukonga.miuix.kmp.basic.Button(onClick = openOriginal) { Text(OPEN_ORIGINAL) } }
+            { PillButton(openOriginal) { Text(OPEN_ORIGINAL) } }
         },
     )
 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -24,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -57,8 +60,7 @@ internal fun RunCardHeader(
 @Composable
 internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: (SportsRunRecord) -> Unit) {
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor)) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -171,7 +173,7 @@ internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onD
             }
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
-        if (divider) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        if (divider) SectionDivider(64.dp, 16.dp)
     }
     RoundDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
@@ -198,7 +200,7 @@ internal fun RunInformationFields(fields: List<SportsField>, title: String = "")
         if (title.isNotBlank()) Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp),
             style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
         rows.forEachIndexed { index, row ->
-            if (index > 0) HorizontalDivider()
+            if (index > 0) SectionDivider(0.dp, 0.dp)
             val field = row.first()
             if (row.size == 2 || short(field)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

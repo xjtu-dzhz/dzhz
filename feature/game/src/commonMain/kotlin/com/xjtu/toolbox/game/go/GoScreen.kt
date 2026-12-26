@@ -74,10 +74,7 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.adaptive.isWideLayout
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -646,17 +643,17 @@ private fun GoOnlineSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("对方提议按现有盘面数子", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
+                PillButton("拒绝", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(false) }
-                })
+                }, tonal = true)
                 Spacer(Modifier.width(8.dp))
-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
+                PillButton("同意", {
                     match.pendingDrawFromPeer = false
                     scope.launch { activeSession.answerDraw(true) }
                     match.result = GoScoring.score(board, emptySet())
                     match.recordIfFinished()
-                })
+                }, primary = true)
             }
         }
         GoBoardView(

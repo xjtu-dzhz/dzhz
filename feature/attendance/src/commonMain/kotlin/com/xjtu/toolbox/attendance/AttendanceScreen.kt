@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
@@ -17,7 +18,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import io.github.dzhz.ui.motion.enterOnce
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -62,15 +62,8 @@ import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlin.time.Clock
@@ -259,7 +252,7 @@ private fun RecordList(
         topPadding = topPadding,
     ) {
         itemsIndexed(records, key = { _, it -> it.sbh }) { i, record ->
-            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            SolidCard(Modifier.enterOnce()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(record.courseName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -313,7 +306,7 @@ private fun StreamList(
     ) {
         // 不给 key：id 可能缺失，同一台设备同一秒刷两次时拼出来的 key 会重复，Compose 直接崩。
         itemsIndexed(streams) { i, stream ->
-            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            SolidCard(Modifier.enterOnce()) {
                 Row(
                     Modifier.padding(16.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -368,7 +361,7 @@ private fun StatList(
     ) {
         itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { i, stat ->
             val colors = SemanticColors.current
-            Card(modifier = Modifier.enterOnce(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            SolidCard(Modifier.enterOnce()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stat.subjectName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(

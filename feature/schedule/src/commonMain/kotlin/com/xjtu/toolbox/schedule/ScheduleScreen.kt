@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.lists.VerticalSectionDivider
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
@@ -21,12 +25,8 @@ import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -90,7 +90,6 @@ import io.github.dzhz.ui.background.LocalWallpaperFrost
 import io.github.dzhz.ui.background.LocalPageWallpaper
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.DividerDefaults
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -907,7 +906,7 @@ private fun ScheduleBody(
         // 宽屏常驻详情栏。选中的课来自周视图 / 今日 / 学期三个入口的**同一份**状态，
         // 没选中时展示「今天的课」，点一下就是选中。
         if (isWideLayout) {
-            VerticalDivider()
+            VerticalSectionDivider()
             ScheduleSidePane(s, d, contentBottomPadding, contentTopPadding, onNavigate)
         }
     }
@@ -1830,11 +1829,7 @@ private fun dispatchSlotClick(
 /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
 @Composable
 private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = MiuixTheme.colorScheme.secondaryContainer,
-    ) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (otherTerm) "$name 的课表不是这学期的"
@@ -1948,10 +1943,7 @@ private fun AutoDndPromptCard(dnd: AutoDndAccess, onDismissed: () -> Unit) {
             },
         ) { append(if (dnd.granted) "开启" else "去授权") }
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        cornerRadius = 14.dp,
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), corner = Corners.Block) {
         Box {
             Column(Modifier.padding(start = 14.dp, end = 40.dp, top = 10.dp, bottom = 10.dp)) {
                 Text("上课时自动开启勿扰？", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurfaceContainer)
@@ -2103,11 +2095,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
     // 两行元信息合进一张卡：它们回答的是同一个问题（这门课在哪、什么时候），
     // 裸排在弹窗底色上时和下面的下钻入口分不开。
     // 底色不能用 surfaceVariant：miuix 深色主题里它和弹窗底色同为 #242424，卡片等于隐形。
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 14.dp,
-        colors = CardDefaults.defaultColors(color = courseDetailTileColor()),
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor(), corner = Corners.Block) {
         Column(
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -2130,10 +2118,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                     }
                     if (seatCount != null) {
                         Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.secondaryContainer,
-                        ) {
+                        Box(Modifier.clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
                             Text(
                                 "${seatCount}座",
                                 Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

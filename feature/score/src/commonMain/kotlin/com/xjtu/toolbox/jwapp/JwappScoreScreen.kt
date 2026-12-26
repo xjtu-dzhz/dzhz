@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import io.github.dzhz.ui.glass.LocalTabRoot
@@ -24,13 +26,9 @@ import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.util.formatFixed
 import androidx.compose.material.icons.filled.Description
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.controls.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -68,7 +66,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,7 +78,6 @@ import io.github.dzhz.ui.controls.AppMultiChipTabRow
 import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 /** 成绩页入场动画覆盖的条数：大约一屏（总结卡、学期标题与十来门课），再往后直接就位。 */
@@ -630,10 +626,7 @@ fun GpaCard(
     val textColor = MiuixTheme.colorScheme.onSurface
     val accentColor = textColor.copy(alpha = 0.12f)
 
-    top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = containerColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = containerColor) {
       Box(Modifier.fillMaxWidth()) {
         // 平时是这页的主角，铺一层主题色流动底色（6 秒后停，它在玻璃顶栏下面）；
         // 选课算均分时换成一种非主题色，表示「这是临时的计算结果」，但不褪成一片灰（#358）
@@ -655,11 +648,7 @@ fun GpaCard(
                         fontWeight = FontWeight.SemiBold,
                         color = textColor
                     )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accentColor,
-                        border = BorderStroke(0.5.dp, textColor.copy(alpha = 0.15f))
-                    ) {
+                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(accentColor).border(0.5.dp, textColor.copy(alpha = 0.15f), RoundedCornerShape(12.dp))) {
                         Text(
                             "已选 $totalCourses 门",
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

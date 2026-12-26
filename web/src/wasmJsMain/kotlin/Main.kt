@@ -1,6 +1,7 @@
 // ⚠️ `main()` 必须留在**根包**（文件不写 package 声明）：Kotlin/Wasm 的 executable 从模块根部找 main()。
 // 参考：miuix-ref/example/web 与 J1900 上已跑通的 campus-web。
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -11,7 +12,6 @@ import com.xjtu.toolbox.agent.PidaiAppearanceHost
 import com.xjtu.toolbox.agent.rive.installPidaiRive
 import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import com.xjtu.toolbox.web.ToolboxWebApp
 
@@ -33,7 +33,7 @@ fun main() {
             customColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = false) },
             customDarkColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = true) },
             content = {
-                GlassWindow(glass = remember(appearanceTick) { isGlassStyle(settings.navBarStyle) }) {
+                GlassWindow(glass = glassBarSupported) {
                     ToolboxWebApp(onAppearanceChanged = { appearanceTick++ })
                 }
             },

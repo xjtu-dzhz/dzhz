@@ -3,6 +3,10 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.controls.PillButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.recoverFromRendererGone
@@ -10,9 +14,7 @@ import com.xjtu.toolbox.util.releaseSafely
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -716,10 +718,10 @@ fun BrowserScreen(
         pageScript.value?.invoke(url)?.let { view.evaluateJavascript(it, null) }
     }
 
-    Scaffold(
+    AppPageScaffold(
         topBar = {
             // 微信内置浏览器那样：关闭 · 标题和域名 · 更多。不提供地址栏：要打开网址走全局搜索
-            Surface(color = MiuixTheme.colorScheme.surface) {
+            Box(Modifier.background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
                 Column(Modifier.statusBarsPadding()) {
                     Row(
                         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
@@ -1257,10 +1259,7 @@ fun BrowserScreen(
             // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
             loadError?.let { message ->
-                Surface(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    color = MiuixTheme.colorScheme.surface,
-                ) {
+                Box(Modifier.fillMaxSize().padding(padding).background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
                     io.github.dzhz.ui.feedback.ErrorState(
                         message = message,
                         retrying = retryPending,
@@ -1293,15 +1292,11 @@ fun BrowserScreen(
             }
             // 渲染在 loadError 之上，避免首载失败时遮住单次跨账号存储清理提示
             storageWarning?.let { message ->
-                Surface(
-                    modifier = Modifier
+                Box(Modifier
                         .align(Alignment.TopCenter)
                         .padding(padding)
                         .padding(12.dp)
-                        .clickable { storageWarning = null },
-                    shape = RoundedCornerShape(14.dp),
-                    color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                ) {
+                        .clickable { storageWarning = null }.clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)), propagateMinConstraints = true) {
                     Text(
                         text = message,
                         style = MiuixTheme.textStyles.footnote1,
@@ -1314,9 +1309,8 @@ fun BrowserScreen(
         io.github.dzhz.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
-                    colors = io.github.dzhz.ui.surface.appDangerTextButtonColors())
+                PillButton("留在页面", { confirmLeave = null }, Modifier.fillMaxWidth())
+                PillButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, Modifier.fillMaxWidth(), danger = true, tonal = true)
             }
         }
         // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。

@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +82,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.markdown.MarkdownText
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -462,15 +465,11 @@ internal fun ChatPanel(
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
         if (!config.isConfigured && vm.messages.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.08f),
-                modifier = Modifier
+            Box(Modifier
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenConfig() },
-            ) {
+                    .clickable { onOpenConfig() }.clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)), propagateMinConstraints = true) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -690,15 +689,11 @@ private fun AgentTraceCard(
     trailing: @Composable () -> Unit = {},
     details: @Composable () -> Unit = {},
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = io.github.dzhz.ui.surface.AppInsetColor,
-        modifier = modifier
+    Box(modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier),
-    ) {
+            .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier).clip(RoundedCornerShape(12.dp)).background(io.github.dzhz.ui.surface.AppInsetColor), propagateMinConstraints = true) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 leading()
@@ -809,7 +804,7 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         live = running,
         leading = {
             if (running) {
-                CircularProgressIndicator(size = 11.dp, strokeWidth = 1.5.dp)
+                LoadingArc(size = 11.dp, strokeWidth = 1.5.dp)
             } else {
                 Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.size(13.dp), tint = tint)
             }
@@ -907,10 +902,7 @@ private fun MessageBubble(
                 }
                 // 只发图不打字时不画空气泡——一个空的蓝色圆角块看着像渲染坏了。
                 if (msg.content.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp),
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier
+                    Box(Modifier
                             .widthIn(max = 300.dp)
                             .clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp))
                             .then(
@@ -918,8 +910,7 @@ private fun MessageBubble(
                                     onClick = {},
                                     onLongClick = onEdit,
                                 ) else Modifier
-                            ),
-                    ) {
+                            ).clip(RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp)).background(MiuixTheme.colorScheme.primary), propagateMinConstraints = true) {
                         val body = @Composable {
                             UserText(msg, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                         }

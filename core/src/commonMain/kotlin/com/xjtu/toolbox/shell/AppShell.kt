@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,8 +41,6 @@ import io.github.dzhz.ui.page.SinkingDock
 import io.github.dzhz.ui.page.rememberDockState
 import io.github.dzhz.ui.page.sideDockInsets
 import io.github.dzhz.ui.skin.LocalSkinTone
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 主界面有没有被压栈打开的页盖着：导航栏据此退场、回来。桌面和网页没有压栈导航，用默认值。 */
@@ -94,7 +93,7 @@ fun AppShell(
     val glass = if (glassStyle) rememberGlassBarBackdrop() else null
     // 和 ShellTabHost 铺的底色一致
     glass?.setBase(if (systemHome) Color.Transparent else surface)
-    val form = shellForm(isWideLayout(), glass != null)
+    val form = shellForm(isWideLayout())
     val side = form == ShellForm.SIDE_BAR
     val sides = if (side) sideDockInsets(sideOnRight, GlassSideBarWidth, beside = if (barAccessory != null) PEEK_WIDTH else 0.dp, fold = fold, content = contentWindowInsets) else PaddingValues(0.dp)
     val reserve = if (chromeHidden.value) 0.dp else form.bottomReserve(bottomInset)
@@ -105,28 +104,16 @@ fun AppShell(
 
     CompositionLocalProvider(LocalGlassBarBackdrop provides glass, LocalBottomBarHidden provides chromeHidden) {
         Box(Modifier.fillMaxSize().then(rootModifier)) {
-            Scaffold(
+            AppPageScaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = if (systemHome) Color.Transparent else surface,
                 contentWindowInsets = if (side) WindowInsets(0) else contentWindowInsets,
                 snackbarHost = snackbarHost,
-                bottomBar = {
-                    if (form == ShellForm.CLASSIC_BAR && !chromeHidden.value) RecedingContent {
-                        ClassicBottomBar(
-                            nav,
-                            NavigationBarDefaults.navigationBarItemColors(
-                                selectedContentColor = MiuixTheme.colorScheme.primary,
-                                unselectedContentColor = MiuixTheme.colorScheme.onSurfaceContainer,
-                            ),
-                            { barBubble?.invoke(handles) }, tabArt, barAccessory, barAnchor,
-                        )
-                    }
-                },
             ) { padding ->
                 val direction = LocalLayoutDirection.current
                 val barSeed = remember { BarHeightSeed() }
                 // 顶部留白归每一页（见 ShellBarPage），这一层只垫左右和底。
-                // 垫了多少就声明消费多少：经典底栏下页面里的 imePadding 才会扣掉底栏，不把输入框多抬一截
+                // 垫了多少就声明消费多少，页面里的 imePadding 才不会重复算
                 val handled = PaddingValues(
                     start = padding.calculateStartPadding(direction),
                     end = padding.calculateEndPadding(direction),
@@ -164,8 +151,7 @@ fun AppShell(
                                     ShellPageInsets(
                                         contentTopPadding = contentTop,
                                         bottomBarReserve = reserve,
-                                        // 短提示落在底栏上方约 12dp：浮着的底栏预留按上限算（比实际上沿高约 8dp），只再空 4dp；
-                                        // 经典底栏的预留是 0，但它占着 Scaffold 底部，按量出来的底边再空 12dp
+                                        // 撤销条落在底栏上方约 12dp：底栏的预留按上限算，比实际上沿高约 8dp，只再空 4dp
                                         messageClearance = if (reserve > 0.dp) reserve + 4.dp else padding.calculateBottomPadding() + 12.dp,
                                         sides = if (ownBackground) sides else PaddingValues(0.dp),
                                     ),

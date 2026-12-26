@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,7 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -128,7 +127,7 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     )
                 } else if (sending) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                        LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("准备中…", style = MiuixTheme.textStyles.body1)
                     }

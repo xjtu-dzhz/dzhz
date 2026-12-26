@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +22,6 @@ import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
 import com.xjtu.toolbox.ui.components.ExpiredStyle
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDateTime
@@ -74,15 +75,11 @@ internal fun ExamCard(
     }
     val label = examCountdownLabel(exam, now)
 
-    Card(
-        modifier = modifier
+    SolidCard(modifier = modifier
             .fillMaxWidth()
             .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f),
-        cornerRadius = if (inGroup) 0.dp else 14.dp,
-        colors = CardDefaults.defaultColors(
-            color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
-        ),
-    ) {
+        color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
+        corner = if (inGroup) 0.dp else 14.dp) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,10 +91,7 @@ internal fun ExamCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = accent.copy(alpha = 0.14f),
-                    ) {
+                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.14f)), propagateMinConstraints = true) {
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -128,10 +122,7 @@ internal fun ExamCard(
             // 已结束的场次不用再找座位了，隐藏角标。
             if (!ended && exam.seatNumber.isNotBlank()) {
                 Spacer(Modifier.width(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = accent.copy(alpha = 0.16f),
-                ) {
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = 0.16f)), propagateMinConstraints = true) {
                     Column(
                         Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

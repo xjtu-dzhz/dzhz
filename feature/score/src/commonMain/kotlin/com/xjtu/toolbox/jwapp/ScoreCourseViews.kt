@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.surface.SolidCard
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -56,10 +58,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.score.ScoreCalculator
 import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.util.formatFixed
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -128,15 +126,11 @@ internal fun TermPanel(
             if (selectMode) {
                 val ids = remember(scores) { scores.map { it.id }.toSet() }
                 val picked = ids.count { it in selectedIds }
-                Checkbox(
-                    state = when (picked) {
+                AppCheckbox(when (picked) {
                         0 -> ToggleableState.Off
                         ids.size -> ToggleableState.On
                         else -> ToggleableState.Indeterminate
-                    },
-                    onClick = { onSelectTerm(ids, picked < ids.size) },
-                    colors = CheckboxDefaults.checkboxColors(checkedBackgroundColor = gpaSelectAccent()),
-                )
+                    }, { onSelectTerm(ids, picked < ids.size) })
                 Spacer(Modifier.width(10.dp))
             }
             Text(
@@ -174,10 +168,7 @@ internal fun TermPanel(
                 )
             }
         }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = AppCardColor),
-        ) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth()) {
                 scores.forEachIndexed { index, item ->
                     if (index > 0) {
@@ -243,11 +234,7 @@ internal fun ScoreRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showCheckbox) {
-                Checkbox(
-                    state = if (isSelected) ToggleableState.On else ToggleableState.Off,
-                    onClick = onClick,
-                    colors = CheckboxDefaults.checkboxColors(checkedBackgroundColor = gpaSelectAccent()),
-                )
+                AppCheckbox(isSelected, null)
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f)) {

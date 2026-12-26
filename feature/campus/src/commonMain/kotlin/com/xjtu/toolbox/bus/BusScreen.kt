@@ -67,14 +67,12 @@ import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.motion.pressHighlight
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.CampusTimeZone
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -218,7 +216,7 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
         label = if (narrowSearch) "搜线路或站点" else "搜线路或站点，如：创新港到思源",
         modifier = Modifier.fillMaxWidth(),
     )
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(CARD_SHAPE).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
             AppSegmentedTabs(
                 tabs = vm.dates.map { dayLabel(it, today) },
@@ -271,7 +269,7 @@ private fun TextTab(label: String, active: Boolean, onClick: () -> Unit) {
 @Composable
 private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, onToggle: (String) -> Unit) {
     val cs = MiuixTheme.colorScheme
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(CARD_SHAPE).background(AppCardColor), propagateMinConstraints = true) {
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +296,7 @@ private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, depart
 private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
     val cs = MiuixTheme.colorScheme
     val source = remember { MutableInteractionSource() }
-    Surface(color = AppCardColor, shape = CARD_SHAPE, modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(CARD_SHAPE).background(AppCardColor), propagateMinConstraints = true) {
         Column {
             Row(
                 Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onToggleOpen).padding(horizontal = 16.dp, vertical = 14.dp),

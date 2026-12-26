@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -30,7 +31,6 @@ import com.xjtu.toolbox.settings.SettingsStore
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ThemedLoader
 import io.github.dzhz.ui.glass.GlassWindow
-import com.xjtu.toolbox.ui.glass.isGlassStyle
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,7 +70,7 @@ internal fun IosRoot() {
             customColorHex = look.colorHex,
             customDarkColorHex = look.darkColorHex,
         ) {
-            GlassWindow(glass = isGlassStyle(look.navBarStyle)) {
+            GlassWindow(glass = glassBarSupported) {
                 IosWindow(appearanceTick, look, refreshAppearance)
             }
         }
@@ -81,7 +81,6 @@ internal fun IosRoot() {
 internal class IosLook {
     val darkMode = iosSettings.darkMode
     val dynamicColor = iosSettings.dynamicColor
-    val navBarStyle = iosSettings.navBarStyle
     val wideNavigationOnRight = iosSettings.wideNavigationOnRight
     val reducedEffects = iosSettings.reducedEffects
     val colorHex = iosSettings.themeSeedHex(dark = false)

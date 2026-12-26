@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -67,7 +68,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -111,7 +111,7 @@ internal fun SessionMenu(
                     .border(0.5.dp, ink.copy(alpha = 0.07f), shape),
             ) {
                 MenuHeader(count = sessions.count { it.id != AgentPushFocus.SESSION_ID }, onNewChat = onNewChat)
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                SectionDivider(16.dp, 16.dp)
                 // 每一行依次淡入上浮，像从按钮那儿一条条落下来
                 val appear = remember { Animatable(0f) }
                 LaunchedEffect(Unit) { appear.animateTo(1f, tween(420)) }

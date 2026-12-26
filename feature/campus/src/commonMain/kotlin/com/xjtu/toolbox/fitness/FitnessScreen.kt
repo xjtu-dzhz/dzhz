@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.fitness
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.Composable
@@ -55,9 +56,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -263,13 +261,7 @@ fun FitnessScreen(
                         score?.let { result ->
                             if (result.items.isNotEmpty()) {
                                 item {
-                                    Card(
-                                        modifier = Modifier.enterOnce().fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
-                                        cornerRadius = 24.dp,
-                                        colors = CardDefaults.defaultColors(
-                                            color = io.github.dzhz.ui.surface.AppCardColor
-                                        )
-                                    ) {
+                                    SolidCard(Modifier.enterOnce().fillMaxWidth().padding(horizontal = 16.dp)) {
                                         Column {
                                             Text(
                                                 "项目成绩",
@@ -287,7 +279,7 @@ fun FitnessScreen(
                                             }
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
-                                                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                                SectionDivider(16.dp, 16.dp)
                                                 Box(Modifier.enterOnce().then(
                                                     if (onItemClick != null && selectedYear != null)
                                                         Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
@@ -348,11 +340,7 @@ private fun Throwable.isAuthExpiry(): Boolean =
 private fun ScoreHero(score: FitnessScore) {
     val primary = MiuixTheme.colorScheme.primary
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
-        cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth()) {
             io.github.dzhz.ui.motion.HeroMesh(
                 base = io.github.dzhz.ui.surface.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),

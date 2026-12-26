@@ -41,10 +41,10 @@ import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
@@ -253,11 +253,7 @@ private fun DueOverviewCard(
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val urgent = pending.any { it.second.deadlineInstant()?.isWithinDay() == true }
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {

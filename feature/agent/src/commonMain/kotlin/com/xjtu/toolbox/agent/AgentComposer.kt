@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.effect.StreamingText
 import androidx.compose.animation.animateColorAsState
@@ -57,7 +59,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -226,7 +230,7 @@ internal fun AgentComposer(
             verticalAlignment = Alignment.Bottom,
         ) {
             onOpenShared?.takeIf { !bare }?.let { open ->
-                IconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
+                AppIconButton(onClick = open, modifier = Modifier.size(ComposerTouchTarget)) {
                     Icon(Icons.Default.Inbox, "分享材料", modifier = Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
@@ -300,7 +304,7 @@ internal fun AgentComposer(
                     )
                 }
             }
-            if (isLoading && canSend) IconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
+            if (isLoading && canSend) AppIconButton(onClick = onStop, modifier = Modifier.size(ComposerTouchTarget)) {
                 Icon(Icons.Default.Stop, contentDescription = "停止生成", modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
             // 没打字时发送键就是麦克风，一打字变回发送：不多占一个按钮，也不会误触
@@ -538,7 +542,7 @@ private fun HoldToTalkMic(
         contentAlignment = Alignment.Center,
     ) {
         if (phase == VoicePhase.TRANSCRIBING) {
-            CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+            LoadingArc(size = 18.dp, strokeWidth = 2.dp)
         } else {
             Icon(
                 if (sends && !recording) Icons.AutoMirrored.Filled.Send else Icons.Default.Mic,

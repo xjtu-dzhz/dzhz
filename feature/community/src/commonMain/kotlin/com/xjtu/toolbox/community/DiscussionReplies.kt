@@ -3,6 +3,7 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -24,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -149,7 +149,7 @@ private fun ReplyExpansionAction(
         Text(text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = tint)
         Spacer(Modifier.width(2.dp))
         when {
-            loading -> CircularProgressIndicator(size = 12.dp, strokeWidth = 1.5.dp)
+            loading -> LoadingArc(size = 12.dp, strokeWidth = 1.5.dp)
             retry -> Icon(Icons.Default.Refresh, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
             else -> Icon(
                 Icons.Default.ExpandMore,

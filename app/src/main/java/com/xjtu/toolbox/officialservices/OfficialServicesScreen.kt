@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -546,7 +547,7 @@ private fun ServiceDetail(
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
-                top.yukonga.miuix.kmp.basic.IconButton(onClick = onToggleFavorite) {
+                AppIconButton(onClick = onToggleFavorite) {
                     top.yukonga.miuix.kmp.basic.Icon(
                         if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
                         contentDescription = if (favored) "取消收藏" else "收藏",

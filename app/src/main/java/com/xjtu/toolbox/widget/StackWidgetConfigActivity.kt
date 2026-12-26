@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.widget
 
+import androidx.compose.foundation.layout.size
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -7,7 +9,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
@@ -141,7 +142,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
 /** 卡片行尾的图标按钮。点按范围和原来的文字胶囊一样大，三个挨着也不容易点错。 */
 @Composable
 private fun CardAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, minWidth = 66.dp, minHeight = 48.dp) {
+    AppIconButton(onClick = onClick, modifier = Modifier.size(66.dp, 48.dp), enabled = enabled) {
         val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Icon(icon, contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
     }

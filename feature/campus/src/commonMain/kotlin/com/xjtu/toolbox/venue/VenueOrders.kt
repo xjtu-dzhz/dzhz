@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,11 +39,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.SkeletonList
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.SemanticColors
@@ -109,10 +107,7 @@ fun VenueOrdersContent(
             ) {
                 if (error != null) {
                     fullLineItem(key = "refresh-error") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MiuixTheme.colorScheme.errorContainer
-                        ) {
+                        Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.errorContainer), propagateMinConstraints = true) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -151,7 +146,7 @@ fun VenueOrdersContent(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             if (isLoadingMore) {
-                                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                                LoadingArc(size = 20.dp, strokeWidth = 2.dp)
                             } else {
                                 TextLink(text = "加载更多", onClick = onLoadMore)
                             }

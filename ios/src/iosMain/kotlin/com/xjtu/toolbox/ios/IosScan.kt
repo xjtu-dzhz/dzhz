@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import androidx.compose.ui.draw.clip
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -55,10 +57,7 @@ import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -276,7 +275,7 @@ private fun Viewfinder(onResult: (String) -> Unit, onFailure: () -> Unit) {
 @Composable
 private fun ScanCard(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surface)) {
+        SolidCard(Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.surface) {
             Column(
                 Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,7 +313,7 @@ private fun ScanDetail(text: String) {
 @Composable
 private fun AccountChip(label: String) {
     Spacer(Modifier.height(12.dp))
-    Surface(shape = RoundedCornerShape(10.dp), color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)) {
+    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
         Text(
             label,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),

@@ -161,16 +161,13 @@ class ShellModelTest {
     @Test
     fun `形态判据`() {
         // 宽屏一律竖向胶囊，经典风格只是画成实底
-        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true, glass = true))
-        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true, glass = false))
-        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false, glass = true))
-        assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, glass = false))
+        assertEquals(ShellForm.SIDE_BAR, shellForm(isWide = true))
+        assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false))
     }
 
     @Test
     fun `只有浮着的底栏要页面留白`() {
         assertEquals(GLASS_BAR_HEIGHT + 24.dp + 24.dp, ShellForm.GLASS_BAR.bottomReserve(24.dp))
-        assertEquals(0.dp, ShellForm.CLASSIC_BAR.bottomReserve(24.dp))
         assertEquals(0.dp, ShellForm.SIDE_BAR.bottomReserve(24.dp))
     }
 

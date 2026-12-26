@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.lists.SectionDivider
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.controls.AppRangeSlider
@@ -17,16 +20,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.platform.BackHandler
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.overlay.RoundSheet
 import androidx.compose.material.icons.filled.Tune
 import io.github.dzhz.ui.controls.SelectionTile
@@ -584,11 +580,7 @@ fun EmptyRoomScreen(
                 )
             }
             val filtersCard: @Composable () -> Unit = {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        cornerRadius = 20.dp,
-                        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-                    ) {
+                    SolidCard(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = FILTER_CARD_PADDING, vertical = 12.dp)) {
                             // 第一行：楼栋（点开选校区、选楼）+ 日期
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -789,11 +781,7 @@ fun EmptyRoomScreen(
                 // 与下面 vm.errorMessage 的区别：vm.errorMessage 是红字无数据；vm.staleNote 是黄底有数据可看。
                 vm.staleNote?.let { note ->
                     fullLineItem(key = "stale") {
-                        Surface(
-                            color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(16.dp)).background(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)), propagateMinConstraints = true) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -923,10 +911,7 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)
-                                    ) {
+                                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
                                         Icon(
                                             Icons.Default.Apartment,
                                             contentDescription = null,
@@ -1025,10 +1010,7 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)
-                                    ) {
+                                    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
                                         Icon(
                                             Icons.Default.Apartment,
                                             contentDescription = null,
@@ -1081,19 +1063,15 @@ private fun SmartRoomCard(
     var expanded by rememberSaveable(room.name) { mutableStateOf(false) }
     val copy = rememberCopyText()
 
-    top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .animateContentSize()
             .appCombinedClickable(
                 onClick = { expanded = !expanded },
                 onLongClick = { copy(room.name) }
             ),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-            color = if (isNowFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)
-        )
-    ) {
+        color = if (isNowFree) io.github.dzhz.ui.surface.AppCardColor
+            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1117,10 +1095,7 @@ private fun SmartRoomCard(
                     )
                 }
                 tags.firstOrNull()?.let { (label, color) ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = color.copy(alpha = 0.12f)
-                    ) {
+                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1146,7 +1121,7 @@ private fun SmartRoomCard(
             }
             if (expanded) {
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MiuixTheme.colorScheme.outline.copy(alpha = 0.08f))
+                SectionDivider(0.dp, 0.dp)
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1166,11 +1141,7 @@ private fun SmartRoomCard(
                             MiuixTheme.colorScheme.error
                         }
 
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isCurrent) MiuixTheme.colorScheme.primary else bgColor
-                        ) {
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (isCurrent) MiuixTheme.colorScheme.primary else bgColor), propagateMinConstraints = true) {
                             Text(
                                 text = "${index + 1}",
                                 modifier = Modifier.padding(vertical = 7.dp),
@@ -1228,19 +1199,15 @@ private fun LiveRoomCard(
         else -> listOf(seatText)
     }.filter { it.isNotBlank() }.joinToString(" · ")
 
-    top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .animateContentSize()
             .appCombinedClickable(
                 onClick = { expanded = !expanded },
                 onLongClick = { copy(room.name) }
             ),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
-            color = if (room.isFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)
-        )
-    ) {
+        color = if (room.isFree) io.github.dzhz.ui.surface.AppCardColor
+            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1263,10 +1230,7 @@ private fun LiveRoomCard(
                     }
                 }
                 if (badge != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = badgeColor.copy(alpha = 0.12f)
-                    ) {
+                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(badgeColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                         Text(
                             badge,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1311,7 +1275,7 @@ private fun CombinedBuildingHeader(building: String, freeNow: Int, freeLater: In
         Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(shape = RoundedCornerShape(10.dp), color = MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
             Icon(
                 Icons.Default.Apartment,
                 contentDescription = null,
@@ -1375,11 +1339,8 @@ private fun UpcomingRoomCard(
         else -> "占用中"
     }
     val seats = room.seats.takeIf { it > 0 } ?: schedule?.size ?: 0
-    top.yukonga.miuix.kmp.basic.Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize()
-            .appCombinedClickable(onClick = { expanded = !expanded }, onLongClick = { copy(room.name) }),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-    ) {
+    SolidCard(modifier = Modifier.fillMaxWidth().animateContentSize()
+            .appCombinedClickable(onClick = { expanded = !expanded }, onLongClick = { copy(room.name) })) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1397,7 +1358,7 @@ private fun UpcomingRoomCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Surface(shape = RoundedCornerShape(8.dp), color = badgeColor.copy(alpha = 0.12f)) {
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(badgeColor.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                     Text(
                         badge,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

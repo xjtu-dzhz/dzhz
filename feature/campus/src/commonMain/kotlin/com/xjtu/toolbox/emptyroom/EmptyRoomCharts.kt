@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,8 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -115,11 +114,7 @@ internal fun BuildingHeatmap(
     val primary = MiuixTheme.colorScheme.primary
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val periods = buildings.firstOrNull()?.free?.size ?: 0
-    Card(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

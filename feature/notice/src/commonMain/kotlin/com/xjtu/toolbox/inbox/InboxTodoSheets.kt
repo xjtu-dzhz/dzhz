@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,7 +62,6 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
@@ -165,9 +165,9 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                     )
                     AnimatedVisibility(visible = !noDue) {
                         Column {
-                            BasicComponent(
+                            PreferenceItem(
                                 title = "时间",
-                                endActions = {
+                                trailing = {
                                     Text(
                                         "${formatTwoDigits(hour)}:${formatTwoDigits(minute)}",
                                         style = MiuixTheme.textStyles.body2,
@@ -276,9 +276,9 @@ private fun TodoColorRow(current: Int?, onPick: (Int?) -> Unit) {
             },
         )
     }
-    BasicComponent(
+    PreferenceItem(
         title = "颜色",
-        endActions = {
+        trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 swatches.forEach { color ->
                     val argb = color.toArgb()

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -41,10 +43,7 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -59,11 +58,7 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
     // 记住的键要带上「这一端能打开哪些页面」：同一份组合里形态变了（Web 首页切模式）要重新筛
     val tip = remember(TipsStore.revision, openableRouteIds) { TipsStore.today(openableRouteIds = openableRouteIds) } ?: return
     Column {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = PANEL_RADIUS,
-            colors = CardDefaults.defaultColors(color = AppCardColor),
-        ) { TipRows(tip, onRoute) }
+        SolidCard(Modifier.fillMaxWidth(), corner = PANEL_RADIUS) { TipRows(tip, onRoute) }
         Spacer(Modifier.height(bottomGap))
     }
 }
@@ -106,7 +101,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
                 tint = muted,
                 modifier = Modifier.size(22.dp),
             )
-            IconButton(onClick = { TipsStore.dismiss(tip) }) {
+            AppIconButton(onClick = { TipsStore.dismiss(tip) }) {
                 Icon(Icons.Default.Close, contentDescription = "不再显示这条", tint = muted, modifier = Modifier.size(16.dp))
             }
         }

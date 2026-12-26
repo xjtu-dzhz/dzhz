@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.schedule.CampusScheduleApi
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -70,10 +69,7 @@ fun ProbeScreen() {
             return@Column
         }
         list.forEach { r ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                insideMargin = PaddingValues(12.dp),
-            ) {
+            SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
                 Row {
                     Text(if (r.ok) "✓" else "✗", color = if (r.ok) Color(0xFF2E7D32) else cs.error, fontSize = 16.sp)
                     Spacer(Modifier.width(8.dp))
@@ -88,10 +84,7 @@ fun ProbeScreen() {
         // ── 本端支持清单（`WebSupport`，与首页宫格/学辅目录同一份真源）在页面上的现场快照 ──
         // 它不联网、也不依赖上面那几发探测：只想让“哪些能点、哪些还没有”在一张页上可核。
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
                 Text(
                     "本端支持的路由类型（${WebSupport.openableRouteTypes.size} 条）",
@@ -127,10 +120,7 @@ fun ProbeScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
                 Text("浏览器能力（这一份部署的）", color = cs.onSurface, fontSize = 13.sp)
                 Text(
@@ -158,10 +148,7 @@ fun ProbeScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-            insideMargin = PaddingValues(12.dp),
-        ) {
+        SolidCard(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), padding = PaddingValues(12.dp)) {
             Column {
                 Text("装成 App / 系统通知（PWA）", color = cs.onSurface, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))

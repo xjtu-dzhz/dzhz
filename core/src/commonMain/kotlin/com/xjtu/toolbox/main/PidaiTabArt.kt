@@ -37,8 +37,6 @@ import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabArt
 import com.xjtu.toolbox.shell.ShellTabVariant
 import com.xjtu.toolbox.shell.ShellTabs
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
 /* 小岱在底栏和宽屏侧栏里的那一格：画成会动的机器人。 */

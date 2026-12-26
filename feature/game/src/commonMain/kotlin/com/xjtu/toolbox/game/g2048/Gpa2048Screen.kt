@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.g2048
 
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -78,8 +79,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.random.Random
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.toPaddingValues
@@ -286,7 +285,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { undo() }, enabled = undoLeft > 0 && history.isNotEmpty()) {
+                AppIconButton(onClick = { undo() }, enabled = undoLeft > 0 && history.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销",
@@ -297,7 +296,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                         Text(" $undoLeft", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
-                IconButton(onClick = { if (inProgress) confirmRestart = true else restart() }) {
+                AppIconButton(onClick = { if (inProgress) confirmRestart = true else restart() }) {
                     Icon(Icons.Default.Refresh, contentDescription = "重新开始", modifier = Modifier.size(22.dp))
                 }
             }

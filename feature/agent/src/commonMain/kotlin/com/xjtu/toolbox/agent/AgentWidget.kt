@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.lists.InsightChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -936,7 +937,7 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
         }
         if (onTool != null && pending.size > 1) {
             Row(Modifier.padding(top = 10.dp)) {
-                com.xjtu.toolbox.ui.components.PidaiChip("全部加入（${pending.size}）", icon = Icons.Default.EventAvailable,
+                io.github.dzhz.ui.lists.InsightChip("全部加入（${pending.size}）", icon = Icons.Default.EventAvailable,
                     onClick = { scope.launch { pending.forEach { addOne(it, false) } } })
             }
         }
@@ -968,7 +969,7 @@ private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boole
         }
         if (onAdd != null) {
             val todoLabel = if (p.todo) "加入待办" else "加入日程"
-            com.xjtu.toolbox.ui.components.PidaiChip(
+            io.github.dzhz.ui.lists.InsightChip(
                 when (state) {
                     PlanAddState.Added -> "已加入"
                     PlanAddState.Busy -> "加入中"
@@ -1049,7 +1050,7 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
             modifier = Modifier.padding(top = 8.dp))
         if (onTool != null || done) {
             Row(Modifier.padding(top = 10.dp)) {
-                com.xjtu.toolbox.ui.components.PidaiChip(
+                io.github.dzhz.ui.lists.InsightChip(
                     when {
                         done -> if (apply) "已报名" else "已取消"
                         submitting -> "提交中"
@@ -1059,7 +1060,7 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
                     emphasized = !done,
                     enabled = !done && !submitting && onTool != null,
                     onClick = {
-                        val run = onTool ?: return@PidaiChip
+                        val run = onTool ?: return@InsightChip
                         scope.launch {
                             // 报名提交了收不回：卡片滑出屏幕也等到结果记下
                             val failure = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -1142,7 +1143,7 @@ private fun PostWidgetView(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 10.dp)) {
                 AgentPostCard.CATEGORIES.forEach { c ->
-                    com.xjtu.toolbox.ui.components.PidaiChip(c, selected = category == c, onClick = { category = c })
+                    io.github.dzhz.ui.lists.InsightChip(c, selected = category == c, onClick = { category = c })
                 }
             }
         }
@@ -1154,10 +1155,10 @@ private fun PostWidgetView(
         if (onTool != null || done != null) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (done != null) {
-                    com.xjtu.toolbox.ui.components.PidaiChip("查看帖子 #${done.number}", icon = Icons.Default.Check,
+                    io.github.dzhz.ui.lists.InsightChip("查看帖子 #${done.number}", icon = Icons.Default.Check,
                         onClick = { onNavigate(AppRoute.CommunityPost(done.number)) })
                 } else if (cancelled) {
-                    com.xjtu.toolbox.ui.components.PidaiChip("已取消", icon = Icons.Default.Close, enabled = false, onClick = {})
+                    io.github.dzhz.ui.lists.InsightChip("已取消", icon = Icons.Default.Close, enabled = false, onClick = {})
                 } else if (onTool != null) {
                     PostEditChips(
                         busy = state == PostState.Busy,
@@ -1219,9 +1220,9 @@ private fun PostEditChips(
     onToggleEdit: () -> Unit,
     onPublish: () -> Unit,
 ) {
-    com.xjtu.toolbox.ui.components.PidaiChip("取消", icon = Icons.Default.Close, enabled = !busy, onClick = onCancel)
-    com.xjtu.toolbox.ui.components.PidaiChip(if (editing) "改好了" else "修改", enabled = !busy, onClick = onToggleEdit)
-    com.xjtu.toolbox.ui.components.PidaiChip(
+    io.github.dzhz.ui.lists.InsightChip("取消", icon = Icons.Default.Close, enabled = !busy, onClick = onCancel)
+    io.github.dzhz.ui.lists.InsightChip(if (editing) "改好了" else "修改", enabled = !busy, onClick = onToggleEdit)
+    io.github.dzhz.ui.lists.InsightChip(
         if (busy) "发布中" else "发布",
         icon = Icons.AutoMirrored.Filled.Send,
         emphasized = true,

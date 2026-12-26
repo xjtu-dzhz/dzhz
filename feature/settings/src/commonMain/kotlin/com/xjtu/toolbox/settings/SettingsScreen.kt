@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
@@ -103,13 +104,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.HapticsSettingItem
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
@@ -150,7 +146,6 @@ fun SettingsScreen(
     val launcherShortcuts = host.launcherShortcutPreference
     val transitionPreference = host.transitionPreference
 
-    var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
     var wideNavigationOnRight by remember { mutableStateOf(store.wideNavigationOnRight) }
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
@@ -238,11 +233,6 @@ fun SettingsScreen(
         SettingsStore.DARK_MODE_SYSTEM,
         SettingsStore.DARK_MODE_LIGHT,
         SettingsStore.DARK_MODE_DARK
-    )
-    val navStyleOptions = listOf("玻璃", "经典（更流畅省电）")
-    val navStyleValues = listOf(
-        SettingsStore.NAV_STYLE_FLOATING,
-        SettingsStore.NAV_STYLE_CLASSIC
     )
     // 启动页只能选底栏上有的格子
     val tabValues = bottomTabs
@@ -403,32 +393,17 @@ fun SettingsScreen(
                 }
             }
             if (showNavStyle) {
-                // 管所有玻璃（底栏、侧栏、气泡、顶栏），宽屏也显示
-                AppDropdownPreference(
-                    title = "界面质感",
-                    items = navStyleOptions,
-                    selectedIndex = navStyleValues.indexOf(navBarStyle).coerceAtLeast(0),
-                    startAction = { SettingsIcon(Icons.Default.Layers, cBlue) },
-                    onSelectedIndexChange = { idx ->
-                        val v = navStyleValues[idx]
-                        navBarStyle = v
-                        store.navBarStyle = v
+                SwitchPreference(
+                    title = "简化光效",
+                    summary = "保留玻璃与模糊，去掉光晕、投影和背景流动",
+                    checked = reducedEffects,
+                    startAction = { SettingsIcon(Icons.Default.AutoAwesome, cBlue) },
+                    onCheckedChange = { v ->
+                        reducedEffects = v
+                        store.reducedEffects = v
                         host.onAppearanceChanged()
                     }
                 )
-                if (navBarStyle == SettingsStore.NAV_STYLE_FLOATING) {
-                    SwitchPreference(
-                        title = "简化光效",
-                        summary = "保留玻璃与模糊，去掉光晕、投影和背景流动",
-                        checked = reducedEffects,
-                        startAction = { SettingsIcon(Icons.Default.AutoAwesome, cBlue) },
-                        onCheckedChange = { v ->
-                            reducedEffects = v
-                            store.reducedEffects = v
-                            host.onAppearanceChanged()
-                        }
-                    )
-                }
             }
             if (showWideNavigation) {
                 AppDropdownPreference(
@@ -626,11 +601,11 @@ fun SettingsScreen(
                     }
                 }
             }
-            BasicComponent(
+            PreferenceItem(
                 modifier = Modifier.copyOnLongPress(versionText, copy, onTap = onVersionTap),
                 title = "版本号",
                 summary = versionText,
-                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
+                icon = { SettingsIcon(Icons.Default.Info, cGreen) },
             )
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
@@ -872,10 +847,10 @@ private fun SettingsHome(
                         Spacer(Modifier.height(page.top + 8.dp))
                         SettingsCard {
                             groups.forEach { group ->
-                                BasicComponent(
+                                PreferenceItem(
                                     title = group.title,
-                                    startAction = { SettingsIcon(group.icon, group.color) },
-                                    holdDownState = !group.fullPage && selectedGroup?.key == group.key,
+                                    icon = { SettingsIcon(group.icon, group.color) },
+                                    selected = !group.fullPage && selectedGroup?.key == group.key,
                                     onClick = { if (group.fullPage) onOpenFullPage(group.fullPageTarget) else selectedGroupKey = group.key },
                                 )
                             }
@@ -1021,10 +996,10 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
         // 文案不要删减，出处见 THIRD_PARTY_NOTICES.md「美术素材」。
         SmallTitle("图标形象")
         SettingsCard {
-            BasicComponent(
+            PreferenceItem(
                 title = "交小西",
                 summary = "图标形象版权归交小西制作组所有",
-                startAction = {
+                icon = {
                     JiaoxiaoxiAvatar(Modifier.size(32.dp))
                     Spacer(Modifier.width(12.dp))
                 }

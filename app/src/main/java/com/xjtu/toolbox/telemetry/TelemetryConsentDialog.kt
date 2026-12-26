@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.telemetry
 
+import io.github.dzhz.ui.controls.AppCheckbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,11 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -49,10 +48,7 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Checkbox(
-                    state = if (allow) ToggleableState.On else ToggleableState.Off,
-                    onClick = { allow = !allow },
-                )
+                AppCheckbox(allow, { allow = it })
                 Text(
                     text = "允许匿名使用统计（默认勾选）",
                     style = MiuixTheme.textStyles.body1,

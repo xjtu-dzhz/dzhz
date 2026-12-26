@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,8 +23,6 @@ import io.github.dzhz.ui.controls.TextLinkDefaults
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.lists.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -80,10 +79,7 @@ internal fun rememberStudySeatUi(account: String?, now: LocalDateTime, requestRe
 /** 列表最前面那张：现在坐在哪间、能坐到几点。 */
 @Composable
 internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),

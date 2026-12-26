@@ -1,5 +1,12 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -36,16 +43,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
@@ -167,7 +173,7 @@ fun SchoolCourseScreen(
                 val termEntries = vm.termList.map { compactTermName(it.name) }
                 val selectedIdx = vm.termList.indexOfFirst { it.code == selectedTermCode }.coerceAtLeast(0)
 
-                Card(Modifier.readableWidth().fillMaxWidth(), cornerRadius = 16.dp) {
+                SolidCard(Modifier.readableWidth().fillMaxWidth()) {
                     if (termEntries.isNotEmpty()) {
                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                             items = termEntries,
@@ -184,7 +190,7 @@ fun SchoolCourseScreen(
 
             // ── 快捷筛选（课程名 + 教师） ──
             fullLineItem(key = "quick_search") {
-                Card(Modifier.readableWidth().fillMaxWidth(), cornerRadius = 16.dp) {
+                SolidCard(Modifier.readableWidth().fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -278,7 +284,7 @@ fun SchoolCourseScreen(
                         ) {
                             Column {
                                 Spacer(Modifier.height(8.dp))
-                                HorizontalDivider()
+                                SectionDivider(0.dp, 0.dp)
                                 Spacer(Modifier.height(12.dp))
 
                                 TextField(
@@ -306,7 +312,7 @@ fun SchoolCourseScreen(
                                     }
                                     val deptIdx = if (selectedDeptCode.isBlank()) 0
                                         else (vm.departmentList.indexOfFirst { it.code == selectedDeptCode } + 1).coerceAtLeast(0)
-                                    Card(Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
+                                    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = deptEntries,
                                             selectedIndex = deptIdx,
@@ -355,7 +361,7 @@ fun SchoolCourseScreen(
                                         add("不限")
                                         for (i in 1..14) add("第${i}节")
                                     }
-                                    Card(Modifier.weight(1f), cornerRadius = 12.dp) {
+                                    SolidCard(Modifier.weight(1f), corner = Corners.Block) {
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = sectionEntries,
                                             selectedIndex = selectedStartSection,
@@ -368,7 +374,7 @@ fun SchoolCourseScreen(
                                         )
                                     }
                                     Text(" ~ ", Modifier.padding(horizontal = 8.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                    Card(Modifier.weight(1f), cornerRadius = 12.dp) {
+                                    SolidCard(Modifier.weight(1f), corner = Corners.Block) {
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = sectionEntries,
                                             selectedIndex = selectedEndSection,
@@ -431,7 +437,7 @@ fun SchoolCourseScreen(
                         ) {
                             if (vm.isSearching) {
                                 // 尺寸要用组件自己的 size 参数：只给 Modifier.size 时圈还是默认大小，会溢出按钮盖到字上
-                                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                                LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                                 Spacer(Modifier.width(8.dp))
                             }
                             Text(if (vm.isSearching) "搜索中…" else "搜索", color = MiuixTheme.colorScheme.onPrimary)
@@ -443,7 +449,7 @@ fun SchoolCourseScreen(
             // ── 搜索结果统计 ──
             vm.result?.let { r ->
                 fullLineItem(key = "result_stats") {
-                    Card(Modifier.fillMaxWidth(), cornerRadius = 16.dp) {
+                    SolidCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -528,16 +534,13 @@ fun SchoolCourseScreen(
 
 @Composable
 private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(ContinuousRoundedShape(Corners.Card))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = appSinkFeedback()
-            ) { onClick() },
-        cornerRadius = 16.dp
-    ) {
+            ) { onClick() }) {
         Column(Modifier.padding(16.dp)) {
             // 标题行
             Row(
@@ -562,10 +565,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.width(8.dp))
                 // 学分标签
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                ) {
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)), propagateMinConstraints = true) {
                     Text(
                         "${course.credit}学分",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -679,10 +679,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
 
 @Composable
 private fun SmallTag(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = color.copy(alpha = 0.1f)
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.1f)), propagateMinConstraints = true) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -702,7 +699,7 @@ private fun PaginationBar(
     isSearching: Boolean,
     onPageChange: (Int) -> Unit
 ) {
-    Card(Modifier.fillMaxWidth(), cornerRadius = 16.dp) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -730,14 +727,10 @@ private fun PaginationBar(
                     )
                 } else {
                     val isCurrentPage = page == currentPage
-                    Surface(
-                        modifier = Modifier
+                    Box(Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !isSearching && !isCurrentPage) { onPageChange(page) },
-                        shape = CircleShape,
-                        color = if (isCurrentPage) MiuixTheme.colorScheme.primary else Color.Transparent
-                    ) {
+                            .clickable(enabled = !isSearching && !isCurrentPage) { onPageChange(page) }.clip(CircleShape).background(if (isCurrentPage) MiuixTheme.colorScheme.primary else Color.Transparent), propagateMinConstraints = true) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 "$page",
@@ -801,11 +794,7 @@ private fun CourseDetailSheet(
                 .verticalScroll(rememberScrollState()).tabContentBottomPadding()
                 .navigationBarsPadding()
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 20.dp,
-                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            ) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         course.courseName,
@@ -1000,11 +989,7 @@ private fun HoursBar(course: SchoolCourse) {
 
 @Composable
 private fun DetailCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), content = content)
     }
 }

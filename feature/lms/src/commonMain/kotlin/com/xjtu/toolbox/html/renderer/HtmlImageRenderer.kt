@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +39,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.dzhz.ui.media.ZoomableBox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -165,7 +165,7 @@ private fun HtmlImageViewer(url: String, preview: ImageBitmap, alt: String?, ima
                     modifier = zoom,
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
+            AppIconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
             }
         }

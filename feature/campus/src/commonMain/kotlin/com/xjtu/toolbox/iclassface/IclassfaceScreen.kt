@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.iclassface
 
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -50,7 +52,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.lists.stableLazyListKeys
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
@@ -58,10 +59,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -253,10 +251,7 @@ private fun DateSwitchRow(
         val index = days.indexOf(date).coerceAtLeast(0)
         runCatching { listState.animateScrollToItem(index) }
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -276,7 +271,7 @@ private fun DateSwitchRow(
                     )
                 }
             }
-            IconButton(onClick = onPickDate) {
+            AppIconButton(onClick = onPickDate) {
                 Icon(
                     Icons.Default.CalendarMonth,
                     contentDescription = "选择更早的日期",
@@ -322,10 +317,7 @@ private fun DateCell(date: LocalDate, selected: Boolean, isToday: Boolean, onCli
 }
 @Composable
 private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -366,10 +358,7 @@ private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?
 
 @Composable
 private fun RecordCard(record: CheckinRecord) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically

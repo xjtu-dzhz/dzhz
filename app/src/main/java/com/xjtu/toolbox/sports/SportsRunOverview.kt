@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +23,7 @@ import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.rememberCampusNow
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberElementAnchor
@@ -89,7 +90,7 @@ internal fun SportsRunDashboard(
                     week in 1..14 && observed > 0 -> " · 本周已读取 $observed 次"
                     else -> ""
                 }
-                HorizontalDivider()
+                SectionDivider(0.dp, 0.dp)
                 Text("$timing$thisWeek · 截止 ${forecast.deadline}", style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }

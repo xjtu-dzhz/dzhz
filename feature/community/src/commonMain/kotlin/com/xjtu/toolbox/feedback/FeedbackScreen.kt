@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.tabContentPadding
@@ -95,7 +96,6 @@ import io.github.dzhz.ui.feedback.AppPullToRefresh
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -109,9 +109,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -639,12 +636,7 @@ private fun ComposerCard(
     val style = styleOf(category)
     val tint = style.color
     val colors = MiuixTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 12.dp).animateContentSize(tween(200)),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -673,7 +665,7 @@ private fun ComposerCard(
                     Text(style.template, style = MiuixTheme.textStyles.body1, color = colors.onSurfaceVariantSummary.copy(alpha = 0.5f))
                 }
             }
-            HorizontalDivider(Modifier.padding(top = 12.dp, end = 4.dp))
+            SectionDivider(0.dp, 0.dp, Modifier.padding(top = 12.dp, end = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (attachDiagnostics != null) {
                     DiagnosticsToggle(attachDiagnostics, onAttachDiagnostics, onPreviewDiagnostics)
@@ -1091,7 +1083,7 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
         verticalArrangement = Arrangement.spacedBy(ITEM_GAP),
     ) {
         item(key = "question") {
-            Card(Modifier.fillMaxWidth(), cornerRadius = 20.dp, insideMargin = PaddingValues(0.dp), colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CategoryIcon(category, size = 28.dp)
@@ -1109,7 +1101,7 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
             }
         }
         item(key = "reply") {
-            Card(Modifier.fillMaxWidth(), cornerRadius = 20.dp, colors = CardDefaults.defaultColors(color = AppCardColor)) {
+            SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (reply == null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1283,7 +1275,7 @@ private fun plainText(markdown: String): String =
 @Composable
 private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) -> Unit) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
-        Card(Modifier.fillMaxWidth(), cornerRadius = 20.dp, colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(22.dp))

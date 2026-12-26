@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.legal
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,8 +14,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -103,10 +102,7 @@ object Eula {
     @Composable
     fun Body(modifier: Modifier = Modifier) {
         val items = sections()
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-        ) {
+        SolidCard(modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 items.forEachIndexed { idx, section ->
                     if (idx > 0) Spacer(Modifier.height(12.dp))

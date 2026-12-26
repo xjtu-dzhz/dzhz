@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.motion.sharedContainer
 import io.github.dzhz.ui.motion.sharedText
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.PreviewMenu
@@ -375,7 +375,7 @@ private fun FileAction(state: String?, onClick: () -> Unit) {
     val cs = MiuixTheme.colorScheme
     when (state) {
         DOWNLOADING -> Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp, progress = null)
+            LoadingArc(size = 18.dp, strokeWidth = 2.dp)
         }
         ZYXF_DOWNLOADED -> Row(
             Modifier

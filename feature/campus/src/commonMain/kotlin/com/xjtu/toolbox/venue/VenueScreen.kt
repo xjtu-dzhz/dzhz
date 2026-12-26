@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appCombinedClickable
@@ -56,7 +57,8 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「功能说明」里支付那一句的默认值（`:app` 的内置浏览器写法）。 */
 const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过"
@@ -718,8 +720,7 @@ private fun VenueCard(
         finishedListener = { showFavoriteAnimation = false }
     )
 
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .appCombinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -728,10 +729,7 @@ private fun VenueCard(
                 onDoubleClick = {
                     onDoubleClick()
                 }
-            ),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-    ) {
+            )) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -852,10 +850,7 @@ private fun SlotSelectionContent(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MiuixTheme.colorScheme.surfaceVariant
-            ) {
+            Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -925,11 +920,7 @@ private fun TimeSlotGroup(
     /** 见 [SlotSelectionContent] 的 `selectable`。 */
     selectable: Boolean,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // 时段 + 剩几块场地 + 价格
             Row(

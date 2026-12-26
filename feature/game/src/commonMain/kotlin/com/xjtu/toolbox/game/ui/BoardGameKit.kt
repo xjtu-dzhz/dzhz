@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -37,7 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -190,7 +190,7 @@ private fun RowScope.ContenderCard(c: Contender, active: Boolean, thinking: Bool
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(24.dp)) { drawStone(center, size.minDimension / 2f * 0.9f, c.paint) }
             if (thinking) {
-                CircularProgressIndicator(size = 26.dp, strokeWidth = 2.dp, progress = null)
+                LoadingArc(size = 26.dp, strokeWidth = 2.dp)
             }
         }
         Column(Modifier.padding(start = 10.dp)) {

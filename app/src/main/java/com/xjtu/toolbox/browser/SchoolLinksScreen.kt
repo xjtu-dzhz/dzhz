@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -52,10 +56,7 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
@@ -190,7 +191,7 @@ private fun DefaultOpenCard(
     var vendorsOpen by remember { mutableStateOf(false) }
     var troubleOpen by remember { mutableStateOf(false) }
     val divider = MiuixTheme.colorScheme.dividerLine
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -254,7 +255,7 @@ private fun DefaultOpenCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            HorizontalDivider(color = divider)
+            SectionDivider(0.dp, 0.dp)
             CollapsedSection(title = "不同手机的入口和叫法", expanded = vendorsOpen, onToggle = { vendorsOpen = !vendorsOpen }) {
                 VendorRow("三星（One UI）", "部分 Android 12 机型「默认打开」页会闪退，本应用改跳到「按域名管理链接」：找到 xjtu.edu.cn，选中岱宗盒子。")
                 VendorRow("小米 / 红米", "应用信息 → 默认打开 → 打开支持的链接；部分版本在「应用管理 → 默认应用」里。")
@@ -267,7 +268,7 @@ private fun DefaultOpenCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            HorizontalDivider(color = divider)
+            SectionDivider(0.dp, 0.dp)
             CollapsedSection(
                 title = SCHOOL_LINKS_TROUBLESHOOT_TITLE,
                 expanded = troubleOpen,
@@ -292,7 +293,7 @@ private fun ClipboardCard(
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -345,7 +346,7 @@ private fun OpenLinkCard(
     onClear: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -379,7 +380,7 @@ private fun OpenLinkCard(
                 keyboardActions = KeyboardActions(onGo = { onSubmit() }),
                 trailingIcon = if (input.isNotEmpty()) {
                     {
-                        IconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
+                        AppIconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "清空输入")
                         }
                     }

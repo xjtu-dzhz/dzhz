@@ -34,11 +34,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, false)
         set(value) = store.putBoolean(KEY_WIDE_NAVIGATION_ON_RIGHT, value)
 
-    /** 界面风格：[NAV_STYLE_FLOATING] 玻璃（默认），[NAV_STYLE_CLASSIC] 经典。 */
-    var navBarStyle: String
-        get() = store.getString(KEY_NAV_BAR_STYLE) ?: NAV_STYLE_FLOATING
-        set(value) = store.putString(KEY_NAV_BAR_STYLE, value)
-
     var darkMode: String
         get() = store.getString(KEY_DARK_MODE) ?: DARK_MODE_SYSTEM
         set(value) = store.putString(KEY_DARK_MODE, value)
@@ -48,9 +43,18 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_APP_LANGUAGE) ?: APP_LANGUAGE_SYSTEM
         set(value) = store.putString(KEY_APP_LANGUAGE, value)
 
-    /** 简化光效：玻璃风格下去掉浮层光晕、投影和背景流动动画。默认关闭。 */
+    /**
+     * 简化光效：保留玻璃，去掉浮层光晕、投影和背景流动动画。默认关闭。
+     * 以前选过「经典」风格的多半是图省电，那个风格没有了，读到旧值就替人打开这一项；只接一次，之后自己关掉不再动。旧存档导入进来也走这里。
+     */
     var reducedEffects: Boolean
-        get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
+        get() {
+            if (store.getString(KEY_NAV_BAR_STYLE) == NAV_STYLE_CLASSIC) {
+                store.putString(KEY_NAV_BAR_STYLE, NAV_STYLE_FLOATING)
+                store.putBoolean(KEY_REDUCED_EFFECTS, true)
+            }
+            return store.getBoolean(KEY_REDUCED_EFFECTS, false)
+        }
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
 
     /**

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,9 +32,7 @@ import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.media.ZoomableBox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -50,12 +50,9 @@ internal fun SchoolCalendarImageCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
+    SolidCard(modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        cornerRadius = 16.dp,
-    ) {
+            .padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.clickable(enabled = loaded != null, onClick = onOpen).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -131,7 +128,7 @@ internal fun SchoolCalendarImageViewer(
                     .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onDismiss) {
+                AppIconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
                 }
                 Text(
@@ -140,9 +137,7 @@ internal fun SchoolCalendarImageViewer(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
-                IconButton(
-                    enabled = !saving,
-                    onClick = {
+                AppIconButton(onClick = {
                         saving = true
                         scope.launch {
                             try {
@@ -160,8 +155,7 @@ internal fun SchoolCalendarImageViewer(
                                 saving = false
                             }
                         }
-                    },
-                ) {
+                    }, enabled = !saving) {
                     Icon(Icons.Default.Download, contentDescription = "保存原图", tint = Color.White)
                 }
             }

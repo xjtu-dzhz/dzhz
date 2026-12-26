@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.background.LocalWallpaperFrost
 import io.github.dzhz.ui.background.LocalPageWallpaper
 import io.github.dzhz.ui.glass.LocalGlassStyle
@@ -18,9 +19,6 @@ import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 
 import androidx.compose.foundation.background
@@ -757,11 +755,7 @@ internal fun ScheduleBannerSurface(
     val backing = if (LocalGlassStyle.current) {
         scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
     } else null
-    Surface(
-        modifier = modifier.then(backing ?: Modifier),
-        shape = RoundedCornerShape(radius),
-        color = color,
-    ) { content() }
+    Box(modifier.then(backing ?: Modifier).clip(RoundedCornerShape(radius)).background(color), propagateMinConstraints = true) { content() }
 }
 
 /** 系统壁纸不能采样，只画柔光描边。无壁纸或主题自带背景时沿用各自的普通底色。 */

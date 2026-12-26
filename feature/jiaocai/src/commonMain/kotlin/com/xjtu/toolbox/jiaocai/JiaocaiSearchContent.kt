@@ -38,7 +38,8 @@ import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -348,7 +349,7 @@ private fun MyTextbooksSection(
 ) {
     val list = textbooks ?: return
     if (list.isEmpty()) {
-        Card(Modifier.readableWidth().padding(16.dp).fillMaxWidth()) {
+        SolidCard(Modifier.readableWidth().padding(16.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("本学期教材", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
                 Text("暂无配书信息，可以按书名或课程搜索。", style = MiuixTheme.textStyles.body2)
@@ -370,11 +371,7 @@ private fun MyTextbooksSection(
 
 @Composable
 private fun MyTextbookRow(item: JiaocaiTermTextbook) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Text(
                 item.courseName,

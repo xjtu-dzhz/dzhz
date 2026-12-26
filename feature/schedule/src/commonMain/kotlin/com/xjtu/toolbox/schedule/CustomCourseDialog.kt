@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.controls.NumberGrid
+import androidx.compose.foundation.layout.Box
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.AppWheelPicker
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.controls.PillButton
@@ -20,12 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import io.github.dzhz.ui.feedback.overScrollVertical
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -570,11 +569,7 @@ private fun SectionHeader(
  */
 @Composable
 private fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = LayerColors.card)
-    ) {
+    SolidCard(Modifier.fillMaxWidth(), color = LayerColors.card) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             content = content
@@ -657,12 +652,8 @@ private fun TimeWheels(
 
 @Composable
 private fun WeekPresetChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-        else MiuixTheme.colorScheme.secondaryContainer
-    ) {
+    Box(modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() }.clip(RoundedCornerShape(12.dp)).background(if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+        else MiuixTheme.colorScheme.secondaryContainer), propagateMinConstraints = true) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text,
@@ -675,69 +666,9 @@ private fun WeekPresetChip(text: String, selected: Boolean, modifier: Modifier, 
 }
 
 @Composable
-private fun WeekdaySelectorRow(dayOfWeek: Int, onDaySelect: (Int) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        WEEKDAY_CHARS_ZH.forEachIndexed { index, label ->
-            val day = index + 1
-            val isSelected = day == dayOfWeek
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onDaySelect(day) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) MiuixTheme.colorScheme.primary
-                else LayerColors.card,
-                contentColor = if (isSelected) MiuixTheme.colorScheme.onPrimary
-                else MiuixTheme.colorScheme.onSurface
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        label,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                    )
-                }
-            }
-        }
-    }
-}
+private fun WeekdaySelectorRow(dayOfWeek: Int, onDaySelect: (Int) -> Unit) =
+    NumberGrid(WEEKDAY_CHARS_ZH.map { "$it" }, { it + 1 == dayOfWeek }, { onDaySelect(it + 1) }, single = true, cellHeight = 44.dp)
 
 @Composable
-private fun WeekCheckboxGrid(totalWeeks: Int, selectedWeeks: Set<Int>, onToggle: (Int) -> Unit) {
-    val rows = (1..totalWeeks).toList().chunked(8)
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (row in rows) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                for (week in row) {
-                    val isSelected = week in selectedWeeks
-                    Surface(
-                        modifier = Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp)).clickable { onToggle(week) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) MiuixTheme.colorScheme.primary
-                        else MiuixTheme.colorScheme.secondaryContainer,
-                        contentColor = if (isSelected) MiuixTheme.colorScheme.onPrimary
-                        else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                "$week",
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
-                            )
-                        }
-                    }
-                }
-                if (row.size < 8) {
-                    repeat(8 - row.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
+private fun WeekCheckboxGrid(totalWeeks: Int, selectedWeeks: Set<Int>, onToggle: (Int) -> Unit) =
+    NumberGrid(List(totalWeeks) { "${it + 1}" }, { it + 1 in selectedWeeks }, { onToggle(it + 1) }, columns = 8)

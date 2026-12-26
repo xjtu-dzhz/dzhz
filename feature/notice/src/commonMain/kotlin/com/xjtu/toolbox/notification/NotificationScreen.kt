@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import com.xjtu.toolbox.platform.showUndo
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
@@ -13,12 +17,9 @@ import io.github.dzhz.ui.feedback.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.fullLineItem
-import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -262,11 +263,7 @@ private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
 /** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
 @Composable
 private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
-    Surface(
-        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-    ) {
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)), propagateMinConstraints = true) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -333,7 +330,7 @@ private fun NoticeListBody(
                     fullLineItem(key = "no_match") {
                         if (searching && vm.searchLoading) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(size = 24.dp)
+                                LoadingArc(size = 24.dp)
                             }
                         } else {
                             EmptyState(
@@ -390,7 +387,7 @@ private fun NoticeListBody(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(size = 24.dp)
+                            LoadingArc(size = 24.dp)
                         }
                     }
                 }
@@ -592,10 +589,7 @@ private fun NotificationCardBody(
                 ) {
                     // 合并模式下显示来源标签
                     if (showSource) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                        ) {
+                        Box(Modifier.clip(RoundedCornerShape(4.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
                             Text(
                                 notification.source.displayName,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

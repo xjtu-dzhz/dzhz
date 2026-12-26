@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.clickable
@@ -43,8 +45,6 @@ import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
 import io.github.dzhz.ui.input.appSinkFeedback
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import io.github.dzhz.ui.controls.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -76,10 +76,7 @@ fun PidaiAppearancePanel(
     // 选中的墨色：跟随主题时用底栏前景色，深浅色都有对比度
     val ink = pidaiInk(colorId)
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-    ) {
+    SolidCard(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("小岱形象", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
 
@@ -255,25 +252,16 @@ private fun PersonaRow(characterId: String) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                top.yukonga.miuix.kmp.basic.TextButton(
-                    text = "恢复默认",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
+                PillButton("恢复默认", {
                         PidaiAppearanceHost.resetPersona(characterId)
                         revision++
                         editing = false
-                    },
-                )
-                top.yukonga.miuix.kmp.basic.TextButton(
-                    text = "保存",
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                    onClick = {
+                    }, Modifier.weight(1f))
+                PillButton("保存", {
                         PidaiAppearanceHost.setPersona(characterId, draft)
                         revision++
                         editing = false
-                    },
-                )
+                    }, Modifier.weight(1f), primary = true)
             }
         }
     }

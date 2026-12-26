@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,10 +33,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -130,7 +132,7 @@ internal fun ConfigPanel(
         // 服务商 + 助手名字/API Key/模型 + 思考参数：都是"怎么接到哪个模型、这个模型
         // 怎么想问题"这一件事，原来拆成三张卡片，合并成一张放最前面，改起来不用来回滚动。
         item {
-            Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
+            SolidCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "服务商",
@@ -223,16 +225,11 @@ internal fun ConfigPanel(
                         // 输入框右端的「拉取模型列表」：拉到以后下面出现选择器
                         trailingIcon = {
                             if (fetchingModels) {
-                                top.yukonga.miuix.kmp.basic.CircularProgressIndicator(
-                                    size = 20.dp,
-                                    modifier = Modifier.padding(end = 12.dp),
-                                )
+                                LoadingArc(Modifier.padding(end = 12.dp), size = 20.dp)
                             } else {
                                 // 看框里此刻的 Key：刚粘进来还没存盘也能拉
                                 val canFetch = apiKey.isNotBlank() || config.keyConfigured
-                                IconButton(
-                                    enabled = canFetch,
-                                    onClick = {
+                                AppIconButton(onClick = {
                                         fetchError = null
                                         fetchingModels = true
                                         val probe = AgentConfig(provider = provider, apiKey = apiKey.trim(),
@@ -247,8 +244,7 @@ internal fun ConfigPanel(
                                                 fetchingModels = false
                                             }
                                         }
-                                    },
-                                ) {
+                                    }, enabled = canFetch) {
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "拉取模型列表",
@@ -413,7 +409,7 @@ internal fun ConfigPanel(
             val voiceOn = supportsVoice && voiceInputEnabled
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
-            Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
+            SolidCard {
                 Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     io.github.dzhz.ui.overlay.AppDropdownPreference(
                         title = "联网搜索",
@@ -507,7 +503,7 @@ internal fun ConfigPanel(
         }
         if (host.supportsMcp) {
             item {
-                Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
+                SolidCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("MCP 远程工具", style = MiuixTheme.textStyles.title3)
                         Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = MiuixTheme.textStyles.footnote1)
@@ -560,7 +556,7 @@ private fun AgentMemorySection(host: AgentHost) {
     val memory = remember(host) { host.memory() }
     var memories by remember { mutableStateOf(memory.all()) }
     if (memories.isNotEmpty()) {
-        Card(colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)) {
+        SolidCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
                 Text(
@@ -578,12 +574,10 @@ private fun AgentMemorySection(host: AgentHost) {
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                         }
-                        IconButton(
-                            modifier = Modifier.size(32.dp), onClick = {
+                        AppIconButton(onClick = {
                                 memory.forget(k)
                                 memories = memory.all()
-                            },
-                        ) {
+                            }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Outlined.DeleteOutline, "删除偏好：$k", modifier = Modifier.size(18.dp),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +21,6 @@ import io.github.dzhz.ui.background.ImageCropContent
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 
 const val PROFILE_AVATAR_DECODE_EDGE = 2048
@@ -105,7 +105,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
             val bitmap = source
             when {
                 failed -> Text("这张图片读不出来，换一张试试")
-                bitmap == null -> CircularProgressIndicator(size = 24.dp)
+                bitmap == null -> LoadingArc(size = 24.dp)
                 else -> ImageCropContent(
                     image = bitmap,
                     busy = false,

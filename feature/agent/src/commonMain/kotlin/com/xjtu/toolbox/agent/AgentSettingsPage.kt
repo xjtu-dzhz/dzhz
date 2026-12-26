@@ -23,7 +23,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val SETTINGS_TITLE = "小岱设置"
 

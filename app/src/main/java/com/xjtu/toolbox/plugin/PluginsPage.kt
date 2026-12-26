@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
@@ -109,9 +110,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -405,7 +404,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
             when {
                 flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfiniteProgressIndicator()
+                    LoadingArc()
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = when {

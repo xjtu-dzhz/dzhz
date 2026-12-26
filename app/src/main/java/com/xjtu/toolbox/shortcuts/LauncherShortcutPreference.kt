@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shortcuts
 
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.layout.*
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.SwitchPreference
@@ -24,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -84,7 +84,7 @@ internal fun LauncherShortcutPreference() {
                                     } finally { saving = false }
                                 }
                             })
-                        IconButton(onClick = {
+                        AppIconButton(onClick = {
                             when (LauncherShortcuts.pin(context, service)) {
                                 LauncherShortcuts.PinResult.Requested -> Unit
                                 LauncherShortcuts.PinResult.Unsupported -> showBriefMessage("当前桌面暂不支持添加快捷方式")

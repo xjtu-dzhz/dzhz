@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
@@ -57,21 +61,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import com.xjtu.toolbox.error.FriendlyError
 import kotlin.time.Clock
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -362,13 +357,9 @@ private fun ActiveAccountPanel(
     accountPhoto: AccountPhotoSource?,
     onAdd: (() -> Unit)?,
 ) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-    ) {
+            .padding(horizontal = 16.dp, vertical = 10.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AccountAvatar(
@@ -405,11 +396,7 @@ private fun ActiveAccountPanel(
                     )
                 }
                 if (busy) {
-                    CircularProgressIndicator(
-                        size = 24.dp,
-                        strokeWidth = 2.dp,
-                        colors = ProgressIndicatorDefaults.progressIndicatorColors()
-                    )
+                    LoadingArc(size = 24.dp, strokeWidth = 2.dp)
                 } else if (onAdd != null) {
                     AccountIconAction(
                         icon = Icons.Default.Add,
@@ -438,13 +425,9 @@ private fun EmptyAccountsPanel(
     accountPhoto: AccountPhotoSource?,
     onAdd: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor)
-    ) {
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -487,13 +470,9 @@ private fun AccountListPanel(
     accountPhoto: AccountPhotoSource?,
     onDelete: (Account) -> Unit,
 ) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 20.dp,
-        colors = CardDefaults.defaultColors(color = io.github.dzhz.ui.surface.AppCardColor),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column {
             accounts.forEachIndexed { index, account ->
                 AccountRow(
@@ -508,10 +487,7 @@ private fun AccountListPanel(
                     onDelete = { onDelete(account) }
                 )
                 if (index != accounts.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 86.dp),
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                    )
+                    SectionDivider(86.dp, 0.dp)
                 }
             }
         }
@@ -586,11 +562,7 @@ private fun AccountRow(
         }
         Spacer(Modifier.width(10.dp))
         if (busy) {
-            CircularProgressIndicator(
-                size = 24.dp,
-                strokeWidth = 2.dp,
-                colors = ProgressIndicatorDefaults.progressIndicatorColors()
-            )
+            LoadingArc(size = 24.dp, strokeWidth = 2.dp)
         } else {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -677,10 +649,7 @@ private fun AccountAvatar(
 
 @Composable
 private fun AccountInfoChip(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(50.dp),
-        color = color.copy(alpha = 0.10f)
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(50.dp)).background(color.copy(alpha = 0.10f)), propagateMinConstraints = true) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -720,13 +689,10 @@ private fun AccountIconAction(
 
 @Composable
 private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-    ) {
+        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)) {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -771,7 +737,7 @@ private fun AddAccountDialog(
                 visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                    AppIconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (pwdVisible) "隐藏密码" else "显示密码"
@@ -851,7 +817,7 @@ private fun EditPasswordDialog(
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
+                    AppIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (visible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (visible) "隐藏密码" else "显示密码",
@@ -901,10 +867,7 @@ private fun DeleteConfirmDialog(
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier.size(24.dp), shape = CircleShape,
-                    color = if (deleteCache) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceVariant
-                ) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(if (deleteCache) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
                     if (deleteCache) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onPrimary)

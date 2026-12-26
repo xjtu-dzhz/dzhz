@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,7 +67,6 @@ import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -333,12 +333,9 @@ private fun HeroCard(
     val primaryColor = MiuixTheme.colorScheme.primary
     val surfaceVariant = MiuixTheme.colorScheme.surfaceVariant
 
-    Card(
-        modifier = Modifier
+    SolidCard(modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
         Box(Modifier.fillMaxWidth()) {
             HeroMesh(
                 base = AppCardColor,
@@ -467,7 +464,7 @@ private fun StatsRow(
 
 @Composable
 private fun StatChip(value: String, label: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
+    SolidCard(modifier) {
         Column(
             Modifier.padding(vertical = 10.dp, horizontal = 4.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally

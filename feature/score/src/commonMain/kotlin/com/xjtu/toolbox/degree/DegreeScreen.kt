@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.degree
 
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.PageScaffold
@@ -72,13 +73,10 @@ import io.github.dzhz.ui.fields.AppSearchBar
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.enterOnce
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -320,7 +318,7 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
     val cs = MiuixTheme.colorScheme
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     val unmet = p.nodes.count { !it.satisfied }
-    Surface(color = AppCardColor, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroCore(
                 p,
@@ -343,7 +341,7 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
                 if (diffs > 0) LinkText("对账 · $diffs 处", onReconcile)
                 if (vm.recalculating) {
                     Spacer(Modifier.width(8.dp))
-                    CircularProgressIndicator(size = 14.dp)
+                    LoadingArc(size = 14.dp)
                 } else {
                     LinkText("重新计算", vm::recalculate)
                 }
@@ -357,7 +355,7 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
 private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = MiuixTheme.colorScheme
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
-    Surface(color = AppCardColor, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroCore(p, headline = if (remaining > 0) "转过去还差 ${credits(remaining)}" else "转过去已修满", onChoose = onChoose, onJump = onJump)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -461,7 +459,7 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 @Composable
 private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan: Boolean, onToggle: () -> Unit, onPick: (DegreeLooseCourse) -> Unit, onAskAgent: (() -> Unit)?) {
     val cs = MiuixTheme.colorScheme
-    Surface(color = AppCardColor, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -519,7 +517,7 @@ private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses
 private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
     val cs = MiuixTheme.colorScheme
     val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
-    Surface(color = AppCardColor, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().animateContentSize()) {
             Row(
                 Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.set(node.id, !open) }.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -642,7 +640,7 @@ private fun NodeBody(node: DegreeNode, actions: ConfirmedActions) {
 @Composable
 private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: ConfirmedActions) {
     val cs = MiuixTheme.colorScheme
-    Surface(color = AppCardColor, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppCardColor), propagateMinConstraints = true) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Text(
                 "手动抵扣 ${items.size} 门",

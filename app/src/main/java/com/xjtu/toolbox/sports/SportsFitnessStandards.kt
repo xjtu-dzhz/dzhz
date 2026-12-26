@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,7 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -80,7 +81,7 @@ internal fun LazyListScope.sportsFitnessStandards(
                 Text("$run（分:秒）", Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1)
             }
             fitnessBonusThresholds(sex, year).asReversed().forEach { row ->
-                HorizontalDivider()
+                SectionDivider(0.dp, 0.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("+${row.bonus}", Modifier.width(42.dp), color = primary, fontWeight = FontWeight.SemiBold)
                     Text("≥ ${row.repetitions}", Modifier.weight(1f), style = MiuixTheme.textStyles.body2)

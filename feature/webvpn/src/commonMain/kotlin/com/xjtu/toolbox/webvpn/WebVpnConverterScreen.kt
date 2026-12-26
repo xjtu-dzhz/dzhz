@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.webvpn
 
+import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.controls.PillButton
@@ -26,9 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.AppSuggestionChip
-import com.xjtu.toolbox.ui.glass.*
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
@@ -116,7 +116,7 @@ fun WebVpnConverterScreen(
         scrollBehavior = scrollBehavior,
     ) { page ->
         val introCard: @Composable () -> Unit = {
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+            SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -162,7 +162,7 @@ fun WebVpnConverterScreen(
                 firstWeight = 1.2f,
                 first = {
             // 转换卡
-            Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+            SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -266,7 +266,7 @@ fun WebVpnConverterScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+    SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("常用站点", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
             listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->

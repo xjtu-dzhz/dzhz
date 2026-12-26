@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.feedback.AppPullToRefresh
@@ -41,7 +43,6 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +61,8 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
-import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -284,14 +285,12 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                     else "请先核对学校记录，必要时联系学校确认。")
                 Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checkbox(state = if (schoolRecordsChecked) ToggleableState.On else ToggleableState.Off,
-                        onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+                    AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it })
                     Text("我已在学校平台核对相关记录，或联系学校核实",
                         modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checkbox(state = if (releaseRiskAccepted) ToggleableState.On else ToggleableState.Off,
-                        onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+                    AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it })
                     Text("我理解学校仍可能处理中，再次办理可能重复",
                         modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                 }
@@ -312,10 +311,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
 
 @Composable
 internal fun SportsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -349,12 +345,11 @@ internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Un
 internal fun SportsFields(fields: List<SportsField>, title: String = "") {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title.isNotBlank()) SportsSectionTitle(title)
-        Card(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
-            colors = CardDefaults.defaultColors(color = AppCardColor)) {
+        SolidCard(Modifier.fillMaxWidth()) {
             Column {
                 if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
                 fields.forEachIndexed { index, field ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    if (index > 0) SectionDivider(16.dp, 16.dp)
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         Text(field.value, style = MiuixTheme.textStyles.body2)

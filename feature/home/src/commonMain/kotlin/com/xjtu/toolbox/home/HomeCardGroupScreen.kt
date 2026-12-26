@@ -100,7 +100,8 @@ fun HomeCardGroupScreen(
     BoardScaffold(
         board, faces, look, modifier,
         sideInsets = sideInsets,
-        topInset = if (collapsible) contentTopPadding + BOARD_BAR_HEIGHT else 0.dp,
+        // 平时没有顶栏的端，进了编辑态也有：不算上它，底下的卡片会把保存那一下抢走
+        topInset = if (collapsible || board.editShown) contentTopPadding + BOARD_BAR_HEIGHT else 0.dp,
         enabled = !searching,
         page = page,
         scrollModifier = if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,

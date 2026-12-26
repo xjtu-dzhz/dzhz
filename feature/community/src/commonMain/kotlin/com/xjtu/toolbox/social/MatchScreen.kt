@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.lists.SectionDivider
+import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.PageScaffold
@@ -69,7 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.CodeMatrixView
-import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.schedule.XjtuTime
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -77,11 +78,6 @@ import io.github.dzhz.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.controls.LinearProgressIndicator
 import io.github.dzhz.ui.controls.Switch
@@ -544,13 +540,13 @@ private fun TheirCodeCard(
             Spacer(Modifier.height(14.dp))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HorizontalDivider(Modifier.weight(1f), color = MiuixTheme.colorScheme.dividerLine)
+                SectionDivider(0.dp, 0.dp, Modifier.weight(1f))
                 Text(
                     "  也可以粘一段文字  ",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                HorizontalDivider(Modifier.weight(1f), color = MiuixTheme.colorScheme.dividerLine)
+                SectionDivider(0.dp, 0.dp, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -781,11 +777,7 @@ private fun ResultCard(
     onSaveFriend: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             if (result.empty) {
                 Text("和 $theirName", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
@@ -1337,11 +1329,7 @@ private fun TagChip(label: String, accent: Boolean = false) {
 
 @Composable
 private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-    ) {
+    SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))

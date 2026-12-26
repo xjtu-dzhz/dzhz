@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.detectReorderDragGestures
 import io.github.dzhz.ui.input.LocalInputProfile
@@ -38,14 +39,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -155,7 +154,7 @@ internal fun BottomBarDialog(
                                 .alpha(if (checked || toggleable) 1f else 0.4f),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(state = if (checked) ToggleableState.On else ToggleableState.Off, onClick = toggle)
+                            AppCheckbox(checked, { toggle() })
                             Spacer(Modifier.width(12.dp))
                             icon?.let {
                                 Icon(it(route), contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))

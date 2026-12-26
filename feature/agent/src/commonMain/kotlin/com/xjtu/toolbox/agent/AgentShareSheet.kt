@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.AppCheckbox
+import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,19 +20,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.RoundSheet
@@ -63,7 +64,7 @@ internal fun AgentShareSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(sendHint ?: "仅存本机，7 天后自动清理", style = MiuixTheme.textStyles.footnote1, color = summary,
                     modifier = Modifier.weight(1f))
-                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(32.dp)) {
+                AppIconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(32.dp)) {
                     Icon(if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
                         if (expanded) "收起预览" else "展开预览", modifier = Modifier.size(18.dp), tint = summary)
                 }
@@ -141,8 +142,7 @@ private fun MaterialCard(
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(state = if (confirmed) ToggleableState.On else ToggleableState.Off, onClick = { confirmed = !confirmed },
-                modifier = Modifier.scale(0.8f))
+            AppCheckbox(confirmed, { confirmed = it })
             Spacer(Modifier.width(6.dp))
             Text("含${hints.joinToString("、")}，确认交给当前 AI 服务商", style = MiuixTheme.textStyles.footnote2,
                 color = if (confirmed) summary else MiuixTheme.colorScheme.error)
@@ -161,7 +161,7 @@ private fun MaterialCard(
 
 @Composable
 private fun CardIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)) {
+    AppIconButton(onClick = onClick, modifier = Modifier.size(36.dp), enabled = enabled) {
         Icon(icon, label, modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = if (enabled) 1f else .35f))
     }
