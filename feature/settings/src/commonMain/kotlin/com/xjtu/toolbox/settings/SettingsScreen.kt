@@ -52,6 +52,7 @@ import com.xjtu.toolbox.ui.theme.ThemeReveal
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
+import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -307,7 +308,9 @@ fun SettingsScreen(
                 selectedIndex = languageValues.indexOf(AppLocale.preference).coerceAtLeast(0),
                 startAction = { SettingsIcon(Icons.Default.Language, cBlue) },
                 onSelectedIndexChange = { idx ->
-                    AppLocale.setPreference(languageValues[idx])
+                    if (!AppLocale.setPreference(languageValues[idx])) {
+                        showBriefMessage(commonStrings.saveFailed)
+                    }
                 },
             )
             if (showDarkMode) {

@@ -68,20 +68,33 @@ object AppLocale {
             }
         }
 
-    fun setPreference(language: AppLanguage, persist: Boolean = true) {
+    /**
+     * 更新界面语言偏好。
+     * 当 [persist] 为 true 时先落盘，写盘失败则返回 false 且不改动内存态，避免 UI 显示未落盘的假状态。
+     */
+    fun setPreference(language: AppLanguage, persist: Boolean = true): Boolean {
+        if (persist) {
+            val saved = runCatching { SettingsStore().appLanguage = language.storageKey }.isSuccess
+            if (!saved) return false
+        }
         loaded = true
         storedPreference = language
-        if (persist) {
-            runCatching { SettingsStore().appLanguage = language.storageKey }
-        }
         syncPlatformLanguage(language)
+        return true
     }
 
-    /** 从持久化存储重新读取（进程启动或导入备份后调用）。 */
-    fun reloadFromStore() {
+    /**
+     * 从持久化存储重新读取（进程启动或导入备份后调用）。
+     * [syncPlatform] 为 true 时同步通知宿主平台（如 Android 13+ LocaleManager），确保恢复/升级后的对齐。
+     */
+    fun reloadFromStore(syncPlatform: Boolean = true) {
         val saved = runCatching { SettingsStore().appLanguage }.getOrNull()
-        storedPreference = AppLanguage.fromStorageKey(saved)
+        val resolved = AppLanguage.fromStorageKey(saved)
+        storedPreference = resolved
         loaded = true
+        if (syncPlatform) {
+            syncPlatformLanguage(resolved)
+        }
     }
 
     /** 仅用于单测：固定生效语言；传 null 清除覆盖。 */
@@ -91,7 +104,7 @@ object AppLocale {
 
     private fun ensureLoaded() {
         if (!loaded) {
-            reloadFromStore()
+            reloadFromStore(syncPlatform = false)
         }
     }
 }

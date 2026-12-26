@@ -17,6 +17,7 @@
   "settings": "Settings",
   "empty": "No data",
   "load_failed": "Failed to load",
+  "save_failed": "Failed to save. Please try again.",
   "language": "Language",
   "language_system": "Follow System",
   "language_zh_cn": "简体中文",

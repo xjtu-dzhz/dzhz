@@ -189,9 +189,19 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
 
         val missing = zhMap.keys - enMap.keys
         val extra = enMap.keys - zhMap.keys
+        val mismatches = mutableListOf<String>()
+        for ((key, zhRaw) in zhMap) {
+            val enRaw = enMap[key] ?: continue
+            val zhParams = L10nTemplateParser.parse(zhRaw, "zh-CN.json:$key").params.associate { it.name to it.isInt }
+            val enParams = L10nTemplateParser.parse(enRaw, "en.json:$key").params.associate { it.name to it.isInt }
+            if (zhParams != enParams) {
+                mismatches += "$key (zh=$zhParams, en=$enParams)"
+            }
+        }
+
         val total = zhMap.size
         val translated = total - missing.size
-        val pct = if (total == 0) 100 else (translated * 100 / total)
+        val pct = if (total == 0) 100 else translated * 100 / total
 
         logger.lifecycle("[l10n] ${modulePath.orNull}: en coverage $translated/$total ($pct%)")
         if (missing.isNotEmpty()) {
@@ -199,6 +209,11 @@ abstract class CheckL10nCompletenessTask : DefaultTask() {
         }
         if (extra.isNotEmpty()) {
             logger.warn("  stale keys in en.json (${extra.size}): ${extra.joinToString(", ")}")
+        }
+        if (mismatches.isNotEmpty()) {
+            throw GradleException(
+                "Placeholder mismatch in ${modulePath.orNull}: ${mismatches.joinToString("; ")}",
+            )
         }
     }
 }
@@ -231,119 +246,162 @@ internal data class L10nEntry(
 
 /** 轻量零依赖扁平 JSON 对象解析器，忽略 `@` 开头的元数据键。 */
 internal object L10nJsonParser {
-    fun parseFlatObject(raw: String, sourceName: String): LinkedHashMap<String, String> {
+    fun parseFlatObject(raw: String, sourceName: String): LinkedHashMap<String, String> =
+        FlatJsonScanner(raw, sourceName).parseObject()
+}
+
+private class FlatJsonScanner(
+    private val raw: String,
+    private val sourceName: String,
+) {
+    private var i = 0
+    private val n = raw.length
+
+    fun parseObject(): LinkedHashMap<String, String> {
         val result = LinkedHashMap<String, String>()
-        var i = 0
-        val n = raw.length
-
-        fun skipWs() {
-            while (i < n && raw[i].isWhitespace()) i++
-        }
-
-        fun fail(msg: String): Nothing = throw GradleException("Invalid JSON in $sourceName at offset $i: $msg")
-
-        fun readString(): String {
-            if (i >= n || raw[i] != '"') fail("expected '\"'")
-            i++
-            val sb = StringBuilder()
-            while (i < n) {
-                val c = raw[i++]
-                when (c) {
-                    '"' -> return sb.toString()
-                    '\\' -> {
-                        if (i >= n) fail("unterminated escape")
-                        when (val esc = raw[i++]) {
-                            '"' -> sb.append('"')
-                            '\\' -> sb.append('\\')
-                            '/' -> sb.append('/')
-                            'b' -> sb.append('\b')
-                            'f' -> sb.append('\u000C')
-                            'n' -> sb.append('\n')
-                            'r' -> sb.append('\r')
-                            't' -> sb.append('\t')
-                            'u' -> {
-                                if (i + 4 > n) fail("short unicode escape")
-                                val hex = raw.substring(i, i + 4)
-                                sb.append(hex.toInt(16).toChar())
-                                i += 4
-                            }
-                            else -> fail("unknown escape \\$esc")
-                        }
-                    }
-                    else -> sb.append(c)
-                }
-            }
-            fail("unterminated string")
-        }
-
-        fun skipValue() {
-            skipWs()
-            if (i >= n) fail("unexpected EOF")
-            when (raw[i]) {
-                '"' -> readString()
-                '{' -> {
-                    i++
-                    skipWs()
-                    if (i < n && raw[i] == '}') { i++; return }
-                    while (true) {
-                        skipWs(); readString(); skipWs()
-                        if (i >= n || raw[i] != ':') fail("expected ':'")
-                        i++; skipValue(); skipWs()
-                        if (i < n && raw[i] == ',') { i++; continue }
-                        if (i < n && raw[i] == '}') { i++; return }
-                        fail("expected ',' or '}'")
-                    }
-                }
-                '[' -> {
-                    i++
-                    skipWs()
-                    if (i < n && raw[i] == ']') { i++; return }
-                    while (true) {
-                        skipValue(); skipWs()
-                        if (i < n && raw[i] == ',') { i++; continue }
-                        if (i < n && raw[i] == ']') { i++; return }
-                        fail("expected ',' or ']'")
-                    }
-                }
-                else -> {
-                    while (i < n && raw[i] !in ",}]\r\n\t ") i++
-                }
-            }
-        }
-
         skipWs()
-        if (i >= n || raw[i] != '{') fail("expected '{'")
+        expectChar('{')
+        skipWs()
+        if (peek() == '}') {
+            i++
+            return result
+        }
+        while (true) {
+            readEntry(result)
+            skipWs()
+            when (peek()) {
+                ',' -> i++
+                '}' -> {
+                    i++
+                    return result
+                }
+                else -> fail("expected ',' or '}'")
+            }
+        }
+    }
+
+    private fun readEntry(out: LinkedHashMap<String, String>) {
+        skipWs()
+        val key = readString()
+        skipWs()
+        expectChar(':')
+        skipWs()
+        if (key.startsWith("@") || key == "_meta") {
+            skipValue()
+        } else {
+            val value = readString()
+            if (out.containsKey(key)) fail("duplicate key '$key'")
+            out[key] = value
+        }
+    }
+
+    private fun readString(): String {
+        expectChar('"')
+        val sb = StringBuilder()
+        while (i < n) {
+            val c = raw[i++]
+            when (c) {
+                '"' -> return sb.toString()
+                '\\' -> sb.append(readEscape())
+                else -> sb.append(c)
+            }
+        }
+        fail("unterminated string")
+    }
+
+    private fun readEscape(): Char {
+        if (i >= n) fail("unterminated escape")
+        return when (val esc = raw[i++]) {
+            '"' -> '"'
+            '\\' -> '\\'
+            '/' -> '/'
+            'b' -> '\b'
+            'f' -> '\u000C'
+            'n' -> '\n'
+            'r' -> '\r'
+            't' -> '\t'
+            'u' -> readUnicodeEscape()
+            else -> fail("unknown escape \\$esc")
+        }
+    }
+
+    private fun readUnicodeEscape(): Char {
+        if (i + 4 > n) fail("short unicode escape")
+        val hex = raw.substring(i, i + 4)
+        i += 4
+        return hex.toInt(16).toChar()
+    }
+
+    private fun skipValue() {
+        skipWs()
+        when (peek()) {
+            null -> fail("unexpected EOF")
+            '"' -> readString()
+            '{' -> skipObject()
+            '[' -> skipArray()
+            else -> while (i < n && raw[i] !in ",}]\r\n\t ") i++
+        }
+    }
+
+    private fun skipObject() {
         i++
         skipWs()
-        if (i < n && raw[i] == '}') return result
-
+        if (peek() == '}') {
+            i++
+            return
+        }
         while (true) {
             skipWs()
-            val key = readString()
+            readString()
             skipWs()
-            if (i >= n || raw[i] != ':') fail("expected ':'")
-            i++
+            expectChar(':')
+            skipValue()
             skipWs()
-            if (key.startsWith("@") || key == "_meta") {
-                skipValue()
-            } else {
-                val value = readString()
-                if (result.containsKey(key)) fail("duplicate key '$key'")
-                result[key] = value
+            when (peek()) {
+                ',' -> i++
+                '}' -> {
+                    i++
+                    return
+                }
+                else -> fail("expected ',' or '}'")
             }
-            skipWs()
-            if (i < n && raw[i] == ',') {
-                i++
-                continue
-            }
-            if (i < n && raw[i] == '}') {
-                i++
-                break
-            }
-            fail("expected ',' or '}'")
         }
-        return result
     }
+
+    private fun skipArray() {
+        i++
+        skipWs()
+        if (peek() == ']') {
+            i++
+            return
+        }
+        while (true) {
+            skipValue()
+            skipWs()
+            when (peek()) {
+                ',' -> i++
+                ']' -> {
+                    i++
+                    return
+                }
+                else -> fail("expected ',' or ']'")
+            }
+        }
+    }
+
+    private fun skipWs() {
+        while (i < n && raw[i].isWhitespace()) i++
+    }
+
+    private fun peek(): Char? = if (i < n) raw[i] else null
+
+    private fun expectChar(expected: Char) {
+        if (peek() != expected) fail("expected '$expected'")
+        i++
+    }
+
+    private fun fail(msg: String): Nothing =
+        throw GradleException("Invalid JSON in $sourceName at offset $i: $msg")
 }
 
 /**
@@ -534,7 +592,7 @@ internal object L10nCodegen {
         for (e in entries) {
             val en = e.en
             if (en != null) {
-                renderMember(this, e.identifier, en)
+                renderMember(this, e.identifier, en, e.zh.params)
             } else if (e.zh.params.isEmpty()) {
                 appendLine("    override val ${e.identifier}: String get() = ${objName}Zh.${e.identifier}")
             } else {
@@ -556,12 +614,17 @@ internal object L10nCodegen {
         appendLine("}")
     }
 
-    private fun renderMember(sb: StringBuilder, id: String, tpl: ParsedTemplate) {
+    private fun renderMember(
+        sb: StringBuilder,
+        id: String,
+        tpl: ParsedTemplate,
+        sigParams: List<L10nParam> = tpl.params,
+    ) {
         val expr = renderParts(tpl.parts)
-        if (tpl.params.isEmpty()) {
+        if (sigParams.isEmpty()) {
             sb.appendLine("    override val $id: String = $expr")
         } else {
-            val sig = tpl.params.joinToString(", ") { "${it.name}: ${if (it.isInt) "Int" else "Any"}" }
+            val sig = sigParams.joinToString(", ") { "${it.name}: ${if (it.isInt) "Int" else "Any"}" }
             sb.appendLine("    override fun $id($sig): String = $expr")
         }
     }

@@ -20,8 +20,6 @@ class L10nGuardTest {
         "feature/attendance",
     )
 
-    private val cjkRegex = Regex("""[\u4e00-\u9fff]""")
-
     @Test
     fun `已迁移模块的生产源码不得出现未豁免的硬编码中文`() {
         val repoRoot = File("../..").canonicalFile
@@ -48,22 +46,26 @@ class L10nGuardTest {
     }
 
     @Test
-    fun `守卫检查本身能识别硬编码中文并尊重豁免标记`() {
+    fun `守卫检查本身能识别硬编码中文、嵌套插值字符串并尊重豁免标记`() {
         val sample = """
             package demo
             // 注释里的中文不算
             /* 块注释里的中文
                也不算 */
-            fun demo() {
+            fun demo(ok: Boolean) {
                 val bad = "未迁移的文案"
+                val nested = "${'$'}{if (ok) "正常" else "缺勤"}"
                 val ignored = "上游爬虫字段" // l10n-ignore
-                val ok = "English only"
+                val okText = "English only"
             }
         """.trimIndent()
 
         val hits = findHardcodedCjk(sample)
-        assertEquals(1, hits.size, "应只命中未豁免的那一行，实际：$hits")
-        assertEquals("未迁移的文案", hits.single().second)
+        assertEquals(
+            listOf("未迁移的文案", "正常", "缺勤"),
+            hits.map { it.second },
+            "应命中未豁免文案及插值内嵌套中文字符串，实际：$hits",
+        )
 
         val ignoredFile = """
             // l10n-ignore-file
@@ -81,92 +83,120 @@ class L10nGuardTest {
                 if (!file.isFile || file.extension != "kt") return@filter false
                 val rel = file.relativeTo(srcDir).invariantSeparatorsPath
                 val sourceSet = rel.substringBefore('/')
-                // 只扫 *Main（排除 commonTest / jvmTest / test / androidTest 等）
                 sourceSet == "main" || sourceSet.endsWith("Main")
             }
             .toList()
     }
 
-    internal fun findHardcodedCjk(source: String): List<Pair<Int, String>> {
-        val lines = source.lines()
+    internal fun findHardcodedCjk(source: String): List<Pair<Int, String>> =
+        KotlinCjkStringScanner(source).scan()
+}
+
+/** 轻量 Kotlin 字符串扫描器：正确跳过注释，并递归扫描 `${ ... }` 插值表达式内的嵌套字符串。 */
+private class KotlinCjkStringScanner(private val source: String) {
+    private val lines = source.lines()
+    private val hits = mutableListOf<Pair<Int, String>>()
+    private val cjkRegex = Regex("""[\u4e00-\u9fff]""")
+    private var i = 0
+    private val n = source.length
+    private var line = 1
+
+    fun scan(): List<Pair<Int, String>> {
         if (lines.take(10).any { it.contains("l10n-ignore-file") }) return emptyList()
-
-        val hits = mutableListOf<Pair<Int, String>>()
-        var i = 0
-        val n = source.length
-        var line = 1
-
-        while (i < n) {
-            val c = source[i]
-            if (c == '\n') {
-                line++
-                i++
-                continue
-            }
-            // 行注释
-            if (c == '/' && i + 1 < n && source[i + 1] == '/') {
-                val end = source.indexOf('\n', i)
-                i = if (end == -1) n else end
-                continue
-            }
-            // 嵌套块注释
-            if (c == '/' && i + 1 < n && source[i + 1] == '*') {
-                var depth = 1
-                i += 2
-                while (i < n && depth > 0) {
-                    if (source[i] == '\n') line++
-                    else if (source[i] == '/' && i + 1 < n && source[i + 1] == '*') { depth++; i++ }
-                    else if (source[i] == '*' && i + 1 < n && source[i + 1] == '/') { depth--; i++ }
-                    i++
-                }
-                continue
-            }
-            // 原始多行字符串
-            if (i + 2 < n && source[i] == '"' && source[i + 1] == '"' && source[i + 2] == '"') {
-                val startLine = line
-                i += 3
-                val start = i
-                val close = source.indexOf("\"\"\"", i)
-                val body = if (close == -1) source.substring(start) else source.substring(start, close)
-                line += body.count { it == '\n' }
-                i = if (close == -1) n else close + 3
-                if (cjkRegex.containsMatchIn(body) && !lines.getOrNull(startLine - 1).orEmpty().contains("l10n-ignore")) {
-                    hits += startLine to body.trim().take(40)
-                }
-                continue
-            }
-            // 普通双引号字符串
-            if (c == '"') {
-                val startLine = line
-                i++
-                val sb = StringBuilder()
-                while (i < n) {
-                    val ch = source[i]
-                    if (ch == '\\' && i + 1 < n) {
-                        sb.append(ch).append(source[i + 1])
-                        i += 2
-                        continue
-                    }
-                    if (ch == '"') {
-                        i++
-                        break
-                    }
-                    if (ch == '\n') {
-                        line++
-                        i++
-                        break
-                    }
-                    sb.append(ch)
-                    i++
-                }
-                val content = sb.toString()
-                if (cjkRegex.containsMatchIn(content) && !lines.getOrNull(startLine - 1).orEmpty().contains("l10n-ignore")) {
-                    hits += startLine to content.take(40)
-                }
-                continue
-            }
-            i++
-        }
+        scanCode(stopAtClosingBrace = false)
         return hits
     }
+
+    private fun scanCode(stopAtClosingBrace: Boolean) {
+        var braceDepth = 0
+        while (i < n) {
+            val c = source[i]
+            when {
+                c == '\n' -> { line++; i++ }
+                startsWith("//") -> skipLineComment()
+                startsWith("/*") -> skipBlockComment()
+                startsWith("\"\"\"") -> readTripleString()
+                c == '"' -> readDoubleString()
+                c == '\'' -> skipCharLiteral()
+                stopAtClosingBrace && c == '{' -> { braceDepth++; i++ }
+                stopAtClosingBrace && c == '}' -> {
+                    i++
+                    if (braceDepth == 0) return
+                    braceDepth--
+                }
+                else -> i++
+            }
+        }
+    }
+
+    private fun skipLineComment() {
+        val end = source.indexOf('\n', i)
+        i = if (end == -1) n else end
+    }
+
+    private fun skipBlockComment() {
+        var depth = 1
+        i += 2
+        while (i < n && depth > 0) {
+            when {
+                source[i] == '\n' -> { line++; i++ }
+                startsWith("/*") -> { depth++; i += 2 }
+                startsWith("*/") -> { depth--; i += 2 }
+                else -> i++
+            }
+        }
+    }
+
+    private fun skipCharLiteral() {
+        i++
+        if (i < n && source[i] == '\\') i += 2
+        while (i < n && source[i] != '\'' && source[i] != '\n') i++
+        if (i < n && source[i] == '\'') i++
+    }
+
+    private fun readTripleString() {
+        val startLine = line
+        i += 3
+        val sb = StringBuilder()
+        while (i < n && !startsWith("\"\"\"")) {
+            when {
+                startsWith("\${") -> {
+                    i += 2
+                    scanCode(stopAtClosingBrace = true)
+                }
+                source[i] == '\n' -> { sb.append('\n'); line++; i++ }
+                else -> { sb.append(source[i]); i++ }
+            }
+        }
+        if (startsWith("\"\"\"")) i += 3
+        recordIfCjk(startLine, sb.toString())
+    }
+
+    private fun readDoubleString() {
+        val startLine = line
+        i++
+        val sb = StringBuilder()
+        while (i < n) {
+            val ch = source[i]
+            when {
+                ch == '\\' && i + 1 < n -> { sb.append(ch).append(source[i + 1]); i += 2 }
+                startsWith("\${") -> {
+                    i += 2
+                    scanCode(stopAtClosingBrace = true)
+                }
+                ch == '"' -> { i++; break }
+                ch == '\n' -> { line++; i++; break }
+                else -> { sb.append(ch); i++ }
+            }
+        }
+        recordIfCjk(startLine, sb.toString())
+    }
+
+    private fun recordIfCjk(startLine: Int, content: String) {
+        if (cjkRegex.containsMatchIn(content) && !lines.getOrNull(startLine - 1).orEmpty().contains("l10n-ignore")) {
+            hits += startLine to content.trim().take(40)
+        }
+    }
+
+    private fun startsWith(token: String): Boolean = source.startsWith(token, i)
 }

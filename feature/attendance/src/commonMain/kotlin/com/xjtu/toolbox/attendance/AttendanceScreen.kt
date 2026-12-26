@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.attendance
 
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -268,7 +269,7 @@ private fun RecordList(
                 Column(Modifier.padding(16.dp)) {
                     Text(record.courseName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
                     Text(
-                        strings.recordDetail(record.date, record.startTime, record.endTime, record.status.displayName),
+                        strings.recordDetail(record.date, record.startTime, record.endTime, record.status.localizedName(strings)),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
@@ -398,4 +399,12 @@ private fun StatList(
             }
         }
     }
+}
+
+internal fun WaterType.localizedName(strings: AttendanceStringsTable): String = when (this) {
+    WaterType.NORMAL -> strings.statusNormal
+    WaterType.LATE -> strings.statusLate
+    WaterType.ABSENCE -> strings.statusAbsence
+    WaterType.LEAVE -> strings.statusLeave
+    WaterType.UNKNOWN -> strings.statusUnknown
 }

@@ -17,6 +17,7 @@
   "settings": "设置",
   "empty": "暂无数据",
   "load_failed": "加载失败",
+  "save_failed": "保存失败，请稍后重试",
   "language": "语言",
   "language_system": "跟随系统",
   "language_zh_cn": "简体中文",
