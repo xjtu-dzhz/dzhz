@@ -295,6 +295,7 @@ private fun AppSessionContent(
                     ClipboardLinkBarHost(onOpen = { link ->
                         openClipboardLink(link, collapsePidai = { pidaiStage.hover = false }) { route -> router.open(route) }
                     })
+                    ExternalBrowserReturnBarHost()
                 }
             },
         )
