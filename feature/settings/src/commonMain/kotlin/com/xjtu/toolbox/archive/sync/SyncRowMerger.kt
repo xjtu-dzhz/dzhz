@@ -129,7 +129,9 @@ internal object SyncRowMerger {
             }).toString()
         }
         return if (m.add.isNotEmpty() || m.replace.isNotEmpty()) {
-            target.applyRowFile("", m.relPath, ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace))
+            // 三方合并已按精确键和同步基线裁决，不再套用离线档案的旧键匹配。
+            val content = ArchiveRowFamilies.applyRows(family, filtered, m.add, m.replace, matchLegacyCourses = false)
+            target.applyRowFile("", m.relPath, content)
         } else if (filtered != before) {
             if (filtered.isNullOrBlank() || filtered == "[]") {
                 target.deleteRowFile("", m.relPath) || target.readFile("", m.relPath) == null

@@ -2,6 +2,9 @@ package com.xjtu.toolbox.archive
 
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -102,6 +105,36 @@ class StoreArchiveImportTest {
                 assertEquals(RowFamilyChange(family, 0, 0, 2, 0), restore())
                 val saved = assertNotNull(target.file("", family.relPath))
                 assertEquals(listOf(first.copy(id = 1), other.copy(id = 2)), AppJson.decodeFromString<List<CustomCourse>>(saved))
+            }
+        }
+    }
+
+    @Test
+    fun `单条旧日程与分钟预约双向重复导入时合并保留本机 镜像补全时间不丢本机编号`() {
+        val family = ArchiveRowFamilies.Family.CUSTOM_COURSES
+        val precise = CustomCourse(
+            id = 7, accountId = ArchiveFixture.ACCOUNT_ID, courseName = "预约", termCode = "2025-2026-2",
+            weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 1, createdAt = now,
+            startMinuteOfDay = 480, endMinuteOfDay = 490,
+        )
+        fun json(course: CustomCourse): String {
+            val row = AppJson.encodeToJsonElement(course).jsonObject
+            val saved = if (course.startMinuteOfDay < 0) JsonObject(row - "startMinuteOfDay" - "endMinuteOfDay") else row
+            return AppJson.encodeToString(listOf(saved))
+        }
+        val legacy = precise.copy(startMinuteOfDay = -1, endMinuteOfDay = -1)
+        for ((local, remote) in listOf(legacy to precise, precise to legacy)) {
+            val input = json(remote.copy(id = 123, note = "修改"))
+            val source = sourceOfArchive(emptyList(), listOf(ArchiveFile("", family.relPath, input)))
+            for (mode in ArchiveImportMode.entries) {
+                val target = MemoryTarget().apply { seedFile("", family.relPath, json(local)) }
+                fun restore() = assertIs<ImportResult.Ok>(StoreArchive.import(source, target, mode)).rows.single()
+                val mirror = mode == ArchiveImportMode.MIRROR
+                val unchanged = RowFamilyChange(family, 0, 0, 1, 0)
+                assertEquals(if (mirror) RowFamilyChange(family, 0, 1, 0, 0) else unchanged, restore())
+                assertEquals(unchanged, restore())
+                val saved = AppJson.decodeFromString<List<CustomCourse>>(assertNotNull(target.file("", family.relPath)))
+                assertEquals(if (mirror) precise.copy(note = "修改") else local, saved.single())
             }
         }
     }
