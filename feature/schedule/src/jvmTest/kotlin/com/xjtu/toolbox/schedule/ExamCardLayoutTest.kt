@@ -1,17 +1,24 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
 import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+import com.xjtu.toolbox.ui.theme.contrast
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -23,6 +30,40 @@ import kotlinx.datetime.LocalDateTime
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ExamCardLayoutTest {
+    @Test
+    fun countdownInkHasEnoughContrastWithoutAFrostSample() {
+        val custom = PageWallpaper(image = "test", blur = SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS)
+        SwingUtilities.invokeAndWait {
+            // 浅色主题下最不利的是黑底，深色主题则是白底。
+            for ((mode, background) in listOf("light" to Color.Black, "dark" to Color.White)) {
+                for (days in listOf(2, 5)) {
+                    val next = ExamCountdown.Next(ExamItem(courseName = "高等数学"), LocalDate(2026, 12, 20), days)
+                    var ink = Color.Unspecified
+                    val scene = ImageComposeScene(360, 72, Density(1f)) {
+                        XJTUToolBoxTheme(darkModeOverride = mode) {
+                            val colors = SemanticColors.current
+                            ink = if (days <= 3) colors.danger.foreground else colors.info.foreground
+                            CompositionLocalProvider(LocalPageWallpaper provides custom) {
+                                ExamCountdownBanner(next, Modifier.fillMaxSize().background(background))
+                            }
+                        }
+                    }
+                    try {
+                        scene.render(0L).use { image ->
+                            org.jetbrains.skia.Bitmap.makeFromImage(image).use { bitmap ->
+                                // 在横幅右侧留白处取叠完底色的实际像素。
+                                val ratio = contrast(ink, Color(bitmap.getColor(350, 36)))
+                                assertTrue(ratio >= 4.5f, "mode=$mode days=$days contrast=$ratio")
+                            }
+                        }
+                    } finally {
+                        scene.close()
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun countdownSamplesCustomWallpaperEvenBeforeRefractionIsReady() {
         val next = ExamCountdown.Next(ExamItem(courseName = "高等数学"), LocalDate(2026, 12, 20), 2)

@@ -91,6 +91,7 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.VerticalDivider
@@ -2322,18 +2323,16 @@ private fun UnscheduledBanner(
 fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier) {
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
-    // 玻璃会透出壁纸，纯红叠在深色壁纸上难读。保留警示色，文字用主题的语义前景色。
-    val glass = LocalPageWallpaper.current?.let { it.skin == null } == true
+    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
     val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    val ink = when {
-        !glass -> accent
-        urgent -> SemanticColors.current.danger.foreground
-        else -> SemanticColors.current.info.foreground
-    }
+    val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
+    val ink = if (wallpaper == null) accent else semantic.foreground
+    // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
+    val needsBacking = wallpaper != null && !wallpaper.system && LocalFrostedWallpaper.current == null
     ScheduleBannerSurface(
         modifier = modifier,
         radius = 12.dp,
-        color = accent.copy(alpha = 0.12f),
+        color = if (needsBacking) semantic.container.copy(alpha = 0.9f) else accent.copy(alpha = 0.12f),
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2388,7 +2387,11 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                     Text(
                         detail,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = if (glass) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = when {
+                            needsBacking -> ink
+                            wallpaper != null -> MiuixTheme.colorScheme.onSurface
+                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
