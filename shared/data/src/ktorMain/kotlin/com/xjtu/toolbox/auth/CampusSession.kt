@@ -108,6 +108,10 @@ internal class CampusSession(
     private val classroomSessions = mutableMapOf<Boolean, SiteBinding<JsGrant>>()
     private val webSso = Mutex()
     internal val lmsWebSso = Mutex()
+    internal val pluginCasLock = Mutex()
+    internal val pluginWebVpnLock = Mutex()
+    internal val pluginCasSessions = mutableMapOf<String, PluginCasBinding>()
+    internal var pluginWebVpnClient: CasClient? = null
     private var webSsoMark: Pair<YwtbLogin, Long>? = null
 
     private data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long)
@@ -160,7 +164,39 @@ internal class CampusSession(
     fun close() {
         lifetime.cancel()
         ready.value = emptySet()
+        // lifetime.cancel() already triggers close() on every isolated client; tryLock avoids blocking close().
+        if (pluginCasLock.tryLock()) {
+            try {
+                pluginCasSessions.values.forEach { it.client.close() }
+                pluginCasSessions.clear()
+                pluginWebVpnClient?.close()
+                pluginWebVpnClient = null
+            } finally {
+                pluginCasLock.unlock()
+            }
+        }
         client.close()
+    }
+
+    internal fun createPluginIsolatedClient(origins: RestrictedCasOrigins): CasClient {
+        val scoped = gatewayFactory?.invoke(origins)
+            ?: if (origins.throughVpn) {
+                CasClient.create(cookies = gatewayTickets.siteStorage(), isolatedOrigins = origins)
+            } else {
+                CasClient.create(isolatedOrigins = origins)
+            }
+        return scoped.withHooks(client.hooks).also { isolated ->
+            lifetime.invokeOnCompletion { isolated.close() }
+            check(isolated.isolatedOrigins === origins)
+        }
+    }
+
+    internal fun cachedOnCampusForPlugin(): Boolean? {
+        CampusNetworkCheck.forcedOnCampus(networkMode())?.let { return it }
+        val last = lastVerdict.value ?: return null
+        return last.onCampus.takeIf {
+            campusVerdictFresh(last.checkedAt, Clock.System.now().toEpochMilliseconds())
+        }
     }
 
     internal suspend fun <T> inSession(block: suspend () -> T): T = coroutineScope {
@@ -484,7 +520,7 @@ internal class CampusSession(
         publishReadySites()
     }
 
-    private suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
+    internal suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
         auth.client.withCasCaller {
             auth.authenticateSite(
                 account.accountId,
