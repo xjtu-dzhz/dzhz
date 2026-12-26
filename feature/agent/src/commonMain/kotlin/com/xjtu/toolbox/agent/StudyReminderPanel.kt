@@ -2,6 +2,10 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,8 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -25,7 +28,7 @@ import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiPreferenceItem
 import com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper
-import com.xjtu.toolbox.ui.components.Switch
+import com.xjtu.toolbox.ui.components.CouiSectionDivider
 import com.xjtu.toolbox.ui.overlay.OverlayLayer
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import io.github.xjtudzhz.pinyin.matchesSearch
@@ -80,13 +83,7 @@ fun StudyReminderPanel(
 ) {
     var picking by remember { mutableStateOf(false) }
     StudyPreview(running)
-    StudyActions(running, selected, access, onAction, onPick = { picking = true })
-    StudySection {
-        Text(
-            if (experimental) "窗口切换检测" else "低频检测（默认）",
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.SemiBold,
-        )
+    StudyActions(running, selected, access, onAction, onPick = { picking = true }) {
         StudyDetectionMode(running, experimental, onExperimentalChange)
     }
     Text(
@@ -131,6 +128,7 @@ private fun StudyActions(
     access: StudyAccess,
     onAction: () -> Unit,
     onPick: () -> Unit,
+    detectionMode: @Composable () -> Unit,
 ) {
     val needsSelection = !running && selected.isEmpty()
     Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
@@ -141,7 +139,9 @@ private fun StudyActions(
                 showChevron = !running,
                 onClick = if (running) null else onPick,
             )
+            CouiSectionDivider(startInset = 16.dp, endInset = 16.dp)
         }
+        detectionMode()
         TextButton(
             text = when {
                 running -> "停止督学"
@@ -150,7 +150,6 @@ private fun StudyActions(
             },
             modifier = Modifier.fillMaxWidth().padding(
                 start = 16.dp, end = 16.dp, bottom = 16.dp,
-                top = if (needsSelection) 16.dp else 0.dp,
             ),
             colors = ButtonDefaults.textButtonColorsPrimary(),
             onClick = if (needsSelection) onPick else onAction,
@@ -196,12 +195,7 @@ private fun StudyPicker(
     }
 }
 
-@Composable
-private fun StudySection(content: @Composable ColumnScope.() -> Unit) {
-    Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-    }
-}
+private enum class DetectionDialog { OPTIONS, CONFIRM }
 
 @Composable
 private fun StudyDetectionMode(
@@ -209,76 +203,133 @@ private fun StudyDetectionMode(
     experimental: Boolean,
     onExperimentalChange: (Boolean) -> Unit,
 ) {
-    var confirming by remember(running, experimental) { mutableStateOf(false) }
-    val details = if (experimental) {
-        "需手动开启无障碍服务，无需使用情况访问权限。仅用窗口切换时的应用包名判断是否提醒，不读取页面内容，不代你点击。" +
-            "部分系统可能漏报。停止后恢复低频检测。系统授权需在「无障碍」设置中手动关闭。"
-    } else {
-        "约每 10 秒检查一次前台应用，需要使用情况访问权限，无需无障碍权限。"
-    }
-    Text(
-        if (running && !experimental) "$details 停止督学后才能切换模式。" else details,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    var dialog by remember(running, experimental) { mutableStateOf<DetectionDialog?>(null) }
+    CouiPreferenceItem(
+        title = "检测方式",
+        value = if (experimental) "无障碍检测" else "低频检测",
+        enabled = !running,
+        showChevron = !running,
+        onClick = { dialog = DetectionDialog.OPTIONS },
     )
-    val label = "无障碍检测（实验性）"
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val status = SemanticColors.current
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    if (experimental || running) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            if (experimental) StudyPermissionNotice()
+            if (running) Text(
+                "停止督学后才能切换检测方式。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+    when (dialog) {
+        DetectionDialog.OPTIONS -> StudyDetectionChoices(experimental, dismiss = { dialog = null }) { selected ->
+            dialog = if (selected && !experimental) DetectionDialog.CONFIRM else null
+            if (!selected && experimental) onExperimentalChange(false)
+        }
+        DetectionDialog.CONFIRM -> StudyDetectionConsent(
+            dismiss = { dialog = null },
+            confirm = {
+                dialog = null
+                onExperimentalChange(true)
+            },
+        )
+        null -> Unit
+    }
+}
+
+@Composable
+private fun StudyPermissionNotice() {
+    Text(
+        "高敏感权限，停止督学后需手动撤销",
+        style = MiuixTheme.textStyles.footnote1,
+        color = SemanticColors.current.danger.foreground,
+    )
+}
+
+@Composable
+private fun StudyDetectionChoices(experimental: Boolean, dismiss: () -> Unit, choose: (Boolean) -> Unit) {
+    WindowDialog(show = true, title = "选择检测方式", onDismissRequest = dismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DetectionChoice(false, !experimental) { choose(false) }
+                DetectionChoice(true, experimental) { choose(true) }
+            }
+            TextButton(text = "取消", modifier = Modifier.fillMaxWidth(), onClick = dismiss)
+        }
+    }
+}
+
+@Composable
+private fun DetectionChoice(experimental: Boolean, selected: Boolean, choose: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val warning = SemanticColors.current.warning
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (selected) colors.primary.copy(alpha = 0.10f) else colors.surfaceContainer)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = choose)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("无障碍检测", style = MiuixTheme.textStyles.body1)
                 Text(
+                    if (experimental) "无障碍检测" else "低频检测",
+                    style = MiuixTheme.textStyles.body1,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (experimental) Text(
                     "实验性",
-                    modifier = Modifier.background(status.warning.container, RoundedCornerShape(6.dp))
+                    modifier = Modifier.background(warning.container, RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MiuixTheme.textStyles.footnote1,
-                    color = status.warning.foreground,
+                    color = warning.foreground,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Text(
-                "高敏感权限，停止督学后需手动撤销",
+                if (experimental) "在窗口切换时检查应用包名，不读取页面内容。部分系统可能漏报。"
+                else "默认方式。约每 10 秒检查一次前台应用，需要使用情况访问权限。",
                 style = MiuixTheme.textStyles.footnote1,
-                color = status.danger.foreground,
+                color = colors.onSurfaceVariantSummary,
             )
+            if (experimental) StudyPermissionNotice()
         }
-        Switch(
-            checked = experimental,
-            enabled = !running,
-            modifier = Modifier.semantics { contentDescription = "$label，高敏感权限" },
-            onCheckedChange = { enabled ->
-                if (!running) {
-                    if (enabled) confirming = true else onExperimentalChange(false)
-                }
-            },
-        )
+        Box(
+            Modifier.size(20.dp).border(1.5.dp, if (selected) colors.primary else colors.onSurfaceVariantSummary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Box(Modifier.size(12.dp).background(colors.primary, CircleShape))
+        }
     }
-    if (confirming) {
-        WindowDialog(show = true, title = "切换到无障碍检测？", onDismissRequest = { confirming = false }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Android 无障碍服务属于高敏感权限，可感知其他应用的窗口变化。督学期间，小岱只使用窗口切换时的应用包名，在本机判断是否要提醒你。" +
-                        "不读取页面内容，不代你点击，不保存或上传使用记录。\n\n" +
-                        "同意仅切换检测模式。你还需在系统设置中手动开启服务。停止督学不会撤销授权，请到系统设置的「无障碍」中手动关闭服务。",
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    style = MiuixTheme.textStyles.body2,
+}
+
+@Composable
+private fun StudyDetectionConsent(dismiss: () -> Unit, confirm: () -> Unit) {
+    WindowDialog(show = true, title = "切换到无障碍检测？", onDismissRequest = dismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Android 无障碍服务属于高敏感权限，可感知其他应用的窗口变化。督学期间，小岱只使用窗口切换时的应用包名，在本机判断是否要提醒你。" +
+                    "不读取页面内容，不代你点击，不保存或上传使用记录。\n\n" +
+                    "同意仅切换检测模式。你还需在系统设置中手动开启服务。停止督学不会撤销授权，请到系统设置的「无障碍」中手动关闭服务。",
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                style = MiuixTheme.textStyles.body2,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = dismiss)
+                TextButton(
+                    text = "同意并切换",
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = confirm,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { confirming = false })
-                    TextButton(
-                        text = "同意并切换",
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = {
-                            confirming = false
-                            onExperimentalChange(true)
-                        },
-                    )
-                }
             }
         }
     }
