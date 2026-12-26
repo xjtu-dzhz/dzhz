@@ -25,13 +25,12 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.ui.components.LocalPageVisible
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Camera and picker results belong to one uninterrupted visit to the page. */
@@ -138,13 +137,13 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
             )
             Spacer(Modifier.height(12.dp))
             if (granted == false) {
-                TextButton(
+                PillButton(
                     text = "允许使用相机", onClick = { attempts++ },
-                    modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(), primary = true,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            TextButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

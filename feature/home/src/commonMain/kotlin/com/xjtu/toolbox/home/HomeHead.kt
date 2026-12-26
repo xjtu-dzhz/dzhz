@@ -7,6 +7,7 @@ import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.weather.CampusWeatherStore
 import kotlin.time.Clock
 
+import com.xjtu.toolbox.ui.components.tabSwipeZone
 import com.xjtu.toolbox.ui.effect.BlurRevealText
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.ui.graphics.luminance
@@ -103,7 +104,6 @@ import com.xjtu.toolbox.ui.components.rememberLiquidMood
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlass
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
 import com.xjtu.toolbox.ui.components.softGlass
-import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
 import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
 import com.xjtu.toolbox.ui.input.appCombinedClickable
@@ -340,7 +340,7 @@ internal fun HomeGreeting(
     } else null
     val greeting = AppSkins.greeting()
     val bright = look.lightInk || LocalIsDarkTheme.current
-    Column(modifier.then(if (touchable) Modifier.tabTitleSwipe() else Modifier.clearAndSetSemantics {})) {
+    Column(modifier.then(if (touchable) Modifier.tabSwipeZone() else Modifier.clearAndSetSemantics {})) {
         Row(Modifier.heightIn(min = lineHeight).padding(end = lineEnd), verticalAlignment = Alignment.CenterVertically) {
             val today = todayOnCampus()
             val week = host.weekNumber.takeIf { HomeCard.WEEK_NUMBER in host.honoredCards && it in 1..MAX_TEACHING_WEEK }

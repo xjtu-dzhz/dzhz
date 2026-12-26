@@ -10,11 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private const val PREFS = "feature_hints"
 private const val KEY = "jiaocai1_hint_shown"
@@ -49,7 +48,7 @@ fun Jiaocai1UsageNotice(onDecline: () -> Unit) {
         onDecline()
     }
 
-    WindowDialog(
+    RoundDialog(
         show = show.value,
         title = "使用声明",
         summary = "教材全文库仅供本校师生线上教学与个人学习使用。本功能不开放下载。",
@@ -68,14 +67,14 @@ fun Jiaocai1UsageNotice(onDecline: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(
+            PillButton(
                 text = "我已阅读并同意",
                 onClick = { accept() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true
             )
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = "不同意并返回",
                 onClick = { decline() },
                 modifier = Modifier.fillMaxWidth()

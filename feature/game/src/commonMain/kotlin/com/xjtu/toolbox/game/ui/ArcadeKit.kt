@@ -10,7 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -139,7 +139,7 @@ fun GameMenu(
                             .height(50.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (i == 0) accent else ink.copy(alpha = 0.06f))
-                            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
+                            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
                         contentAlignment = Alignment.Center,
                     ) {
                         // 填充色由游戏传（方块的关卡色有黄、浅青、薄荷绿）：浅底配白字对比度不到 2:1（#947），按亮度换深字
@@ -214,7 +214,7 @@ private fun FeelChip(icon: ImageVector, label: String, on: Boolean, ink: Color, 
         Modifier
             .clip(RoundedCornerShape(50))
             .background(ink.copy(alpha = if (on) 0.1f else 0.04f))
-            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick)
+            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

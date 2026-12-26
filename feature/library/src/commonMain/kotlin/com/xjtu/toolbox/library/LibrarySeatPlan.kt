@@ -2,6 +2,7 @@ package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.input.onWheelZoom
 import com.xjtu.toolbox.ui.input.onSecondaryClick
 import androidx.compose.ui.graphics.graphicsLayer
@@ -157,7 +158,7 @@ private fun Modifier.planGestures(
     val latestTap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val latestAllowPan by androidx.compose.runtime.rememberUpdatedState(allowSingleFingerPanAlways)
     val latestRotated by androidx.compose.runtime.rememberUpdatedState(onRotated)
-    return this
+    return this.ownsHorizontalDrag()
         .onWheelZoom { center, factor -> t.zoomAround(t.scale * factor, center) }
         .onSecondaryClick(enabled = onLongPress != null) { latestLongPress?.invoke(it) }
         .planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })

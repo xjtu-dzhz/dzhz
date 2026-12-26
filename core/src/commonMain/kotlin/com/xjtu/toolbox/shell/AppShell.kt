@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.nav.RecedingContent
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -25,9 +26,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -36,9 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import com.xjtu.toolbox.ui.glass.rememberCouiGlassBarBackdrop
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
 import com.xjtu.toolbox.platform.smallestScreenWidthDp
@@ -63,7 +59,6 @@ fun AppShell(
     bottomInset: Dp,
     tabArt: ShellTabArt = ShellTabArt.None,
     rootModifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
     topBar: (@Composable (ShellTab?, ShellHandles) -> Unit)? = null,
     barBubble: (@Composable (ShellHandles) -> Unit)? = null,
@@ -93,9 +88,6 @@ fun AppShell(
     val layout = ShellLayout(form, glassStyle, bottomInset)
     val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 
-    // 返回键：只有接了这一档的端才注册（`:app` 的双击退出与关浮层都在这条回调里）
-    if (onBack != null) BackHandler(onBack = onBack)
-
     // 选中 / 未选中只靠颜色区分（两态共用同一枚图标）
     val navSelectedContent = MiuixTheme.colorScheme.primary
     val navUnselectedContent = MiuixTheme.colorScheme.onSurfaceContainer
@@ -103,13 +95,6 @@ fun AppShell(
         selectedContentColor = navSelectedContent,
         unselectedContentColor = navUnselectedContent,
     )
-    // 切页不做「从底栏那一格长出来」的放大（ShellTabZoom）：起点在左下/右下角，看着像弹出，
-    // 已按需求关掉，底栏切页走整页左右滑（见 ShellTabHost 的 slide）。机制本身留在 ShellTabHost 里，恢复时把下面换成
-    // rememberShellTabZoom(nav, enabled = form == ShellForm.GLASS_BAR) 即可。
-    val tabZoom: ShellTabZoom? = null
-    // 底栏与页面容器在窗口里的位置：只在绘制阶段读，不用 state
-    val barGeometry = remember { BarGeometry() }
-
     // COUI 材质的页面采样源（画不出玻璃时为 null，走经典底栏）
     val couiGlassBackdrop = rememberCouiGlassBarBackdrop()
     // 和 ShellTabHost 的 solidBackdrop 底色一致
@@ -151,7 +136,7 @@ fun AppShell(
             if (overlayRail) {
                 Spacer(Modifier.width(NavigationRailDefaults.MinWidth).fillMaxHeight())
             } else if (isWide) {
-                ShellNavigationRail(nav, railState, tabArt, barAccessory)
+                RecedingContent { ShellNavigationRail(nav, railState, tabArt, barAccessory) }
             }
             Scaffold(
                 modifier = Modifier
@@ -163,12 +148,13 @@ fun AppShell(
                 contentWindowInsets = contentWindowInsets,
                 snackbarHost = snackbarHost,
                 bottomBar = {
-                    if (!isWide && !glassStyle && !hideBottomBar) ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory, barAnchor)
+                    if (!isWide && !glassStyle && !hideBottomBar) RecedingContent {
+                        ClassicBottomBar(nav, navItemColors, bubble, tabArt, barAccessory, barAnchor)
+                    }
                 },
                 floatingToolbar = {
-                    if (!hideBottomBar) when (form) {
-                        // 量出底栏在窗口里的实际下沿：切页放大 / 收回的起止点按它算，不靠留白公式推
-                        ShellForm.GLASS_BAR -> Box(Modifier.onGloballyPositioned { barGeometry.barBottom = it.boundsInWindow().bottom }) {
+                    if (!hideBottomBar) RecedingContent { when (form) {
+                        ShellForm.GLASS_BAR -> Box {
                             GlassBottomBar(
                                 nav = nav,
                                 // 主题把选中块铺成实色，上面的字跟着换
@@ -193,7 +179,7 @@ fun AppShell(
                         )
 
                         ShellForm.CLASSIC_BAR, ShellForm.RAIL -> Unit
-                    }
+                    } }
                 },
             ) { padding ->
                 val layoutDirection = LocalLayoutDirection.current
@@ -210,35 +196,19 @@ fun AppShell(
                     Modifier
                         .fillMaxSize()
                         .padding(handled)
-                        .consumeWindowInsets(handled)
-                        .onGloballyPositioned { barGeometry.hostTop = it.positionInWindow().y },
+                        .consumeWindowInsets(handled),
                 ) {
                     ShellTabHost(
                         nav = nav,
                         pageHost = pageHost,
-                        // 底栏形态才滑；侧栏是上下排的，左右滑对不上
-                        slide = !isWide,
+                        // 底栏形态才滑；侧栏是上下排的，左右滑对不上。底栏收起来时（首页编辑、多选）用户在忙别的，也不滑
+                        swipe = !isWide,
+                        swipeEnabled = !chromeHidden.value,
+                        // 跟随系统壁纸时底下露出的就是壁纸本身，两页一起变淡没问题
+                        overWallpaper = !systemHome && (wallpaper != null || settings.homeBackground == "image"),
                         solidBackdrop = !systemHome,
                         modifier = Modifier
                             .then(couiGlassBackdrop?.recordInto(Modifier) ?: Modifier),
-                        zoom = tabZoom?.apply {
-                            val density = LocalDensity.current
-                            val edge = with(density) { 24.dp.toPx() }
-                            val radius = with(density) { 24.dp.toPx() }
-                            val fromBottom = with(density) {
-                                (layout.glassBarSlotBottomPadding + GLASS_BAR_HEIGHT / 2 - padding.calculateBottomPadding()).toPx()
-                            }
-                            // 底栏中线距它下沿的距离（下沿以下是贴底留白）
-                            val barCenterAboveBottom = with(density) { (layout.glassBarSlotBottomPadding + GLASS_BAR_HEIGHT / 2).toPx() }
-                            origin = { index, count, size ->
-                                val cx = edge + (size.width - edge * 2f) * (index + 0.5f) / count
-                                // 优先用实测的底栏位置（换算到页面容器坐标）；还没量到时退回公式
-                                val measured = barGeometry.barBottom
-                                val cy = if (measured != null) measured - barCenterAboveBottom - barGeometry.hostTop
-                                else size.height - fromBottom
-                                androidx.compose.ui.geometry.Rect(cx - radius, cy - radius, cx + radius, cy + radius)
-                            }
-                        },
                     ) { p ->
                         ShellBarPage(
                             glass = glassStyle,
@@ -253,6 +223,7 @@ fun AppShell(
                             },
                             seed = barSeed,
                             wallpaper = wallpaper.forRoute((p.target as? ShellTarget.App)?.route, onBar = true),
+                            ownBackground = p.tab?.drawsOwnBackground == true,
                             frostCards = p.target == ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Schedule),
                             solidBehindPage = systemHome && p.target != ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Main),
                         ) { contentTop, contentShift ->
@@ -298,12 +269,12 @@ fun AppShell(
                         .pointerInput(railState) { detectTapGestures { railState.collapse() } },
                 )
             }
-            ShellNavigationRail(nav, railState, tabArt, barAccessory, Modifier.align(Alignment.CenterStart))
+            RecedingContent(Modifier.align(Alignment.CenterStart)) { ShellNavigationRail(nav, railState, tabArt, barAccessory) }
         }
 
         if (isWide) railOverlay?.invoke(handles)
 
-        // 盖满整屏的浮层（搜索、扫一扫）放在最外层，不放进 Scaffold 的内容区：
+        // 盖满整屏的浮层（搜索）放在最外层，不放进 Scaffold 的内容区：
         // 放在内容区里时，Scaffold 把顶栏、底栏画在内容之上，状态栏和小白条那两条被主界面盖住。
         overlays?.invoke(handles)
     }
@@ -334,12 +305,6 @@ data class ShellHandles(
     /** 玻璃胶囊底栏在场（决定气泡该不该用 COUI 材质）。 */
     val glassBarPresent: Boolean,
 )
-
-/** 底栏下沿与页面容器顶边在窗口里的位置（px），切页放大 / 收回按它找按钮。 */
-private class BarGeometry {
-    var barBottom: Float? = null
-    var hostTop: Float = 0f
-}
 
 /**
  * 展开的侧栏是否盖在页面上面（#1040）。窗口不到 840dp（Medium 档）时推开内容，页面会只剩一半宽，

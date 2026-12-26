@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -69,7 +70,6 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -79,8 +79,6 @@ import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
@@ -581,22 +579,15 @@ private fun ServiceDetail(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text(
-                when {
+        PillButton(when {
                     s.isZone -> "查看专区"
                     autoVpn -> "经 WebVPN 打开"
                     else -> "打开"
-                },
-                color = MiuixTheme.colorScheme.onPrimary,
-            )
-        }
+                }, onClick = onOpen, modifier = Modifier.fillMaxWidth(), primary = true)
         if (!s.isZone) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
-            Button(onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {
-                Text(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）")
-            }
+            PillButton(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）", onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }

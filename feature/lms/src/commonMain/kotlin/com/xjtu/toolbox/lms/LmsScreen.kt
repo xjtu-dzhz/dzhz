@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.drillTransform
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.html.renderer.HtmlImageLoader
@@ -42,7 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class HomeworkState { LOADING, FALLBACK, READY, PARTIAL }
@@ -515,23 +516,22 @@ fun LmsScreen(
         retained.handledMessage = true
     }
 
-    /** 系统返回与各页顶栏返回同一个去处：带了 returnPage 的回到来处。 */
-    fun goBack() {
-        val cur = currentPage
-        if (cur == entryPage) {
-            onBack()
-            return
-        }
-        currentPage = when (cur) {
-            is LmsPage.VideoPlayer -> cur.returnPage
-            is LmsPage.ForumTopicDetail -> cur.returnPage ?: LmsPage.ActivityDetail(cur.course, cur.activity)
-            is LmsPage.ActivityDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
-            is LmsPage.BulletinDetail -> cur.returnPage ?: LmsPage.ActivityList(cur.course)
-            is LmsPage.ActivityList -> LmsPage.CourseList
-            else -> LmsPage.CourseList
-        }
+    /** [page] 的上一级：带了 returnPage 的回到来处。课程列表和深链落地的那一页没有，返回直接离开思源。 */
+    fun above(page: LmsPage): LmsPage? = when {
+        page is LmsPage.CourseList || page == entryPage -> null
+        page is LmsPage.VideoPlayer -> page.returnPage
+        page is LmsPage.ForumTopicDetail -> page.returnPage ?: LmsPage.ActivityDetail(page.course, page.activity)
+        page is LmsPage.ActivityDetail -> page.returnPage ?: LmsPage.ActivityList(page.course)
+        page is LmsPage.BulletinDetail -> page.returnPage ?: LmsPage.ActivityList(page.course)
+        else -> LmsPage.CourseList
     }
-    BackHandler(enabled = currentPage !is LmsPage.CourseList) { goBack() }
+
+    /** 系统返回与各页顶栏返回同一个去处。 */
+    fun goBack() {
+        val to = above(currentPage)
+        if (to == null) onBack() else currentPage = to
+    }
+    BackHandler(enabled = currentPage is LmsPage.VideoPlayer) { goBack() }
 
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）
     // 视频播放器独立渲染（全屏，不参与 AnimatedContent）；没有播放器槽位时给一句如实说明
@@ -585,16 +585,11 @@ fun LmsScreen(
                     (slideOutHorizontally { it / 3 } + fadeOut())
             }
         },
+        onBack = if (above(currentPage) != null) ::goBack else null,
         label = "LmsPage"
     ) { page ->
-        // 思源搁在底栏上时，壳会给这个作用域打上「我是底栏页」的标记（LocalShellTabPage）。
-        // 往里走的课程 / 活动 / 公告 / 讨论帖仍是二级页，不该在标题上左右滑切模块——
-        // 所以非课程列表页把它摘掉，只有最外面那层列表继承标记。
-        val ownedByShell = page is LmsPage.CourseList
-        androidx.compose.runtime.CompositionLocalProvider(
-            com.xjtu.toolbox.ui.components.LocalShellTabPage provides
-                (ownedByShell && com.xjtu.toolbox.ui.components.LocalShellTabPage.current),
-        ) {
+        // 往里走的课程 / 活动 / 公告 / 讨论帖有上一级，左右滑不换底栏
+        Box(if (page is LmsPage.CourseList) Modifier else Modifier.ownsHorizontalDrag()) {
         pageStates.SaveableStateProvider(page.stateKey) { when (page) {
             // 带着 courseId 进来时先显示占位：课程列表要等接口回来才能匹配到那门课，
             // 这中间把列表画出来，用户看到的就是"闪一下列表又跳走"。
@@ -785,9 +780,7 @@ private fun LmsVideoUnavailable(request: VideoPlayRequest, onBack: () -> Unit) {
             color = MiuixTheme.colorScheme.error,
             fontSize = 13.sp,
         )
-        Button(onClick = onBack, colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text("返回", color = MiuixTheme.colorScheme.onPrimary)
-        }
+        PillButton("返回", onClick = onBack, primary = true)
     }
 }
 internal fun fileTypeIcon(type: String): ImageVector = when {

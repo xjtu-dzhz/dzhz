@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.detectReorderDragGestures
 import com.xjtu.toolbox.ui.input.LocalInputProfile
 import androidx.compose.foundation.background
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,13 +44,11 @@ import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 private val ROW_HEIGHT = 48.dp
 
@@ -99,7 +97,8 @@ internal fun BottomBarDialog(
     }
 
     val pointer = LocalInputProfile.current.isPointer
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "底栏",
         summary = "首页、我的固定在两端，中间选 ${BottomBarTabs.MIN_MIDDLE}–${BottomBarTabs.MAX_MIDDLE} 个，拖动排序；" +
@@ -114,7 +113,7 @@ internal fun BottomBarDialog(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             // 列表单独滚；weight 让平板横屏弹窗被限高时先压列表，按钮不被裁掉
-            Column(Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 rows.forEach { route ->
                     // 按路由定身份：换位时这一行连同正在进行的拖动手势一起挪过去
                     key(route) {
@@ -190,12 +189,12 @@ internal fun BottomBarDialog(
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "保存",
                     onClick = { onConfirm(chosen.toList()) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

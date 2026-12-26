@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.IO
 import kotlin.time.Clock
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,13 +86,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -799,9 +798,9 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
             }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton("取消", onCancel, modifier = Modifier.weight(1f))
-                TextButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton("取消", onCancel, modifier = Modifier.weight(1f))
+                PillButton("跳过补齐", onSkip, enabled = !skipping && finished < steps.size, modifier = Modifier.weight(1f),
+                    primary = true)
             }
         }
     }

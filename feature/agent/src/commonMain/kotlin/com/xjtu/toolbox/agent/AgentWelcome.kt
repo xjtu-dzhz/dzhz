@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.components.pressScale
 import androidx.compose.animation.animateContentSize
@@ -293,7 +294,7 @@ private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit
     Row(
         Modifier
             .fillMaxWidth()
-            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .ownsHorizontalDrag().horizontalScroll(androidx.compose.foundation.rememberScrollState())
             // 一排卡片齐高：取最高那张，矮的拉齐
             .height(androidx.compose.foundation.layout.IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

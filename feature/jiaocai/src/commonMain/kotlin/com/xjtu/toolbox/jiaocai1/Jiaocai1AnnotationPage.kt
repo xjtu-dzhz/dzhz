@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -55,9 +56,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class TextbookPenTool(val label: String) {
@@ -359,14 +358,14 @@ private fun TextbookAnnotationCanvas(
 @Composable
 private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var note by remember(target) { mutableStateOf(target.existing?.text.orEmpty()) }
-    OverlayDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = "点位批注", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextField(note, { note = it.take(JIAOCAI_MAX_NOTE_LENGTH) }, label = "批注内容",
                 maxLines = 5, modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton("取消", onDismiss, modifier = Modifier.weight(1f))
-                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
-                    colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton("取消", onDismiss, modifier = Modifier.weight(1f))
+                PillButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
+                    primary = true)
             }
         }
     }

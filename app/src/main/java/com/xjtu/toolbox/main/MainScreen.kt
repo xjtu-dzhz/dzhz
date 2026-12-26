@@ -23,14 +23,12 @@ import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.home.HomeTab
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberScreenCornerPx
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.profile.ProfileTab
-import com.xjtu.toolbox.qrlogin.QrLoginScreen
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
@@ -47,7 +45,6 @@ import kotlinx.coroutines.withContext
 internal fun MainScreen(
     router: AppRouter,
     tabs: MainTabState,
-    onQrLoginOverlayChanged: (Boolean) -> Unit,
     /** 放到底栏上的子页用它画（见 AppPageAsTab）。 */
     pageDeps: AppPageDeps,
     loginState: AppLoginState,
@@ -62,10 +59,6 @@ internal fun MainScreen(
 ) {
     val demo = pageDeps.demo
     val context = LocalContext.current
-    // 顶栏扫一扫也是「从这一块打开某页」的起点：能走一镜到底就走系统转场，否则从圆钮长出整屏浮层。
-    val seamlessOpener = remember(loginState, router) {
-        com.xjtu.toolbox.sharedview.SeamlessOpener(context, loginState, router::landsOnBar)
-    }
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
@@ -128,17 +121,6 @@ internal fun MainScreen(
             extraServices = { rememberPluginServices() },
             openWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
         ),
-        scan = MobileScan(
-            page = { onBack, onLibrarySeat ->
-                QrLoginScreen(
-                    sessionManager = accountManager.sessionManager,
-                    onBack = onBack,
-                    onLibrarySeat = { seat -> onLibrarySeat(seat.focusTarget()) },
-                )
-            },
-            open = { source, fallback -> seamlessOpener.open(AppRoute.QrScan, source) { fallback() } },
-            onOverlayChanged = onQrLoginOverlayChanged,
-        ),
         isLoggedIn = demo != null || loginState.isLoggedIn,
         accountCount = accountCount,
         // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
@@ -146,7 +128,7 @@ internal fun MainScreen(
         screenCornerPx = rememberScreenCornerPx(),
         isRestoring = isRestoring,
         restoreStep = restoreStep,
-        onExit = { (context as? android.app.Activity)?.finishAffinity() },
+        canExit = true,
         // 反馈邀请与「密码可能已变更」
         sheets = {
             if (demo == null) {

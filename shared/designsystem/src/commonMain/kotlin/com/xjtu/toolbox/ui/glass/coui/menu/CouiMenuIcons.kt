@@ -1,48 +1,42 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
+import com.xjtu.toolbox.ui.motion.ramp
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * 等价于 COUI-Kit 的 res/drawable/coui_pop_up_next.xml:
- * 14dp × 24dp, 上下两段 1.4 描边圆头折线组成子菜单展开指示。
- * 原图用 pathData 描边, 颜色由宿主 Icon 的 tint 提供, 这里保持同一几何并交给 ColorFilter。
+ * 有下一层的那一行，右边的箭头：平时朝右，下一层展开时弯下去朝下。[fold] 是展开了几成，绘制阶段读，跟着子菜单走，停在半路就停在半路。
+ * 是一笔弯过去的：尖先走，两条腿慢半拍跟上，不是整个图标在转。
  */
-internal val CouiMenuSubMenuIndicator: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "CouiMenuSubMenuIndicator",
-        defaultWidth = 14.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 14f,
-        viewportHeight = 24f,
-    ).apply {
-        // M4.199,10L8.328,5.413C8.526,5.192 8.872,5.192 9.071,5.413L13.199,10
-        path(
-            fill = null,
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.4f,
-            strokeLineCap = StrokeCap.Round,
-        ) {
-            moveTo(4.199f, 10f)
-            lineTo(8.328f, 5.413f)
-            curveTo(8.526f, 5.192f, 8.872f, 5.192f, 9.071f, 5.413f)
-            lineTo(13.199f, 10f)
-        }
-        // M13.199,14L9.071,18.587C8.872,18.808 8.526,18.808 8.328,18.587L4.199,14
-        path(
-            fill = null,
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.4f,
-            strokeLineCap = StrokeCap.Round,
-        ) {
-            moveTo(13.199f, 14f)
-            lineTo(9.071f, 18.587f)
-            curveTo(8.872f, 18.808f, 8.526f, 18.808f, 8.328f, 18.587f)
-            lineTo(4.199f, 14f)
-        }
-    }.build()
+@Composable
+internal fun CouiMenuSubMenuArrow(color: Color, enabled: Boolean, fold: () -> Float) = Canvas(Modifier.size(width = 14.dp, height = 24.dp)) {
+    val t = fold().coerceIn(0f, 1f)
+    val tip = ramp(t, 0f, 0.72f) * 90f
+    val legs = ramp(t, 0.1f, 1f) * 90f
+    fun at(x: Float, y: Float, degrees: Float): Offset {
+        val r = degrees * PI.toFloat() / 180f
+        return center + Offset((x * cos(r) - y * sin(r)).dp.toPx(), (x * sin(r) + y * cos(r)).dp.toPx())
+    }
+    val path = Path().apply {
+        val from = at(-2.3f, -4.6f, legs)
+        val point = at(2.3f, 0f, tip)
+        val to = at(-2.3f, 4.6f, legs)
+        moveTo(from.x, from.y)
+        lineTo(point.x, point.y)
+        lineTo(to.x, to.y)
+    }
+    drawPath(path, color, if (enabled) 0.34f + 0.5f * t else 0.38f, Stroke(1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
+

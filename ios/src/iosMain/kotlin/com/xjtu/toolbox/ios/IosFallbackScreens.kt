@@ -16,8 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -46,9 +45,7 @@ internal fun IosUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onBack, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("返回", color = colors.onPrimary)
-            }
+            PillButton("返回", onClick = onBack, primary = true)
         }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
+import com.xjtu.toolbox.ui.components.tabSwipeZone
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Velocity
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
@@ -52,7 +53,6 @@ import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
 import com.xjtu.toolbox.ui.input.forwardWheel
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -275,11 +275,7 @@ fun CouiPageTopAppBar(
     titleColor: Color = Color.Unspecified,
     /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
     pinned: Boolean = false,
-    /**
-     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
-     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
-     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
-     */
+    /** 只为标题那一小块挂东西。 */
     titleModifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -305,13 +301,13 @@ fun CouiPageTopAppBar(
     (scrollBehavior as? CouiFoldingScrollBehavior)?.pinned = pinned
     // 双轨滚动挂在最外层，经典与玻璃两个分支都吃到
     val trackedModifier = Modifier.couiContentTrack(behavior?.state.takeUnless { pinned })
-        .forwardWheel { scrollBehavior?.wheelTarget }.then(modifier)
+        
+        .forwardWheel { scrollBehavior?.wheelTarget }
+        // 这一页放在底栏上时，顶栏上左右滑是换页；压栈打开的页没有这回事，自动不起作用
+        .tabSwipeZone().then(modifier)
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
-    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
-    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
-    val resolvedTitleModifier = titleModifier.tabTitleSwipe()
     val backgroundAlpha by scrollBehavior.backgroundAlphaState()
     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
@@ -327,7 +323,7 @@ fun CouiPageTopAppBar(
             subtitleColor = subtitleColor,
             fontSize = titleSize,
             collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
-            modifier = resolvedTitleModifier,
+            modifier = titleModifier,
         )
     }
     // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
@@ -14,13 +15,12 @@ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.pressScale
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -459,12 +459,10 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
     val ss = vm.scanSeat
     BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
     val confirm = ss?.let { SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true) }
-    OverlayDialog(
+    RoundDialog(
         show = ss != null && s.source.canBook,
         title = if (s.hasActiveBooking) "确认换座" else "确认预约",
         summary = confirm?.let(vm::confirmSummary),
-        modifier = modifier,
-        renderInRootScaffold = false,
         onDismissRequest = { vm.scanSeat = null },
     ) {
         val status = ss?.status
@@ -491,13 +489,13 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
             confirm?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { vm.scanSeat = null },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = if (s.hasActiveBooking) "换座" else "预约",
                     // 座位状态查完再放开；查不到（status 为空）照样能约，服务端会拒
                     enabled = !blocked && ss?.checking != true && !vm.isBooking && !vm.campusSwitching,
@@ -511,7 +509,7 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -539,12 +537,10 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
     val vm = s.vm
     val c = vm.seatConfirm
     BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
-    OverlayDialog(
+    RoundDialog(
         show = c != null,
         title = if (s.hasActiveBooking) "确认换座" else "确认预约",
         summary = c?.let(vm::confirmSummary),
-        modifier = modifier,
-        renderInRootScaffold = false,
         onDismissRequest = { vm.seatConfirm = null },
     ) {
         val state = c?.let(vm::confirmState) ?: ConfirmState.Checking
@@ -562,18 +558,18 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { vm.seatConfirm = null },
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = if (s.hasActiveBooking) "换座" else "预约",
                     enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
                     onClick = { c?.let(s::commitBook) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
@@ -615,25 +611,23 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
         cd?.text
     }
     BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
-    OverlayDialog(
+    RoundDialog(
         show = cd != null,
         title = last?.title ?: "确认操作",
         summary = summary,
-        modifier = modifier,
-        renderInRootScaffold = false,
         onDismissRequest = { s.confirmDialog = null }
     ) {
         Row(Modifier.fillMaxWidth()) {
-            TextButton(
+            PillButton(
                 text = "取消",
                 onClick = { s.confirmDialog = null },
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(20.dp))
-            TextButton(
+            PillButton(
                 text = last?.confirmLabel ?: "确认",
                 onClick = {
-                    val current = cd ?: return@TextButton
+                    val current = cd ?: return@PillButton
                     if (current.leaveLabel != null) {
                         val submitMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
                         val submitMinutes = LibraryCountdownRules.leaveDurationMinutes(LibraryCountdownRules.campusMinuteOfDay(submitMs))
@@ -641,7 +635,7 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
                             nowMs = submitMs
                             shownLeaveMinutes = submitMinutes
                             reconfirmNotice = true
-                            return@TextButton
+                            return@PillButton
                         }
                     }
                     val act = current.action
@@ -649,8 +643,7 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
                     act.invoke()
                 },
                 modifier = Modifier.weight(1f),
-                colors = if (last?.destructive == true) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
-                else ButtonDefaults.textButtonColorsPrimary(),
+                primary = true, danger = last?.destructive == true,
             )
         }
     }

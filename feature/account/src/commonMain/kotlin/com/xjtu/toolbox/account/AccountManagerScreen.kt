@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -58,8 +59,6 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -470,7 +469,7 @@ private fun EmptyAccountsPanel(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
             Spacer(Modifier.height(14.dp))
-            Button(onClick = onAdd, enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) { Text("添加账号", color = MiuixTheme.colorScheme.onPrimary) }
+            PillButton("添加账号", onClick = onAdd, enabled = enabled, primary = true)
         }
     }
 }
@@ -783,20 +782,20 @@ private fun AddAccountDialog(
                 Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
             }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "登录并添加",
                     onClick = {
                         if (username.isBlank() || password.isBlank()) {
                             error = "请输入学号和密码"
                             haptics.error()
-                            return@TextButton
+                            return@PillButton
                         }
                         onSubmit(username.trim(), password, AccountType.UNDERGRADUATE)
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -816,13 +815,13 @@ private fun SwitchConfirmDialog(
         onDismissRequest = onDismiss
     ) {
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            TextButton(
+            PillButton(
                 text = "切换",
                 onClick = onConfirm,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true
             )
         }
     }
@@ -861,16 +860,16 @@ private fun EditPasswordDialog(
             )
             error?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1) }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "保存",
                     onClick = {
-                        if (pwd.isBlank()) { error = "密码不能为空"; return@TextButton }
+                        if (pwd.isBlank()) { error = "密码不能为空"; return@PillButton }
                         onSubmit(pwd)
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -915,13 +914,13 @@ private fun DeleteConfirmDialog(
                 Text("同时删除本地缓存", style = MiuixTheme.textStyles.body2)
             }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "删除",
                     onClick = onConfirm,
                     modifier = Modifier.weight(1f),
-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                    danger = true,
                 )
             }
         }

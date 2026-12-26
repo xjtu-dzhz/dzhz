@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.nav.RecedingContent
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -159,82 +160,87 @@ fun HomeClassicScreen(
             opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
         HeadPicture(head)
-        // 下拉刷新（#950）：圈出在顶栏下面
-        HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BAR_HEIGHT else 0.dp) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
-                .overScrollVertical()
-                .verticalScroll(scroll),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = WIDE_CONTENT_MAX_WIDTH)
-            Column(Modifier.widthIn(max = WIDE_CONTENT_MAX_WIDTH).fillMaxWidth()) {
-            // 常用功能独立成一张白卡，和下面的分类卡同一套纸面
-            if (quick != null) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = SECTION_GAP).editorialPaper()) {
-                    Box(Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) { quick(40.dp, null) }
+        // 打开别的页时只有内容往后退，壁纸和头图铺满不动（见 PageRecede）
+        RecedingContent(Modifier.matchParentSize()) {
+            // 下拉刷新（#950）：圈出在顶栏下面
+            HomePullRefresh(host, head, contentTopPadding, if (topActions != null) BAR_HEIGHT else 0.dp) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
+                    .overScrollVertical()
+                    .verticalScroll(scroll),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = WIDE_CONTENT_MAX_WIDTH)
+                Column(Modifier.widthIn(max = WIDE_CONTENT_MAX_WIDTH).fillMaxWidth()) {
+                // 常用功能独立成一张白卡，和下面的分类卡同一套纸面
+                if (quick != null) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = SECTION_GAP).editorialPaper()) {
+                        Box(Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) { quick(40.dp, null) }
+                    }
+                }
+
+                if (HomeCard.SERVICE_GRID in honored && groups.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    HomeIndexCard(
+                        // 插件公开页接在内置功能后面：**同一类里分两段画**，第二段的标题就是那行
+                        // 小标题「插件」。第一段空了（整类都是插件，理论上不会有）就不画。
+                        sections = groups.flatMap { group ->
+                            val (builtin, plugins) = group.rows.partition { !it.service.pluginPage }
+                            val accent = serviceColor(HomeIcons.accentKey(group.category))
+                            buildList {
+                                if (builtin.isNotEmpty()) {
+                                    add(
+                                        IndexCategorySection(
+                                            title = group.category.title,
+                                            accent = accent,
+                                            rows = builtin.map { indexRow(it.service, it.stat, it.statDetail) },
+                                        ),
+                                    )
+                                }
+                                if (plugins.isNotEmpty()) {
+                                    add(
+                                        IndexCategorySection(
+                                            title = "插件",
+                                            accent = serviceColor(PLUGIN_ACCENT_KEY),
+                                            rows = plugins.map { indexRow(it.service, it.stat, it.statDetail) },
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.enterOnce(1),
+                    )
+                }
+                host.gapNote?.let { note ->
+                    Spacer(Modifier.height(SECTION_GAP))
+                    GapNote(note)
+                }
+                Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
                 }
             }
-
-            if (HomeCard.SERVICE_GRID in honored && groups.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                HomeIndexCard(
-                    // 插件公开页接在内置功能后面：**同一类里分两段画**，第二段的标题就是那行
-                    // 小标题「插件」。第一段空了（整类都是插件，理论上不会有）就不画。
-                    sections = groups.flatMap { group ->
-                        val (builtin, plugins) = group.rows.partition { !it.service.pluginPage }
-                        val accent = serviceColor(HomeIcons.accentKey(group.category))
-                        buildList {
-                            if (builtin.isNotEmpty()) {
-                                add(
-                                    IndexCategorySection(
-                                        title = group.category.title,
-                                        accent = accent,
-                                        rows = builtin.map { indexRow(it.service, it.stat, it.statDetail) },
-                                    ),
-                                )
-                            }
-                            if (plugins.isNotEmpty()) {
-                                add(
-                                    IndexCategorySection(
-                                        title = "插件",
-                                        accent = serviceColor(PLUGIN_ACCENT_KEY),
-                                        rows = plugins.map { indexRow(it.service, it.stat, it.statDetail) },
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.enterOnce(1),
-                )
             }
-            host.gapNote?.let { note ->
-                Spacer(Modifier.height(SECTION_GAP))
-                GapNote(note)
-            }
-            Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
-            }
+            if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
-        }
-        if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
         if (topActions != null) {
             val scope = rememberCoroutineScope()
             // 两套首页共用同一份顶栏（见 HomeTopBar）；经典版没有编辑态，只递宿主那排按钮。
-            HomeTopBar(
-                progress = collapse,
-                topInset = contentTopPadding,
-                pageBackdrop = if (glass) pageBackdrop else null,
-                onTapCollapsed = { scope.launch { scroll.animateScrollTo(0) } },
-                actions = topActions,
-                searchContent = topBarSearch,
-                searching = searching,
-                greeting = if (masthead) { { HomeGreeting(host, head.look, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
-                refreshing = host.pullRefreshing,
-                onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
-            )
+            RecedingContent {
+                HomeTopBar(
+                    progress = collapse,
+                    topInset = contentTopPadding,
+                    pageBackdrop = if (glass) pageBackdrop else null,
+                    onTapCollapsed = { scope.launch { scroll.animateScrollTo(0) } },
+                    actions = topActions,
+                    searchContent = topBarSearch,
+                    searching = searching,
+                    greeting = if (masthead) { { HomeGreeting(host, head.look, touchable = false, lineEnd = GREETING_END - 20.dp) } } else null,
+                    refreshing = host.pullRefreshing,
+                    onRefresh = host::onPullRefresh.takeIf { host.canPullRefresh },
+                )
+            }
         }
         HomeHeadAppearance(host, head)
     }

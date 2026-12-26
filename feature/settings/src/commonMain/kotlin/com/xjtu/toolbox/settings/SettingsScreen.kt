@@ -2,11 +2,13 @@ package com.xjtu.toolbox.settings
 
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
+import com.xjtu.toolbox.ui.components.PageLevelContent
+import com.xjtu.toolbox.ui.components.rememberPageLevel
+import com.xjtu.toolbox.ui.components.underPageLevel
 import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import androidx.compose.material.icons.filled.Style
 import com.xjtu.toolbox.ui.skin.AppSkins
-import com.xjtu.toolbox.ui.components.coveredPage
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
@@ -49,15 +51,10 @@ import com.xjtu.toolbox.ui.components.JiaoxiaoxiAvatar
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.ThemeReveal
-import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.copyOnLongPress
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -99,14 +96,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.nav.AppPageMotion
 import com.xjtu.toolbox.ui.HapticsSettingItem
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -116,7 +109,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -718,7 +711,6 @@ fun SettingsScreen(
         aboutChild && backToAbout -> GROUP_ABOUT
         else -> null
     }
-    val hasOverlay = page != NO_PAGE || activeGroup != null || customChild
     // 退场滑出时 page 已经换掉，画的仍是刚才那页
     var shownAboutChild by remember { mutableIntStateOf(CREDITS_PAGE) }
     if (aboutChild) shownAboutChild = page
@@ -727,19 +719,14 @@ fun SettingsScreen(
     // 退场滑出时 groupPageKey 已回 null，画的仍是刚才那页
     var shownGroupKey by remember { mutableStateOf<String?>(null) }
     if (groupPageKey != null) shownGroupKey = groupPageKey
-    // 和压栈打开子页同一套转场（AppPageMotion）：新页从右侧整屏滑入，
-    // 被盖住的设置页向左让出 1/4 屏并轻微压暗，与「我的 → 设置」一致。
-    val cover by animateFloatAsState(
-        targetValue = if (hasOverlay) 1f else 0f,
-        animationSpec = tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-        label = "subPageCover",
-    )
-    val childCover by animateFloatAsState(
-        targetValue = if ((aboutChild || customChild) && backToAbout) 1f else 0f,
-        animationSpec = tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-        label = "creditsCover",
-    )
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // 和压栈打开子页同一套转场：新页从右侧整屏滑入，被盖住的往左让开，返回跟手（见 PageLevel）
+    val groupLevel = rememberPageLevel(groupPageKey != null)
+    val aboutLevel = rememberPageLevel(aboutChild)
+    val customLevel = rememberPageLevel(customChild)
+    val agentLevel = rememberPageLevel(page == AGENT_PAGE)
+    val pluginsLevel = rememberPageLevel(page == PLUGINS_PAGE)
+    val developerLevel = rememberPageLevel(page == DEVELOPER_PAGE)
+    val toHome = { page = NO_PAGE }
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
             groups, onBack,
@@ -747,47 +734,21 @@ fun SettingsScreen(
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { key -> openGroupKey = key; page = NO_PAGE },
             onOpenFullPage = { target -> openGroupKey = null; page = target },
-            modifier = Modifier.coveredPage(hasOverlay).graphicsLayer {
-                translationX = (if (rtl) 1f else -1f) * cover * size.width * 0.25f
-                alpha = 1f - cover
-            },
+            modifier = Modifier.underPageLevel(groupLevel, aboutLevel, customLevel, agentLevel, pluginsLevel, developerLevel),
         )
-        AnimatedVisibility(
-            visible = groupPageKey != null,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            BackHandler(enabled = activeGroup != null && page == NO_PAGE && !customChild) { openGroupKey = null }
-            Box(
-                Modifier.fillMaxSize().coveredPage(aboutChild || customChild).graphicsLayer {
-                    translationX = (if (rtl) 1f else -1f) * childCover * size.width * 0.25f
-                    alpha = 1f - childCover
-                },
-            ) {
+        PageLevelContent(groupLevel, onBack = { openGroupKey = null }) {
+            Box(Modifier.fillMaxSize().underPageLevel(aboutLevel, customLevel)) {
                 groups.firstOrNull { it.key == shownGroupKey && !it.fullPage }?.let { group ->
                     SettingsSubPage(title = group.title, onBack = { openGroupKey = null }) { group.body() }
                 }
             }
         }
-        AnimatedVisibility(
-            visible = aboutChild,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            // 窄屏是从「关于」二级页进来的，返回时退回「关于」
-            val close = {
-                openGroupKey = if (backToAbout) GROUP_ABOUT else null
-                page = NO_PAGE
-            }
-            BackHandler(enabled = aboutChild && !customChild) { close() }
+        // 窄屏是从「关于」二级页进来的，返回时退回「关于」
+        val close = {
+            openGroupKey = if (backToAbout) GROUP_ABOUT else null
+            page = NO_PAGE
+        }
+        PageLevelContent(aboutLevel, onBack = close) {
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
                 EULA_PAGE -> SettingsSubPage(title = "用户协议与隐私政策", onBack = close) {
@@ -797,57 +758,13 @@ fun SettingsScreen(
                 else -> CreditsScreen(host = host, onBack = close)
             }
         }
-        AnimatedVisibility(
-            visible = customChild,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            BackHandler(enabled = customChild) { overlayHost.close() }
-            shownCustomChild?.invoke { overlayHost.close() }
-        }
+        PageLevelContent(customLevel, onBack = { overlayHost.close() }) { shownCustomChild?.invoke { overlayHost.close() } }
         // 小岱设置整页：面板本身是 LazyColumn，塞不进二级页那层 verticalScroll，只能整页盖上来
-        AnimatedVisibility(
-            visible = page == AGENT_PAGE,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            BackHandler(enabled = page == AGENT_PAGE) { page = NO_PAGE }
-            host.agentPage?.invoke({ page = NO_PAGE })
-        }
+        PageLevelContent(agentLevel, onBack = toHome) { host.agentPage?.invoke(toHome) }
         // 插件管理整页：只有能加载 dex 的端接了这个槽位
-        AnimatedVisibility(
-            visible = page == PLUGINS_PAGE,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            BackHandler(enabled = page == PLUGINS_PAGE) { page = NO_PAGE }
-            host.pluginsPage?.invoke({ page = NO_PAGE })
-        }
+        PageLevelContent(pluginsLevel, onBack = toHome) { host.pluginsPage?.invoke(toHome) }
         // 开发者选项整页（#843）：Android 才有；页内退出语义（关主开关重置子开关）由页自己提交
-        AnimatedVisibility(
-            visible = page == DEVELOPER_PAGE,
-            enter = slideInHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-            exit = slideOutHorizontally(
-                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
-            ) { if (rtl) -it else it },
-        ) {
-            BackHandler(enabled = page == DEVELOPER_PAGE) { page = NO_PAGE }
-            host.developerPage?.invoke({ page = NO_PAGE })
-        }
+        PageLevelContent(developerLevel, onBack = toHome) { host.developerPage?.invoke(toHome) }
     }
     }
     }

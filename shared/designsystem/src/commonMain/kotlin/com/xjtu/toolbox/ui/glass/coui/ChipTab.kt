@@ -133,6 +133,10 @@ private fun ChipSurface(
     DisposableEffect(alpha) { onDispose { alpha.dispose() } }
     val density = LocalDensity.current.density
     val press = rememberCouiPressMotion()
+    // [集成改动] 原版胶囊只有按下微缩；和圆钮一样加上跟手拉伸。整行或页面滚动起来就松开，不和滚动抢
+    val motion = rememberCouiTouchMotion(expanded = enabled)
+    fun scaleX() = motion.scaleX.value + press.scale.value - 1f
+    fun scaleY() = motion.scaleY.value + press.scale.value - 1f
     val interaction = remember { MutableInteractionSource() }
     val contentLayer = rememberGraphicsLayer()
     var bounds by remember { mutableStateOf(IntSize.Zero) }
@@ -166,6 +170,7 @@ private fun ChipSurface(
         .then(sizeModifier)
         .onSizeChanged { bounds = it }
         // 输入区域保持原尺寸，避免按压缩放使靠边触点在移动时越界。
+        .couiTouchMotion(motion, enabled, cancelOnConsumedMove = true)
         .couiPressMotion(press, enabled, cancelOnConsumedMove = true)
         .then(lightInput)
         .then(interactionModifier)
@@ -180,19 +185,27 @@ private fun ChipSurface(
             foregroundComposition = true,
             beforeContent = { lightClip ->
                 if (drawLight != null) {
-                    withTransform({ scale(press.scale.value, press.scale.value, center) }) {
+                    withTransform({
+                        translate(motion.translationX.value, motion.translationY.value)
+                        scale(scaleX(), scaleY(), center)
+                    }) {
                         clipPath(lightClip) { drawLight.invoke(this) }
                     }
                 }
             },
         ) {
-            CouiFloatingSurface(bounds = Rect(Offset.Zero, Size(bounds.width.toFloat(), bounds.height.toFloat())),
-                scaleX = press.scale.value, scaleY = press.scale.value, cornerWeight = 1f)
+            CouiFloatingSurface(bounds = Rect(Offset(motion.translationX.value, motion.translationY.value), Size(bounds.width.toFloat(), bounds.height.toFloat())),
+                scaleX = scaleX(), scaleY = scaleY(), cornerWeight = 1f)
         },
     ) {
         Row(Modifier
             .then(sizeModifier)
-            .graphicsLayer { scaleX = press.scale.value; scaleY = press.scale.value }
+            .graphicsLayer {
+                translationX = motion.translationX.value
+                translationY = motion.translationY.value
+                scaleX = scaleX()
+                scaleY = scaleY()
+            }
             .drawWithContent { contentLayer.record { this@drawWithContent.drawContent() } }
             .clip(CouiCapsuleShape)
             .padding(horizontal = if (iconOnly) 6.dp else 12.dp),

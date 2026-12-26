@@ -6,8 +6,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 class ThemePaletteTest {
+    /** 灰块放在页面底上要看得出来：和页面底、白卡片都差出一级，上面的字也够清楚。 */
+    @Test
+    fun lightGraysStandOutFromThePage() {
+        val colors = lightColorScheme().withClearLight()
+        for (gray in listOf(colors.secondaryVariant, colors.secondaryContainer, colors.surfaceContainerHigh, colors.surfaceContainerHighest)) {
+            for (ground in listOf(LightPageBackground, colors.surfaceContainer)) {
+                assertTrue((ground.green - gray.green) * 255f >= 11f, "$gray 在 $ground 上看不出来")
+            }
+        }
+        assertContrast(colors.onSecondaryVariant, colors.secondaryVariant)
+    }
+
     @Test
     fun semanticForegroundsHaveReadableContrastOnPagesAndBadges() {
         for (dark in listOf(false, true)) {
@@ -64,7 +77,7 @@ class ThemePaletteTest {
     }
 
     private fun surfaces(dark: Boolean): List<Color> =
-        if (dark) listOf(Color(0xFF121212), Color(0xFF242424))
+        if (dark) listOf(Color(0xFF121212), Color(0xFF1C1C1E), Color(0xFF242424))
         else listOf(Color(0xFFF0F1F2), Color.White)
 
     private fun assertContrast(foreground: Color, background: Color) {

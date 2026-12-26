@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.motion.ramp
 import com.kyant.backdrop.RuntimeShader
 import com.kyant.backdrop.asComposeShader
 import com.xjtu.toolbox.platform.Log
@@ -191,7 +192,7 @@ private fun pixelLevel(uvX: Float, uvY: Float, cols: Int, rows: Int, ciX: Int, c
     val qx = fbm(px + t, py + t)
     val qy = fbm(px + 3.1f - t, py + 1.7f - t)
     val f = fbm(px + 2.2f * qx, py + 2.2f * qy)
-    val k = smoothstep(-0.45f, 0.55f, f + 0.3f * uvY - 0.1f) * (1f + 0.3f * CREASE) - 0.15f * CREASE
+    val k = ramp(f + 0.3f * uvY - 0.1f, -0.45f, 0.55f) * (1f + 0.3f * CREASE) - 0.15f * CREASE
     val s = k.coerceIn(0f, 1f) * 2f
     return floor(s) + if (ign(ciX, ciY) < (s - floor(s))) 1f else 0f
 }
@@ -237,7 +238,3 @@ private fun fract(value: Float): Float = value - floor(value)
 
 private fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}

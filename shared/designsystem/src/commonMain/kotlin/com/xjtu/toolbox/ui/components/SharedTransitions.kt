@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.motion.HELD_PAGE_SCALE
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import com.xjtu.toolbox.platform.FollowingBackHandler
 import com.xjtu.toolbox.ui.input.platformInputProfile
 import com.xjtu.toolbox.ui.input.InputProfile
 import androidx.compose.animation.AnimatedContent
@@ -14,7 +22,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.OverlayClip
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -50,6 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
+import kotlinx.coroutines.launch
 
 /*
  * 页面内的「一镜到底」（共享元素过渡）：列表里的一块（卡片、色带、封面、头像）飞到详情页里对应的那一块。
@@ -76,7 +84,10 @@ private val LocalSharedViewportSize = compositionLocalOf { IntSize.Zero }
 fun sharedFade(durationMillis: Int = 320, profile: InputProfile = platformInputProfile): ContentTransform =
     fadeIn(tween(profile.motionMs(durationMillis))) togetherWith fadeOut(tween(profile.motionMs(durationMillis)))
 
-/** 带共享过渡作用域的 AnimatedContent；参数与 AnimatedContent 相同。 */
+/**
+ * 带共享过渡作用域的 AnimatedContent；参数与 AnimatedContent 相同，多一个 [onBack]：这一页有上一级时交给它。
+ * 返回手势拉着时整页带阻尼地缩一截，松手才走 [transitionSpec] 收回去，和首页卡片打开的页一个样子。
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun <S> SharedAnimatedContent(
@@ -86,10 +97,23 @@ fun <S> SharedAnimatedContent(
     contentAlignment: Alignment = Alignment.TopStart,
     label: String = "SharedAnimatedContent",
     contentKey: (targetState: S) -> Any? = { it },
+    onBack: (() -> Unit)? = null,
     content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
 ) {
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val transition = updateTransition(targetState, label = label)
+    val held = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    FollowingBackHandler(
+        enabled = onBack != null,
+        onProgress = { held.snapTo(it) },
+        onCancel = { held.animateTo(0f, HeldRelease) },
+        onBack = {
+            onBack?.invoke()
+            scope.launch { held.animateTo(0f, HeldRelease) }
+        },
+    )
+    val behind = pageBackgroundColor
     // 换页期间（约 300ms，一镜到底或横滑）吃掉子列表的滚动与甩动：飞的那几块按目标在布局里的位置落地，这时滚动让落点一路漂、
     // 滚出屏幕被回收落点就没了；下拉刷新与回弹拿的是列表剩下的量，吃光了也不触发（返回社区列表途中快速滑动时的错位）。
     // 只拦滚动、不拦触摸：点击、长按照常立刻响应，飞行中再点会打断这次转场、从当前位置飞向新目标
@@ -103,7 +127,21 @@ fun <S> SharedAnimatedContent(
         }
     }
     // 外层 Box 承接原先给 SharedTransitionLayout 的修饰符；propagateMinConstraints 让里面照旧撑满
-    Box(modifier.onSizeChanged { viewportSize = it }.nestedScroll(holdScroll), propagateMinConstraints = true) {
+    Box(
+        modifier.onSizeChanged { viewportSize = it }.nestedScroll(holdScroll)
+            .drawBehind { if (held.value > 0f) drawRect(behind) }
+            .graphicsLayer {
+                // 越拉越难缩
+                val left = 1f - held.value
+                val pulled = 1f - left * left
+                val s = 1f - (1f - HELD_PAGE_SCALE) * pulled
+                scaleX = s
+                scaleY = s
+                clip = pulled > 0f
+                shape = RoundedCornerShape(HeldCorner * pulled)
+            },
+        propagateMinConstraints = true,
+    ) {
         SharedTransitionLayout {
             val shared = this
             transition.AnimatedContent(
@@ -292,3 +330,6 @@ fun Modifier.sharedElementOf(key: Any): Modifier {
         )
     }
 }
+
+private val HeldCorner = 28.dp
+private val HeldRelease = spring<Float>(dampingRatio = 1f, stiffness = 380f)

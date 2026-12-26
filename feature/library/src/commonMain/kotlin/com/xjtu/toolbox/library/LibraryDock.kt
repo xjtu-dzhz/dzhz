@@ -51,12 +51,11 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.AppDropdownOption
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -270,7 +269,7 @@ private fun SuggestionRow(suggestions: List<DockSuggestion>) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { sug ->
                 Text(
                     sug.label,
@@ -398,42 +397,22 @@ private fun BookingActionsRow(
     val cancel = action.cancel
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (primary != null) {
-            Button(
+            PillButton(
+                text = if (busy) "提交中…" else primary.first,
                 onClick = { onBookingAction(primary.first, primary.second) },
-                enabled = !busy,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                cornerRadius = 24.dp,
-                minHeight = 48.dp,
                 modifier = Modifier.weight(if (cancel != null) 1.6f else 1f),
-            ) {
-                Text(
-                    if (busy) "提交中…" else primary.first,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                primary = true,
+                enabled = !busy,
+            )
         }
         if (cancel != null) {
-            Button(
+            PillButton(
+                text = if (busy && primary == null) "提交中…" else cancel.first,
                 onClick = { onBookingAction(cancel.first, cancel.second) },
-                enabled = !busy,
-                colors = appTonalButtonColors(),
-                cornerRadius = 24.dp,
-                minHeight = 48.dp,
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    if (busy && primary == null) "提交中…" else cancel.first,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                danger = true, tonal = true,
+                enabled = !busy,
+            )
         }
     }
 }
@@ -466,24 +445,13 @@ private fun DockButton(
         }
         DockAction.None -> return
     }
-    val tonal = action is DockAction.Foreign
-    Button(
+    PillButton(
+        text = if (busy) "提交中…" else label,
         onClick = { onAction(action) },
-        enabled = !busy,
-        colors = if (tonal) appTonalButtonColors() else ButtonDefaults.buttonColorsPrimary(),
-        cornerRadius = 24.dp,
-        minHeight = 48.dp,
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            if (busy) "提交中…" else label,
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.Bold,
-            color = if (tonal) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        primary = action !is DockAction.Foreign,
+        enabled = !busy,
+    )
 }
 
 // ══════ 切换区域 ══════

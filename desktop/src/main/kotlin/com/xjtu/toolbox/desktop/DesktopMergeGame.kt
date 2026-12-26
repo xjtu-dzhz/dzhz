@@ -25,12 +25,10 @@ import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -80,11 +78,9 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
                 "最高分 ${maxOf(best, score)}" + if (session.inProgress) " · 本局 $score" else "",
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Button(onClick = ::openWindow, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("重新打开", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            PillButton("重新打开", onClick = ::openWindow, primary = true)
             if (Leaderboard.enabled) {
-                TextButton(text = "排行榜", onClick = { Leaderboard.openRanking(GameIds.MERGE) })
+                PillButton(text = "排行榜", onClick = { Leaderboard.openRanking(GameIds.MERGE) })
             }
         }
         flow.Overlays()

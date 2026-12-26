@@ -62,6 +62,16 @@ internal data class SegmentGeometry(
         val logical = starts[index] + widths[index] / 2f
         return if (rtl) width - logical else logical
     }
+    /** 滑块中心在 [x] 时该多宽：两格之间按离各自中心的远近渐变。 */
+    fun widthAt(x: Float): Float {
+        val order = widths.indices.sortedBy { center(it) }
+        val after = order.indexOfFirst { center(it) >= x }
+        if (after <= 0) return widths[if (after < 0) order.last() else order.first()].toFloat()
+        val left = order[after - 1]
+        val right = order[after]
+        val t = (x - center(left)) / (center(right) - center(left)).coerceAtLeast(1f)
+        return widths[left] + (widths[right] - widths[left]) * t
+    }
     fun hit(x: Float, inset: Float = 0f): Int? {
         val logical = if (rtl) width - x else x
         return widths.indices.firstOrNull { logical >= starts[it] + inset && logical < starts[it + 1] - inset }
@@ -98,14 +108,16 @@ internal class CouiSegmentMotion(scope: CoroutineScope) {
     private val rubber = CouiSpring(scope, 0f)
     private var geometry: SegmentGeometry? = null
     private var widthLimit = Float.MAX_VALUE
-    private var rubberAnchor = 0f
-    var resetRubberOrigin = true
-    val moving get() = position.isRunning
+    // 拖着滑块时：从哪儿起拖、此刻该在哪；这期间选中项变了也不抢着跳过去
+    private var dragFrom = 0f
+    private var following = false
+    private var settled = -1
     val indicatorWidth get() = width.value.coerceIn(0f, widthLimit)
 
     fun select(index: Int, next: SegmentGeometry, density: Float) {
-        if (disposed) return
-        rubberAnchor = next.center(index)
+        if (disposed || geometry == next && (following || index == settled)) return
+        following = false
+        settled = -1
         if (geometry != next) {
             geometry = next
             widthLimit = Float.MAX_VALUE
@@ -136,8 +148,7 @@ internal class CouiSegmentMotion(scope: CoroutineScope) {
         height.setBounds(next.indicatorHeight * .9f, Float.MAX_VALUE)
         position.animateTo(next.center(index), .4f,
             if (growing && next.small) dynamic(width.value, targetWidth, .1f, .03f, 1f) else .1f,
-            velocity = if (transferRubber) positionVelocity else null,
-            onEnd = { resetRubberOrigin = true })
+            velocity = if (transferRubber) positionVelocity else null)
         width.animateTo(targetWidth, dynamic(width.value, targetWidth, .6f, .4f, 2f),
             if (growing) .5f else dynamic(width.value, targetWidth, .5f, .1f, 2f), velocity = 1000f)
         height.animateTo(next.indicatorHeight, .6f, .5f, velocity = -500f)
@@ -153,23 +164,48 @@ internal class CouiSegmentMotion(scope: CoroutineScope) {
             (center + halfWidth).coerceAtMost(geometry.width - geometry.padding), geometry.height / 2f + halfHeight)
     }
 
-    /** 原厂在 DOWN 捕获可见中心，再次按住回弹中的指示器时保留这次拖动的起点。 */
+    /** 按下时记住滑块此刻的位置：再次按住还在动的滑块，从看得见的地方接着拖。 */
     fun beginDrag() {
         if (disposed) return
-        rubberAnchor = position.value + rubber.value
-        resetRubberOrigin = false
+        dragFrom = position.value + rubber.value
     }
 
-    fun dragRubber(delta: Float, scale: Float, edge: Boolean, switchDistance: Float) {
-        if (disposed || delta == 0f) return
-        val distance = (((1f - scale) * indicatorWidth / 2f).toInt().coerceAtLeast(0) +
-            if (edge) 0 else switchDistance.toInt()).toFloat()
-        val offset = if (distance == 0f) 0f else
-            (1f - 1f / (abs(delta) * .12f / distance + 1f)) * distance * sign(delta)
-        rubber.animateTo(rubberAnchor - position.value + offset, .6f)
+    /**
+     * 滑块跟着手指走，慢半拍、不过头；宽度随所在的两格渐变。拉过两头越拉越难，最多 [limit]。
+     * 返回滑块该在的中心，调用方据此判断到了哪一格。
+     */
+    fun follow(delta: Float, limit: Float): Float {
+        val now = geometry ?: return dragFrom
+        if (disposed) return dragFrom
+        if (!following) {
+            following = true
+            settled = -1
+            widthLimit = Float.MAX_VALUE
+            position.setBounds(-Float.MAX_VALUE, Float.MAX_VALUE)
+            width.setBounds(0f, Float.MAX_VALUE)
+        }
+        val low = min(now.center(0), now.center(now.widths.lastIndex))
+        val high = max(now.center(0), now.center(now.widths.lastIndex))
+        val wanted = dragFrom + delta
+        val target = wanted.coerceIn(low, high)
+        val beyond = wanted - target
+        position.animateTo(target, FOLLOW_RESPONSE, 0f)
+        width.animateTo(now.widthAt(target), FOLLOW_RESPONSE, 0f)
+        rubber.animateTo(sign(beyond) * limit * (1f - 1f / (abs(beyond) * .3f / limit + 1f)), FOLLOW_RESPONSE, 0f)
+        return target
     }
 
-    fun release() { if (!disposed) rubber.animateTo(0f, .6f) }
+    /** 松手：滑到 [index] 那一格停下。没拖过时什么都不做，点选的动画归 [select]。 */
+    fun settle(index: Int) {
+        val now = geometry ?: return
+        if (disposed || !following) return
+        following = false
+        settled = index
+        position.animateTo(now.center(index), .32f, 0f)
+        width.animateTo(now.widths[index].toFloat(), .32f, 0f)
+        rubber.animateTo(0f, .32f, 0f)
+    }
+
     fun dispose() {
         disposed = true
         listOf(position, width, height, rubber).forEach { it.cancelComplete() }
@@ -178,4 +214,9 @@ internal class CouiSegmentMotion(scope: CoroutineScope) {
     private fun dynamic(from: Float, to: Float, normal: Float, minimum: Float, exponent: Float): Float =
         if (from <= 0f || to <= 0f) normal else
             (normal - (normal - minimum) * (abs(from - to) / max(from, to)).pow(exponent)).coerceIn(0f, 1f)
+
+    private companion object {
+        /** 跟手的滞后（秒）：再小就是贴着手指，再大就拖沓。 */
+        const val FOLLOW_RESPONSE = .16f
+    }
 }

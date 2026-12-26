@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.xjtu.toolbox.ui.components.AppSlider
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -59,26 +60,24 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.home.HomeLayout
 import com.xjtu.toolbox.home.HomeLayoutCodec
 import com.xjtu.toolbox.home.HomeLayoutStore
-import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.rememberPickTextFile
 import com.xjtu.toolbox.platform.rememberSaveTextFile
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.components.SwitchPreference
-import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 「主页设置」抽屉。
@@ -97,8 +96,6 @@ fun HomeSettingsSheet(
     onDismiss: () -> Unit,
     showTips: Boolean = false,
 ) {
-    // 返回键优先关抽屉：抽屉在前台时不把返回交给下面的页面
-    BackHandler(enabled = show) { onDismiss() }
     // 只有开着的那一份写这个标记：设置页里还挂着另一份（关着），别让它把标记冲掉
     DisposableEffect(show) {
         if (show) HomeSettingsOverlay.open = true
@@ -112,8 +109,6 @@ fun HomeSettingsSheet(
         title = "主页设置",
         // 默认左右 24dp 内边距再叠卡片的 16dp 就成了 40dp；去掉这一层，标题与卡片的对齐和设置页一致
         insideMargin = DpSize(0.dp, 0.dp),
-        // 默认底色 background 在浅色下是纯白，和卡片的 surfaceVariant 一样白，分组就看不出来了
-        backgroundColor = MiuixTheme.colorScheme.surface,
         // miuix 的遮罩只能开关，淡出期间换成 peekSheetModifier 自己画的那层
         enableWindowDim = !peek.ownDimActive(),
         onDismissRequest = onDismiss,
@@ -310,7 +305,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     }
 
     if (confirmReset) {
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "恢复默认分组和布局",
             onDismissRequest = { confirmReset = false },
@@ -322,8 +317,8 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "取消", onClick = { confirmReset = false }, modifier = Modifier.weight(1f))
-                    TextButton(
+                    PillButton(text = "取消", onClick = { confirmReset = false }, modifier = Modifier.weight(1f))
+                    PillButton(
                         text = "恢复默认",
                         onClick = {
                             store.reset()
@@ -334,7 +329,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -344,7 +339,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     // 导入的确认：文件里解出来了，才问「要不要覆盖现在这份」——覆盖不可撤销，
     // 所以和「恢复默认」「开启网格」一样先停一步
     pendingImport?.let { imported ->
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "导入自定义布局",
             onDismissRequest = { pendingImport = null },
@@ -358,8 +353,8 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "取消", onClick = { pendingImport = null }, modifier = Modifier.weight(1f))
-                    TextButton(
+                    PillButton(text = "取消", onClick = { pendingImport = null }, modifier = Modifier.weight(1f))
+                    PillButton(
                         text = "导入",
                         onClick = {
                             store.importLayout(imported)
@@ -368,7 +363,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -386,17 +381,8 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
 private const val HOME_LAYOUT_FILE_NAME = "xjtu-toolbox-home-layout.txt"
 
 /**
- * 主页设置里所有滑动条的**唯一**写法：直接用 MIUIX 自带的 [SliderPreference]。
- *
- * 以前这里是手搓的一行（自己排标题、数值、`padding(horizontal = 16.dp)` + 一条占满宽度的
- * `Slider`），结果是：标题贴在卡片左边缘（16dp），而上下的
- * `SwitchPreference` / `OverlayDropdownPreference` 因为有左侧图标，标题落在 60dp——
- * 同一张卡片里两套缩进，看着就是"没对齐"。数值也是自己写在标题右边，与开关行的末位控件
- * 不在一条竖线上。
- *
- * [SliderPreference] 与那些行共用同一个 `BasicComponent`：内边距、图标位、标题/摘要字号、
- * 末位数值的位置全部一致，滑条落在组件底部（`fillMaxWidth`，同样吃 16dp 内边距）。
- * 所以这里只做「把我们的图标和取值文案塞进去」，不再自己摆布局。
+ * 主页设置里所有滑动条的**唯一**写法：和开关行、下拉行同一个 [BasicComponent]，图标位、标题、末位数值都对得齐，
+ * 下面放一条 [AppSlider]。
  *
  * @param onValueChangeFinished 松手那一刻。连续值一律是「改的时候只写盘、松手才通知首页重读」，
  *   逐帧通知会把整页（含一圈液态玻璃）重组几十次。
@@ -421,33 +407,37 @@ internal fun SettingsSliderRow(
     if (peek != null && peek.owner == title) {
         SideEffect { peek.valueText = valueText }
     }
-    SliderPreference(
-        value = value,
-        onValueChange = { v ->
-            if (peek != null && livePreview != null) {
-                if (peek.owner != title) peek.start(title, valueText)
-                onChange(v)
-                peek.live(livePreview)
-            } else {
-                onChange(v)
-            }
-        },
+    BasicComponent(
         title = title,
-        valueText = valueText,
         startAction = { SettingsIcon(icon, color) },
-        // 滑条正上方的 0 高锚点：拖动时按它找出那根滑条照常画、摆数值小字
-        bottomAction = if (peek != null) {
-            { Box(Modifier.fillMaxWidth().height(0.dp).onGloballyPositioned { peek.anchor(title, it) }) }
-        } else {
-            null
+        endActions = {
+            Text(valueText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantActions)
         },
-        valueRange = range,
-        onValueChangeFinished = {
-            if (peek != null && livePreview != null && peek.owner == title) {
-                peek.finish()
-                livePreview()
+        bottomAction = {
+            Column {
+                // 滑条正上方的 0 高锚点：拖动时按它找出那根滑条照常画、摆数值小字
+                if (peek != null) Box(Modifier.fillMaxWidth().height(0.dp).onGloballyPositioned { peek.anchor(title, it) })
+                AppSlider(
+                    value = value,
+                    onValueChange = { v ->
+                        if (peek != null && livePreview != null) {
+                            if (peek.owner != title) peek.start(title, valueText)
+                            onChange(v)
+                            peek.live(livePreview)
+                        } else {
+                            onChange(v)
+                        }
+                    },
+                    valueRange = range,
+                    onValueChangeFinished = {
+                        if (peek != null && livePreview != null && peek.owner == title) {
+                            peek.finish()
+                            livePreview()
+                        }
+                        onValueChangeFinished()
+                    },
+                )
             }
-            onValueChangeFinished()
         },
     )
 }

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.home
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.auth.AccountType
@@ -142,21 +141,25 @@ class HomeBoardGeometryWideTest {
         assertTrue(after.slot("d")!!.top > before.slot("d")!!.top)
     }
 
+    /**
+     * 屏幕倍率不是整数时（3.25 倍的手机），几何表和真正排出来的版面要一像素不差。
+     * 差半个像素看不出来，一组组摞下去就是五六个像素：拖着的卡片落到几何表的位置，换成真卡片时往下一顿。
+     */
     @Test
-    fun headerCompensationCountsOnlyBlankGroupsAboveTheAnchorInItsColumn() {
-        val groups = listOf(
-            HomeGroup("left"), HomeGroup("right"), HomeGroup("right2"),
-            HomeGroup("named", title = "教务"), HomeGroup("anchor"), HomeGroup("below"),
-        )
-        val anchor = ScrollAnchor(ScrollState(0), HomeDragSession(), EditMotion(false))
-        val wide = Density(1f).boardMetrics(2)
-        anchor.groupTops["anchor"] = -2f
-        anchor.groupTops["right2"] = -80f
-        assertEquals(wide.headerPx, anchor.headerGrowthAboveAnchor(groups, wide))
-        assertEquals(3 * wide.headerPx, anchor.headerGrowthAboveAnchor(groups, Density(1f).boardMetrics()))
-        anchor.groupTops["right"] = 1f
-        assertEquals(0f, anchor.headerGrowthAboveAnchor(groups, wide))
-        anchor.groupTops["below"] = 0f
-        assertEquals(2 * wide.headerPx, anchor.headerGrowthAboveAnchor(groups, wide))
+    fun geometryMatchesTheLaidOutBoardAtFractionalDensity() {
+        val groups = List(8) { group("g$it", if (it % 2 == 0) 1f else 3f) }
+        for (scale in listOf(1f, 2.625f, 2.75f, 3f, 3.25f, 3.5f)) with(Density(scale)) {
+            val m = boardMetrics()
+            val width = 1176
+            val board = buildBoardGeometry(groups, 0f, 0f, width.toFloat(), m.tileGapPx, m.headerPx, m.groupGapPx, m.firstGapPx)
+            var y = 0
+            for ((i, g) in groups.withIndex()) {
+                y += (if (i == 0) FIRST_GROUP_GAP else GROUP_GAP).roundToPx()
+                assertEquals(y.toFloat(), board.slots[i].top, "倍率 $scale 第 $i 组")
+                val origin = assertNotNull(board.tileOrigin(g.id, g.tiles.first()))
+                assertEquals((y + GROUP_HEADER_HEIGHT.roundToPx()).toFloat(), origin.y, "倍率 $scale 第 $i 组的卡片")
+                y += groupRestHeightPx(g, 0f, width)
+            }
+        }
     }
 }

@@ -49,19 +49,17 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.ui.components.DrawCheckmark
 import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface ScanState {
@@ -200,7 +198,7 @@ private fun ScanContent(
                         accountLabel?.let { AccountChip(it) }
                         PrimaryButton("确认登录") { authorize(now) }
                         Spacer(Modifier.height(8.dp))
-                        TextButton(text = "取消", onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
+                        PillButton(text = "取消", onClick = { state = ScanState.Scanning }, modifier = Modifier.fillMaxWidth())
                     }
                     ScanState.Authorizing -> ScanCard { LoadingState("正在授权登录…", compact = true) }
                     ScanState.Success -> ScanCard {
@@ -330,9 +328,7 @@ private fun AccountChip(label: String) {
 @Composable
 private fun PrimaryButton(text: String, onClick: () -> Unit) {
     Spacer(Modifier.height(20.dp))
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-        Text(text, color = MiuixTheme.colorScheme.onPrimary)
-    }
+    PillButton(text, onClick = onClick, modifier = Modifier.fillMaxWidth(), primary = true)
 }
 
 @Composable

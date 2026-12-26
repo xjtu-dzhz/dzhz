@@ -52,7 +52,9 @@ internal fun CouiBarSurface(
     val material = remember(dark, lightColor, themeTint, density) { navigationMaterial(dark, lightColor, themeTint, density) }
     val shadow = remember(density, lightColor, dark, contour) { navigationShadow(dark, lightColor, density, contour) }
     val contentLayer = rememberGraphicsLayer()
-    val menuMotion = rememberCouiTouchMotion(true)
+    // 整条只被手指带着轻轻走；拉伸和按压归选中块，见 NavigationItems
+    val wholeBar = LocalDockStretch.current == DockStretch.WholeBar
+    val menuMotion = rememberCouiTouchMotion(true, deform = wholeBar)
     val menuPress = rememberCouiPressMotion()
     var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
@@ -66,7 +68,7 @@ internal fun CouiBarSurface(
         feedback = { couiNavigationFeedback(dark, it) },
     ) { width, content ->
         FloatingNode(
-            width = width, motion = menuMotion, press = menuPress, dark = dark,
+            width = width, motion = menuMotion, press = menuPress, pressable = wholeBar, dark = dark,
             shape = capsuleShape, lightColor = lightColor, contentLayer = contentLayer,
             onBounds = { node -> rowCoordinates?.let { menuBounds = it.localBoundingBoxOf(node, false) } },
             content = content,
@@ -117,6 +119,7 @@ private fun FloatingNode(
     width: Dp,
     motion: CouiTouchMotion,
     press: CouiPressMotion,
+    pressable: Boolean,
     dark: Boolean,
     shape: Shape,
     contentLayer: GraphicsLayer,
@@ -128,6 +131,8 @@ private fun FloatingNode(
         interactive = true,
         preset = SpotlightPreset.OpaqueSmall2,
         dark = dark,
+        // 光弱一些，按住时看的是选中块
+        intensity = if (pressable) null else if (dark) 0.1f else 0.6f,
         color = lightColor,
     )
     Box(Modifier.width(width).height(56.dp).onGloballyPositioned(onBounds)) {
@@ -138,7 +143,7 @@ private fun FloatingNode(
                 scaleX = motion.scaleX.value + press.scale.value - 1f
                 scaleY = motion.scaleY.value + press.scale.value - 1f
             }.couiTouchMotion(motion, true, cancelOnConsumedMove = false, consumeDrag = true)
-                .couiPressMotion(press, true).then(lightInput)
+                .couiPressMotion(press, pressable).then(lightInput)
                 .drawWithContent {
                     contentLayer.record { this@drawWithContent.drawContent() }
                 }.clip(shape)

@@ -13,13 +13,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,28 +25,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import com.xjtu.toolbox.agent.PidaiOrb
 import com.xjtu.toolbox.agent.PidaiStage
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import com.xjtu.toolbox.agent.ProactiveMessage
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.home.BottomBarTabs
-import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ButtonZoom
 import com.xjtu.toolbox.nav.MobilePageHost
-import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.ZoomOrigin
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -66,14 +57,13 @@ import com.xjtu.toolbox.shell.ShellProactiveBubble
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.ui.HapticsController
 import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.LocalTitleSwipeStep
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.overlay.OpenDrawers
 import com.xjtu.toolbox.ui.rememberHaptics
-import kotlin.time.Clock
+import kotlinx.coroutines.delay
 
 /** 首页那一格要画进自己内容里的几样：首页没有主顶栏，搜索框和右上角的圆钮都在页面里。 */
 class HomeTabFrame(
@@ -106,16 +96,6 @@ class MobileTabPages(
     val route: @Composable (route: AppRoute, onBack: () -> Unit) -> Unit,
 )
 
-/** 「我的」右上角的扫一扫，由各端给。 */
-class MobileScan(
-    /** 扫码页本身：扫登录码，或扫图书馆座位码。 */
-    val page: @Composable (onBack: () -> Unit, onLibrarySeat: (LibraryFocus.Target) -> Unit) -> Unit,
-    /** 有没有别的开法（安卓一镜到底的独立窗口）；开不了就调 fallback，从圆钮长出整屏浮层。 */
-    val open: (source: SeamlessCardSource?, fallback: () -> Unit) -> Unit = { _, fallback -> fallback() },
-    /** 浮层在不在画面上，退出动画播完才算不在。 */
-    val onOverlayChanged: (Boolean) -> Unit = {},
-)
-
 /** 主界面（返回栈栈底）：底栏 / 宽屏侧栏 + 用户选的那几格（见 [BottomBarTabs]）。 */
 @Composable
 fun MobileMainScreen(
@@ -127,15 +107,14 @@ fun MobileMainScreen(
     host: MobilePageHost,
     pages: MobileTabPages,
     searchHost: MobileSearchHost,
-    scan: MobileScan,
     isLoggedIn: Boolean,
     accountCount: Int,
     glassStyle: Boolean,
     screenCornerPx: Float,
     isRestoring: Boolean,
     restoreStep: String,
-    /** 首页上按第二次返回；null = 这一端的应用不能自己退出，在首页按返回不做事。 */
-    onExit: (() -> Unit)?,
+    /** 在首页再按一次返回能不能离开应用；iOS 不能，在首页按返回不做事。 */
+    canExit: Boolean,
     /** 壳级弹层（反馈邀请、密码失效提示）。 */
     sheets: @Composable () -> Unit,
 ) {
@@ -151,10 +130,8 @@ fun MobileMainScreen(
     val selectedTab: () -> BottomTab? = { selectedBarTab().core }
     // 刚把当前这格移出底栏时回首页（画面先按首页画，状态随后跟上）
     LaunchedEffect(bar) {
-        snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
+        snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { if (it != tabs.selectedId) tabs.select(it) }
     }
-    val lastBackPressTime = remember { mutableLongStateOf(0L) }
-    val qr = remember { QrReveal() }
     val search = rememberHomeSearch()
     val homeSearchContent: @Composable () -> Unit = {
         MainHomeSearchBar(search.state, search.style, search.query, { search.query = it },
@@ -203,8 +180,6 @@ fun MobileMainScreen(
     val pidai = rememberPidaiActions(router, tabs, bar, selectedBarTab, pidaiStage, haptics, demo)
     val onSelectTab = pidai.onSelectTab
 
-    val titleSwipeStep = rememberTitleSwipeStep(bar, selectedBarTab().id, onSelectTab)
-
     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
     var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
     val tabArt = remember(shellTabs) {
@@ -222,7 +197,6 @@ fun MobileMainScreen(
             targetOf = { selectedBarTab().shellTab().target },
             onSelect = onSelectTab,
             accountBadge = ShellAccountBadge.of(accountCount, isLoggedIn),
-            returningOf = { tabs.returning },
         )
     }
 
@@ -246,8 +220,8 @@ fun MobileMainScreen(
     // 上滑后标题收起，搜索 + 排序一起悬浮在页面顶部。
     val toolsSearchBar: @Composable () -> Unit = { pages.study?.searchBar?.invoke(toolsAppBarState.collapsedFraction) }
 
-    // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
-    CompositionLocalProvider(LocalTitleSwipeStep provides titleSwipeStep) {
+    // 写在外壳前面：外壳和页面里的返回（侧栏、编辑态、面板）后注册，先轮到它们
+    MainBackHandler(search, tabs, canExit)
     AppShell(
         nav = navState,
         rootModifier = Modifier
@@ -305,7 +279,10 @@ fun MobileMainScreen(
                 agent = agentHeader,
                 schedule = scheduleHeader,
                 toolsSearchBar = toolsSearchBar,
-                onScan = { source -> openQrScan(source, router, qr, scan, density) },
+                onScan = { source ->
+                    ProactiveBubbleHost.clear()
+                    source.openSeamless(AppRoute.QrScan) { router.open(AppRoute.QrScan) }
+                },
                 onSettings = { router.open(AppRoute.Settings) },
             )
         },
@@ -327,25 +304,17 @@ fun MobileMainScreen(
                 bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
             )
         },
-        // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
+        // 搜索是盖满整屏的浮层：共享壳把它放在最外层，不放进 Scaffold 的内容区
         overlays = { handles ->
             // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
             if (selectedTab() == BottomTab.PIDAI) agentHeader.overlays.Content()
-            QrLoginReveal(qr, scan, router, screenCornerPx)
         },
         sheets = sheets,
-        onBack = { onMainBack(qr, search, tabs, bar, selectedTab, lastBackPressTime, onExit) },
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
             SideEffect { BriefMessageDock.clearance = insets.messageClearance }
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
-                val reveal = qr.progress.value
-                val s = lerp(1f, ButtonZoom.RECEDE_SCALE, reveal)
-                scaleX = s
-                scaleY = s
-            }.pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -388,7 +357,6 @@ fun MobileMainScreen(
             }
         },
     )
-    }
 }
 
 /** 小岱球的点按 / 长按，以及共享壳点某一格的统一回调。 */
@@ -435,113 +403,47 @@ private fun rememberPidaiActions(
             if (selectedBarTab().core == BottomTab.PIDAI) onTap() else {
                 haptics.click()
                 ProactiveBubbleHost.clear()
-                tabs.selectedId = tab.id
+                tabs.select(tab.id)
             }
         } else {
             if (tab.id != selectedBarTab().id) haptics.click()
             ProactiveBubbleHost.clear()
-            tabs.selectedId = tab.id
+            tabs.select(tab.id)
         }
     }
     return PidaiActions(onTap, onHoldStart, onSelectTab)
 }
 
-/** 顶栏扫一扫：能走一镜到底就从这颗圆钮长成独立的整屏扫码页，否则从圆钮长出整屏浮层。 */
-private fun openQrScan(source: ZoomOrigin, router: AppRouter, qr: QrReveal, scan: MobileScan, density: Density) {
-    if (!router.canOpen(AppRoute.QrScan)) return
-    ProactiveBubbleHost.clear()
-    val from = source.boundsInWindow()
-    val card = from?.let { SeamlessCardSource(it, with(density) { (it.width / 2f).toDp() }) }
-    // 不支持、关掉了、开不了、拿不到起点：都是原来那颗圆钮长出来的整屏浮层，不退成普通压栈
-    scan.open(card) {
-        qr.source = source
-        qr.show = true
-    }
-}
-
+/**
+ * 主界面的返回键：先收浮层与搜索，再回原来那格或首页（见 [MainTabState.back]），最后才离开应用。
+ *
+ * 首页上第一次按只提示；提示的那两秒里不拦返回，第二次交给系统：安卓把应用退到后台、带回桌面的预览，
+ * 再打开还在原处。不自己关界面。
+ *
+ * 单独一个函数：它读选中格和提示状态，变了只重组这里，不带着主界面的插槽重跑。
+ */
 @Composable
-private fun QrLoginReveal(qr: QrReveal, scan: MobileScan, router: AppRouter, screenCornerPx: Float) {
-    RevealOverlay(
-        visible = qr.show,
-        source = qr.source,
-        progress = qr.progress,
-        screenCornerPx = screenCornerPx,
-    ) {
-        // 浮层退出动画播完才离开组合，期间继续暂停旧版系统壁纸。
-        DisposableEffect(Unit) {
-            scan.onOverlayChanged(true)
-            onDispose { scan.onOverlayChanged(false) }
-        }
-        scan.page(
-            { qr.show = false },
-            // 图书馆座位码：进图书馆页并定位到这个座位
-            { seat ->
-                qr.show = false
-                LibraryFocus.request(seat)
-                router.open(AppRoute.Library)
-            },
-        )
-    }
-}
-
-/** 返回键：先收浮层与搜索，再退回上一格或回首页，最后才是「再按一次退出」。 */
-private fun onMainBack(
-    qr: QrReveal,
-    search: HomeSearch,
-    tabs: MainTabState,
-    bar: List<BarTab>,
-    selectedTab: () -> BottomTab?,
-    lastBackPressTime: MutableLongState,
-    onExit: (() -> Unit)?,
-) {
-    when {
-        qr.show -> qr.show = false
-        search.expanded -> search.cancel()
-        // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
-        tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
-        selectedTab() != BottomTab.HOME -> tabs.jumpHome()
-        onExit == null -> Unit
-        else -> {
-            val now = Clock.System.now().toEpochMilliseconds()
-            if (now - lastBackPressTime.longValue < 2000) {
-                onExit()
-            } else {
-                lastBackPressTime.longValue = now
+private fun MainBackHandler(search: HomeSearch, tabs: MainTabState, canExit: Boolean) {
+    var prompted by remember { mutableStateOf(false) }
+    val idleAtHome = tabs.selectedId == BottomTab.HOME.name && !search.expanded
+    BackHandler(enabled = !(prompted && idleAtHome)) {
+        when {
+            search.expanded -> search.cancel()
+            tabs.back() -> Unit
+            canExit -> {
+                prompted = true
                 showBriefMessage("再按一次返回退出")
             }
         }
     }
+    // 过了两秒，或中途去了别处，下一次重新提示
+    if (prompted) LaunchedEffect(idleAtHome) {
+        if (idleAtHome) delay(EXIT_PROMPT_MS)
+        prompted = false
+    }
 }
 
-@Composable
-private fun rememberTitleSwipeStep(bar: List<BarTab>, selectedId: String, onSelectTab: (ShellTab) -> Unit): ((Int) -> Unit)? {
-    /**
-     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
-     *
-     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
-     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
-     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
-     *
-     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
-     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
-     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
-     */
-    val barNow by rememberUpdatedState(bar)
-    val selectedIdNow by rememberUpdatedState(selectedId)
-    val onSelectNow by rememberUpdatedState(onSelectTab)
-    return if (bar.size > 1) {
-        remember {
-            { step: Int ->
-                val ids = barNow.map { it.id }
-                val from = ids.indexOf(selectedIdNow)
-                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
-                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
-            }
-        }
-    } else null
-}
+private const val EXIT_PROMPT_MS = 2_000L
 
 private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin) {
     if (!router.canOpen(AppRoute.Inbox)) return

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
+import com.xjtu.toolbox.ui.motion.ramp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
@@ -104,16 +105,16 @@ internal fun floatingPair(a: FloatArray, b: FloatArray, extension: Float): Float
     val rawOverlap = 2f * (ax + bx - halfX)
     val sumCorner = max(20f, a[4] + b[4])
     val maxCorner = max(a[4], b[4])
-    val edgeA = smoothStep(maxCorner - sumCorner, maxCorner, rawOverlap)
-    val edgeB = 1f - smoothStep(0f, sumCorner * 0.5f, halfX - max(ax, bx))
+    val edgeA = ramp(rawOverlap, maxCorner - sumCorner, maxCorner)
+    val edgeB = 1f - ramp(halfX - max(ax, bx), 0f, sumCorner * 0.5f)
     val perpendicularDiff = abs(ay - by)
-    val edgeMix = smoothStep(0f, sumCorner * 0.5f, perpendicularDiff)
+    val edgeMix = ramp(perpendicularDiff, 0f, sumCorner * 0.5f)
     val overlap = rawOverlap - 2f / min(a[6], b[6])
     val space = max(-overlap, 0f)
     val extensionSum = extension * 2f
-    val active = smoothStep(extensionSum + 5f, extensionSum, space)
+    val active = ramp(space, extensionSum + 5f, extensionSum)
     if (active <= 0f) return result
-    val shapeChange = active * smoothStep(min(ax, bx), -extensionSum, overlap)
+    val shapeChange = active * ramp(overlap, min(ax, bx), -extensionSum)
     val diff = overlap + extensionSum * shapeChange
     val perpendicular = min(ay, by)
     val axisInset = min(ax, bx)
@@ -146,11 +147,11 @@ internal fun floatingPair(a: FloatArray, b: FloatArray, extension: Float): Float
     result[12] = result[9]
     result[13] = result[10]
     result[14] = result[11]
-    result[15] = 1f - 0.15f * (1f - smoothStep(0f, 1f, abs(diff) / 12.5f))
-    result[16] = (1f - smoothStep(0f, 5f, perpendicularDiff)) * (edgeA + (edgeB - edgeA) * edgeMix)
-    result[17] = 25f * gain(smoothStep(0f, 26f, diff), 0.3f)
+    result[15] = 1f - 0.15f * (1f - ramp(abs(diff) / 12.5f, 0f, 1f))
+    result[16] = (1f - ramp(perpendicularDiff, 0f, 5f)) * (edgeA + (edgeB - edgeA) * edgeMix)
+    result[17] = 25f * gain(ramp(diff, 0f, 26f), 0.3f)
     result[18] = diff
-    result[19] = (if (diff > 0f) 0.2f else 0f) + 0.8f * smoothStep(0f, 20f, diff)
+    result[19] = (if (diff > 0f) 0.2f else 0f) + 0.8f * ramp(diff, 0f, 20f)
     result[20] = shapeChange
     result[21] = 1f
     return result
@@ -223,11 +224,6 @@ private fun mapEdgeFade(
         mappedStart = (max(width, 1f) + referenceLength - referenceWidth - length * referencePerimeter) / perimeter
     }
     return mappedStart to mappedStart + mappedLength
-}
-
-private fun smoothStep(start: Float, end: Float, value: Float): Float {
-    val t = ((value - start) / (end - start)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
 }
 
 private fun gain(value: Float, exponent: Float): Float {

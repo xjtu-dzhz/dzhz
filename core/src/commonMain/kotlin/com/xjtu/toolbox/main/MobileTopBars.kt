@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.ui.overlay.LocalElementAnchor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -38,9 +39,6 @@ internal fun MainTopBar(
     onSettings: () -> Unit,
 ) {
     val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
-    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` 内部按 `LocalShellTabPage`
-    // 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
-    // 这样原生四格和用户从首页挑进底栏的任意子页走的是同一条路，不会漏。
     // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
     // 放到底栏上的子页自带顶栏
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
@@ -123,7 +121,7 @@ internal fun MainTopBar(
     )
 }
 
-/** 顶栏的「扫一扫」圆钮。[onScan] 收到这颗圆钮，覆盖层从它长出来。 */
+/** 顶栏的「扫一扫」圆钮。[onScan] 收到这颗圆钮，扫码页从它长出来。 */
 @Composable
 private fun ScanAction(onScan: (ZoomOrigin) -> Unit) {
     val tint = MiuixTheme.colorScheme.onSurface
@@ -152,11 +150,12 @@ internal val HomeTopActionSize = 40.dp
 @Composable
 internal fun HomeRoundAction(
     onClick: () -> Unit,
-    /** 记下这颗圆钮的位置：点开的页面 / 覆盖层从它长出来。 */
+    /** 记下这颗圆钮的位置：点开的页面从它长出来。 */
     source: ZoomOrigin? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(Modifier.then(source?.modifier ?: Modifier)) {
-        CouiToolbarActionButton(onClick = onClick, content = content)
+        // 按钮把自己的玻璃交给锚点，长成页面时画的就是这一块
+        CompositionLocalProvider(LocalElementAnchor provides source?.anchor) { CouiToolbarActionButton(onClick = onClick, content = content) }
     }
 }

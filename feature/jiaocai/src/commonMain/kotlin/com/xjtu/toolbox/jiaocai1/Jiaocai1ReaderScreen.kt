@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jiaocai1
 
 
 import androidx.compose.foundation.layout.fillMaxHeight
+import com.xjtu.toolbox.ui.components.AppSlider
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -80,8 +81,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
@@ -506,7 +505,7 @@ private fun TextbookAnnotationBar(
                                 cap = StrokeCap.Round,
                             )
                         }
-                        Slider(
+                        AppSlider(
                             value = width,
                             onValueChange = {
                                 if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it
@@ -663,13 +662,13 @@ private fun ReaderBottomBar(
         }
         if (pageCount > 1) {
             Spacer(Modifier.height(6.dp))
-            Slider(
+            AppSlider(
                 value = pageValue.coerceIn(0f, (pageCount - 1).toFloat()),
                 onValueChange = onPageChange,
                 onValueChangeFinished = onPageChangeFinished,
                 valueRange = 0f..(pageCount - 1).toFloat(),
                 steps = (pageCount - 2).coerceAtLeast(0),
-                colors = SliderDefaults.sliderColors(),
+                precise = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

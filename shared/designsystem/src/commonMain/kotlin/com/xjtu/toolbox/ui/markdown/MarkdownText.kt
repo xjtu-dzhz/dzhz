@@ -47,6 +47,7 @@ import com.hrm.latex.renderer.Latex
 import com.hrm.latex.renderer.measure.rememberLatexMeasurer
 import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.effect.BlurRevealState
 import com.xjtu.toolbox.ui.effect.blurReveal
 import com.xjtu.toolbox.ui.effect.head
@@ -166,7 +167,7 @@ fun MarkdownText(
                     Box(
                         Modifier.fillMaxWidth()
                             .background(codeBg, RoundedCornerShape(8.dp))
-                            .horizontalScroll(scroll)
+                            .ownsHorizontalDrag().horizontalScroll(scroll)
                             .padding(10.dp)
                     ) {
                         Text(block.text, color = color, style = MiuixTheme.textStyles.footnote1,
@@ -627,7 +628,7 @@ internal fun MathBlock(block: MdBlock.Math, color: Color, codeBg: Color, live: B
             val minW = maxWidth
             Column {
                 Box(
-                    Modifier.horizontalScroll(scroll).widthIn(min = minW).padding(vertical = 4.dp),
+                    Modifier.ownsHorizontalDrag().horizontalScroll(scroll).widthIn(min = minW).padding(vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Latex(block.tex, config = config, isDarkTheme = dark)
@@ -640,7 +641,7 @@ internal fun MathBlock(block: MdBlock.Math, color: Color, codeBg: Color, live: B
             Box(
                 Modifier.fillMaxWidth()
                     .background(codeBg, RoundedCornerShape(6.dp))
-                    .horizontalScroll(scroll)
+                    .ownsHorizontalDrag().horizontalScroll(scroll)
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text(block.raw, color = color, style = MiuixTheme.textStyles.footnote1,

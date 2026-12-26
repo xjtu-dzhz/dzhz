@@ -27,11 +27,10 @@ import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 桌面端的「我的」：当前账号、账号管理、常用入口、设置与退出。组件与手机上的「我的」是同一份。 */
@@ -85,7 +84,7 @@ internal fun DesktopProfileScreen(
     }
 
     if (confirmingLogout) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "退出当前账号？",
             summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
@@ -93,15 +92,15 @@ internal fun DesktopProfileScreen(
             onDismissRequest = { confirmingLogout = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = { confirmingLogout = false }, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = { confirmingLogout = false }, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "退出",
                     onClick = {
                         confirmingLogout = false
                         onLogout()
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

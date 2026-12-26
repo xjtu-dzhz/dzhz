@@ -35,8 +35,8 @@ import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.components.SkeletonList
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -191,8 +191,9 @@ private fun OrderCard(
     val statusColor = statusColors?.foreground ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
     val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
 
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onDetail),
+    PressableCard(
+        onClick = onDetail,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
         cornerRadius = 20.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {

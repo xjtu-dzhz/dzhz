@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,15 +62,12 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.util.searchRanked
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import kotlinx.coroutines.CancellationException
@@ -681,23 +679,16 @@ private fun ServiceDetail(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Button(onClick = onOpen, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-            Text(
-                when {
+        PillButton(when {
                     s.needsRefresh -> "刷新并打开"
                     s.isZone -> "查看专区"
                     autoVpn -> "经 WebVPN 打开"
                     else -> "打开"
-                },
-                color = MiuixTheme.colorScheme.onPrimary,
-            )
-        }
+                }, onClick = onOpen, modifier = Modifier.fillMaxWidth(), primary = true)
         if (!s.isZone && !s.needsRefresh) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
-            Button(onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {
-                Text(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）")
-            }
+            PillButton(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）", onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }

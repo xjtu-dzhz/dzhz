@@ -26,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,7 +42,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -48,9 +49,7 @@ import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
@@ -259,7 +258,7 @@ internal fun ProfileTab(
     // ── 换头像弹窗 ──
     if (showAvatarSheet) {
         BackHandler { if (!avatarSaving) showAvatarSheet = false }
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "更换头像",
             summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
@@ -267,7 +266,7 @@ internal fun ProfileTab(
             onDismissRequest = { if (!avatarSaving) showAvatarSheet = false }
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = if (avatarSaving) "处理中…" else "从相册选择",
                     onClick = {
                         if (!avatarSaving) {
@@ -277,15 +276,12 @@ internal fun ProfileTab(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
                 if (hasCustomAvatar) {
-                    TextButton(
+                    PillButton(
                         text = "恢复默认头像",
-                        colors = ButtonDefaults.textButtonColors(
-                            color = MiuixTheme.colorScheme.error.copy(alpha = 0.10f),
-                            textColor = MiuixTheme.colorScheme.error,
-                        ),
+                        danger = true, tonal = true,
                         onClick = {
                             if (!avatarSaving) {
                                 com.xjtu.toolbox.hello.HelloProfileStore.clearCustomAvatar(ctx)
@@ -300,7 +296,7 @@ internal fun ProfileTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { if (!avatarSaving) showAvatarSheet = false },
                     modifier = Modifier.fillMaxWidth()
@@ -455,17 +451,17 @@ internal fun ProfileTab(
                         Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
                     }
                     Spacer(Modifier.height(18.dp))
-                    Button(
+                    PillButton(
                         onClick = {
                             if (username.isBlank() || password.isBlank()) {
                                 loginError = "请输入学号和密码"
-                                return@Button
+                                return@PillButton
                             }
                             loginAllSystems(username, password)
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         enabled = !isLoggingIn,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                     ) {
                         if (isLoggingIn) {
                             CircularProgressIndicator(
@@ -581,20 +577,20 @@ internal fun ProfileTab(
 
                 if (showLogoutDialog.value) {
                     BackHandler { showLogoutDialog.value = false }
-                    OverlayDialog(
+                    RoundDialog(
                         show = showLogoutDialog.value,
                         title = "确认退出",
                         summary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
                         onDismissRequest = { showLogoutDialog.value = false }
                     ) {
                         Row(Modifier.fillMaxWidth()) {
-                            TextButton(
+                            PillButton(
                                 text = "取消",
                                 onClick = { showLogoutDialog.value = false },
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(20.dp))
-                            TextButton(
+                            PillButton(
                                 text = "退出登录",
                                 onClick = {
                                     showLogoutDialog.value = false
@@ -602,7 +598,7 @@ internal fun ProfileTab(
                                     else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors()
+                                danger = true
                             )
                         }
                     }

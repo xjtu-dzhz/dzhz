@@ -8,9 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.ui.components.EmptyState
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
 
 internal fun LazyListScope.sportsCourseFilters(termId: String, target: SportsDestination.Courses, vm: CampusSportsViewModel) {
     val lists = SportsCourseList.entries
@@ -52,18 +50,18 @@ internal fun LazyListScope.sportsCourse(page: SportsCourseDetail, vm: CampusSpor
     item { SportsSectionTitle("课程办理") }
     item {
         SportsCard {
-            if (page.canSubmit && page.buttonName.isNotBlank()) TextButton(
+            if (page.canSubmit && page.buttonName.isNotBlank()) PillButton(
                 page.buttonName, { vm.confirmCourse(page, SportsCourseAction.ENROLLMENT) },
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            if (page.canFavorite) TextButton(
+            if (page.canFavorite) PillButton(
                 if (page.favorite) "取消收藏" else "收藏课程", { vm.confirmCourse(page, SportsCourseAction.FAVORITE) },
                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
-                colors = appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
-            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
-                modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
+            PillButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
+                modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }

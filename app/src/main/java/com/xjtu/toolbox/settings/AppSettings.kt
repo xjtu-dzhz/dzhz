@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
@@ -101,15 +103,12 @@ import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.RadioButton
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -636,20 +635,20 @@ private fun DataPrivacySection(
     }
 
     if (showClearCacheDialog) {
-        OverlayDialog(
+        RoundDialog(
             show = showClearCacheDialog,
             title = "清除缓存",
             summary = "将清除约 $cacheSizeText 的课表、成绩等缓存，打开时重新加载；登录和下载文件不受影响。",
             onDismissRequest = { showClearCacheDialog = false }
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { showClearCacheDialog = false },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "确认清除",
                     onClick = {
                         showClearCacheDialog = false
@@ -666,7 +665,7 @@ private fun DataPrivacySection(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -827,7 +826,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 
     if (confirmInstallDevApp) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "安装开发版（独立应用）",
             summary = "开发版是另一个应用「岱宗盒子 Dev」，装好后与本应用同时存在，数据和登录各自独立，需要单独登录。" +
@@ -836,13 +835,13 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
             onDismissRequest = { confirmInstallDevApp = false }
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { confirmInstallDevApp = false },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "继续",
                     onClick = {
                         confirmInstallDevApp = false
@@ -861,7 +860,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -876,20 +875,20 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     }
 
     pendingTrackConfirm?.let { target ->
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "切换到测试版 (Beta)",
             summary = "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。",
             onDismissRequest = { pendingTrackConfirm = null }
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { pendingTrackConfirm = null },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "切换",
                     onClick = {
                         pendingTrackConfirm = null
@@ -897,7 +896,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                         credentialStore.updateTrack = target
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }
@@ -930,6 +929,7 @@ private fun NoticeSourceSheet(
     }
     BackHandler(enabled = show) { close() }
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = "推送来源",
         onDismissRequest = ::close,

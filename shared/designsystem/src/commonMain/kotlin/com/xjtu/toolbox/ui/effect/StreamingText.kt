@@ -7,6 +7,7 @@
 //   2. 时间按每帧的时长累加，不读系统时钟，切到后台再回来不会一下子全跳出来。
 package com.xjtu.toolbox.ui.effect
 
+import com.xjtu.toolbox.ui.motion.smooth
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable

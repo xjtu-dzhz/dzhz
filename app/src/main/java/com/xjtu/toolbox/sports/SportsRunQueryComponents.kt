@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.foundation.background
@@ -121,7 +122,7 @@ internal fun RunOptionPicker(
                     }
                 }
             }
-            TextButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            PillButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         }
     }
 }
@@ -178,7 +179,7 @@ internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onD
                 RunInformationFields(listOf(SportsField("日期",
                     record.title.ifBlank { "${record.monthLabel} ${record.dayLabel}".trim() })) + record.fields)
             }
-            TextButton("关闭", { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            PillButton("关闭", { summary = false }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         }
     }
 }

@@ -1,14 +1,15 @@
 package com.xjtu.toolbox.card
 
 
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -70,21 +71,14 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
@@ -405,14 +399,11 @@ fun CampusCardScreen(
  */
 @Composable
 private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
-    // 不给替身：转场里叠加层画的就是这颗按钮此刻的真实画面（含圆底），面板底色贴近按钮时透明，落地前后是同一份像素
-    val zoom = com.xjtu.toolbox.nav.rememberZoomOrigin(
-        20.dp, round = true, restFill = androidx.compose.ui.graphics.Color.Transparent, restShadow = false,
-    )
+    val zoom = com.xjtu.toolbox.nav.rememberZoomOrigin(20.dp, round = true)
     val tint = MiuixTheme.colorScheme.onSurface
     // 不再额外留 4dp：多钮间距统一由外层 Row(2dp) + 每颗钮 4dp 内边距给出 10dp（对齐小布记忆）
     Box {
-        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
+        androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.ui.overlay.LocalElementAnchor provides zoom.anchor) { com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
             // 宿主提供了「从这一块打开某页」时先问它：ROM 支持金标联盟一镜到底就走系统级转场，
             // 否则用登记的 Compose 起点放大。一镜到底的独立宿主里没有它，直接走 onOpen。
             onClick = { zoom.openSeamless(AppRoute.Coupon, fallback = onOpen) },
@@ -423,7 +414,7 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                 },
         ) {
             Icon(Icons.Default.Restaurant, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        }
+        } }
         if (badge > 0) {
             Text(
                 if (badge > 99) "99+" else "$badge",
@@ -535,12 +526,10 @@ private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
     if (onClick == null) {
         Card(modifier.fillMaxWidth(), cornerRadius = 20.dp, colors = colors) { content() }
     } else {
-        Card(
+        PressableCard(
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
             colors = colors,
-            pressFeedbackType = appPressFeedbackType(),
-            showIndication = cardShowsIndication(),
             onClick = onClick,
         ) { content() }
     }
@@ -924,7 +913,7 @@ private fun TransactionItem(tx: Transaction) {
     val isExpense = tx.amount < 0
     val icon = getTransactionIcon(tx)
     val iconBg = if (isExpense) MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-    else MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+    else MiuixTheme.colorScheme.secondaryContainer
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = iconBg, modifier = Modifier.size(40.dp)) {
@@ -1042,7 +1031,7 @@ private fun CustomRangeDialog(
     val earliest = remember { today.minus(6, DateTimeUnit.YEAR) }
 
     BackHandler(enabled = show && picking == null) { onDismiss() }
-    OverlayDialog(
+    RoundDialog(
         show = show && picking == null,
         title = "自定义时间段",
         onDismissRequest = onDismiss
@@ -1065,16 +1054,16 @@ private fun CustomRangeDialog(
             )
         }
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            TextButton(
+            PillButton(
                 text = "确定",
                 onClick = {
                     if (draftStart > draftEnd) onConfirm(draftEnd, draftStart)
                     else onConfirm(draftStart, draftEnd)
                 },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary()
+                primary = true
             )
         }
     }

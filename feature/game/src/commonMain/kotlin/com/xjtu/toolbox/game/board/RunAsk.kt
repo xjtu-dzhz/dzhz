@@ -12,10 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 
@@ -94,14 +92,13 @@ fun RunAskDialog(asker: RunAsker) {
         },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            PillButton(
+                text = "上传到全服榜",
                 onClick = { asker.answer(upload = true) },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("上传到全服榜", color = MiuixTheme.colorScheme.onPrimary)
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "不上传",
                 onClick = { asker.answer(upload = false) },
                 modifier = Modifier.fillMaxWidth(),

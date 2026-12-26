@@ -29,12 +29,10 @@ import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val SYNC_INTERVAL_CHOICES = listOf(
@@ -182,13 +180,12 @@ private fun AutoSyncOptionsBlock(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SYNC_INTERVAL_CHOICES.forEach { (minutes, label) ->
                 val selected = options.intervalMinutes == minutes
-                TextButton(
+                PillButton(
                     text = label,
                     onClick = { onOptionsChange(options.copy(intervalMinutes = minutes)) },
                     modifier = Modifier.weight(1f),
                     enabled = !isBusy,
-                    colors = if (selected) ButtonDefaults.textButtonColorsPrimary()
-                    else appTonalTextButtonColors(),
+                    primary = true, tonal = !selected,
                 )
             }
         }

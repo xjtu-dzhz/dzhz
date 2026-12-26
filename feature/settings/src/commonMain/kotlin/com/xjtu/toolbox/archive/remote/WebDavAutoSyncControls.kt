@@ -13,11 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.Switch
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -40,12 +39,12 @@ internal fun AutoSyncActionBlock(
         }.joinToString(" · ")
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(
+        PillButton(
             text = "撤销上次自动同步",
             onClick = onUndoLastSync,
             modifier = Modifier.fillMaxWidth(),
             enabled = !isBusy && canUndo,
-            colors = appTonalTextButtonColors(),
+            primary = true, tonal = true,
         )
         Text(
             text = "从其他形态复制布局",
@@ -61,12 +60,12 @@ internal fun AutoSyncActionBlock(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             otherSlots.forEach { slot ->
-                TextButton(
+                PillButton(
                     text = formFactorLabel(slot),
                     onClick = { onCopyProfileFrom(slot) },
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
         }

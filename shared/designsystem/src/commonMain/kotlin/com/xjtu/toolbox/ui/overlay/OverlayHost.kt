@@ -75,6 +75,7 @@ import kotlin.time.TimeSource
 internal class OverlayEntry {
     var zIndex by mutableFloatStateOf(0f)
     var interactive by mutableStateOf(false)
+    var coversNotices by mutableStateOf(true)
     var scrim: (() -> Color)? by mutableStateOf(null)
     var onOutsideTap: ((Offset) -> Unit)? by mutableStateOf(null)
     var onBack: (() -> Unit)? by mutableStateOf(null)
@@ -103,6 +104,7 @@ interface OverlayBackGesture {
 @Stable
 class OverlayHostState internal constructor(internal val window: Any) {
     internal val entries = mutableStateListOf<OverlayEntry>()
+    internal val notices = mutableStateListOf<NoticeEntry>()
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
     /** 宿主左上角的窗口坐标：覆盖层里按「窗口坐标 − 它」摆放。 */
@@ -120,6 +122,15 @@ class OverlayHostState internal constructor(internal val window: Any) {
      */
     val blocking: Boolean
         get() = entries.any { it.interactive }
+
+    /** 有交互中的层在忙，这时不该冒提醒（对话框、菜单）。底部面板开着时提醒照样画在它上面，不算。 */
+    val coversNotices: Boolean
+        get() = entries.any { it.interactive && it.coversNotices }
+}
+
+/** 登记着的一条提示。 */
+internal class NoticeEntry {
+    var content: @Composable BoxScope.() -> Unit by mutableStateOf({})
 }
 
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState?> { null }
@@ -148,6 +159,10 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
                 key(entry) { OverlayEntryContent(entry) }
             }
         }
+        // 提示层：自己不带触摸节点，只有提示里能点的那一块接触摸，别处照常落到下面的面板和页面
+        Box(Modifier.fillMaxSize()) {
+            for (notice in state.notices) key(notice) { notice.content(this) }
+        }
     }
 }
 
@@ -159,6 +174,26 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
 fun rememberOverlayHost(): OverlayHostState? {
     val host = LocalOverlayHost.current ?: return null
     return host.takeIf { it.window === LocalWindowInfo.current }
+}
+
+/**
+ * 把 [content] 画在这个窗口的一切之上，包括底部面板和对话框：短提示、可点的消息条这类不该被盖住的东西。
+ * 不挡触摸，内容里能点的那一块除外。窗口没有宿主时就画在原地。
+ */
+@Composable
+fun AboveOverlays(content: @Composable BoxScope.() -> Unit) {
+    val host = rememberOverlayHost()
+    if (host == null) {
+        Box(Modifier.fillMaxSize(), content = content)
+        return
+    }
+    val entry = remember(host) { NoticeEntry() }
+    val locals = currentCompositionLocalContext
+    entry.content = { CompositionLocalProvider(locals) { content() } }
+    DisposableEffect(host, entry) {
+        host.notices.add(entry)
+        onDispose { host.notices.remove(entry) }
+    }
 }
 
 /**
@@ -176,6 +211,7 @@ fun rememberOverlayHost(): OverlayHostState? {
  *   登记时机是打开的那一刻，所以优先于页面里先登记的返回处理。
  * @param backGesture 跟手返回：给了的话返回手势拖动的这一段交给它演，确认后再调 [onBack]（见 [OverlayBackGesture]）；
  *   null 时只在松手 / 按键时调 [onBack]。没有 [onBack] 时不起作用。
+ * @param coversNotices 开着时要不要让提醒先等着，见 [OverlayHostState.coversNotices]。
  */
 @Composable
 fun OverlayLayer(
@@ -185,6 +221,7 @@ fun OverlayLayer(
     onOutsideTap: ((Offset) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     backGesture: OverlayBackGesture? = null,
+    coversNotices: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ): Boolean {
     val host = rememberOverlayHost() ?: return false
@@ -193,6 +230,7 @@ fun OverlayLayer(
     val locals = currentCompositionLocalContext
     entry.zIndex = zIndex
     entry.interactive = interactive
+    entry.coversNotices = coversNotices
     entry.scrim = scrim
     entry.onOutsideTap = onOutsideTap
     entry.onBack = onBack

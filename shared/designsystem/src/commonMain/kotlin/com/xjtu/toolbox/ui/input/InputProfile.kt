@@ -3,9 +3,11 @@ package com.xjtu.toolbox.ui.input
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.xjtu.toolbox.ui.components.SinkGlowFeedback
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 界面按哪种输入方式定手感（#1060）。页面不判断平台，只在组件里读 [LocalInputProfile]。
@@ -33,16 +35,15 @@ val LocalInputProfile = staticCompositionLocalOf { InputProfile.Touch }
 /** 本平台的档位：桌面、Web 为指针，安卓为触屏。 */
 expect val platformInputProfile: InputProfile
 
-/** 可点卡片的按压形变：触屏下沉，指针不形变，反馈由 [cardShowsIndication] 打开的底色变化承担。 */
+/** 可点卡片的按压形变：触屏下沉，指针不形变、只有底色变化。直接用 [PressableCard][com.xjtu.toolbox.ui.components.PressableCard] 就都有了。 */
 @Composable
-fun appPressFeedbackType(): PressFeedbackType =
+internal fun appPressFeedbackType(): PressFeedbackType =
     if (LocalInputProfile.current.isPointer) PressFeedbackType.None else PressFeedbackType.Sink
 
-/** 触屏下只靠下沉、不变底色的卡片，指针档要打开底色变化，否则悬停和按下都没有反馈。 */
+/** 可点元素的按压：触屏是下沉加变暗（[SinkGlowFeedback]），指针用全局的悬停 / 按压底色。都按节点的裁剪画，圆角元素先 `clip`。卡片里的一行 [sink] 给 false，下沉会露出上下两行之间的缝。 */
 @Composable
-fun cardShowsIndication(): Boolean = LocalInputProfile.current.isPointer
-
-/** `SinkFeedback` 的按档位版本：触屏下沉，指针用全局的悬停 / 按压底色。底色按节点的裁剪画，圆角元素先 `clip`。 */
-@Composable
-fun appSinkFeedback(): Indication =
-    if (LocalInputProfile.current.isPointer) LocalIndication.current else SinkFeedback()
+fun appSinkFeedback(sink: Boolean = true): Indication {
+    if (LocalInputProfile.current.isPointer) return LocalIndication.current
+    val dark = LocalIsDarkTheme.current
+    return remember(dark, sink) { SinkGlowFeedback(dark, sink) }
+}

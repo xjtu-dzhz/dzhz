@@ -43,15 +43,11 @@ import kotlinx.coroutines.withContext
  * - **不在主界面**（压栈子页、小岱页、大半屏小岱开着），或**主界面有半屏抽屉盖着底栏**
  *   （主页设置、通知来源、收纳设置……见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）：
  *   不用悬浮球冒泡，改在底部显示一条可点的消息条（见 [ClipboardLinkBarHost]），点消息条直接进内置浏览器。
- *   消息条画在页面的后面几层（根部覆盖层之外），MIUIX 的 OverlayBottomSheet 在页面的 Scaffold 里、在它下面，
- *   所以抽屉开着也看得到、点得到，抽屉里其它地方照样能点。
+ *   消息条画在窗口的提示层（[com.xjtu.toolbox.ui.overlay.AboveOverlays]），在抽屉上面，看得到、点得到，抽屉里其它地方照样能点。
  *
- * 有两种盖子下面什么都看不见、也点不到的情况，提醒一律先留着（不记「已提醒」），盖子掀开再出：
- * - 主界面开着**自带独立窗口**的抽屉（`WindowBottomSheet`：「新建待办」「添加日程」）：主窗口里的气泡和
- *   消息条都会被那个窗口整个挡住（[OpenDrawers.anyWindowOpen]）；
- * - **根部覆盖层里有交互中的浮层**（同窗口的 `MorphSheet` 课程/考试详情、公告、更新说明，`MorphDialog` 确认框、
- *   两步验证，各类下拉菜单……）：它们画在全部页面内容之后，会把消息条盖住，并且自己吃掉全部触摸
- *   （[OverlayHostState.blocking]）。
+ * 有两种情况提醒一律先留着（不记「已提醒」），等过去了再出：
+ * - 抽屉**另开了一个窗口**（没有覆盖层宿主时才会）：主窗口里的气泡和消息条都会被它整个挡住（[OpenDrawers.anyWindowOpen]）；
+ * - 开着确认框、两步验证、下拉菜单、课程详情这类**要用户当场回应的浮层**：先不打断（[OverlayHostState.coversNotices]）。
  *
  * 通过系统「默认打开」把校园链接交给盒子时（`ACTION_VIEW` 的学校链接，冷启动和 `onNewIntent` 都算）：
  * 剪贴板里往往就是刚点的那条链接，这一趟不提醒它——启动入口带着闸门选定的路由地址置位抑制
@@ -268,8 +264,8 @@ private suspend fun presentClipboardLink(
 
 /**
  * 等两种「下面什么都看不见」的盖子收起：
- * - 自带独立窗口的抽屉（WindowBottomSheet）：主窗口里的气泡和消息条都会被它整个挡住；
- * - 同窗口根部覆盖层里的交互浮层（MorphSheet / MorphDialog / 菜单）：画在消息条和气泡之上并吃掉全部触摸。
+ * - 另开了窗口的抽屉：主窗口里的气泡和消息条都会被它整个挡住；
+ * - 对话框、菜单、变形弹层：用户正在回答它，先不打断。
  * 等的时候不显示、也不记「已提醒」，宁可晚一拍，也别让提醒没人看见。
  *
  * @return false = 等待期间已经不该显示（开关关了 / 失焦），调用方直接收手。
@@ -279,8 +275,8 @@ private suspend fun awaitUncovered(overlayHost: OverlayHostState?, active: () ->
         snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
         if (!active()) return false
     }
-    if (overlayHost != null && overlayHost.blocking) {
-        snapshotFlow { overlayHost.blocking }.first { !it }
+    if (overlayHost != null && overlayHost.coversNotices) {
+        snapshotFlow { overlayHost.coversNotices }.first { !it }
         // 等它收起后宿主会重组；先让出一帧再决定落点，别拿浮层还开着时的旧 bubbleSlotReady
         withFrameNanos { }
         if (!active()) return false
@@ -317,7 +313,7 @@ private suspend fun publishBottomBar(
     // 复核是 IO 挂起调用：等它返回的这段时间里状态可能又变了（抽屉关了 / 浮层或独立窗口抽屉又开了 / 焦点丢了）。
     // 发布之前按此刻的状态再核一次，别把消息条画在刚打开的浮层下面、或记成已提醒却看不见。
     if (!active()) return PresentStep.Finished
-    val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
+    val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.coversNotices != true &&
         !(bubbleSlotReady() && !OpenDrawers.anyOpen)
     if (!stillBottomBar) return PresentStep.Retry
     // 在同一把锁里认领这次复制：既看抑制（新一次默认打开可能刚置位），也看已提醒记录
@@ -372,7 +368,7 @@ private fun bubbleWaitState(
     focused: () -> Boolean,
 ): Boolean? {
     val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
-    val bubbleFree = focused() && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
+    val bubbleFree = focused() && !OpenDrawers.anyWindowOpen && overlayHost?.coversNotices != true &&
         ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     return when {
         barNow -> true
@@ -392,7 +388,7 @@ private suspend fun publishBubble(
     // 复核返回后再按此刻的状态确认「气泡位仍然可用」才发布；变了就回到循环顶部重选落点
     if (!active()) return PresentStep.Finished
     val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
-        overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
+        overlayHost?.coversNotices != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
     if (!stillBubble) return PresentStep.Retry
     // 同一把锁里认领这次复制：抑制与已提醒记录都要现核（审核 #1131 五轮）
     return when (ClipboardSchoolLink.claimAlerted(context, hit)) {

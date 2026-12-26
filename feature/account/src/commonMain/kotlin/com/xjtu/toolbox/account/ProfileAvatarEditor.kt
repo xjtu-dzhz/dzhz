@@ -17,14 +17,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.ImageCropContent
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 const val PROFILE_AVATAR_DECODE_EDGE = 2048
 const val PROFILE_AVATAR_EDGE = 512
@@ -53,7 +51,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
     }
     if (showActions) {
         BackHandler { dismiss() }
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "更换头像",
             summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
@@ -61,19 +59,16 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
             onDismissRequest = ::dismiss,
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = if (saving) "处理中…" else "从相册选择",
                     onClick = { if (!saving && isCurrent()) pick() },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
                 if (hasCustomAvatar) {
-                    TextButton(
+                    PillButton(
                         text = "恢复默认头像",
-                        colors = ButtonDefaults.textButtonColors(
-                            color = MiuixTheme.colorScheme.error.copy(alpha = 0.10f),
-                            textColor = MiuixTheme.colorScheme.error,
-                        ),
+                        danger = true, tonal = true,
                         onClick = {
                             if (!saving && isCurrent()) {
                                 showActions = false
@@ -90,7 +85,7 @@ private fun <Selection : Any> rememberProfileAvatarEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                TextButton(text = "取消", onClick = ::dismiss, modifier = Modifier.fillMaxWidth())
+                PillButton(text = "取消", onClick = ::dismiss, modifier = Modifier.fillMaxWidth())
             }
         }
     }

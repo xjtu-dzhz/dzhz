@@ -65,10 +65,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 只缓存最近一张图，以原始数据区分不同图片。 */
@@ -319,7 +316,7 @@ fun ImageCropContent(
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Slider(
+        AppSlider(
             value = zoom,
             onValueChange = {
                 val nextZoom = it.coerceIn(1f, 6f)
@@ -331,13 +328,13 @@ fun ImageCropContent(
         )
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
-            TextButton(
+            PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+            PillButton(
                 text = if (busy) "处理中…" else "确定",
                 enabled = !busy && viewport.width > 0f && viewport.height > 0f,
                 onClick = { onCrop(cropImageSelection(image, viewport, zoom, offset, maxOutput)) },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.contrast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,20 +24,21 @@ import kotlin.math.roundToInt
  * 字、图标、状态栏一律照主题走，任何地方都不按壁纸换色。
  *
  * 每张壁纸量出一个「最多能露几成」的上限，设置里的不透明度滑条顶到它为止。
- * 上限深浅两套主题各算一遍、取更严的：同一张图只有一个上限，换主题不变。
+ * 上限按此刻的主题算：浅色配亮图、深色配暗图本来就看得清，能露得多；两套取更严的，会把这种图也压到一半。
  */
 
-/** 这张壁纸的不透明度上限（百分比）。量出来之前先按 [LIMIT_DEFAULT]，同一张图量过一次就记住。 */
+/** 这张壁纸在此刻的主题下的不透明度上限（百分比）。量出来之前先按 [LIMIT_DEFAULT]，同一张图量过一次就记住。 */
 @Composable
 fun rememberWallpaperOpacityLimit(image: String): Int {
     val frost = rememberFrostedImage(image)
     val window = LocalWindowInfo.current.containerSize
     val aspect = if (window.height > 0) window.width.toFloat() / window.height else 0.5f
-    val key = image.hashCode() * 31 + image.length
+    val dark = LocalIsDarkTheme.current
+    val key = (image.hashCode() * 31 + image.length) * 31 + dark.hashCode()
     var limit by remember(key) { mutableIntStateOf(limitCache[key] ?: LIMIT_DEFAULT) }
-    LaunchedEffect(frost, aspect) {
+    LaunchedEffect(frost, aspect, dark) {
         val source = frost ?: return@LaunchedEffect
-        val measured = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect) }
+        val measured = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect, if (dark) DARK else LIGHT) }
         limitCache[key] = measured
         limit = measured
     }
@@ -66,17 +68,17 @@ internal fun rememberSkinWallpaperCover(image: String, surface: Color, ink: Colo
     var limit by remember(image, surface, ink) { mutableIntStateOf(SKIN_LIMIT_DEFAULT) }
     LaunchedEffect(frost, aspect, surface, ink) {
         val source = frost ?: return@LaunchedEffect
-        limit = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect, listOf(surface to ink), floor = 8) }
+        limit = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect, surface to ink, floor = 8) }
     }
     val shown = animateIntAsState(limit, tween(240), label = "skinWallpaperLimit")
     return remember { { 1f - shown.value / 100f } }
 }
 
-/** 屏幕上露出的那块壁纸，九成的位置上深浅两套正文都够 [TEXT_CONTRAST]，壁纸最多能留几成。 */
+/** 屏幕上露出的那块壁纸，九成的位置上 [theme]（底色与正文色）的正文够 [TEXT_CONTRAST]，壁纸最多能留几成。 */
 internal fun measureOpacityLimit(
     frost: ImageBitmap,
     viewAspect: Float,
-    themes: List<Pair<Color, Color>> = THEMES,
+    theme: Pair<Color, Color>,
     floor: Int = LIMIT_FLOOR,
 ): Int {
     val pixels = runCatching { frost.toPixelMap() }.getOrNull() ?: return LIMIT_DEFAULT
@@ -89,11 +91,10 @@ internal fun measureOpacityLimit(
     }
     val x0 = (pixels.width - w) / 2
     val y0 = (pixels.height - h) / 2
-    val cover = themes.maxOf { (surface, ink) ->
-        val needs = FloatArray(w * h) { i -> coverNeeded(pixels[x0 + i % w, y0 + i / w], surface, ink) }
-        needs.sort()
-        needs[((needs.size - 1) * 0.9f).roundToInt()]
-    }
+    val (surface, ink) = theme
+    val needs = FloatArray(w * h) { i -> coverNeeded(pixels[x0 + i % w, y0 + i / w], surface, ink) }
+    needs.sort()
+    val cover = needs[((needs.size - 1) * 0.9f).roundToInt()]
     return ((1f - cover) * 100f).toInt().coerceIn(floor, 100)
 }
 
@@ -110,7 +111,8 @@ private fun coverNeeded(pixel: Color, surface: Color, ink: Color): Float {
 }
 
 /** 浅色、深色两套的页面底色与正文色。深色底取取色主题里偏亮的那一档，按它算不会算少。 */
-private val THEMES = listOf(Color(0xFFF0F1F2) to Color.Black, Color(0xFF141414) to Color.White)
+private val LIGHT = Color(0xFFF0F1F2) to Color.Black
+private val DARK = Color(0xFF141414) to Color.White
 
 private val limitCache = HashMap<Int, Int>()
 

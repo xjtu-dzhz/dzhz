@@ -104,6 +104,25 @@ internal class InputScene private constructor(
     fun touchMove(at: Offset) = touch(PointerEventType.Move, at, pressed = true)
     fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
 
+    /**
+     * 一帧之内挪好几下，[lift] 时松手再马上按下：真机上手指快就是这样，界面还没来得及重新组合，下一下已经到了。
+     */
+    fun touchBurst(points: List<Offset>, lift: Boolean = false) {
+        fun send(event: PointerEventType, at: Offset, pressed: Boolean) {
+            now += 2
+            scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Touch,
+                buttons = PointerButtons(isPrimaryPressed = pressed), button = PointerButton.Primary)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        for (at in points) send(PointerEventType.Move, at, true)
+        if (lift) {
+            send(PointerEventType.Release, points.last(), false)
+            send(PointerEventType.Press, points.last(), true)
+            send(PointerEventType.Release, points.last(), false)
+        }
+        frame()
+    }
+
     private fun touch(event: PointerEventType, at: Offset, pressed: Boolean) {
         scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Touch,
             buttons = PointerButtons(isPrimaryPressed = pressed), button = PointerButton.Primary)

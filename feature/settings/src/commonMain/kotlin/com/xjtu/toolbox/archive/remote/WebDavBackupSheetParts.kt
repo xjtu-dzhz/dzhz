@@ -21,12 +21,10 @@ import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.TextField
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.sensitive
 import com.xjtu.toolbox.ui.theme.SemanticColor
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -34,8 +32,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class WebDavScreenMode { UNCONFIGURED, CONFIGURED, EDITING }
@@ -251,60 +248,60 @@ internal fun WebDavCoreActionsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when {
-            isProxy -> TextButton(
+            isProxy -> PillButton(
                 text = "立即同步",
                 onClick = { onSyncNow(false) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
             hasSyncEngine -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                PillButton(
                     text = "立即同步",
                     onClick = { onSyncNow(false) },
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
-                TextButton(
+                PillButton(
                     text = "拉取恢复",
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
             else -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                TextButton(
+                PillButton(
                     text = "上传备份",
                     onClick = onUpload,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
-                TextButton(
+                PillButton(
                     text = "拉取恢复",
                     onClick = onPull,
                     modifier = Modifier.weight(1f),
                     enabled = canOperate,
-                    colors = appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
         }
         if ((isProxy || hasSyncEngine) && pendingConfirmReason.isNotBlank()) {
             NoticeBanner(pendingConfirmReason, SemanticColors.current.warning)
-            TextButton(
+            PillButton(
                 text = "确认并继续同步",
                 onClick = { onSyncNow(true) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = canOperate,
-                colors = appDangerTextButtonColors(),
+                danger = true,
             )
         }
     }
@@ -346,23 +343,23 @@ internal fun WebDavClearConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(
+    RoundDialog(
         show = true,
         title = "清除 WebDAV 配置？",
         summary = "将移除当前服务器地址、备份目录、账号凭据和自动同步设置，不影响本地数据与远端备份文件。",
         onDismissRequest = onDismiss,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(
+            PillButton(
                 text = "取消",
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
+            PillButton(
                 text = "清除",
                 onClick = onConfirm,
                 modifier = Modifier.weight(1f),
-                colors = appDangerTextButtonColors(),
+                danger = true,
             )
         }
     }
@@ -389,10 +386,10 @@ internal fun WebDavStatusRow(
                 modifier = Modifier.weight(1f),
             )
             if (onCancel != null) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = onCancel,
-                    colors = appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
         }

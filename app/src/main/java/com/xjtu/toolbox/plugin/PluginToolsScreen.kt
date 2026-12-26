@@ -38,6 +38,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.withoutTop
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -47,7 +48,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
@@ -159,7 +159,7 @@ private fun ToolRow(
         // CouiPreferenceItem 的 onClick 不带长按，自己挂 combinedClickable，按压反馈照它用下沉
         modifier = Modifier.appCombinedClickable(
             interactionSource = remember { MutableInteractionSource() },
-            indication = SinkFeedback(),
+            indication = appSinkFeedback(),
             onClick = onToggle,
             onLongClick = onLongPress,
         ),
@@ -174,9 +174,9 @@ private fun ToolRow(
 @Composable
 private fun ToolDefinitionSheet(tool: PluginToolManifest, onDismiss: () -> Unit) {
     OverlayBottomSheet(
+        halfFirst = false,
         show = true,
         title = tool.name,
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(

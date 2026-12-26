@@ -16,7 +16,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -180,8 +179,7 @@ internal fun HomeTopActions(
     searching: Boolean,
     showInboxBadge: Boolean,
 ) {
-    // 圆钮本身是玻璃、只有一圈白色微光：面板从透明长起，贴近按钮时不带深色投影
-    val inboxSource = rememberZoomOrigin(CircleShape, round = true, restFill = Color.Transparent, restShadow = false)
+    val inboxSource = rememberZoomOrigin(CircleShape, round = true)
     val density = LocalDensity.current
     val actionFullWidth = with(density) { 48.dp.roundToPx() }
     // 融球展开/收起同一条进度：0 = 圆钮，1 = 搜索框 + 取消胶囊。

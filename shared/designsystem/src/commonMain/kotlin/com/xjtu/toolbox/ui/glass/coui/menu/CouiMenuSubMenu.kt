@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
+import com.xjtu.toolbox.ui.glass.coui.CouiShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
@@ -185,12 +188,15 @@ internal fun <T> CouiMenuWithSubMenu(
     val density = LocalDensity.current
     val backdrop = LocalCouiMenuBackdrop.current
     val shape = LocalCouiMenuStyle.current.shape
+    val cornerPx = with(density) { LocalCouiMenuStyle.current.resolvedRadius.toPx() }
+    val cornerWeight = (shape as? CouiShape)?.cornerWeight ?: CouiCornerWeight
     val color = if (backdrop != null) Color.Transparent else LocalCouiMenuStyle.current.colors.container
     var provider by remember { mutableStateOf<CouiMenuMotionPositionProvider?>(null) }
     var windowSize by remember { mutableStateOf(IntSize.Zero) }
     val compact = windowSize.width / density.density < 600f
     val parent = state.parentIndex?.let { items.getOrNull(it) }
-    val childItems = if (parent == null) emptyList() else if (compact) listOf(parent.copy(dividerBefore = false)) + parent.children else parent.children
+    val childItems = if (parent == null) emptyList() else if (compact) listOf(parent.copy(dividerBefore = false)) +
+        parent.children.mapIndexed { i, item -> if (i == 0) item.copy(dividerBefore = true) else item } else parent.children
     // 仅在 0 <-> >0 边界变化时才触发重组，避免动画每帧重组整个菜单树
     val hasProgress by remember { derivedStateOf { state.progress.value > 0f } }
     val visible = parent != null && (state.open || hasProgress)
@@ -199,7 +205,8 @@ internal fun <T> CouiMenuWithSubMenu(
         // 列表变化不能将旧的按压目标提交给新的业务列表。
         main.selection.clear()
         child.selection.clear()
-        if (expanded) {
+        // 正带着子菜单往回收时又点开：原路退回去，子菜单还开着
+        if (expanded && motion.lead == null) {
             state.hide()
             state.progress.snapTo(0f)
             state.parentIndex = null
@@ -210,10 +217,11 @@ internal fun <T> CouiMenuWithSubMenu(
     }
     LaunchedEffect(expanded, state.open, state.parentIndex) {
         // 整组退场取消子转场并保留当前形状; 只收子菜单才回到父行。
+        // 按钮变形时由子面板带头收回按钮（见 CouiMenuMotion.lead），等收完再清状态。
+        // 返回键先收子菜单、再收整个菜单（见下面 CouiMenuPopup 的 onDismissRequest）。
         if (!expanded) {
-            // 按钮变形收起时子面板跟不上主面板的裁切和非等比缩放：撤掉子面板, 一级整块缩回按钮。
-            // 返回键先收子菜单、再收整个菜单（见下面 CouiMenuPopup 的 onDismissRequest）。
             if (motion.morph && state.parentIndex != null) {
+                snapshotFlow { motion.visible }.first { !it }
                 state.hide()
                 state.progress.snapTo(0f)
                 state.parentIndex = null
@@ -300,6 +308,26 @@ internal fun <T> CouiMenuWithSubMenu(
             } else Float.POSITIVE_INFINITY
         }
     }
+    motion.frontBounds = {
+        val layout = state.layout
+        val size = state.childSize
+        val p = state.progress.value
+        if (state.parentIndex == null || layout == null || p <= 0f || size.height <= 0) null
+        else {
+            // 看得见的那一块：小屏是从父行撑开到一半的裁切窗口，大屏是正在放大的整块
+            val shift = (state.collapseStartY ?: layout.childStartY) * (1f - p)
+            val left = layout.childPosition.x.toFloat()
+            val top = layout.childPosition.y.toFloat()
+            if (compact) {
+                val from = top + shift + childClipTop()
+                Rect(left, from, left + size.width, from + min(childClipHeight(), size.height.toFloat()))
+            } else {
+                val x = left + size.width * layout.childOrigin.pivotFractionX * (1f - p)
+                val y = top + shift + size.height * layout.childOrigin.pivotFractionY * (1f - p)
+                Rect(x, y, x + size.width * p, y + size.height * p)
+            }
+        }
+    }
     child.clipTopProvider = childClipTop
     child.clipHeightProvider = childClipHeight
     // COUI 前景光效保持整面板尺寸; 动态 Shape 与阴影在绘制期读取 layout 与 progress，避免组合期滞后与每帧重组。
@@ -308,12 +336,17 @@ internal fun <T> CouiMenuWithSubMenu(
     }
     val childAlpha = {
         val progress = state.progress.value
-        val alpha = motion.frame.alpha * if (compact) 1f else progress
-        if (state.layout == null || (motion.morph && !expanded) || (backdrop != null && !expanded && alpha <= 0.1f)) 0f else alpha
+        // 带头往回收时按自己那一帧的透明度画（见下面那层），不跟着一级面板淡
+        val alpha = (if (motion.lead != null) 1f else motion.frame.alpha) * if (compact) 1f else progress
+        if (state.layout == null || (backdrop != null && !expanded && alpha <= 0.1f)) 0f else alpha
     }
     val childShadow = if (visible) rememberCouiMenuShadow(childShape, motion, childTouch,
         transitionProgress = { state.progress.value }, parentTouchMotion = mainTouch,
-        nodeAlpha = childAlpha, outlineAlpha = { if (compact) state.progress.value else 1f },
+        nodeAlpha = {
+            // 收拢时影子先退，和一级面板一样
+            val fade = if (motion.lead == null) 1f else motion.morphFrame?.let { ((it.sizeProgress - 0.6f) / 0.4f).coerceIn(0f, 1f) } ?: 1f
+            childAlpha() * fade * fade
+        }, outlineAlpha = { if (compact) state.progress.value else 1f },
         clipTop = childClipTop, clipHeight = childClipHeight)
     else CouiMenuShadow(Modifier, Modifier)
     // 两个输入节点在整个会话中保留, 展开子面板不能替换正在处理按住手势的根节点。
@@ -666,9 +699,25 @@ internal fun <T> CouiMenuWithSubMenu(
                         Column(
                             Modifier
                                 .graphicsLayer {
+                                    // 带头收回按钮：从此刻看得见的那一块出发，和一级面板同一组弹簧
+                                    val lead = motion.lead ?: return@graphicsLayer
+                                    val frame = motion.morphFrame ?: return@graphicsLayer
+                                    val origin = state.layout?.childPosition ?: return@graphicsLayer
+                                    val inner = lead.topLeft - Offset(origin.x.toFloat(), origin.y.toFloat())
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    scaleX = frame.scaleX
+                                    scaleY = frame.scaleY
+                                    translationX = frame.rect.left - origin.x - inner.x * frame.scaleX
+                                    translationY = frame.rect.top - origin.y - inner.y * frame.scaleY
+                                    alpha = frame.alpha
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    clip = true
+                                    this.shape = CouiMenuMorphShape(frame, cornerPx, cornerWeight, inner)
+                                }
+                                .graphicsLayer {
                                     val geometry = state.layout
                                     val p = state.progress.value
-                                    val frame = motion.frame
+                                    val frame = if (motion.lead != null) SettledFrame else motion.frame
                                     // ParentInfluenceUnit 持续承接父矩阵; 子 unit 的 scale 偏移相加, 不重复缩小父行。
                                     val parentSx = frame.scale * mainTouch.scaleX.value
                                     val parentSy = frame.scaleY * mainTouch.scaleY.value
@@ -714,6 +763,7 @@ internal fun <T> CouiMenuWithSubMenu(
                                     clip = true
                                 }
                                 .background(color).then(childMaterial.drawing)
+                                .couiMenuContentLook(motion) { !motion.morph || motion.lead != null }
                                 .then(provider?.menuSize?.let { mainSize ->
                                     Modifier.width(with(density) { mainSize.width.toDp() })
                                 } ?: Modifier.widthIn(min = CouiMenuMinWidth, max = CouiMenuMaxWidth))
@@ -729,8 +779,7 @@ internal fun <T> CouiMenuWithSubMenu(
                                 items = childItems, expanded = expanded && state.open,
                                 onItemClick = { item -> currentActivate(child, child.items.indexOf(item)) },
                                 selection = child.selection, scrollState = childScroll, panel = child,
-                                // 对应 onSubMenuStartToExit, 图标立即复位, 不等待转场节点移除。
-                                activeSubMenuIndex = if (compact && state.open) 0 else null,
+                                subMenuFold = { if (compact && it == 0) state.progress.value else 0f },
                                 onSubMenuHeaderClick = if (expanded && compact) ({ currentActivate(child, 0) }) else null,
                             )
                         }
@@ -753,10 +802,13 @@ internal fun <T> CouiMenuWithSubMenu(
             onItemClick = { item -> currentActivate(main, main.items.indexOf(item)) },
             selection = main.selection, scrollState = scroll, headerText = headerText,
             headerTextAlign = headerTextAlign, panel = main,
-            activeSubMenuIndex = state.parentIndex.takeIf { state.open },
+            // 大屏的子菜单开在旁边，箭头一直朝右
+            subMenuFold = { if (compact && it == state.parentIndex) state.progress.value else 0f },
         )
     }
 }
+
+private val SettledFrame = CouiMenuMotionFrame(Offset.Zero, 1f, 1f)
 
 private data class SubMenuLayout(
     val childPosition: IntOffset,

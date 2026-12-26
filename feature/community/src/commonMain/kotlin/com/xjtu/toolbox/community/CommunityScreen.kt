@@ -12,10 +12,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.ui.components.AppPageScaffold
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.sharedPage
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
@@ -138,12 +139,17 @@ private fun CommunityForum(
             if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
         },
+        // 直达的那一帖没有上一级，返回直接离开社区；发帖途中不让退
+        onBack = when {
+            page is ForumPage.Detail && discussionNumber == null -> closeDetail
+            page is ForumPage.Compose && !state.submitting -> { { vm.setComposing(false) } }
+            else -> null
+        },
         label = "communityPage",
     ) { shown ->
         saved.SaveableStateProvider(pageKey(shown)) {
         when (shown) {
             is ForumPage.Detail -> {
-                BackHandler(onBack = closeDetail)
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
                 // 帖子里的 #编号：讨论留在 App 内，issue 和 PR 交给浏览器
                 val discussionUrl = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/discussions/"
@@ -179,7 +185,7 @@ private fun CommunityForum(
                 }
             }
             ForumPage.Compose -> {
-                BackHandler { if (!state.submitting) vm.setComposing(false) }
+                BackHandler(enabled = state.submitting) {}
                 DiscussionComposer(
                     state = state,
                     onEdit = vm::edit,
@@ -210,26 +216,26 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "GitHub 账号",
             summary = "@$signedIn",
             onDismissRequest = { accountDialog = false },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = "在浏览器打开讨论区",
                     onClick = { accountDialog = false; uriHandler.openUri(CommunityRepo.WEB_URL) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
+                    PillButton(text = "取消", onClick = { accountDialog = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = "退出登录",
                         onClick = { accountDialog = false; session.signOut() },
                         modifier = Modifier.weight(1f),
-                        colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                        danger = true,
                     )
                 }
             }

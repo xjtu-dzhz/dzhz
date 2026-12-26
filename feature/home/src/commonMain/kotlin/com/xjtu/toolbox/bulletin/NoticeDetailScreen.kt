@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
@@ -39,8 +40,6 @@ import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -140,11 +139,12 @@ fun NoticeDetailScreen(
                 }
                 if (current.url.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
-                    Button(
+                    PillButton(
+                        text = "在浏览器中打开",
                         onClick = { onOpenUrl(current.url) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("在浏览器中打开", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             }
         }

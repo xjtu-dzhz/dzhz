@@ -473,7 +473,7 @@ internal class HomeBoardGeometry(
     /** 某一块的板内坐标左上角：起手时用它算 grab。 */
     fun tileOrigin(groupId: String, tile: HomeTile): Offset? {
         val s = slot(groupId) ?: return null
-        return Offset(s.left + tile.x * colUnit, s.gridTop + tile.y * rowUnit)
+        return Offset(s.left + (tile.x * colUnit).roundToInt(), s.gridTop + (tile.y * rowUnit).roundToInt())
     }
 
     /** 各组高度表（含组间距）：组排序纯函数 [HomeGridMath.reorderTargetIndex] 的输入。 */
@@ -577,7 +577,8 @@ internal fun buildBoardGeometry(
         // 取整与渲染一致（见 HomeGroupSection 的标题行）
         val header = if (group.id in headerlessIds) (headerPx * headerScale).roundToInt().toFloat() else headerPx
         val rows = HomeGridMath.contentBottom(group.tiles).coerceAtLeast(1f) + (extraRows[group.id] ?: 0f)
-        val gridHeight = rows * rowUnit - gapPx
+        // 和排版在同样的地方取整（见 HomeGroupSection 的网格高度），一组一组摞下去才不会越差越多
+        val gridHeight = (rows * rowUnit - gapPx).roundToInt().toFloat()
         slots += HomeBoardGeometry.Slot(
             groupId = group.id,
             top = slotTop,

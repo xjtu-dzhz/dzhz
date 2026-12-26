@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.platform.BriefMessages
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.shell.ProvideBottomPadding
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
@@ -111,10 +112,6 @@ import com.xjtu.toolbox.ui.glass.glassNavStyle
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 外壳：共享壳 + `:core` 的屏。 */
 @Composable
@@ -704,20 +701,22 @@ private fun WebToolsPage(
                     title = "即将打开外部链接",
                     why = safeUrl,
                 ) {
-                    Button(
+                    PillButton(
+                        text = "在新标签页打开",
                         onClick = { openInNewTab(safeUrl) },
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("在新标签页打开", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             } else {
                 WebUnavailableScreen(
                     title = "无法打开该链接",
                     why = "仅支持打开 http:// 或 https:// 网页链接。",
                 ) {
-                    Button(
+                    PillButton(
+                        text = "返回日程",
                         onClick = back,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("返回日程", color = MiuixTheme.colorScheme.onPrimary) }
+                        primary = true,
+                    )
                 }
             }
         }
@@ -1082,11 +1081,11 @@ private fun WebMiscPage(
 
         // 反馈凭据在 serve 进程（FEEDBACK_* 环境变量），campus-api 形态没有这一屏
         AppRoute.Zyxf -> WebUnavailableScreen(title = "仲英学辅", why = "公开资料站") {
-            Button(onClick = { openInNewTab("https://zyxf.top") }) { Text("打开仲英学辅") }
+            PillButton("打开仲英学辅", onClick = { openInNewTab("https://zyxf.top") })
         }
         AppRoute.Feedback -> if (mode != ApiMode.SERVE && demo != null) {
             WebUnavailableScreen(title = "反馈中心", why = "通过 GitHub 查看公开问答和反馈") {
-                Button(onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") }) { Text("打开反馈讨论区") }
+                PillButton("打开反馈讨论区", onClick = { openInNewTab("https://github.com/xjtu-dzhz/dzhz/discussions") })
             }
         } else if (mode != ApiMode.SERVE) {
             WebServeOnlyScreen(title = "反馈中心")
@@ -1181,9 +1180,10 @@ private fun WebLmsPage(
 @Composable
 private fun NotPortedScreen(onNavigate: (WebTarget) -> Unit) {
     WebUnavailableScreen(title = "网页版暂不支持此功能", why = "请在手机上使用。") {
-        Button(
+        PillButton(
+            text = "返回",
             onClick = { onNavigate(WebTarget.App(AppRoute.Schedule)) },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("返回", color = MiuixTheme.colorScheme.onPrimary) }
+            primary = true,
+        )
     }
 }

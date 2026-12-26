@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appCombinedClickable
+import com.xjtu.toolbox.ui.overlay.RoundDialog
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,7 +76,6 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.components.SwipeActionRow
 import com.xjtu.toolbox.ui.components.SwipeSpec
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
@@ -86,8 +88,6 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -96,8 +96,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.xjtu.toolbox.ui.components.overScrollVertical
@@ -319,7 +317,8 @@ fun DownloadManagerScreen(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Button(
+                        PillButton(
+                            text = "删除选中",
                             onClick = {
                                 val tasks = selectedTaskIds.toList()
                                 val records = fileDownloads.filter { it.uri in selectedFileUris }
@@ -329,12 +328,10 @@ fun DownloadManagerScreen(
                                     records.forEach { files?.delete(it) }
                                 }
                             },
-                            colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                            primary = true, tonal = true,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isDeleting,
-                        ) {
-                            Text("删除选中")
-                        }
+                        )
                     }
                 }
             }
@@ -500,19 +497,19 @@ fun DownloadManagerScreen(
             DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
 
             pendingDelete?.let { request ->
-                OverlayDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
+                RoundDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
                     Text("确定删除「${request.name}」及其文件？", style = MiuixTheme.textStyles.body2)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
-                        TextButton(
+                        PillButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
+                        PillButton(
                             "删除",
                             onClick = {
                                 pendingDelete = null
                                 deleteDownloads(request.delete)
                             },
                             modifier = Modifier.weight(1f),
-                            colors = appDangerTextButtonColors(),
+                            danger = true,
                         )
                     }
                 }
@@ -770,7 +767,8 @@ private fun GlobalControls(
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PillButton(
+                    text = "全部暂停",
                     onClick = {
                         scope.launch {
                             host.pauseAll()
@@ -779,11 +777,10 @@ private fun GlobalControls(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
-                ) {
-                    Text("全部暂停")
-                }
-                Button(
+                    primary = true, tonal = true,
+                )
+                PillButton(
+                    text = "全部继续",
                     onClick = {
                         scope.launch { host.resumeAll() }
                         scope.launch {
@@ -792,10 +789,8 @@ private fun GlobalControls(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text("全部继续", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                    primary = true,
+                )
             }
         }
     }
@@ -953,7 +948,8 @@ private fun DownloadTaskCard(
 @Composable
 private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: DownloadDirInfo, videoDir: String) {
     BackHandler(enabled = show.value) { show.value = false }
-    OverlayDialog(
+    RoundSheet(
+        halfFirst = false,
         show = show.value,
         title = "下载目录信息",
         onDismissRequest = { show.value = false }
@@ -985,11 +981,11 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
                 )
             }
             Spacer(Modifier.height(4.dp))
-            TextButton(
+            PillButton(
                 text = "知道了",
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -1007,7 +1003,7 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
     val show = remember { mutableStateOf(false) }
     LaunchedEffect(message) { show.value = message != null }
     if (message == null) return
-    OverlayDialog(
+    RoundDialog(
         show = show.value,
         title = "没做成",
         onDismissRequest = onDismiss,
@@ -1025,7 +1021,7 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(4.dp))
-            TextButton(
+            PillButton(
                 text = "知道了",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),

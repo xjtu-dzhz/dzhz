@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -519,10 +520,10 @@ internal fun ConfigPanel(
                         TextField(value = mcpToken, onValueChange = { mcpToken = it; mcpStatus = null; scheduleSave() },
                             label = "Bearer 令牌（可选）", visualTransformation = PasswordVisualTransformation(),
                             singleLine = true, modifier = Modifier.fillMaxWidth())
-                        TextButton(
+                        PillButton(
                             text = if (mcpTesting) "连接中…" else "测试连接",
                             enabled = !mcpTesting && mcpEndpoint.isNotBlank(),
-                            colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                            primary = true, tonal = true,
                             onClick = {
                             val snapshot = config.copy(mcpEnabled = true, mcpEndpoint = mcpEndpoint.trim(), mcpToken = mcpToken.trim())
                             mcpTesting = true

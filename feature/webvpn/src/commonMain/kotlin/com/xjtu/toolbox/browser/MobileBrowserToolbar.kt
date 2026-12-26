@@ -152,7 +152,7 @@ fun MobileBrowserToolbar(
 
 @Composable
 fun BrowserLeaveDialog(show: Boolean, message: String?, stay: () -> Unit, leave: () -> Unit) {
-    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+    com.xjtu.toolbox.ui.overlay.RoundDialog(
         show = show, title = "确认离开？", summary = message, onDismissRequest = stay,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

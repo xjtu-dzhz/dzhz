@@ -190,12 +190,12 @@ class MorphSheetFrameTest {
 
     @Test
     fun `跟手返回拖到底时进度退到 1 − Reach，色块在元素和终态之间`() = runTest {
-        val motion = motionAt(1f, 1f).apply { back = 1f }
+        val motion = motionAt(1f, 1f).apply { back.onProgress(1f) }
         val f = motion.computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
         assertTrue(near(f.progress, 1f - PredictiveBackReach))
         assertTrue(f.block.width < geometry.header.width && f.block.width > element.width)
         // 松手取消（back 回 0）就回到终态
-        motion.back = 0f
+        motion.back.onProgress(0f)
         val g = motion.computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
         assertTrue(near(g.block, geometry.header))
     }
@@ -205,7 +205,7 @@ class MorphSheetFrameTest {
         val motion = MorphSheetMotion().apply {
             mode = MorphSheetMode.Slide
             slide.snapTo(1f)
-            back = 0.5f
+            back.onProgress(0.5f)
         }
         val f = motion.computeFrame(geometry, null, 0f, ElementTransform.Identity, sheetCorner, headerCorner)
         val expected = geometry.sheet.top + PredictiveBackReach * 0.5f * geometry.sheet.height

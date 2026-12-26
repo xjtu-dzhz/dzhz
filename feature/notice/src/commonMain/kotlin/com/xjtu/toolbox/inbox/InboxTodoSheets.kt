@@ -11,14 +11,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +48,9 @@ import com.xjtu.toolbox.ui.components.AppDatePickerDialog
 import com.xjtu.toolbox.ui.components.AppDropdownPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppOptionGroup
-import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
+import com.xjtu.toolbox.ui.components.LayerColors
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.todayOnCampus
@@ -63,15 +62,11 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /** 新待办默认几点截止：当天结束。用户只改日期时不用再动时间。 */
@@ -121,15 +116,10 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
         else -> quickDays.indexOfFirst { it.second == day }.takeIf { it >= 0 } ?: quickDays.size
     }
 
-    BackHandler { onDismiss() }
-    // 这条抽屉开着时剪贴板校园链接要让路（小岱气泡会被抽屉盖住），见 `OpenDrawers`。
-    // 它是 WindowBottomSheet，自带独立窗口，主窗口里的消息条也被它挡住 → 登记成 separateWindow，提醒留到关了再出。
-    TrackOpenDrawer(true, separateWindow = true)
-    WindowBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "新建待办",
-        // 抽屉默认白底，里面的设置组也是白的；垫 surface 灰底才分得出
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         // 面板是限高的 Column：滚动区用 weight(fill = false)，「添加」才不会被挤出去
@@ -220,7 +210,8 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
             }
 
             Spacer(Modifier.height(16.dp))
-            Button(
+            PillButton(
+                text = "添加",
                 onClick = {
                     val todo = SelfTodoStore.create(
                         title = title,
@@ -237,12 +228,8 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                 },
                 enabled = title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("添加", color = MiuixTheme.colorScheme.onPrimary, fontWeight = FontWeight.Medium)
-            }
-            Spacer(Modifier.height(8.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                primary = true,
+            )
         }
     }
 
@@ -466,12 +453,12 @@ internal fun EditDueDialog(
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "保存",
                     onClick = { onConfirm(if (noDue) null else SelfTodoRules.dueAt(day, hour, minute)) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
@@ -624,8 +611,7 @@ private fun SheetSection(title: String, trailing: String? = null) {
 }
 
 /**
- * 抽屉里的分组块。面板底色是 background；miuix 深色主题里 surface 与它同色，卡片等于隐形，
- * 所以用输入框同款的 secondaryContainer 半透明分层（与日程面板的 GroupCard 一致）。
+ * 抽屉里的分组块，和日程面板的 GroupCard 一致。
  */
 @Composable
 private fun SheetCard(content: @Composable ColumnScope.() -> Unit) {
@@ -633,7 +619,7 @@ private fun SheetCard(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+            .background(LayerColors.card)
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Column(content = content)

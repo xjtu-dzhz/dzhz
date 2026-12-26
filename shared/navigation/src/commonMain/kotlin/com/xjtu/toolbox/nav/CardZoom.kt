@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.ui.motion.smoother
+import com.xjtu.toolbox.ui.motion.smooth
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
@@ -26,24 +28,30 @@ object CardZoom {
     fun veilAlpha(grown: Float, popping: Boolean = false): Float =
         if (popping) 1f - smoother((grown - 0.04f) / 0.34f) else 1f - smoother((grown - 0.1f) / 0.5f)
 
+    /** 录下的画面还剩几成，化开时越来越糊。底板另外画，不跟着它淡。 */
+    internal fun pictureAlpha(grown: Float): Float = 1f - smooth((grown - 0.02f) / 0.26f)
+
+    /**
+     * 录下的画面在窗口里放大多少（横、竖）：宽度跟着窗口、最多放大到 [PICTURE_MOST]，高度和宽度同一个比例，
+     * 只在刚起步、落地回弹时跟着窗口压扁或撑开一点点。窗口长得再高，字也不会被拉长。
+     */
+    internal fun pictureScale(window: Size, own: Size): Pair<Float, Float> {
+        val wide = (window.width / own.width.coerceAtLeast(1f)).coerceAtMost(PICTURE_MOST)
+        val tall = window.height / (own.height.coerceAtLeast(1f) * wide).coerceAtLeast(0.01f)
+        return wide to wide * tall.coerceIn(0.8f, PICTURE_STRETCH)
+    }
+
+    private const val PICTURE_MOST = 1.2f
+    private const val PICTURE_STRETCH = 1.04f
+
     /** 按下的压暗还剩几成：打开的头一小段里退掉。 */
     fun pressLeft(grown: Float, popping: Boolean = false): Float =
         if (popping) 0f else 1f - smooth(grown / 0.08f)
 
-    private fun smooth(x: Float): Float {
-        val t = x.coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
-
-    /** 两头比 [smooth] 更缓的过渡。 */
-    private fun smoother(x: Float): Float {
-        val t = x.coerceIn(0f, 1f)
-        return t * t * t * (t * (t * 6f - 15f) + 10f)
-    }
 }
 
 /**
- * 卡片窗口的运动：中心 X、中心 Y、宽、高各是一根真弹簧（照 MIUI 桌面 / AOSP Launcher3 的 RectFSpringAnim），
+ * 窗口的运动，卡片和圆钮都用它：中心 X、中心 Y、宽、高各是一根真弹簧（照 MIUI 桌面 / AOSP Launcher3 的 RectFSpringAnim），
  * 按帧步进，带速度。
  *
  * - 目标每帧现给：返回时追的是原卡片此刻的真实位置，首页滚走了它整块跟着走；
@@ -99,11 +107,21 @@ class CardMotion(start: Rect) {
             return Rect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f)
         }
 
-    /** 窗口宽度从 [anchor] 长到 [full] 的几成。 */
-    fun grown(anchor: Rect, full: Size): Float {
-        val room = full.width - anchor.width
-        return if (room <= 1f) 0f else ((rect.width - anchor.width) / room).coerceIn(0f, 1f)
+    /** 这一程被返回手势按住过。 */
+    private var heldOnce = false
+
+    /**
+     * 窗口从 [anchor] 长到 [full] 的几成，按宽度算。手势按住过的那一程取宽、高里大的：
+     * 通栏的卡片和屏幕差不多宽，整页一缩就比它窄了，只看宽会当成已经收回了卡片。
+     */
+    fun grown(anchor: Size, full: Size): Float {
+        val now = rect
+        val wide = part(now.width, anchor.width, full.width)
+        return if (heldOnce) maxOf(wide, part(now.height, anchor.height, full.height)) else wide
     }
+
+    private fun part(size: Float, from: Float, to: Float): Float =
+        if (to - from <= 1f) 0f else ((size - from) / (to - from)).coerceIn(0f, 1f)
 
     /** 已经停在目标上了。 */
     val settled: Boolean
@@ -119,6 +137,7 @@ class CardMotion(start: Rect) {
         if (lastNanos == Long.MIN_VALUE || next != mode) {
             val first = lastNanos == Long.MIN_VALUE
             mode = next
+            if (next == Mode.Held) heldOnce = true
             spanX = cx - to.center.x
             spanY = cy - to.center.y
             sideW = sign(w - to.width)

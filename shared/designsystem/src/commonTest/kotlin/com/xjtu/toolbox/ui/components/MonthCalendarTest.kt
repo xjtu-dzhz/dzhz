@@ -5,20 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.YearMonth
 
 class MonthCalendarTest {
-    @Test
-    fun weeksStartOnMondayAndCoverTheWholeMonth() {
-        // 2026 年 2 月 1 日是周日：前面空六格
-        val weeks = monthWeeks(YearMonth(2026, 2))
-        assertEquals(6, weeks.size)
-        assertEquals(List(6) { null } + LocalDate(2026, 2, 1), weeks.first())
-        assertEquals((1..28).toList(), weeks.flatten().filterNotNull().map { it.day })
-        // 31 天、从周日开始的月份要占满六行
-        assertEquals(31, monthWeeks(YearMonth(2026, 3)).last().filterNotNull().last().day)
-    }
-
     @Test
     fun keysMoveTheSelectedDay() {
         val friday = LocalDate(2026, 12, 25)

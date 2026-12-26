@@ -46,9 +46,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 剪贴板消息条在**真实层级**下的触摸验收（用真实触摸注入，不只是语义点按）：
  *
- * 上一版把消息条塞进 `OverlayHost` 的根部覆盖层（非交互 `OverlayLayer`），真机上抽屉开着时
- * 整屏（含消息条自己）点哪都没反应——`OverlayLayer` 的「穿透」只对下层兄弟生效，层内可点内容拿不到点击。
- * 这里按 AppRoot 的真实结构摆一遍：`OverlayHost { 壳（页面 + MIUIX 抽屉都画在页面的 Scaffold 里）；AppRoot 最后才画消息条 }`，
+ * 按 AppRoot 的真实结构摆一遍：`OverlayHost { 页面（里面开着底部抽屉）；ClipboardLinkBarHost }`。
+ * 抽屉画在根部覆盖层，消息条画在它上面的提示层，提示层自己不挡触摸。
  * 守住两件事：
  * 1. 半屏抽屉开着、消息条贴在抽屉上方时：消息条点得到（会打开链接），抽屉里的按钮也点得到，点抽屉不落到下层页面；
  * 2. 画在根部覆盖层里的交互浮层（MorphSheet / MorphDialog / 菜单那一类）开着时：提醒先留着、不记已提醒，
@@ -116,12 +115,12 @@ class ClipboardLinkBarTouchUiTest {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     OverlayHost {
-                        // AppRoot：壳里是页面（页面的 Scaffold 自带 MIUIX 抽屉的 popup 宿主），最后才画消息条
+                        // AppRoot：壳里是页面，最后才是消息条的宿主
                         Box(Modifier.fillMaxSize()) {
                             Scaffold(containerColor = MiuixTheme.colorScheme.surface) {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().clickable { pageTaps++ }) { Text("页面") }
-                                    // 主页设置这类抽屉：画在所在页面的 Scaffold 里
+                                    // 主页设置这类抽屉：在页面里声明，画在根部覆盖层
                                     OverlayBottomSheet(
                                         show = drawerOpen,
                                         title = "主页设置",

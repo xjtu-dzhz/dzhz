@@ -1,12 +1,14 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.AppWheelPicker
+import com.xjtu.toolbox.ui.components.LayerColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
+import com.xjtu.toolbox.ui.overlay.RoundDialog
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
-import com.xjtu.toolbox.platform.BackHandler
-import com.xjtu.toolbox.ui.overlay.TrackOpenDrawer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,10 +26,6 @@ import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -241,45 +239,33 @@ fun CustomCourseDialog(
     }
 
     // ── 删除确认 ──
-    //
-    // 用 Window* 而不是 Overlay*：Overlay* 要靠 Scaffold 提供的 LocalDialogStates 宿主才会
-    // 被渲染，而本组件的两个调用点（ScheduleScreen 的添加/编辑日程）都在该页 Scaffold **之前**，
-    // 拿不到宿主 —— 注册进一个空列表，不报错也不崩溃，就是永远不显示，表现为「点添加日程没反应」。
     if (existing != null && showDeleteConfirm.value) {
-        BackHandler { showDeleteConfirm.value = false }
-        WindowDialog(
+        RoundDialog(
             show = showDeleteConfirm.value,
             title = "删除日程",
             summary = "确定要删除「${existing.courseName}」吗？此操作不可恢复。",
             onDismissRequest = { showDeleteConfirm.value = false }
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { showDeleteConfirm.value = false },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "删除",
                     onClick = { onDelete?.invoke(existing); onDismiss() },
                     modifier = Modifier.weight(1f),
-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                    danger = true,
                 )
             }
         }
     }
 
     // ── 主编辑面板 ──
-    BackHandler(enabled = show.value) {
-        if (!isEdit) onAutoSave?.invoke(buildDraft())
-        show.value = false
-        onDismiss()
-    }
-    // 这条抽屉开着时剪贴板校园链接要让路（小岱气泡会被抽屉盖住），见 `OpenDrawers`。
-    // 它是 WindowBottomSheet，自带独立窗口，主窗口里的消息条也被它挡住 → 登记成 separateWindow，提醒留到关了再出。
-    TrackOpenDrawer(show.value, separateWindow = true)
-    WindowBottomSheet(
+    RoundSheet(
+        halfFirst = false,
         show = show.value,
         title = if (isEdit) "编辑日程" else "添加日程",
         onDismissRequest = {
@@ -315,7 +301,7 @@ fun CustomCourseDialog(
                     Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                        .background(LayerColors.card)
                         .clickable {
                             if (useSavedColors) showColorPicker = true
                             else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
@@ -489,16 +475,16 @@ fun CustomCourseDialog(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
         if (isEdit) {
-            TextButton(
+            PillButton(
                 text = "删除",
                 onClick = { showDeleteConfirm.value = true },
-                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                danger = true,
                 modifier = Modifier.weight(1f)
             )
         }
-        TextButton(
+        PillButton(
             text = if (isEdit) "保存" else if (slots.size > 1) "添加 ${slots.size} 段日程" else "添加日程",
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
             onClick = {
                 val summer = XjtuTime.isSummerTime()
                 // 按真正决定日程的字段去重：duration 只是时间轮的辅助值（结束被夹到 24:00 时不跟着变），不该让两段一样的时段都存下
@@ -580,16 +566,14 @@ private fun SectionHeader(
 }
 
 /**
- * 面板底色是 background；miuix 深色主题里 surface / surfaceContainer / surfaceContainerHigh
- * 与它同为 #242424，卡片等于隐形。分组块用输入框同款的 secondaryContainer（半透明）分层，
- * 块里的格子再用不透明的 secondaryContainer，深浅两套主题都分得出三层。
+ * 分组块。块里的格子再用 secondaryContainer，深浅两套主题都分得出三层。
  */
 @Composable
 private fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 18.dp,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+        colors = CardDefaults.defaultColors(color = LayerColors.card)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -615,7 +599,7 @@ private fun TimeChip(
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) primary.copy(alpha = 0.12f) else MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+            .background(if (selected) primary.copy(alpha = 0.12f) else LayerColors.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -707,7 +691,7 @@ private fun WeekdaySelectorRow(dayOfWeek: Int, onDaySelect: (Int) -> Unit) {
                     .clickable { onDaySelect(day) },
                 shape = RoundedCornerShape(14.dp),
                 color = if (isSelected) MiuixTheme.colorScheme.primary
-                else MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                else LayerColors.card,
                 contentColor = if (isSelected) MiuixTheme.colorScheme.onPrimary
                 else MiuixTheme.colorScheme.onSurface
             ) {

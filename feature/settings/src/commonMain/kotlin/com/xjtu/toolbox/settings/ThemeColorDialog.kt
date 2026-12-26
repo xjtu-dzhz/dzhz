@@ -10,12 +10,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.ui.components.AppColorPicker
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 自选主题色弹窗：浅色、深色两档分开设，按钮只决定「现在在改哪一档」。
@@ -41,7 +42,7 @@ internal fun ThemeColorDialog(
     val color = CourseColors.parseHex(hex) ?: Color(0xFF3482FF)
     val setHex: (String) -> Unit = { value -> if (editingDark) darkHex = value else lightHex = value }
     val valid = CourseColors.parseHex(lightHex) != null && CourseColors.parseHex(darkHex) != null
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = "自定义主题色",
         onDismissRequest = onDismiss,
@@ -87,13 +88,13 @@ internal fun ThemeColorDialog(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "应用",
                     enabled = valid,
                     onClick = { onConfirm(lightHex, darkHex) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

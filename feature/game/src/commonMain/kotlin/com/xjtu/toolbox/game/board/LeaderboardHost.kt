@@ -41,17 +41,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
@@ -162,7 +160,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { silent = !silent }
+                    .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { silent = !silent }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -179,7 +177,12 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
             }
             val cleaned = Leaderboard.sanitizeName(name)
-            Button(
+            PillButton(
+                text = when {
+                        busy -> "上传中…"
+                        cleaned == null -> "匿名上榜"
+                        else -> "用「$cleaned」上榜"
+                    },
                 onClick = {
                     busy = true
                     err = null
@@ -199,20 +202,11 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    when {
-                        busy -> "上传中…"
-                        cleaned == null -> "匿名上榜"
-                        else -> "用「$cleaned」上榜"
-                    },
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "这次不上榜",
                 onClick = { if (!busy) decline() },
                 enabled = !busy,
@@ -293,7 +287,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                             modifier = Modifier
                                 .morphSource(renameAnchor, cornerRadius = 8.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
                                     Leaderboard.startRename(sheet.game, mine.name, mine.score)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -354,7 +348,13 @@ private fun RenameDialog(
             }
             val cleaned = Leaderboard.sanitizeName(name)
             val unchanged = cleaned == state.current
-            Button(
+            PillButton(
+                text = when {
+                        busy -> "提交中…"
+                        unchanged -> "名字没变"
+                        cleaned == null -> "改为匿名"
+                        else -> "改为「$cleaned」"
+                    },
                 onClick = {
                     busy = true
                     err = null
@@ -372,21 +372,11 @@ private fun RenameDialog(
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 enabled = !busy && !unchanged,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    when {
-                        busy -> "提交中…"
-                        unchanged -> "名字没变"
-                        cleaned == null -> "改为匿名"
-                        else -> "改为「$cleaned」"
-                    },
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
-            }
-            TextButton(
+            )
+            PillButton(
                 text = "取消",
                 onClick = { Leaderboard.cancelRename() },
                 enabled = !busy,

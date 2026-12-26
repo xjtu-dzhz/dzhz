@@ -52,16 +52,14 @@ import com.xjtu.toolbox.termreport.loadTermReport
 import com.xjtu.toolbox.termreport.termLabel
 import com.xjtu.toolbox.termreport.termStatus
 import com.xjtu.toolbox.termreport.toHtml
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -187,7 +185,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         Modifier.fillMaxSize().background(Color(0xFF16122E)).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(text = "返回", onClick = onBack)
+        PillButton(text = "返回", onClick = onBack)
         Text("学期总结", color = Color.White.copy(alpha = 0.7f))
         val s = status
         val ended = s?.ended
@@ -207,9 +205,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     "用这台电脑上已有的课表、考勤、成绩、待办、校园卡、体测，以及小游戏和使用记录拼一份回顾。只在本机计算，不会上传，生成后会保存下来。",
                     color = Color.White.copy(alpha = 0.9f),
                 )
-                Button(onClick = { generate(ended) }, enabled = !busy, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (busy) "正在整理…" else if (ended.code in saved) "重新生成并打开" else "开始回顾", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (busy) "正在整理…" else if (ended.code in saved) "重新生成并打开" else "开始回顾", onClick = { generate(ended) }, enabled = !busy, primary = true)
             }
         }
         steps.forEach { step ->
@@ -239,10 +235,8 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                     color = Color.White,
                 )
                 if (missing.isNotEmpty()) Text("还没读到：${missing.joinToString("、")}（对应的页面加载一次再重新生成）", color = Color.White.copy(alpha = 0.7f))
-                Button(onClick = { open(o.term, o.code, o.html) }, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重新打开", color = MiuixTheme.colorScheme.onPrimary)
-                }
-                TextButton(text = "保存为 HTML 文件", onClick = {
+                PillButton("重新打开", onClick = { open(o.term, o.code, o.html) }, primary = true)
+                PillButton(text = "保存为 HTML 文件", onClick = {
                     val saving = DesktopFileDialogs.saveBytes("保存学期总结", "term-report-${o.code}.html", o.html.toByteArray(Charsets.UTF_8))
                     com.xjtu.toolbox.platform.showBriefMessage(
                         when {
@@ -256,7 +250,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         val older = saved.filter { it != ended?.code }
         if (older.isNotEmpty()) {
             Text("往期回顾", color = Color.White.copy(alpha = 0.7f))
-            older.forEach { code -> TextButton(text = termLabel(code), onClick = { openArchived(code) }, modifier = Modifier.fillMaxWidth()) }
+            older.forEach { code -> PillButton(text = termLabel(code), onClick = { openArchived(code) }, modifier = Modifier.fillMaxWidth()) }
         }
     }
 }

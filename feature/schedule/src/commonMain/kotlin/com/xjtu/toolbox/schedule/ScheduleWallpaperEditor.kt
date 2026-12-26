@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.xjtu.toolbox.schedule.ScheduleWallpaper.drawSchedule
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import androidx.compose.ui.graphics.toArgb
@@ -57,11 +58,9 @@ import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -192,22 +191,22 @@ fun ScheduleWallpaperEditor(
             }
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton(
+                PillButton(
                     text = "存相册",
                     enabled = !busy,
                     onClick = { export { if (saveImage(it, imageName())) "已保存到相册" else null } },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "设为桌面",
                     enabled = !busy,
                     onClick = { applyTo(false) },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "设为锁屏",
                     enabled = !busy,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     onClick = { applyTo(true) },
                     modifier = Modifier.weight(1f),
                 )

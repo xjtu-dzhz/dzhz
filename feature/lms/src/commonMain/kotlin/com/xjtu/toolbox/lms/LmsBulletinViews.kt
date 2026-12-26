@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.*
@@ -55,10 +54,8 @@ internal fun LmsBulletinCard(
     bulletin: LmsBulletin,
     onClick: () -> Unit,
 ) {
-    Card(
+    PressableCard(
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 3.dp)

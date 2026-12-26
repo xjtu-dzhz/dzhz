@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +23,6 @@ import com.xjtu.toolbox.ui.components.rememberHeroImagePicker
 import com.xjtu.toolbox.ui.components.ImageCropContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
-import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.basic.Text
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -102,7 +102,7 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
     val source = cropSource
     if (source != null) {
         val window = LocalWindowInfo.current.containerSize
-        WindowDialog(show = true, title = "截取主页壁纸", onDismissRequest = { if (!busy) cropSource = null }) {
+        RoundDialog(show = true, title = "截取主页壁纸", onDismissRequest = { if (!busy) cropSource = null }) {
             ImageCropContent(
                 image = source, busy = busy, aspect = window.width.toFloat() / window.height.coerceAtLeast(1), maxOutput = 1600,
                 onCancel = { cropSource = null },

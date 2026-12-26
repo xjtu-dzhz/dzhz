@@ -333,7 +333,7 @@ private fun LayoutCoordinates.encloses(target: LayoutCoordinates): Boolean {
 }
 
 /** 铺满当前裁剪区，不管画布平移到了哪里。 */
-private fun DrawScope.fillClip(color: Color) {
+internal fun DrawScope.fillClip(color: Color) {
     drawRect(color, Offset(-FarAway, -FarAway), Size(FarAway * 2f, FarAway * 2f))
 }
 

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
+import com.xjtu.toolbox.ui.motion.ramp
+import com.xjtu.toolbox.ui.overlay.SurfaceFrame
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
@@ -51,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -103,7 +108,6 @@ import com.xjtu.toolbox.ui.glass.coui.couiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiTouchMotion
 import com.xjtu.toolbox.ui.glass.overlay.GlassAnchorFace
 import com.xjtu.toolbox.ui.glass.overlay.GlassAnchorSurface
-import com.xjtu.toolbox.ui.glass.overlay.GlassFaceFrame
 import com.xjtu.toolbox.ui.overlay.CoverWhile
 import com.xjtu.toolbox.ui.overlay.ElementTransform
 import com.xjtu.toolbox.ui.overlay.OverlayHostState
@@ -295,8 +299,9 @@ internal fun <T> CouiMenuList(
     headerText: String? = null,
     headerTextAlign: TextAlign = TextAlign.Center,
     panel: CouiMenuPanel<T>? = null,
-    activeSubMenuIndex: Int? = null,
     onSubMenuHeaderClick: (() -> Unit)? = null,
+    /** 第几行的箭头弯下去了几成（0 = 朝右）；绘制阶段读。 */
+    subMenuFold: (Int) -> Float = { 0f },
 ) {
     var pressedIndex by selection.pressedIndex
     var pressedIndicatorIndex by selection.pressedIndicatorIndex
@@ -476,11 +481,12 @@ internal fun <T> CouiMenuList(
             }
             Column {
                 items.forEachIndexed { index, item ->
-                    if (item.dividerBefore) CouiMenuDivider()
+                    // 子菜单标题下面那条线从箭头底下长出来
+                    if (item.dividerBefore) CouiMenuDivider(if (index == 1 && onSubMenuHeaderClick != null) ({ subMenuFold(0) }) else null)
                     val headerClick = if (index == 0) onSubMenuHeaderClick else null
                     CouiMenuRow(
                         item = item,
-                        subMenuExpanded = index == activeSubMenuIndex,
+                        fold = { subMenuFold(index) },
                         sharedMaskVisible = pressedIndicatorIndex != null,
                         onClick = if (!item.enabled || (!expanded && headerClick == null)) null else {
                             {
@@ -587,7 +593,12 @@ internal fun CouiMenuPopup(
     if (morphInWindow && element != null) {
         // 覆盖层替按钮画着的这段时间按钮藏起来；离开组合（收起演完、页面被切走）立即交还
         element.CoverWhile { motion.coversElement }
+        val landing = rememberCoroutineScope()
         SideEffect {
+            // 换回真按钮的同一帧就得画在交接时的位置上，不能等下一次派发
+            motion.onLanded = { offset, velocity ->
+                landing.launch(start = CoroutineStart.UNDISPATCHED) { element.land(offset, velocity) }
+            }
             motion.anchorTransform = anchorSurface?.transform ?: IdentityAnchorTransform
             motion.hasAnchorSurface = anchorSurface != null
         }
@@ -669,7 +680,7 @@ internal fun CouiMenuPopup(
                         transformOrigin = TransformOrigin.Center
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         // 按钮变形：外框裁到此刻的轮廓
-                        val morph = motion.morphFrame
+                        val morph = motion.mainMorphFrame
                         clip = morph != null
                         this.shape = if (morph != null) {
                             CouiMenuMorphShape(morph, menuStyle.resolvedRadius.toPx(), morphWeight)
@@ -682,7 +693,7 @@ internal fun CouiMenuPopup(
                     .background(containerColor, shape)
                     .clip(shape)
                     .then(modifier)
-                    .then(if (motion.morph) Modifier.couiMenuMorphContent(motion) else Modifier)
+                    .couiMenuContentLook(motion)
                     .width(IntrinsicSize.Max)
                     .then(couiMenuScrollBar(scrollBar, expanded, scrollEnabled,
                         dark = LocalCouiMenuStyle.current.isDark,
@@ -787,17 +798,20 @@ private fun Modifier.couiMenuVisibleFrame(window: CouiHostWindow, host: OverlayH
 private fun CouiMenuMorphFace(motion: CouiMenuMotion, surface: GlassAnchorSurface) {
     val bounds = motion.morphBounds ?: return
     GlassAnchorFace(surface, bounds.start.size) {
-        motion.morphFrame?.let { GlassFaceFrame(it.rect, morphAnchorFaceAlpha(it.sizeProgress)) }
+        motion.morphFrame?.let { SurfaceFrame(it.rect, it.faceAlpha) }
     }
 }
 
-/** 按钮变形时的菜单内容：先是一块干净的面板，撑开后才由模糊变清晰地显出来。 */
-private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = graphicsLayer {
-    val morph = motion.morphFrame
-    alpha = morph?.contentAlpha ?: 1f
-    val blur = MorphContentBlur.toPx() * (morph?.contentBlur ?: 0f)
+/** 菜单里的内容：面板长开的途中由糊变清，收起时先糊再退。从按钮变出来、从触点弹出来是同一套（[CouiMenuMotion.contentLook]）。 */
+internal fun Modifier.couiMenuContentLook(motion: CouiMenuMotion, active: () -> Boolean = { true }): Modifier = graphicsLayer {
+    if (!active()) return@graphicsLayer
+    val (seen, soft) = motion.contentLook
+    alpha = seen
+    val blur = MorphContentBlur.toPx() * soft
     renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
 }
+
+private val MorphIconOutsets = LayerOutsets(all = MorphContentBlur * 2)
 
 /**
  * 按钮的图标：跟着面板走，在小面板上和内容交接。
@@ -819,6 +833,10 @@ private fun CouiMenuMorphIcon(motion: CouiMenuMotion, surface: GlassAnchorSurfac
             .graphicsLayer {
                 val morph = motion.morphFrame
                 alpha = morph?.iconAlpha ?: 0f
+                val blur = MorphContentBlur.toPx() * (1f - alpha)
+                renderEffect = if (blur > 0.5f && alpha > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
+                // 糊开的部分比图标大，不留余量会被切成方的
+                outsets = MorphIconOutsets
                 if (morph != null) {
                     translationX = morph.rect.center.x - size.width / 2f
                     translationY = morph.rect.center.y - size.height / 2f
@@ -834,10 +852,12 @@ private fun CouiMenuMorphIcon(motion: CouiMenuMotion, surface: GlassAnchorSurfac
  * 按钮变形中的面板轮廓：屏幕上是此刻的圆角矩形，圆角和圆角形状从按钮的正圆过渡到菜单的，
  * 再换回面板自身（缩放前）的坐标。
  */
-private class CouiMenuMorphShape(
+internal class CouiMenuMorphShape(
     private val frame: CouiMenuMorphFrame,
     private val endRadius: Float,
     private val endWeight: Float,
+    /** 变形的那一块在图层里的左上角（缩放前）。 */
+    private val at: Offset = Offset.Zero,
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val radius = frame.radius(endRadius) / density.density
@@ -845,6 +865,7 @@ private class CouiMenuMorphShape(
         val path = Path()
         path.addOutline(CouiShape(radius.dp, weight).createOutline(frame.rect.size, layoutDirection, density))
         path.transform(Matrix().apply { scale(1f / frame.scaleX, 1f / frame.scaleY) })
+        if (at != Offset.Zero) path.translate(at)
         return Outline.Generic(path)
     }
 }
@@ -900,7 +921,7 @@ private fun CouiMenuPressedIndicator(
 private fun <T> CouiMenuRow(
     item: CouiMenuItem<T>,
     sharedMaskVisible: Boolean,
-    subMenuExpanded: Boolean = false,
+    fold: () -> Float = { 0f },
     onClick: (() -> Unit)?
 ) {
     val clickInteractionSource = remember { MutableInteractionSource() }
@@ -983,30 +1004,23 @@ private fun <T> CouiMenuRow(
         )
         if (item.children.isNotEmpty()) {
             Spacer(Modifier.width(CouiMenuItemIconSpacing))
-            Icon(
-                imageVector = CouiMenuSubMenuIndicator,
-                contentDescription = null,
-                modifier = Modifier.size(width = 14.dp, height = 24.dp),
-                tint = onSurfaceColor.copy(alpha = when {
-                    !item.enabled -> 0.38f
-                    subMenuExpanded -> 1f
-                    else -> 0.30f
-                }),
-            )
+            CouiMenuSubMenuArrow(onSurfaceColor, item.enabled, fold)
         }
     }
 }
 
 @Composable
-private fun CouiMenuDivider() {
+private fun CouiMenuDivider(grown: (() -> Float)? = null) {
     val outline = LocalCouiMenuStyle.current.colors.outlineVariant
     val color = outline.copy(alpha = outline.alpha * 0.6f)
     Spacer(
         Modifier.fillMaxWidth().height(CouiMenuDividerHeight).drawBehind {
             val inset = (CouiMenuItemStateHorizontalInset + CouiMenuItemContentHorizontalPadding).toPx()
-            drawLine(
+            // 从右边箭头的正下方往左铺开；晚一步出发，看得出是箭头带出来的
+            val part = grown?.let { ramp(it(), 0.12f, 0.92f) } ?: 1f
+            if (part > 0f) drawLine(
                 color = color,
-                start = Offset(inset, size.height / 2f),
+                start = Offset(size.width - inset - (size.width - inset * 2f) * part, size.height / 2f),
                 end = Offset(size.width - inset, size.height / 2f),
                 strokeWidth = CouiMenuDividerThickness.toPx(),
             )

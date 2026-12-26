@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.theme.AppCorner
 import com.xjtu.toolbox.ui.theme.AppFontSize
 import com.xjtu.toolbox.ui.theme.SemanticColors
@@ -45,13 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
@@ -800,7 +798,8 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val proposed = sampleKey?.let { calendarSyncDisplayName(it, alias) } ?: target.displayName
     val renaming = target.isAppOwned && target.calendarId != null && sync.canRename && alias.isNotBlank()
     BackHandler { sync.dismiss() }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (review.enableAutoSyncOnConfirm) "开启自动同步并同步整学期课表" else "同步整学期课表",
         onDismissRequest = { sync.dismiss() },
@@ -808,7 +807,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val scroll = rememberScrollState()
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(scroll),
+                Modifier.weight(1f, fill = false).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (target.isAppOwned && (target.calendarId == null || sync.canRename) && sampleKey != null) {
@@ -850,15 +849,15 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                 }
             }
             if (renaming) {
-                TextButton(
+                PillButton(
                     text = "确认改名",
                     enabled = !sync.busy,
                     onClick = { sync.renameTermCalendar(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             } else if (plan.hasMutations || review.enableAutoSyncOnConfirm) {
-                TextButton(
+                PillButton(
                     text = when {
                         sync.busy -> "同步中…"
                         review.enableAutoSyncOnConfirm -> "确认开启并同步"
@@ -867,10 +866,10 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     enabled = !sync.busy,
                     onClick = { sync.confirmTermSync(review, alias) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
-            TextButton(
+            PillButton(
                 text = "取消",
                 enabled = !sync.busy,
                 onClick = { sync.dismiss() },
@@ -890,13 +889,14 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
     val proposed = calendarSyncDisplayName(review.key, alias)
     val renaming = target?.calendarId != null && sync.canRename && alias.isNotBlank()
     BackHandler { sync.dismiss() }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (review.course == null) "同步第${review.week}周的教务课表" else "同步自建日程",
         onDismissRequest = { sync.dismiss() },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (target != null && (target.calendarId == null || sync.canRename)) {
                     TextField(value = alias, onValueChange = { alias = it.take(32) }, singleLine = true,
                         label = "日历备注（可选，在系统日历中可见）", enabled = !sync.busy)
@@ -917,18 +917,18 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
                     review.unchanged.forEach { Text("未变 · ${it.title} · ${calendarSyncDateTime(it.startMs)}") }
                 }
             }
-            if (renaming) TextButton(
+            if (renaming) PillButton(
                 text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            ) else if (changes.isNotEmpty()) TextButton(
+                primary = true,
+            ) else if (changes.isNotEmpty()) PillButton(
                 text = if (sync.busy) "处理中…" else "确认同步",
                 enabled = !sync.busy,
                 onClick = { sync.confirm(review, alias) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            TextButton(
+            PillButton(
                 text = "取消", enabled = !sync.busy, onClick = { sync.dismiss() },
                 modifier = Modifier.fillMaxWidth(),
             )

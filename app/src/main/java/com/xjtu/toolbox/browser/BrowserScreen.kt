@@ -1311,7 +1311,7 @@ fun BrowserScreen(
                 }
             }
         }
-        top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
+        com.xjtu.toolbox.ui.overlay.RoundDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
             onDismissRequest = { confirmLeave = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())

@@ -4,6 +4,7 @@
 // 改动：菜单用我们自己的 COUI 菜单，背景模糊取窗口采样源，画在根部覆盖层里；Mochi 的玻璃和下拉菜单都没有带进来。
 package com.xjtu.toolbox.ui.overlay
 
+import com.xjtu.toolbox.ui.motion.smooth
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -65,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.effect.smooth
 import com.xjtu.toolbox.ui.glass.CouiMenuScope
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiDarkTheme

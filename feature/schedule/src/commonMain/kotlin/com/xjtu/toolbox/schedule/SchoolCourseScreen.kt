@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -425,11 +426,11 @@ fun SchoolCourseScreen(
                         Spacer(Modifier.height(12.dp))
 
                         // 搜索按钮
-                        Button(
+                        PillButton(
                             onClick = { doSearch() },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !vm.isSearching && selectedTermCode.isNotBlank(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            primary = true,
                         ) {
                             if (vm.isSearching) {
                                 // 尺寸要用组件自己的 size 参数：只给 Modifier.size 时圈还是默认大小，会溢出按钮盖到字上
@@ -794,9 +795,6 @@ private fun CourseDetailSheet(
         // 默认 insideMargin 已含 24dp 横向内边距，内容里再加一层就成了 48dp。
         // 收到 16dp 并让内容自身不再加横向 padding，和列表页的边距对齐。
         insideMargin = DpSize(16.dp, 0.dp),
-        // 默认底色是 background（浅色下纯白），卡片的 surfaceVariant 同样是白，
-        // 铺上去看不出边界；和页面一样改用 surface 打底
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = { showSheet.value = false; onDismiss() }
     ) {
         Column(

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.web
 import com.xjtu.toolbox.home.AppServices
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,12 +29,11 @@ import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
@@ -60,8 +58,8 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
                 style = MiuixTheme.textStyles.title3,
                 textAlign = TextAlign.Center,
             )
-            TextButton(text = "设置", onClick = onOpenSettings)
-            TextButton(text = "账号管理", onClick = onOpenAccounts)
+            PillButton(text = "设置", onClick = onOpenSettings)
+            PillButton(text = "账号管理", onClick = onOpenAccounts)
             if (failed) {
                 Text(
                     "请检查网络，或确认服务器已经启动。",
@@ -69,9 +67,7 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
                     style = MiuixTheme.textStyles.body2,
                     textAlign = TextAlign.Center,
                 )
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = colors.onPrimary)
-                }
+                PillButton("重试", onClick = onRetry, primary = true)
             }
         }
     }
@@ -108,10 +104,11 @@ internal fun WebSupportMismatchScreen(route: AppRoute, onNavigate: (WebTarget) -
         title = "这个页面暂时打不开",
         why = "请返回首页。（${route.id}）",
     ) {
-        Button(
+        PillButton(
+            text = "回首页",
             onClick = { onNavigate(WebTarget.App(AppRoute.Main)) },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("回首页", color = MiuixTheme.colorScheme.onPrimary) }
+            primary = true,
+        )
     }
 }
 
@@ -167,8 +164,9 @@ internal fun WebServicesScreen(
 @Composable
 private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit) {
     val cs = MiuixTheme.colorScheme
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable { onNavigate(WebTarget.App(service.route)) },
+    PressableCard(
+        onClick = { onNavigate(WebTarget.App(service.route)) },
+        modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Text(service.title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)

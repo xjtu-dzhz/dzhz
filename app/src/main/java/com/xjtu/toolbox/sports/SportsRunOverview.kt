@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
@@ -204,10 +205,10 @@ private fun RunRecordCheck(
                         row.fields.joinToString(" · ") { "${it.label}：${it.value}" }, style = MiuixTheme.textStyles.body2)
                 }
             }
-            if (onLoadMore != null) TextButton("加载更多记录", { show = false; onLoadMore() },
+            if (onLoadMore != null) PillButton("加载更多记录", { show = false; onLoadMore() },
                 enabled = !loading, modifier = Modifier.fillMaxWidth())
-            if (onRecords != null) TextButton("查看乐跑记录", { show = false; onRecords() }, modifier = Modifier.fillMaxWidth())
-            TextButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth())
+            if (onRecords != null) PillButton("查看乐跑记录", { show = false; onRecords() }, modifier = Modifier.fillMaxWidth())
+            PillButton("关闭", { show = false }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

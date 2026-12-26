@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -46,6 +45,7 @@ import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.SkinHero
 import com.xjtu.toolbox.ui.skin.skinHeroSubject
@@ -58,12 +58,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 
 /** 首页头卡的外观，落盘在 [SettingsStore] 的 `hero_*` 几项；默认值就是随时间和主题变化的自动外观。 */
@@ -216,7 +212,8 @@ fun HeroAppearanceDialog(
             if (bitmap != null) cropSource = bitmap else imageError = "这张图片读不出来"
         }
     }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = if (cropSource != null) "截取头图" else "首页头图",
         onDismissRequest = onDismiss,
@@ -270,7 +267,7 @@ fun HeroAppearanceDialog(
                     }
                 }
                 Column(
-                    Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("样式", style = MiuixTheme.textStyles.body2)
@@ -301,7 +298,7 @@ fun HeroAppearanceDialog(
                         if (draft.imageData.isNotEmpty()) {
                             Text("模糊程度", style = MiuixTheme.textStyles.body2)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Slider(
+                                AppSlider(
                                     value = draft.imageBlur.toFloat(),
                                     onValueChange = { draft = draft.copy(imageBlur = it.roundToInt()) },
                                     valueRange = SettingsStore.HERO_IMAGE_BLUR_MIN.toFloat()..SettingsStore.HERO_IMAGE_BLUR_MAX.toFloat(),
@@ -315,7 +312,7 @@ fun HeroAppearanceDialog(
                             }
                             Text("亮度", style = MiuixTheme.textStyles.body2)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Slider(
+                                AppSlider(
                                     value = draft.imageBrightness.toFloat(),
                                     onValueChange = { draft = draft.copy(imageBrightness = it.roundToInt()) },
                                     valueRange = SettingsStore.HERO_IMAGE_BRIGHTNESS_MIN.toFloat()..SettingsStore.HERO_IMAGE_BRIGHTNESS_MAX.toFloat(),
@@ -391,15 +388,15 @@ fun HeroAppearanceDialog(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                    TextButton(
+                    PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PillButton(
                         // 「跟随主题色」时 colorHex 是空串，那不是非法输入，不该把确定按钮卡住
                         text = "确定",
                         enabled = (draft.style != "custom" || draft.imageData.isNotEmpty()) &&
                             (draft.colorHex.isEmpty() || CourseColors.parseHex(draft.colorHex) != null),
                         onClick = { onApply(draft) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

@@ -47,12 +47,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.adaptive.readableWidth
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -238,13 +237,12 @@ private fun DefaultOpenCard(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(12.dp))
-            Button(
+            PillButton(
+                text = copy.actionLabel,
                 onClick = onOpenSettings,
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(copy.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
-            }
+            )
             CollapsedSection(title = "怎么开启", expanded = stepsOpen, onToggle = { stepsOpen = !stepsOpen }) {
                 StepLine("1", "点上面的按钮进入系统设置。")
                 StepLine("2", "打开「打开支持的链接」（有的系统叫「默认打开」）。")
@@ -397,13 +395,12 @@ private fun OpenLinkCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Button(
+            PillButton(
+                text = "打开链接",
                 onClick = onSubmit,
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("打开链接", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            )
         }
     }
 }

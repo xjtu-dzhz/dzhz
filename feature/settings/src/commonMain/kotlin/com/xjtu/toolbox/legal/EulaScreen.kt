@@ -4,13 +4,13 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -94,15 +94,13 @@ fun EulaScreen(onAccept: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
 
-            Button(
+            PillButton(
+                text = "我已阅读并同意",
                 onClick = onAccept,
                 enabled = canAccept,
-                // 默认的 buttonColors 是中性灰，主操作要用主题色，和登录页一致
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("我已阅读并同意", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            )
 
             Spacer(Modifier.height(32.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))

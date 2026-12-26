@@ -16,9 +16,9 @@ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.GradientAppIcon
 import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -272,7 +272,7 @@ private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier
             .background(Brush.linearGradient(listOf(top, entry.color, bottom)))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = { origin.open(entry.route, onClick) },
             ),
     ) {
@@ -325,7 +325,7 @@ private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
             .then(origin.modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = { origin.open(entry.route, onClick) },
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),

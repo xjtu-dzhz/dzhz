@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.feedback
 
 import androidx.compose.ui.Alignment
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.platform.BackHandler
@@ -26,9 +27,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -110,6 +109,7 @@ fun FeedbackPromptSheet(
 
     BackHandler(enabled = show) { close() }
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = "v${versionName} 用着还顺手吗？",
         onDismissRequest = { close() }
@@ -127,10 +127,10 @@ fun FeedbackPromptSheet(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(16.dp))
-                TextButton(
+                PillButton(
                     text = "知道了",
                     onClick = { show = false },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 return@Column
@@ -175,17 +175,17 @@ fun FeedbackPromptSheet(
             // 底部弹窗惯例：左次要、右主要，两个。「别问了」删了——下滑/点外面关掉就是不再问，
             // 和两个评价并排反而像三选一。
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = "有问题",
                     onClick = {
                         if (note.isBlank()) needDetail = true else scrubbed()?.let { send("有问题", it) }
                     },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                PillButton(
                     text = "挺好",
                     onClick = { scrubbed()?.let { send("好用", it) } },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.weight(1f),
                 )
             }

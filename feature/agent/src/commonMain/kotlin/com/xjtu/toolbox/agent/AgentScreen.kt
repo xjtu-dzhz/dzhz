@@ -25,12 +25,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -105,12 +106,12 @@ fun AgentScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
-                    TextButton(
+                    PillButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
+                    PillButton(
                         text = "允许这一次",
                         onClick = { vm.answerExternalTool(true) },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -360,7 +361,7 @@ fun AgentScreen(
             // 写在 Scaffold 外面会注册进空列表，点了没反应。
             actionTarget?.let { target ->
                 var renameDraft by remember(target.id, actionMode) { mutableStateOf(target.title) }
-                OverlayDialog(
+                RoundDialog(
                     show = true,
                     title = when (actionMode) {
                         1 -> "重命名对话"
@@ -380,53 +381,53 @@ fun AgentScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(Modifier.fillMaxWidth()) {
-                                TextButton(
+                                PillButton(
                                     text = "返回",
                                     onClick = { actionMode = 0 },
                                     modifier = Modifier.weight(1f),
                                 )
                                 Spacer(Modifier.width(20.dp))
-                                TextButton(
+                                PillButton(
                                     text = "确定",
                                     onClick = {
                                         vm.renameSession(target.id, renameDraft)
                                         actionTarget = null
                                     },
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    primary = true,
                                 )
                             }
                         }
                         2 -> Row(Modifier.fillMaxWidth()) {
-                            TextButton(
+                            PillButton(
                                 text = "返回",
                                 onClick = { actionMode = 0 },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(20.dp))
-                            TextButton(
+                            PillButton(
                                 text = "删除",
                                 onClick = {
                                     vm.deleteSession(target.id)
                                     actionTarget = null
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                                danger = true,
                             )
                         }
                         else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
+                            PillButton(
                                 text = "重命名",
                                 onClick = { actionMode = 1 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            TextButton(
+                            PillButton(
                                 text = "删除",
                                 onClick = { actionMode = 2 },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                                danger = true,
                             )
-                            TextButton(
+                            PillButton(
                                 text = "取消",
                                 onClick = { actionTarget = null },
                                 modifier = Modifier.fillMaxWidth(),
@@ -437,27 +438,27 @@ fun AgentScreen(
             }
 
             if (showContextExhaustedDialog) {
-                OverlayDialog(
+                RoundDialog(
                     show = true,
                     title = "对话上下文已达上限",
                     summary = AgentChatSession.CONTEXT_EXHAUSTED_MESSAGE + "\n\n继续累积可能导致 AI 回复变慢或回答失准。",
                     onDismissRequest = { showContextExhaustedDialog = false }
                 ) {
                     Row(Modifier.fillMaxWidth()) {
-                        TextButton(
+                        PillButton(
                             text = "稍后",
                             onClick = { showContextExhaustedDialog = false },
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(20.dp))
-                        TextButton(
+                        PillButton(
                             text = "新建对话",
                             onClick = {
                                 showContextExhaustedDialog = false
                                 vm.newSession()
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
+                            primary = true
                         )
                     }
                 }

@@ -1,14 +1,15 @@
 package com.xjtu.toolbox.schedule
 
+import androidx.compose.foundation.clickable
 import com.xjtu.toolbox.ui.components.EmptyState
 import androidx.compose.ui.layout.layout
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.components.stableLazyListKeys
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateContentSize
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import androidx.compose.foundation.layout.Arrangement
@@ -439,8 +440,9 @@ private data class TimelineEntry(
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
 private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    PressableCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = 12.dp,
         colors = CardDefaults.defaultColors(color = SystemCalendarAccent.copy(alpha = 0.12f)),
     ) {
@@ -714,7 +716,7 @@ private fun TodoCheck(accent: Color, title: String, onCheck: () -> Unit) {
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
 private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
-    Card(
+    PressableCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 12.dp,
         colors = CardDefaults.defaultColors(color = TodoAccent.copy(alpha = 0.12f)),
@@ -895,8 +897,9 @@ private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCa
         UpcomingKind.HOMEWORK -> MiuixTheme.colorScheme.primary
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier),
+    PressableCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = 12.dp,
         colors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.10f)),
     ) {

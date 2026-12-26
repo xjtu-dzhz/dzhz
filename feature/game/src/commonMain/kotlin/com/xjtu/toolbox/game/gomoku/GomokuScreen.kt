@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.gomoku
 
+import com.xjtu.toolbox.ui.components.LayerColors
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -650,7 +651,7 @@ private fun GomokuOnlineSection(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                    .background(LayerColors.card)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

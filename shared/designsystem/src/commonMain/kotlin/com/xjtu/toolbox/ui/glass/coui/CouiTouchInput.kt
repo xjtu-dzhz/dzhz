@@ -14,11 +14,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 
+/** [deform] 为 false 时只被手指带着轻轻走，不拉伸。 */
 @Composable
-fun rememberCouiTouchMotion(expanded: Boolean): CouiTouchMotion {
+fun rememberCouiTouchMotion(expanded: Boolean, deform: Boolean = true): CouiTouchMotion {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
-    val motion = remember(scope, density) { CouiTouchMotion(scope, density) }
+    val motion = remember(scope, density, deform) { CouiTouchMotion(scope, density, deform) }
     LaunchedEffect(expanded, motion) {
         if (!expanded) motion.release(Offset.Zero)
     }

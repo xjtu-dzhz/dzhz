@@ -998,8 +998,7 @@ private class PageEnv(
         page<AppRoute.Inbox> {
             InboxPage()
         }
-        // 扫一扫：顶栏圆钮的落点。ROM 支持金标联盟一镜到底时由 sharedview.SeamlessPageActivity
-        // 承载这一屏；其余设备由主界面自己的整屏浮层承载（不压这条路由，见 MainScreen 的 onScan）。
+        // 扫一扫：从「我的」顶栏那颗圆钮长出来
         page<AppRoute.QrScan> {
             com.xjtu.toolbox.qrlogin.QrLoginScreen(
                 sessionManager = loginState.sessionManager,

@@ -22,10 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.components.PillButton
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
@@ -144,7 +143,8 @@ fun WebServeSessionScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Button(
+            PillButton(
+                text = "确定",
                 onClick = {
                     busy = true
                     session.setToken(tokenInput)
@@ -152,8 +152,8 @@ fun WebServeSessionScreen(
                 },
                 enabled = tokenInput.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("确定", color = colors.onPrimary) }
+                primary = true,
+            )
         }
 
         when (authenticated) {
@@ -181,17 +181,13 @@ fun WebServeSessionScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    PillButton(
+                        text = if (busy) "正在登录…" else "登录",
                         onClick = { doLogin() },
                         enabled = !busy && username.isNotBlank() && password.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(
-                            if (busy) "正在登录…" else "登录",
-                            color = colors.onPrimary,
-                        )
-                    }
+                        primary = true,
+                    )
                 }
             }
         }

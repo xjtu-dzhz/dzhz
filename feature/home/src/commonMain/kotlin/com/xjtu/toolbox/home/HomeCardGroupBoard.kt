@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.scrollBy
+import com.xjtu.toolbox.ui.components.KeptPlace
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -58,12 +59,6 @@ private const val EDGE_LINK_CELLS = 0.28f
 /** 卡片收缩、压暗这些跟着编辑进度走的效果最多按这么多算（整页缩放不受限）。 */
 private const val EDIT_PROGRESS_CAP = 1.15f
 
-/**
- * 步进弹簧一帧最多走这么久（秒）。只为吃掉偶发的长卡顿（两三百毫秒那种）；定得太小的话帧率一低，
- * 弹簧每帧都走不满真实时间，整段动画就成了慢动作。
- */
-private const val SPRING_FRAME_CAP = 0.064f
-
 /** 装饰出场 / 退场的弹簧（原 HomeChromeMotion 的参数）。 */
 private const val CHROME_RESPONSE = 0.55f
 private const val CHROME_DAMPING = 0.9f
@@ -73,7 +68,10 @@ private const val PINCH_SETTLE_RESPONSE = 0.38f
 private const val PINCH_SETTLE_DAMPING = 0.55f
 private const val PINCH_SETTLE_DAMPING_FAR = 0.72f
 
-/** 版面里用到的像素常量（按当前密度折算），几何表与滚动补偿共用。 */
+/**
+ * 版面里用到的像素常量（按当前密度折算）。组间距、标题区这些竖着一段段摞起来的，按排版的规矩先取整：
+ * 屏幕倍率不是整数时，几何表留着小数，每过一组就比画出来的高一点，落点和真卡片对不上。
+ */
 internal data class BoardMetrics(
     val tileGapPx: Float,
     val groupGapPx: Float,
@@ -87,50 +85,18 @@ internal data class BoardMetrics(
 
 internal fun Density.boardMetrics(columns: Int = 1) = BoardMetrics(
     tileGapPx = HomeTileGap.toPx(),
-    groupGapPx = GROUP_GAP.toPx(),
-    headerPx = GROUP_HEADER_HEIGHT.toPx(),
-    firstGapPx = FIRST_GROUP_GAP.toPx(),
+    groupGapPx = GROUP_GAP.roundToPx().toFloat(),
+    headerPx = GROUP_HEADER_HEIGHT.roundToPx().toFloat(),
+    firstGapPx = FIRST_GROUP_GAP.roundToPx().toFloat(),
     handlePx = RESIZE_HANDLE_TOUCH.toPx(),
     removePx = REMOVE_TOUCH.toPx(),
     columns = columns.coerceAtLeast(1),
-    colGapPx = if (columns > 1) BOARD_COLUMN_GAP.toPx() else 0f,
+    colGapPx = if (columns > 1) BOARD_COLUMN_GAP.roundToPx().toFloat() else 0f,
 )
 
 /** 标题为空的组：标题区随编辑态进度展开，几何表按进度折算它们的高度。 */
 private fun blankTitled(groups: List<HomeGroup>): Set<String> =
     groups.filter { it.title.isBlank() }.mapTo(mutableSetOf()) { it.id }
-
-/**
- * 按帧步进的弹簧：每帧最多算 20 毫秒。主线程卡住时它原地等，恢复后接着走；按真实时间走的弹簧
- * 会在卡顿里走完大半程，画面一恢复动画已经快演完了。
- */
-private suspend fun Animatable<Float, androidx.compose.animation.core.AnimationVector1D>.springStepped(
-    target: Float,
-    response: Float,
-    damping: Float,
-    velocity: Float,
-    onFrame: (Float) -> Unit = {},
-) {
-    val omega = (2 * kotlin.math.PI / response).toFloat()
-    var value = this.value
-    var speed = velocity
-    var last = -1L
-    while (abs(value - target) > 0.001f || abs(speed) > 0.02f) {
-        val now = withFrameNanos { it }
-        var left = com.xjtu.toolbox.nav.SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP))
-        last = now
-        while (left > 0f) {
-            val step = minOf(left, 0.004f)
-            speed += (-omega * omega * (value - target) - 2f * damping * omega * speed) * step
-            value += speed * step
-            left -= step
-        }
-        snapTo(value)
-        onFrame(value)
-    }
-    snapTo(target)
-    onFrame(target)
-}
 
 /**
  * 编辑态的动效进度，都只在绘制阶段读：[editProgress] 管卡片收一圈、刊头压暗（捏合时跟手），
@@ -191,31 +157,13 @@ internal class EditMotion(on: Boolean) {
                 armed = false
             }
         }
-        // 回弹按帧步进、每帧最多算 20 毫秒：进/出编辑态后主线程还会连卡几帧，按真实时间走的
-        // 弹簧会在卡顿里走完大半程，画面一恢复就一步跨到头、再弹回来——看着就是跳一下。
-        // 步进的弹簧卡住时原地等，恢复后接着走
         val epoch = ++editSettleEpoch[0]
-        val omega = (2 * kotlin.math.PI / PINCH_SETTLE_RESPONSE).toFloat()
         // 从捏得很深的地方弹回来路程长，同样的阻尼会往回冲过头一大截：路远就压稳些
         val damping = if (abs(progress - target) > 1.5f) PINCH_SETTLE_DAMPING_FAR else PINCH_SETTLE_DAMPING
-        var value = editAnim.value
-        var speed = start
-        // 松手后的第一帧就要动：还没有上一帧的时间可比，先按半帧算
-        var last = -1L
-        while (editSettleEpoch[0] == epoch && (abs(value - target) > 0.001f || abs(speed) > 0.02f)) {
-            val now = withFrameNanos { it }
-            var left = com.xjtu.toolbox.nav.SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, SPRING_FRAME_CAP))
-            last = now
-            while (left > 0f) {
-                val step = minOf(left, 0.004f)
-                speed += (-omega * omega * (value - target) - 2f * damping * omega * speed) * step
-                value += speed * step
-                left -= step
-            }
-            if (editSettleEpoch[0] == epoch) editAnim.snapTo(value)
+        SteppedSpring(editAnim.value, start).runTo(target, PINCH_SETTLE_RESPONSE, damping) { value ->
+            (editSettleEpoch[0] == epoch).also { mine -> if (mine) editAnim.snapTo(value) }
         }
         if (editSettleEpoch[0] == epoch) {
-            editAnim.snapTo(target)
             // 没捏够、弹回去了：把预备好的编辑态撤掉（画面已经停住，这一下看不出来）
             if (!commit && armed) {
                 editing.cancel()
@@ -223,207 +171,21 @@ internal class EditMotion(on: Boolean) {
             }
         }
     }
-}
 
-/**
- * 滚动锚点：切换编辑态会在视口之上补标题行、显出空组，内容一变画面就整体错位。
- * 这里记下各组顶边、预测并补回位移，等布局量完再按实测逐帧收尾。
- */
-@Stable
-internal class ScrollAnchor(
-    private val scroll: ScrollState,
-    private val session: HomeDragSession,
-    private val motion: EditMotion,
-) {
-    // 滚动列自己的坐标（在整页缩放的里面）：组顶按它量，量到的是没缩放的版面位置
-    val viewportCoords = arrayOfNulls<LayoutCoordinates>(1)
-
-    /**
-     * 各组在**页面坐标**里的顶边（组 id → y），由每组外框的 `onGloballyPositioned` 每帧刷新。
-     * 只服务「进编辑态不跳」这一件事：拿它当滚动锚点（见下面的 `LaunchedEffect(editing.on)`）。
-     */
-    val groupTops = mutableMapOf<String, Float>()
-
-    /**
-     * 「**上一种**编辑状态的布局帧里」各组的位置（组 id → 页面 y）。
-     *
-     * 进/出编辑态都要把滚动位置保住：进的时候每组补标题行、空组显现，出的时候反过来，内容在
-     * 视口之上长高/变矮，画面就会错位。这里按状态各记一份实测值，切换时拿它当锚点。
-     */
-    val idleTops = mutableMapOf<String, Float>()
-    val editTops = mutableMapOf<String, Float>()
-
-    /**
-     * 两种状态各自**真正渲染出来的那一份组列表**（引用级快照，不复制数据）。
-     *
-     * 切换的头一帧要用它算出「视口之上会多出/少掉多少高度」，好在布局之前就把滚动补好——
-     * 等布局量完再补，那一帧的错位就已经被画出来了（就是「闪一下」）。
-     */
-    var idleGroups by mutableStateOf<List<HomeGroup>>(emptyList())
-    var editGroups by mutableStateOf<List<HomeGroup>>(emptyList())
-
-    fun noteGroups(editShown: Boolean, visibleGroups: List<HomeGroup>) {
-        if (!editShown) {
-            // 内容相等时不会触发重组（List / Set 按结构比较），所以这里每帧赋值是安全的
-            idleGroups = visibleGroups
-        } else {
-            editGroups = visibleGroups
-        }
-    }
-
-    /**
-     * 编辑态进度每走 1，视口里最靠上那一组的顶边会被上面展开的标题区推下去多少（px）。
-     * 进度一动就按它同步补滚动：那一组原地不动，它下面的卡片平滑让位。
-     */
-    internal fun headerGrowthAboveAnchor(groups: List<HomeGroup>, metrics: BoardMetrics): Float {
-        val anchor = groups.indices.minByOrNull { abs(groupTops[groups[it].id] ?: Float.MAX_VALUE) } ?: return 0f
-        val column = boardColumn(anchor, metrics.columns)
-        // 另一列的标题展开不影响锚点所在列的高度。
-        return (0 until anchor).count {
-            boardColumn(it, metrics.columns) == column && groups[it].title.isBlank()
-        } * metrics.headerPx
-    }
-
-    // 滚动补偿里被滚动上限截掉的部分：页面滚在最底下时内容还没长高，上限是旧的，这一下补不满，
-    // 眼前的内容就会先被顶下去一截、下一帧才拉回来（页底进编辑态「跳一下」）。没补上的先记成欠账，
-    // 这一帧由滚动内容的摆放位置直接垫上（见 verticalScroll 后面那个 layout），画面当帧就是对的；
-    // 下一帧上限跟着长了，再把欠账还进滚动值，两边同时改、画面不动
-    var scrollDebt by mutableFloatStateOf(0f)
-
-    fun payScrollDebt() {
-        val debt = scrollDebt
-        if (debt == 0f) return
-        scroll.dispatchRawDelta(debt)
-        // 布局过一轮还是还不上，说明内容本来就滚不了那么远（不满一屏）：不留着，免得整页悬在半空
-        scrollDebt = 0f
-    }
-    // [0] 每单位进度要补的滚动，[1] 上次补到的进度
-    private val headerScroll = floatArrayOf(0f, 0f)
-    fun followHeaders(progress: Float) {
-        // 标题区只在 0..1 之间展开，捏过头、回弹过冲的那一截不算
-        val p = progress.coerceIn(0f, 1f)
-        payScrollDebt()
-        val want = headerScroll[0] * (p - headerScroll[1])
-        scrollDebt += want - scroll.dispatchRawDelta(want)
-        headerScroll[1] = p
-    }
-
-    /**
-     * 预测「切换编辑态会让视口之上的内容长高（进）或变矮（出）多少」（px，正数 = 内容下移）。
-     *
-     * 编辑态会给每一组补标题行、把空组与「组件都打不开」的组也显示出来，退出时反过来——
-     * 这些都在视口之上，内容一变，画面就整体错位。等布局量完再补，那一帧的错位已经被画出来
-     * （闪一下），所以这里用**同一套几何函数**（[buildBoardGeometry]）把「切换前 / 切换后」
-     * 锚点组的顶边差算出来，在布局之前就补进滚动。
-     *
-     * 锚点 = 切换前视口里最靠上的那一组；只比它的顶边，因为插入都发生在它之上（它自己的标题行
-     * 在顶边之下，不影响顶边）。万一预测有误差，后面那条逐帧锚点循环会兜底修正。
-     */
-    private fun predictAnchorFix(editShown: Boolean, visibleGroups: List<HomeGroup>, m: BoardMetrics): Float {
-        val entering = editShown
-        val beforeGroups = if (entering) idleGroups else editGroups
-        if (beforeGroups.isEmpty()) return 0f
-        // 标题区的展开是连续的、另有逐帧补偿（followHeaders）；这里只补切换那一刻就位的部分
-        // （空组显现 / 消失），所以前后两份按同一个进度折算标题区
-        val scale = motion.chromeProgress().coerceIn(0f, 1f)
-        val beforeTops = if (entering) idleTops else editTops
-        val anchor = beforeTops.entries
-            .filter { entry -> beforeGroups.any { it.id == entry.key } }
-            .minByOrNull { abs(it.value) }
-            ?: return 0f
-        fun topOf(groups: List<HomeGroup>): Float? = buildBoardGeometry(
-            groups = groups,
-            left = 0f,
-            top = 0f,
-            width = session.boardWidth,
-            gapPx = m.tileGapPx,
-            headerPx = m.headerPx,
-            groupGapPx = m.groupGapPx,
-            firstGapPx = m.firstGapPx,
-            headerlessIds = blankTitled(groups),
-            headerScale = scale,
-            columns = m.columns,
-            colGapPx = m.colGapPx,
-        ).slot(anchor.key)?.top
-        val before = topOf(beforeGroups) ?: return 0f
-        val after = topOf(visibleGroups) ?: return 0f
-        return after - before
-    }
-
-    /**
-     * 待应用的「切换编辑态预测补偿」（px）。用普通数组当一次性槽位（不是 State）：组合期写它、
-     * [SideEffect] 读它，两处都不需要订阅——用 State 反而会在组合期写状态、引起一次额外重组。
-     */
-    private val anchorFixSlot = floatArrayOf(0f)
-
-    /** 编辑态切换的那一次组合里、布局之前调用：把预测补偿记进一次性槽位。 */
-    fun planFix(editShown: Boolean, visibleGroups: List<HomeGroup>, m: BoardMetrics) {
-        anchorFixSlot[0] = predictAnchorFix(editShown, visibleGroups, m)
-    }
-
-    /** 「组合已提交、这一帧还没布局」时调用：现在改 scroll，布局与绘制用的就是补好的位置，中间不会有一帧错位被画出来。 */
-    fun applyFix() {
-        val fix = anchorFixSlot[0]
-        if (fix != 0f) {
-            anchorFixSlot[0] = 0f
-            scrollDebt += fix - scroll.dispatchRawDelta(fix)
-        }
-    }
-
-    /** 编辑态切换：装饰弹簧一边走一边按标题区的展开补滚动，整页收拢弹簧同一时刻起步。 */
-    suspend fun animateSwitch(editShown: Boolean, visibleGroups: List<HomeGroup>, metrics: BoardMetrics): Unit = coroutineScope {
+    /** 编辑态切换：装饰出场（或收起）和整页收拢同一时刻起步。 */
+    suspend fun animateSwitch(editShown: Boolean): Unit = coroutineScope {
         val target = if (editShown) 1f else 0f
         // 从静止出发的给一脚初速度，第一帧就在动
         fun kick(from: Float) = if (from == target) 0f else if (editShown) EDIT_KICK else -EDIT_KICK
-        headerScroll[0] = headerGrowthAboveAnchor(visibleGroups, metrics)
-        headerScroll[1] = motion.chromeAnim.value.coerceIn(0f, 1f)
         launch {
-            // 按帧步进：切换这一刻主线程要是卡了几帧，装饰原地等着、恢复后从头演，不会一步跳到快演完
-            motion.chromeAnim.springStepped(target, CHROME_RESPONSE, CHROME_DAMPING, kick(motion.chromeAnim.value)) { followHeaders(it) }
-            // 最后一帧欠下的那一点
-            withFrameNanos { }
-            payScrollDebt()
+            SteppedSpring(chromeAnim.value, kick(chromeAnim.value)).runTo(target, CHROME_RESPONSE, CHROME_DAMPING) { chromeAnim.snapTo(it); true }
         }
-        if (motion.pinchSettling[0]) {
-            motion.pinchSettling[0] = false
+        if (pinchSettling[0]) {
+            pinchSettling[0] = false
         } else {
             // 顶掉还在走的捏合回弹
-            motion.editSettleEpoch[0]++
-            motion.editAnim.animateTo(target, HomeEditMotion, kick(motion.editAnim.value))
-        }
-    }
-
-    /**
-     * 切换编辑态保住滚动位置（进、出都要）：编辑态会给每组补标题行、把空组与「组件都打不开」
-     * 的组显示出来，退出时反过来——这些都在**当前视口之上**，内容一变，画面就整体错位。
-     * 光记住 scroll.value 补不回来（内容高度变了、scroll 值没变）。
-     *
-     * 上面 [planFix] + [applyFix] 已经在**布局之前**把预测的差值补好了；这里按实测
-     * 的锚点组（切换前视口里最靠上的那一组）逐帧把残差补掉——组高带弹簧动画，一次补到位
-     * 剩下的部分还会接着漂；残差归零三帧收工。
-     */
-    suspend fun holdAnchor(editShown: Boolean, visibleGroups: List<HomeGroup>) {
-        val entering = editShown
-        val beforeTops = if (entering) idleTops else editTops
-        val beforeGroups = if (entering) idleGroups else editGroups
-        val alive = visibleGroups.mapTo(mutableSetOf()) { it.id }
-        val anchor = beforeTops.entries
-            .filter { it.key in alive && beforeGroups.any { group -> group.id == it.key } }
-            .minByOrNull { abs(it.value) }
-            ?: return
-        val targetY = anchor.value
-        var stable = 0
-        repeat(40) {
-            withFrameNanos { }
-            val y = groupTops[anchor.key] ?: return
-            val delta = (y - targetY).roundToInt()
-            if (delta == 0) {
-                if (++stable >= 3) return
-            } else {
-                stable = 0
-                val target = (scroll.value + delta).coerceIn(0, scroll.maxValue)
-                if (target != scroll.value) scroll.scrollTo(target)
-            }
+            editSettleEpoch[0]++
+            editAnim.animateTo(target, HomeEditMotion, kick(editAnim.value))
         }
     }
 }
@@ -441,6 +203,8 @@ internal class CardGroupBoard(
     val editing: HomeEditState,
     val motion: EditMotion,
     val scroll: ScrollState,
+    /** 进出编辑态时让眼前那一组留在原地。 */
+    val place: KeptPlace,
     private val scope: CoroutineScope,
     // 这几个只当状态的初值：参数若与属性同名，类体里所有初始化器（包括下面那些 derivedStateOf）
     // 读到的都会是参数——也就是首页第一次组合时的那一份，之后 sync 进来的新布局一概看不见
@@ -453,7 +217,16 @@ internal class CardGroupBoard(
     private var groupVisible: (HomeGroup) -> Boolean,
 ) {
     val session = HomeDragSession()
-    val anchor = ScrollAnchor(scroll, session, motion)
+
+    /** 滚动列自己的坐标（在整页缩放的里面）：组顶按它量，量到的是没缩放的版面位置。 */
+    val viewportCoords = arrayOfNulls<LayoutCoordinates>(1)
+
+    /** 各组此刻在屏幕上的顶边（组 id → y），进出编辑态时挑眼前那一组盯住，见 [KeptPlace]。 */
+    val groupTops = mutableMapOf<String, Float>()
+
+    /** 进出编辑态时眼前的那一组：切换前后都在页面上、顶边离屏幕上沿最近的。空组只在编辑态有，留着的旧位置不能认。 */
+    fun groupInView(): String? =
+        visibleGroups.map { it.id }.filter { it in place && it in groupTops }.minByOrNull { abs(groupTops.getValue(it)) }
 
     /** 已过滤不可用入口的原布局（编辑态是草稿）。手势只能从这份布局起手。 */
     var layout by mutableStateOf(initialLayout)
@@ -512,6 +285,7 @@ internal class CardGroupBoard(
 
     /** 改当前布局：编辑态改草稿（点「对勾」才落盘），其余情况直接落盘。 */
     fun update(block: (HomeLayout) -> HomeLayout) {
+        place.release()
         if (editing.on) {
             editing.draft = block(editing.draft ?: stored)
         } else {
@@ -819,16 +593,12 @@ internal class CardGroupBoard(
     val ghostPath = arrayOf(Offset.Zero, Offset.Zero)
     // 接到起点之后才认它：上一趟停在旧终点，不拦的话新一趟头一帧会画在那儿
     var ghostArmed by mutableStateOf(false)
-    // 幽灵块中心落在某一组的哪个格坐标上（拖动中跟手，松手后跟着飞向落点）：旁边的卡片按它被推开。
-    // 松手那段也算，所以卡片落进空位时四周会被轻轻挤一下再回正
+    // 幽灵块中心落在某一组的哪个格坐标上：旁边的卡片按它被推开。只算还拿在手里的时候——
+    // 一松手就没有东西在推了，旁边的和落下的这张同时动身
     fun ghostCenterIn(groupId: String): Offset? {
         val geometry = dragGeometry
-        if ((!session.draggingTile && !ghostSettling) || !geometry.ready) return null
-        val topLeft = when {
-            !ghostSettling -> session.toBoard(session.ghostOrigin)
-            ghostArmed -> ghostSettle.value
-            else -> ghostPath[0]
-        }
+        if (!session.draggingTile || ghostSettling || !geometry.ready) return null
+        val topLeft = session.toBoard(session.ghostOrigin)
         return geometry.cellAt(groupId, topLeft)
             ?.let { it + Offset(session.sizeCells.x / 2f, session.sizeCells.y / 2f) }
     }
@@ -894,7 +664,7 @@ internal class CardGroupBoard(
             ghostSettle.snapTo(from)
             ghostArmed = true
             try {
-                ghostSettle.animateTo(to, folmeSpring(0.8f, 0.36f, Offset(0.5f, 0.5f)), release)
+                ghostSettle.animateTo(to, folmeSpring(DROP_DAMPING, DROP_RESPONSE, Offset(0.5f, 0.5f)), release)
             } finally {
                 if (ghostEpoch == epoch) {
                     ghostSettling = false

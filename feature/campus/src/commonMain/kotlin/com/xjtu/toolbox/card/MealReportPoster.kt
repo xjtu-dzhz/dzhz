@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -60,8 +61,6 @@ import com.xjtu.toolbox.ui.components.ImmersiveDialog
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -202,24 +201,25 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
                 )
             }
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onDismiss, modifier = Modifier.weight(1f), colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("关闭") }
+                PillButton("关闭", onClick = onDismiss, modifier = Modifier.weight(1f), primary = true, tonal = true)
                 // 日/月图标显示当前海报的深浅，点一下切换
-                Button(onClick = { darkPoster = !darkPoster }, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
+                PillButton(onClick = { darkPoster = !darkPoster }, primary = true, tonal = true) {
                     Icon(
                         if (darkPoster) Icons.Default.DarkMode else Icons.Default.LightMode,
                         contentDescription = if (darkPoster) "暗色海报，点按切换为浅色" else "浅色海报，点按切换为暗色",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }
-                Button(
+                PillButton(
+                    text = exporter.label,
                     onClick = {
                         scope.launch {
                             exporter.export(layer.toImageBitmap())
                         }
                     },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.weight(1f),
-                ) { Text(exporter.label, color = MiuixTheme.colorScheme.onPrimary) }
+                )
             }
         }
         }

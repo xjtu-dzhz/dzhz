@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivacyVeilPrefs
 import com.xjtu.toolbox.ui.effect.PrivateContent
@@ -60,10 +61,8 @@ import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
@@ -472,7 +471,7 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
             if (keyguardMissing) {
                 Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = MiuixTheme.textStyles.footnote1, color = cs.error)
             }
-            TextButton(
+            PillButton(
                 text = "验证后查看",
                 onClick = {
                     val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
@@ -483,7 +482,7 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

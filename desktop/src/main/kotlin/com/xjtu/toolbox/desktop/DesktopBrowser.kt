@@ -19,10 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.browser.shareableUrl
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -54,10 +53,11 @@ internal fun DesktopBrowserScreen(
             Text(external, color = cs.onBackgroundVariant, fontSize = 13.sp)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                PillButton(
+                    text = "在系统浏览器打开",
                     onClick = { openInBrowser(external) },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("在系统浏览器打开", color = cs.onPrimary) }
+                    primary = true,
+                )
                 TextLink(
                     text = if (copied) "已复制" else "复制链接",
                     onClick = {

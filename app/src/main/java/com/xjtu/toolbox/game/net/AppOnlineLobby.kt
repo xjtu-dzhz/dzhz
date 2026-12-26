@@ -33,19 +33,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.qrlogin.QrScannerView
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 给 NavHost 用的便利函数：把当前 Context 装进 [AppOnlineLobby] 并记住它。 */
@@ -184,13 +181,9 @@ fun OnlineLobbyContent(
                     it()
                 }
                 Spacer12()
-                Button(onClick = { withBlePermission(::startHost) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("创建房间（我显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton("创建房间（我显示二维码）", onClick = { withBlePermission(::startHost) }, modifier = Modifier.fillMaxWidth(), primary = true)
                 Spacer(8.dp)
-                Button(onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth(), colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
-                    Text("加入房间（我扫对方的码）")
-                }
+                PillButton("加入房间（我扫对方的码）", onClick = { withBlePermission { state.beginScanning() } }, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
                 Spacer(8.dp)
                 Text(
                     "规则由开房的一方决定，加入方自动跟随。",

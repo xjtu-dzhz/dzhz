@@ -140,6 +140,7 @@ import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.shell.ShellProactiveLoop
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.shell.rememberShellPidaiStage
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
 import com.xjtu.toolbox.shell.ShellTarget
@@ -166,8 +167,6 @@ import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.BriefMessages
 import top.yukonga.miuix.kmp.basic.Text
@@ -1359,10 +1358,11 @@ private fun HostUnavailableScreen(
         lines.forEach { line ->
             Text(line, color = cs.onBackgroundVariant, fontSize = 13.sp)
         }
-        Button(
+        PillButton(
+            text = "返回",
             onClick = { onNavigate(DesktopTarget.App(AppRoute.Main)) },
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("返回", color = cs.onPrimary) }
+            primary = true,
+        )
     }
 }
 

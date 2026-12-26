@@ -268,8 +268,7 @@ private fun AppSessionContent(
             }
             ClipboardLinkWatcher(bubbleSlotReady = { bubbleSlotReady.value })
         }
-        val qrLoginOverlay = remember { mutableStateOf(false) }
-        MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
+        MainWallpaperEffect(tabs, topRoute, pidaiStage)
         MobileWindowLayers(
             router = router,
             tabs = tabs,
@@ -280,7 +279,6 @@ private fun AppSessionContent(
                     MainScreen(
                         router = router,
                         tabs = tabs,
-                        onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
                         pageDeps = pageDeps,
                         loginState = loginState,
                         credentialStore = credentialStore,
@@ -520,7 +518,6 @@ private fun MainWallpaperEffect(
     tabs: MainTabState,
     topRoute: AppRoute?,
     pidaiStage: PidaiStage,
-    qrLoginOverlay: androidx.compose.runtime.State<Boolean>,
 ) {
     val window = LocalActivity.current?.window ?: return
     val shared = rememberSharedPageWallpaper()
@@ -532,8 +529,7 @@ private fun MainWallpaperEffect(
             selectedTab != null && shared.forRoute(selectedTab.route)?.system == true
     }
     val pidaiShown by remember(pidaiStage) { androidx.compose.runtime.derivedStateOf { pidaiStage.hoverShown } }
-    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
-        (qrLoginOverlay.value || pidaiShown)
+    val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current && pidaiShown
     val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
     ApplySystemWallpaperAfterTransition(window, wanted)
 }

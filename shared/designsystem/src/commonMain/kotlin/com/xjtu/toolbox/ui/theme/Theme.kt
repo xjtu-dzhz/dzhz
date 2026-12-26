@@ -76,7 +76,7 @@ fun XJTUToolBoxTheme(
             val baseTextStyles = MiuixTheme.textStyles
             val colors = when {
                 tone != null -> tone.applyTo(MiuixTheme.colorScheme)
-                !monet -> MiuixTheme.colorScheme
+                !monet -> if (darkTheme) MiuixTheme.colorScheme.withDeepDark() else MiuixTheme.colorScheme.withClearLight()
                 // 系统取色（dynamicColor）背后没有「用户挑的颜色」，照旧用 Monet 那套
                 seed == null -> remapMonetColorsToMiuix(MiuixTheme.colorScheme, darkTheme)
                 else -> remapMonetColorsToMiuix(MiuixTheme.colorScheme, darkTheme).withExactPrimary(seed, darkTheme)
@@ -107,8 +107,43 @@ private class GatedHapticFeedback(private val inner: HapticFeedback, private val
     }
 }
 
+/**
+ * 深色的灰阶：黑底上一层层往上叠，卡片、面板 → 里面的卡片、次要按钮 → 再上一层，每级只亮一点、略带冷。
+ * MIUIX 自己那套（卡片 #242424、次要 #434343）偏亮，在黑底上泛白。
+ */
+private fun Colors.withDeepDark(): Colors = copy(
+    background = DarkLevel1,
+    surfaceVariant = DarkLevel1,
+    surfaceContainer = DarkLevel1,
+    surfaceContainerHigh = DarkLevel2,
+    surfaceContainerHighest = DarkLevel3,
+    secondaryVariant = DarkLevel2,
+    secondaryContainer = DarkLevel2,
+    secondaryContainerVariant = DarkLevel3,
+)
+
+/**
+ * 浅色的灰阶：页面底 → 次要按钮、输入框、面板里的灰块 → 再深一级。
+ * MIUIX 这几级是 #F0F0F0，配它自己 #F7F7F7 的页面；盒子的页面底是 [LightPageBackground]，和它几乎同色，放上去就看不见。
+ * 要用实色：不少地方写着 `secondaryContainer.copy(alpha = 0.45f)`，换成带透明的黑会变成一块深灰。
+ */
+internal fun Colors.withClearLight(): Colors = copy(
+    secondaryVariant = LightLevel1,
+    secondaryContainer = LightLevel1,
+    secondaryContainerVariant = LightLevel1,
+    surfaceContainerHigh = LightLevel1,
+    surfaceContainerHighest = LightLevel2,
+)
+
+private val LightLevel1 = Color(0xFFE4E5E8)
+private val LightLevel2 = Color(0xFFDADBDF)
+
+private val DarkLevel1 = Color(0xFF1C1C1E)
+private val DarkLevel2 = Color(0xFF2C2C2E)
+private val DarkLevel3 = Color(0xFF3A3A3C)
+
 /** 浅色模式的页面底色；卡片仍是 surfaceVariant（白）。首页的「主题色」背景直接用这个值。 */
-private val LightPageBackground = Color(0xFFF0F1F2)
+internal val LightPageBackground = Color(0xFFF0F1F2)
 
 /**
  * 自选主题色：用户挑的就是主题色本身，不再拿它当种子重新调一档色阶。

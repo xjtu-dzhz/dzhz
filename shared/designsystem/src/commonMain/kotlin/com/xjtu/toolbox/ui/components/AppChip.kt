@@ -18,11 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.xjtu.toolbox.ui.glass.coui.SpotlightPreset
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 互斥单选用的胶囊，和屁岱卡片里的胶囊同一套样子。
@@ -47,14 +47,18 @@ fun AppFilterChip(
     val bgColor by animateColorAsState(if (selected) tone?.accent ?: cs.primary else tone?.card ?: cs.onSurface.copy(alpha = 0.06f), tween(180), label = "chipBg")
     val textColor by animateColorAsState(if (selected) tone?.onAccent ?: cs.onPrimary else cs.onSurfaceVariantActions, tween(180), label = "chipFg")
 
+    // 开着主题时玻璃胶囊换成这颗，手感要和它一样：按下微缩、跟手拉伸、指尖有光；一滚动就松开
+    val touch = rememberTouch(light = SpotlightPreset.ChipTab, letGoOnScroll = true)
     Box(
         modifier = modifier
             .height(32.dp)
+            .touchable(touch)
             .clip(RoundedCornerShape(radius))
             .background(bgColor)
+            .touchLight(touch)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback()
+                indication = null,
             ) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -84,7 +88,7 @@ fun AppFilterChip(
     }
 }
 
-/** MIUI 风格 SuggestionChip — 无选中态，柔和背景 + SinkFeedback 按压 */
+/** MIUI 风格 SuggestionChip — 无选中态，柔和背景，按下下沉带光 */
 @Composable
 fun AppSuggestionChip(
     onClick: () -> Unit,

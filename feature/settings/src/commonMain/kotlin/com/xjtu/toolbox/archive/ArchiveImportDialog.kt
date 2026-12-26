@@ -13,10 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -48,12 +47,11 @@ fun ArchiveImportDialog(
         mirrorStep -> mirrorDiff?.let(ArchiveImportPrompt::mirrorSummary) ?: "正在比对…"
         else -> mergeDiff?.let(ArchiveImportPrompt::mergeSummary) ?: "正在读这份备份…"
     }
-    OverlayDialog(
+    RoundDialog(
         show = true,
         title = if (mirrorStep) ArchiveImportPrompt.MIRROR_TITLE else ArchiveImportPrompt.TITLE,
         summary = summary,
         onDismissRequest = onCancel,
-        modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth()) {
             if (mirrorStep && note == null) {
@@ -65,7 +63,7 @@ fun ArchiveImportDialog(
                 )
             }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = if (mirrorStep) ArchiveImportPrompt.BACK else ArchiveImportPrompt.CANCEL,
                     onClick = { if (mirrorStep) mirrorStep = false else onCancel() },
                     enabled = !busy,
@@ -74,18 +72,17 @@ fun ArchiveImportDialog(
                 val diff = if (mirrorStep) mirrorDiff else mergeDiff
                 if (note == null && diff != null && !diff.quiet) {
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = if (mirrorStep) ArchiveImportPrompt.MIRROR_CONFIRM else ArchiveImportPrompt.CONFIRM,
                         onClick = { onImport(if (mirrorStep) ArchiveImportMode.MIRROR else ArchiveImportMode.MERGE) },
                         enabled = !busy,
-                        colors = if (mirrorStep) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
-                        else ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true, danger = mirrorStep,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
             if (!mirrorStep && note == null && mergeDiff != null) {
-                TextButton(
+                PillButton(
                     text = ArchiveImportPrompt.MIRROR_ENTRY,
                     onClick = {
                         mirrorStep = true

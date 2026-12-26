@@ -34,14 +34,13 @@ import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.auth.withTimeoutPausedWhile
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.components.LocalPageVisible
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.ThemedLoader
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -162,12 +161,7 @@ fun LoginGate(
                 if (loginState.hasCredentials) {
                     // 一次只登一遍：这次结果出来之前、网关冷却没过之前都不能再点
                     val enabled = !waiting && lockedFor == 0L
-                    Button(onClick = { attempt++ }, enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text(
-                            if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试",
-                            color = if (enabled) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    PillButton(if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试", onClick = { attempt++ }, enabled = enabled, primary = true)
                 }
             }
         }

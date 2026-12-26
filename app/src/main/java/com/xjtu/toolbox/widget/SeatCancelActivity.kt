@@ -20,9 +20,8 @@ import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.LibrarySeatStore
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.notification.LibraryActionReceiver
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.overlay.MorphDialog
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 智能卡片「取消预约」的确认框：透明窗口盖在桌面上，不进 App。
@@ -68,9 +67,9 @@ class SeatCancelActivity : AppWindowActivity() {
                 onDismissFinished = { finish() },
             ) {
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { show = false }, modifier = Modifier.weight(1f))
+                    PillButton(text = "取消", onClick = { show = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = "取消预约",
                         onClick = {
                             // 退场动画期间再点不重复提交
@@ -83,7 +82,7 @@ class SeatCancelActivity : AppWindowActivity() {
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        colors = appDangerTextButtonColors(),
+                        danger = true,
                     )
                 }
             }

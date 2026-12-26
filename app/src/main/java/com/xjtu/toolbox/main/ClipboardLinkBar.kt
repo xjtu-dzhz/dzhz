@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.ui.overlay.AboveOverlays
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -80,13 +81,8 @@ import kotlin.math.sign
  * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位。小岱页、半屏小岱里的输入栏会经
  * [BottomDock] 上报自己的顶边，消息条按同一窗口里最高的那条抬到输入栏上方，不压输入框和发送键。
  * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条。
- * 消息条就画在 [AppRoot] 的最后几层（页面、小岱面板之后）：MIUIX 的 OverlayBottomSheet 画在页面的
- * Scaffold 里、在它之前，所以消息条在上面，看得到也点得到，而且不拦其它位置的触摸。
- *
- * **别把它挪进 `OverlayHost` 的根部覆盖层**：`OverlayLayer(interactive = false)` 的穿透只对「下面的兄弟」
- * 生效，它自己里面的可点内容拿不到点击（点击要么丢、要么落到下层页面被下层吃掉）。之前在抽屉上就是这么
- * 翻车的：抽屉里和消息条上点哪都没反应。同窗口的 MorphSheet / MorphDialog 这类画在根部覆盖层的交互浮层
- * 开着时，由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 把提醒留到它们关了再出，不在这里硬叠。
+ * 消息条画在窗口的提示层（[AboveOverlays]）：在页面、小岱面板和底部抽屉之上，看得到也点得到，而且不拦其它位置的触摸。
+ * 对话框、菜单开着时用户正忙着别的事，由 [com.xjtu.toolbox.main.ClipboardLinkWatcher] 把提醒留到它们关了再出。
  *
  * 一条消息条只说一件事：左边是链接图标，中间是「剪贴板校园链接：域名…」（只露域名，不露路径和参数），
  * 右边一个箭头表示可点。点文字区直接进内置浏览器（external，带统一认证登录态），和主界面小岱气泡同一去处；
@@ -156,7 +152,7 @@ internal fun ClipboardLinkBarHost(onOpen: (String) -> Unit, window: Any? = Local
     if (snapshot.window != null && snapshot.window !== window) return
     // 同一条链接再次 show（哪怕目标字符串没变）也是一次新的显示：按显示序号重建内容、重新计时
     // 同一窗口里有贴底的输入栏（小岱页、半屏小岱的对话 / 面板输入框）时，消息条抬到它上方
-    ClipboardLinkBarContent(onOpen, snapshot.serial, dockTopPx = BottomDock.topIn(window))
+    AboveOverlays { ClipboardLinkBarContent(onOpen, snapshot.serial, dockTopPx = BottomDock.topIn(window)) }
 }
 
 /**

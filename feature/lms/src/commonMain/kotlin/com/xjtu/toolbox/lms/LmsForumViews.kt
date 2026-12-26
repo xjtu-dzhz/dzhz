@@ -3,8 +3,7 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -125,10 +124,8 @@ internal fun LmsForumTopicCard(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Card(
+    PressableCard(
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         cornerRadius = 16.dp,
     ) {

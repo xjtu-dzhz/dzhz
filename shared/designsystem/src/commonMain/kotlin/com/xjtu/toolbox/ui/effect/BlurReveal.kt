@@ -7,6 +7,7 @@
 //   3. 一条回答里的各段排一个队，按阅读顺序放；字来得快就放得快，不越积越多。
 package com.xjtu.toolbox.ui.effect
 
+import com.xjtu.toolbox.ui.motion.smooth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -404,4 +405,3 @@ private class BlurRevealNode(private var state: BlurRevealState) : Modifier.Node
 /** 卡了一下再回来，最多按这么久算。 */
 private const val MaximumFrame = 0.05f
 
-internal fun smooth(x: Float): Float = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }

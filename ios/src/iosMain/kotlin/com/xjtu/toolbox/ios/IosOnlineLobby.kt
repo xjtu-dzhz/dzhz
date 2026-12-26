@@ -42,11 +42,9 @@ import com.xjtu.toolbox.ui.components.AppSwitchContent
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -156,13 +154,9 @@ private fun Choose(state: OnlineLobbyState, hostOptions: (@Composable () -> Unit
         hostOptions()
     }
     Gap(12)
-    Button(onClick = onHost, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-        Text("创建房间（显示二维码）", color = MiuixTheme.colorScheme.onPrimary)
-    }
+    PillButton("创建房间（显示二维码）", onClick = onHost, modifier = Modifier.fillMaxWidth(), primary = true)
     Gap(8)
-    Button(onClick = onJoin, modifier = Modifier.fillMaxWidth(), colors = appTonalButtonColors()) {
-        Text("加入房间（扫描二维码）")
-    }
+    PillButton("加入房间（扫描二维码）", onClick = onJoin, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
     Gap(8)
     Hint("规则由创建房间的一方决定。")
 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.go
 
+import com.xjtu.toolbox.ui.components.LayerColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -70,15 +72,14 @@ import com.xjtu.toolbox.game.net.rememberOnlineLobbyState
 import com.xjtu.toolbox.game.net.OnlineMove
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.isWideLayout
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.glass.toPaddingValues
@@ -281,7 +282,7 @@ private fun recordResult(winner: Stone) {
 private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
     val r = state.result
     val winnerName = if (state.winner == Stone.BLACK) "黑棋（西交）" else "白棋（上交）"
-    OverlayDialog(
+    RoundDialog(
         show = true,
         onDismissRequest = onDismiss,
         title = "$winnerName 获胜",
@@ -297,11 +298,12 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
                 style = MiuixTheme.textStyles.body1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Button(
+            PillButton(
+                text = "再来一局",
                 onClick = { state.newGame(); onDismiss() },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("再来一局", color = MiuixTheme.colorScheme.onPrimary) }
+            )
         }
     }
     // 认输场景没有经过数子阶段（confirmScore 里已经记过一次），没有 ScoreResult 就是这种情况，
@@ -639,7 +641,7 @@ private fun GoOnlineSection(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                    .background(LayerColors.card)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

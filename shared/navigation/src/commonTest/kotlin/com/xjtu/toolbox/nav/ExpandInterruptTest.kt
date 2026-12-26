@@ -76,10 +76,14 @@ class ExpandInterruptTest {
         val origin = openDetailFromCard()
         reportPop(origin, 0.9f)
 
-        // 这时又返回：底下那页开始缩回它的卡片，起步就是退着的大小，不先跳回全屏再收
+        val before = Recede.behind(0.99f)
+        assertTrue(before > 0f)
+
+        // 这时又返回：底下那页开始缩回它的卡片。背景一直铺满，所以窗口从全屏起步；内容接着刚才的深度，不先跳回原大
         val below = ExpandOrigins.Origin(Rect(0f, 0f, 300f, 300f), 24f, snapshot = {})
         reportPop(below, 0.99f)
-        val window = assertNotNull(ExpandOrigins.contentTransition.value).window
-        assertTrue(window.width < full.width - 1f, "起步宽度 ${window.width} 应小于全屏 ${full.width}")
+        val taking = assertNotNull(ExpandOrigins.contentTransition.value)
+        assertEquals(full.width, taking.window.width, 0.5f)
+        assertEquals(before, taking.receded * taking.grown, 0.01f)
     }
 }

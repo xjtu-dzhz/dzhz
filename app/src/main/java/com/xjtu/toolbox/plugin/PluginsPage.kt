@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
+import com.xjtu.toolbox.ui.input.appSinkFeedback
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
@@ -104,11 +107,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -116,7 +115,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOrigins
@@ -370,7 +368,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
     val version = manifest?.version ?: entry?.version
     val isWeb = manifest?.isWeb ?: entry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: entry?.isWebUi ?: false
-    OverlayDialog(show = true, title = "${verb}插件", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "${verb}插件", onDismissRequest = onDismiss, halfFirst = false) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // 装的是谁：图标、名字与类型、作者与版本（更新时写从哪版到哪版）
             if (name != null) {
@@ -473,7 +471,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                TextButton(
+                PillButton(
                     text = if (flow.error != null) "关闭" else "取消",
                     onClick = onDismiss,
                     enabled = !flow.committing,
@@ -481,12 +479,12 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 )
                 if (flow.error == null) {
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = verb,
                         onClick = { ready?.let(onConfirm) },
                         enabled = ready != null && !flow.committing,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -986,14 +984,12 @@ private fun PressCard(
     content: @Composable () -> Unit,
 ) {
     val origin = rememberZoomOrigin(PressCardCorner)
-    Card(
+    PressableCard(
         // 挂在外边距之后：起点就是卡片本身的矩形
         modifier = if (zoomTo != null) modifier.then(origin.modifier) else modifier,
         cornerRadius = PressCardCorner,
         insideMargin = insideMargin,
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = true,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
             if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo, fallback = onClick) else onClick()
@@ -1205,11 +1201,11 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
     }
 
     OverlayBottomSheet(
+        halfFirst = false,
         show = true,
         title = "插件设置",
         // 默认左右 24dp 再叠卡片的 16dp 会和各行自己的边距错开；去掉这一层，全按设置卡片的边距排（同首页设置抽屉）
         insideMargin = DpSize(0.dp, 0.dp),
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -1816,7 +1812,7 @@ internal fun DetailPage(
                             .clickable(
                                 enabled = !uninstalling,
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = SinkFeedback(),
+                                indication = appSinkFeedback(),
                                 onClick = { confirm = true },
                             ),
                         horizontalArrangement = Arrangement.Center,

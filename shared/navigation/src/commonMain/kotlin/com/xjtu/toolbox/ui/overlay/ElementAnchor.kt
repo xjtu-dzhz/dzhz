@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.ui.overlay
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineStart
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
@@ -42,7 +47,7 @@ import androidx.compose.ui.unit.toSize
  * 两边又在同一个窗口里（见 :shared:designsystem 的 `OverlayHost`），同一帧里一个出现一个消失，不会有两份叠着或一份都没有的帧。
  * 收起后如果接手方还带着速度，可以把剩下的回弹交给元素自己演完（[ElementAnchor.rebound]）。
  *
- * 同一个锚点既能驱动「元素 → 同窗口浮层」（顶栏圆钮变菜单、扫一扫覆盖层），也能驱动「元素 → 整页」
+ * 同一个锚点既能驱动「元素 → 同窗口浮层」（顶栏圆钮变菜单），也能驱动「元素 → 整页」
  * （首页格子放大成功能页，见 `com.xjtu.toolbox.nav.ZoomOrigin`）。两种接手方用的是同一套东西：
  * - 位置：都读这里的坐标；
  * - 外观：浮层认 `GlassAnchorSurface` 之类，整页放大认 `ZoomFace`（卡面），都挂在 [ElementAnchor.appearance]；
@@ -62,6 +67,32 @@ import androidx.compose.ui.unit.toSize
  * 接手方按自己认得的类型取用，不认得就退回自己的画法。
  */
 interface ElementAppearance
+
+/**
+ * 能自己现画的外观：接手方只给矩形，它用自己的材质画过去，从头到尾是同一块东西在变大变小，不是贴一张录下的画面。
+ * 顶栏的玻璃圆钮就是这样（`GlassAnchorSurface`），变成菜单、变成整页都画它。
+ */
+interface ElementSurface : ElementAppearance {
+    /** 元素此刻的跟手、按压形变（绘制阶段读）：刚点完还在回弹，起点跟着它一起弹。 */
+    val transform: () -> ElementTransform
+
+    /** 里面的图标、文字，按表面大小铺满、居中。 */
+    val content: @Composable () -> Unit
+
+    /** 不带内容的表面：[size] 是元素自己的大小，画到 [frame] 给的矩形上。[frame] 在绘制阶段读，返回 null 时不画。 */
+    @Composable
+    fun Surface(size: Size, frame: () -> SurfaceFrame?)
+}
+
+/**
+ * [ElementSurface] 的一帧：此刻画到的矩形（接手方的坐标，已含元素形变）和整块的不透明度。
+ *
+ * @param corner 圆角（像素）。给了就按矩形的实际大小重新画：边和光泽粗细不变，只是这一块变大了；
+ *   不给就是按元素原大画好再缩放过去
+ * @param backing 垫在这块表面背后的颜色，不透明度是垫了几成。0 时透出后面的画面，和元素自己一样；1 时是一块实底
+ */
+@Immutable
+class SurfaceFrame(val rect: Rect, val alpha: Float, val corner: Float? = null, val backing: Color = Color.Transparent)
 
 /**
  * 元素此刻相对自己原位的形变（跟手、按压、回弹、交还时的跟飞）。
@@ -146,12 +177,13 @@ class ElementAnchor {
     val reboundTransform: ElementTransform
         get() {
             val p = reboundProgress.value
-            if (p == 0f) return ElementTransform.Identity
+            val squash = 1f - LAND_DIP * dip.value
+            if (p == 0f && squash == 1f) return ElementTransform.Identity
             val from = reboundFrom
             return ElementTransform(
                 translation = from.translation * p,
-                scaleX = 1f + (from.scaleX - 1f) * p,
-                scaleY = 1f + (from.scaleY - 1f) * p,
+                scaleX = (1f + (from.scaleX - 1f) * p) * squash,
+                scaleY = (1f + (from.scaleY - 1f) * p) * squash,
             )
         }
 
@@ -170,8 +202,31 @@ class ElementAnchor {
         reboundProgress.animateTo(0f, spec, initialVelocity = velocity)
     }
 
+    /**
+     * 浮层收成元素大小、换回元素之后的收尾：从差着的 [offset] 处弹回原位，同时缩一下再回正。
+     * [velocity] 是差距每秒变化的倍数（负数 = 正在缩小）。
+     */
+    suspend fun land(offset: Offset, velocity: Float) = coroutineScope {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            rebound(ElementTransform(offset), velocity.coerceIn(-12f, 0f), spring(1f, 180f, 0.001f))
+        }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            dip.snapTo(0f)
+            // 约 0.1 秒缩到底、0.3 秒回来，基本不过头：再快、再深就像抽了一下
+            dip.animateTo(0f, spring(0.85f, 120f, 0.001f), initialVelocity = 26.8f)
+        }
+    }
+
+    /** 落地时缩的那一下，走到 1 时缩掉 [LAND_DIP]。 */
+    private val dip = Animatable(0f)
+
+    private companion object {
+        const val LAND_DIP = 0.05f
+    }
+
     suspend fun cancelRebound() {
         reboundProgress.snapTo(0f)
+        dip.snapTo(0f)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -33,11 +34,8 @@ import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.overlay.MorphDialog
@@ -127,10 +125,10 @@ fun LoginScreen(
                 )
             }
 
-            Button(
+            PillButton(
                 onClick = onSubmit,
                 enabled = canSubmit,
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (busy) {
@@ -215,15 +213,15 @@ fun MfaCodeDialog(
             }
             Spacer(Modifier.height(16.dp))
             Row {
-                TextButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                TextButton(
+                PillButton(
                     text = "验证并登录",
                     onClick = {
                         if (code.length != 6) localError = "请输入 6 位验证码" else onSubmit(code)
                     },
                     enabled = phone != null && code.length == 6,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.weight(1f),
                 )
             }

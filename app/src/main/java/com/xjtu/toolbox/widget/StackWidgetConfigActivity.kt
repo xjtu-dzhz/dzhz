@@ -6,9 +6,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
+import com.xjtu.toolbox.ui.components.PillButton
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import android.appwidget.AppWidgetManager
@@ -37,7 +37,6 @@ import com.xjtu.toolbox.R
 import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.platform.BackHandler
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class StackWidgetConfigActivity : AppWindowActivity() {
@@ -98,12 +97,12 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                 }
                 if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
+                    PillButton(
                         text = "取消", enabled = !saving, onClick = { finish() }, modifier = Modifier.weight(1f),
                     )
-                    TextButton(
+                    PillButton(
                         text = "保存", enabled = !saving, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                         onClick = {
                             saving = true
                             saveFailed = false

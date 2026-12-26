@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -29,7 +28,6 @@ import com.xjtu.toolbox.home.RefreshHomeOnReturn
 import com.xjtu.toolbox.main.LocalPidaiStage
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
-import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
@@ -52,6 +50,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 import kotlin.reflect.KClass
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 子页外面那一层要问宿主的几件事。主导航、挂到底栏的子页、安卓一镜到底的独立窗口共用。 */
 interface MobilePageHost {
@@ -71,41 +70,31 @@ interface MobilePageHost {
  */
 val LocalAppNavBack = staticCompositionLocalOf<() -> Unit> { error("LocalAppNavBack 未提供") }
 
-/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、手账）：关掉页内侧滑返回。 */
+/** 横向手势归页面自己用的（翻页、网页横滚、小游戏、手账）：关掉页内右滑返回，屏幕边缘的系统返回照常。 */
 private val noSwipeBack: Set<KClass<out AppRoute>> = setOf(
     AppRoute.Jiaocai1Reader::class, AppRoute.Browser::class, AppRoute.TermReport::class,
     AppRoute.GameMerge::class, AppRoute.GameBlocks::class, AppRoute.GameHop::class,
     AppRoute.GameGomoku::class, AppRoute.GameGo::class, AppRoute.GameXiangqi::class,
 )
 
-/** 这种页面能不能侧滑返回；null = 用导航的默认。 */
-fun swipeDismissOf(type: KClass<out AppRoute>): NavSwipeDirection? =
-    if (type in noSwipeBack) NavSwipeDirection.None else null
+/** 返回栈此刻的顶页能不能在页内右滑返回（见 [swipeBack]）。 */
+fun NavBackStack.allowsSwipeBack(): Boolean = size > 1 && lastOrNull()?.let { it::class !in noSwipeBack } == true
 
 /**
- * 登记一种子页。各端只写页面本身的内容；登录门禁、壁纸、转场期间不播入场不接触摸、侧滑返回都由这里统一带上。
+ * 登记一种子页。各端只写页面本身的内容；登录门禁、壁纸、转场期间不播入场不接触摸都由这里统一带上。
  * 没登记的路由这一端就打不开。
  */
 inline fun <reified T : AppRoute> NavEntryBuilder.mobilePage(
     host: MobilePageHost,
     transition: NavTransition,
     noinline content: @Composable (T) -> Unit,
-) = entry<T>(transition = transition, swipeDismiss = swipeDismissOf(T::class)) { key ->
+) = entry<T>(transition = transition, swipeDismiss = NavSwipeDirection.None) { key ->
     MobilePageFrame(host, T::class, key) { content(key) }
 }
 
 /** [mobilePage] 给页面套的那一层。转场期间（含放大、平移、返回）不播控件入场、停常驻循环，页面画面在转场里保持不动。 */
-// 不许跳过重组：下面的 originOf 读的是普通表，参数没变也要重读，否则返回拦截会停在上次进栈的样子
-@NonSkippableComposable
 @Composable
 fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRoute, content: @Composable () -> Unit) {
-    // 预测性返回只给「划入划出」的子页（#736）：从首页卡片放大进来的页跟手缩回卡片观感很差，
-    // 有起点时注册普通 BackHandler 抢在 NavDisplay 的预测式回调前面——返回键照常弹栈，只是不跟手。
-    // 底栏里的页返回归壳级回调管（LocalTabRoot），不在这里截。originOf 是压栈时写、返回时清的
-    // 普通表，页面成为栈顶必然重组，读到的值总与本次进栈方式一致。
-    if (!LocalTabRoot.current && ExpandOrigins.originOf(type) != null) {
-        BackHandler(onBack = LocalAppNavBack.current)
-    }
     // 性能探针：这一页的组合耗时（录 trace 时按页面类型归账）
     trace("xjtu:compose:route:${type.simpleName}") {
         StableNavScope {
@@ -126,18 +115,24 @@ fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRo
                         )
                     }
                 }
-                if (tabRoot || !key.usesSharedPageWallpaper()) {
+                val navScope = LocalNavTransitionScope.current
+                // 这一页被从起点放大的页盖住时，内容往后退、背景铺满（见 PageRecede）。底栏上的那几格由壳统一退
+                val receding: @Composable (Color, @Composable () -> Unit) -> Unit = { behind, page ->
+                    RecedePage({ Recede.ofPage(type, navScope.relativeDepth) }) { RecedingContent(Modifier.fillMaxSize(), behind) { page() } }
+                }
+                if (tabRoot) {
                     body()
+                } else if (!key.usesSharedPageWallpaper()) {
+                    receding(MiuixTheme.colorScheme.surface, body)
                 } else {
                     val wallpaper = rememberSharedPageWallpaper().forRoute(key)
-                    val navScope = LocalNavTransitionScope.current
                     PageWallpaperHost(
                         wallpaper,
                         Modifier.fillMaxSize().graphicsLayer {
                             if (wallpaper?.system == true) alpha = 1f - navScope.relativeDepth.coerceIn(0f, 1f)
                         },
                         frostCards = key == AppRoute.Schedule,
-                    ) { body() }
+                    ) { receding(if (wallpaper == null) MiuixTheme.colorScheme.surface else Color.Unspecified, body) }
                 }
             }
         }
@@ -168,7 +163,7 @@ fun MobileNavHost(
     mainContent: @Composable () -> Unit,
 ) {
     val expand = rememberExpandTransitions(screenCornerPx)
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().swipeBack { backStack.allowsSwipeBack() }) {
         CompositionLocalProvider(LocalAppNavBack provides onBack) {
             NavDisplay(backStack = backStack, onBack = onBack) {
                 entry<AppRoute.Main> { StableNavScope { MainEntry(backStack, mainContent) } }
@@ -223,13 +218,13 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
     ) {
         CompositionLocalProvider(
             LocalPageVisible provides visible,
-        ) { mainContent() }
+        ) {
+            RecedePage({ Recede.ofRoot(navScope.relativeDepth) }) { mainContent() }
+        }
         // 压暗由这一页被盖住的深度现算：页面落定时深度必为 0，不会残留
         Box(
             Modifier.fillMaxSize().drawBehind {
-                if (!ExpandOrigins.coveredFromOrigin.value) return@drawBehind
-                // 跟飞回那一块的进度走（见 recedeDepth），落地时正好不压暗，不在结束那帧一下子变亮
-                val dim = ButtonZoom.RECEDE_DIM * ButtonZoom.recedeDepth(navScope.relativeDepth).coerceIn(0f, 1f)
+                val dim = Recede.dim(Recede.ofRoot(navScope.relativeDepth))
                 if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
             },
         )

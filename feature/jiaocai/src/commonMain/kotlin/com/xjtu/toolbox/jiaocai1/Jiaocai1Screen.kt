@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.ui.glass.tabContentPadding
@@ -66,6 +67,7 @@ import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
 import com.xjtu.toolbox.ui.adaptive.fullLineItem
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -75,12 +77,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
@@ -261,7 +260,7 @@ private fun ShelfTab(
     var pendingRemove by remember { mutableStateOf<Jiaocai1ShelfRecord?>(null) }
 
     pendingRemove?.let { target ->
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "移出书架",
             summary = "将「${target.title.ifBlank { "未命名教材" }}」移出书架，阅读进度" +
@@ -269,13 +268,13 @@ private fun ShelfTab(
             onDismissRequest = { pendingRemove = null },
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(
+                PillButton(
                     text = "取消",
                     onClick = { pendingRemove = null },
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "移出",
                     onClick = {
                         val ssno = target.ssno
@@ -283,7 +282,7 @@ private fun ShelfTab(
                         scope.launch { onRemove(ssno) }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
@@ -305,10 +304,10 @@ private fun ShelfTab(
                 )
                 if (onImportPdf != null) {
                     Spacer(Modifier.height(12.dp))
-                    TextButton(
+                    PillButton(
                         text = "导入本地 PDF",
                         onClick = onImportPdf,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

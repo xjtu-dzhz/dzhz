@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -499,7 +500,7 @@ private fun BatchDownloadDialog(
     var marked by remember { mutableStateOf(false) }
     var replays by remember { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
-    top.yukonga.miuix.kmp.overlay.OverlayDialog(
+    com.xjtu.toolbox.ui.overlay.RoundDialog(
         show = true,
         title = "批量下载 $count 个活动",
         summary = "存到「${pathLabel}课程名/」",
@@ -517,16 +518,16 @@ private fun BatchDownloadDialog(
             }
             Spacer(Modifier.height(16.dp))
             Row {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(12.dp))
-                TextButton(
+                PillButton(
                     text = "开始下载",
                     onClick = {
                         onStart(LmsBatchDownload.Options(perActivity, uploads, submissions && hasHomework, marked && hasHomework, replays && hasLesson && supportsVideoQueue))
                     },
                     enabled = uploads || (hasHomework && (submissions || marked)) || (hasLesson && replays),
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

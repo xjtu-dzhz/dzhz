@@ -30,16 +30,15 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.main.PageFrame
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -90,7 +89,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
     } }
 
     if (confirming) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = if (demo != null) "退出演示账号？" else "退出当前账号？",
             summary = if (demo != null) "演示账号会保留，之后可在「账号管理」中切回。"
@@ -98,15 +97,15 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
             onDismissRequest = { confirming = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
+                PillButton(
                     text = "退出",
                     onClick = {
                         confirming = false
                         if (demo != null) leaveDemo(workspace) else logout(workspace)
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

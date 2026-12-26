@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.motion.smoother
 import com.xjtu.toolbox.ui.overlay.CoverWhile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -302,14 +303,7 @@ private class OrbRouteTrack(var last: AppRoute?) {
 }
 
 /** 球的位移曲线（转场进度 0..1 → 走了多少）：两头缓、中间快，起步和落位都不突兀。 */
-private fun orbCurve(t: Float): Float = smooth(t)
-
-/** 0..1 的平滑台阶，两端速度和加速度都为 0。 */
-private fun smooth(x: Float): Float {
-    val t = x.coerceIn(0f, 1f)
-    return t * t * t * (t * (t * 6f - 15f) + 10f)
-}
-
+private fun orbCurve(t: Float): Float = smoother(t)
 
 /**
  * 在底栏和边上之间走的时候，是朝哪头去的。跟手的返回手势会来回拖：往回走过 [TURN] 才算掉头，手抖不会来回换姿势。

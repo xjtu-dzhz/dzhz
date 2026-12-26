@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,18 +35,17 @@ import com.xjtu.toolbox.ui.components.AppCheckRow
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.CouiSettingsIcon
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.overlay.MorphSheet
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.theme.AppCorner
 import com.xjtu.toolbox.ui.theme.AppFontSize
 import com.xjtu.toolbox.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 「系统日历」管理面板（公共层）：
@@ -239,14 +237,15 @@ private val reminderChoices = listOf(5, 10, 15, 20, 30, 60)
 @Composable
 private fun ReminderPickerDialog(initial: List<Int>?, onDismiss: () -> Unit, onConfirm: (List<Int>?) -> Unit) {
     var picked by remember { mutableStateOf(initial) }
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "课前提醒",
         summary = "最多选 $MAX_CALENDAR_REMINDERS 个；你在系统日历里单独改过提醒的课不受影响",
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 AppCheckRow("不设置", picked == null) { picked = null }
                 AppCheckRow("不提醒", picked?.isEmpty() == true) { picked = emptyList() }
                 reminderChoices.forEach { minutes ->
@@ -261,13 +260,13 @@ private fun ReminderPickerDialog(initial: List<Int>?, onDismiss: () -> Unit, onC
                     }
                 }
             }
-            TextButton(
+            PillButton(
                 text = "确定",
                 onClick = { onConfirm(picked) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -289,14 +288,15 @@ private fun TargetCalendarPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val selectedId = sync.prefs.targetCalendarId
-    WindowDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "选择目标日历",
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(
-                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TargetCalendarOption(
@@ -322,11 +322,11 @@ private fun TargetCalendarPickerDialog(
                         fontSize = AppFontSize.Footnote,
                         modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
                     )
-                    TextButton(
+                    PillButton(
                         text = "授权并读取日历",
                         onClick = { sync.loadWritableCalendars(requestPermission = true) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 } else {
                     sync.writableCalendars.filter { !it.isAppOwned }.forEach { cal ->
@@ -342,7 +342,7 @@ private fun TargetCalendarPickerDialog(
                     }
                 }
             }
-            TextButton(
+            PillButton(
                 text = "取消",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),

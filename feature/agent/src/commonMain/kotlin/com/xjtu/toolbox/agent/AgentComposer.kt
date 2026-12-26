@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.effect.StreamingText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
@@ -179,7 +180,7 @@ internal fun AgentComposer(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .ownsHorizontalDrag().horizontalScroll(rememberScrollState())
                     .padding(start = 4.dp + 8.dp * bareness, end = 4.dp + 8.dp * bareness, top = 8.dp * bareness, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

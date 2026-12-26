@@ -1,12 +1,12 @@
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.effect.PrivacyGroup
 import com.xjtu.toolbox.ui.effect.PrivacyKind
 import com.xjtu.toolbox.ui.effect.PrivateContent
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.ui.input.cardShowsIndication
 import com.xjtu.toolbox.ui.input.appSinkFeedback
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -22,19 +22,13 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.util.formatFixed
 import androidx.compose.material.icons.filled.Description
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -808,6 +802,7 @@ internal fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, c
 fun GpaMappingDialog(show: MutableState<Boolean>) {
     BackHandler(enabled = show.value) { show.value = false }
     OverlayBottomSheet(
+        halfFirst = false,
         show = show.value,
         title = "GPA 映射规则",
         onDismissRequest = { show.value = false }
@@ -849,13 +844,12 @@ fun GpaMappingDialog(show: MutableState<Boolean>) {
                 )
             }
         Spacer(Modifier.height(16.dp))
-        Button(
+        PillButton(
+            text = "知道了",
             onClick = { show.value = false },
-            colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+            primary = true, tonal = true,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("知道了")
-        }
+        )
         Spacer(Modifier.height(16.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
@@ -958,11 +952,9 @@ fun GpaModeBreakdown(
     if (embedded) {
         body()
     } else {
-        Card(
+        PressableCard(
             modifier = Modifier.fillMaxWidth(),
             onClick = { expanded = !expanded },
-            pressFeedbackType = appPressFeedbackType(),
-            showIndication = cardShowsIndication(),
             colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
         ) { body() }
     }

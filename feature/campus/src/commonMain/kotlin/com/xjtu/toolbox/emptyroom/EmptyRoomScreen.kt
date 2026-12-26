@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.ui.components.AppRangeSlider
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
@@ -20,16 +22,12 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.platform.BackHandler
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.RangeSlider
 import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import androidx.compose.material.icons.filled.Tune
 import com.xjtu.toolbox.ui.components.SelectionTile
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
 import androidx.compose.animation.animateContentSize
@@ -434,11 +432,11 @@ fun EmptyRoomScreen(
         }
 
             OverlayBottomSheet(
+                halfFirst = false,
                 show = showFilterSheet.value,
                 // 弹窗里实际只有"选校区 + 选教学楼"两件事（下面注释自己也写明了），
                 // "筛选空闲教室"这个标题范围太大、容易让人以为还能选时间/节次，改成准确的"选择教学楼"
                 title = "选择教学楼",
-                backgroundColor = MiuixTheme.colorScheme.surface,
                 onDismissRequest = { showFilterSheet.value = false }
             ) {
                 Column(
@@ -571,7 +569,7 @@ fun EmptyRoomScreen(
                         onPick = pickPeriod,
                     )
                 }
-                RangeSlider(
+                AppRangeSlider(
                     value = startPeriod.toFloat()..endPeriod.toFloat(),
                     onValueChange = { range ->
                         val s = range.start.roundToInt().coerceIn(1, 11)
@@ -580,7 +578,6 @@ fun EmptyRoomScreen(
                     },
                     valueRange = 1f..11f,
                     steps = 9,
-                    showKeyPoints = true,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 )
             }
@@ -981,10 +978,10 @@ fun EmptyRoomScreen(
                             icon = Icons.Default.Apartment,
                             title = "选择教学楼后自动查询",
                             action = {
-                                TextButton(
+                                PillButton(
                                     text = "选择教学楼",
                                     onClick = { showFilterSheet.value = true },
-                                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+                                    primary = true,
                                     modifier = Modifier.widthIn(min = 160.dp),
                                 )
                             },

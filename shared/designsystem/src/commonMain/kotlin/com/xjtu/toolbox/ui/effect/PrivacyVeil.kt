@@ -38,6 +38,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.ShaderBrush
@@ -122,6 +125,8 @@ fun PrivateContent(
     label: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
+    /** 颗粒散开的同时内容由糊变清，和 `SoftSwap` 同一种出现方式。 */
+    soften: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     if (!PrivacyVeilPrefs.hides(kind)) {
@@ -197,7 +202,11 @@ fun PrivateContent(
                 else drawVeil(shown, origin ?: Offset(size.width / 2f, size.height / 2f), ink, time, shader)
             },
     ) {
-        if (hidden) DisableSelection { body() } else body()
+        val focusing = if (!covered || !soften) Modifier else Modifier.graphicsLayer {
+            val r = 7.dp.toPx() * (1f - fraction.value)
+            renderEffect = if (r > 0.4f) BlurEffect(r, r, TileMode.Decal) else null
+        }
+        Box(focusing) { if (hidden) DisableSelection { body() } else body() }
     }
 }
 

@@ -30,7 +30,7 @@ fun rememberMainTabs(defaultTab: () -> String, barIds: () -> List<String>, demo:
     } else remember {
         MainTabState(defaultTab()).apply {
             val tab = BarTab.barOf(barIds()).firstOrNull { it.id == selectedId }
-            if (!isDemoTabAvailable(tab)) jumpHome()
+            if (!isDemoTabAvailable(tab)) select(BottomTab.HOME)
         }
     }
     // 启动意图在主界面收集设置之前就要按底栏分流，这里先填一次

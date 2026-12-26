@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.ui.components.AppSlider
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.ClosedState
@@ -40,14 +42,10 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.skin.drawSkinScene
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -87,9 +85,9 @@ internal fun SkinControlsGallery() {
             SwitchPreference("消息角标", false, {}, startAction = { CouiSettingsIcon(Icons.Default.Notifications, colors.primary) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button({}, Modifier.weight(1f), colors = ButtonDefaults.buttonColorsPrimary()) { Text("预约", color = colors.onPrimary) }
-            Button({}, Modifier.weight(1f), colors = appTonalButtonColors()) { Text("取消") }
-            Button({}, Modifier.weight(1f), enabled = false, colors = ButtonDefaults.buttonColorsPrimary()) { Text("约满", color = colors.disabledOnPrimaryButton) }
+            PillButton("预约", {}, Modifier.weight(1f), primary = true)
+            PillButton("取消", {}, Modifier.weight(1f), primary = true, tonal = true)
+            PillButton("约满", {}, Modifier.weight(1f), enabled = false, primary = true)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextLink("查看全部", {}, chevron = true)
@@ -104,7 +102,7 @@ internal fun SkinControlsGallery() {
             AppFilterChip(false, {}, "作业")
         }
         LinearProgressIndicator(progress = 0.6f)
-        Slider(0.6f, {})
+        AppSlider(0.6f, {})
         Row {
             LoadingState(modifier = Modifier.weight(1f), compact = true)
             EmptyState("这里还没有内容", "过会儿再来", modifier = Modifier.weight(1f), compact = true)

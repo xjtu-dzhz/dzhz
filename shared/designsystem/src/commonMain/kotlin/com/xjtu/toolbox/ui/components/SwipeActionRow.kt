@@ -124,7 +124,7 @@ fun SwipeActionRow(
     val hoverSource = remember { MutableInteractionSource() }
     val hovered = LocalInputProfile.current.isPointer && hoverSource.collectIsHoveredAsState().value
 
-    Box(modifier.onSizeChanged { width = it.width }.clipToBounds().hoverable(hoverSource)) {
+    Box(modifier.ownsHorizontalDrag().onSizeChanged { width = it.width }.clipToBounds().hoverable(hoverSource)) {
         val x = offset.value
         val spec = if (x > 0) swipeRight else if (x < 0) swipeLeft else null
         if (spec != null) {

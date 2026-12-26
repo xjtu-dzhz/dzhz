@@ -47,10 +47,10 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -257,9 +257,7 @@ private fun CouponList(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onLoadMore, enabled = !isLoadingMore, colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary()) {
-                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    PillButton("重试", onClick = onLoadMore, enabled = !isLoadingMore, primary = true)
                 }
             }
         }
@@ -402,10 +400,10 @@ private fun CouponRecordCard(
                 )
                 if (filter == CouponFilter.AVAILABLE && canReceive) {
                     Spacer(Modifier.height(10.dp))
-                    Button(
+                    PillButton(
                         onClick = { onReceive(coupon) },
                         enabled = !isReceiving && coupon.showCardId.isNotBlank(),
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (isReceiving) {

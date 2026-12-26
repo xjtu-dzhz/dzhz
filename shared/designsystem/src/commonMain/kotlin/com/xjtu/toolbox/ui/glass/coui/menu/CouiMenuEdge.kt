@@ -19,8 +19,8 @@ internal fun rememberCouiMenuEdge(dark: Boolean, radiusPx: Float, cornerWeight: 
             blend = blend,
             innerGlowAlpha = 0.6f * if (dark) 0.1f else 0.9f,
             contourGlowEnabled = contourGlowEnabled,
-            lineAlpha = if (dark) 0.50f else 0.66f,
-            innerGlowScale = 0.55f,
+            lineAlpha = if (dark) 0.55f else 0.8f,
+            innerGlowScale = 0.9f,
             bottomLineScale = 1.25f,
         )
     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.overlay.AboveOverlays
 import androidx.compose.foundation.border
 import com.xjtu.toolbox.ui.skin.LocalSkinTone
 import androidx.compose.animation.AnimatedVisibility
@@ -82,7 +83,8 @@ fun AppToastHost(state: AppToastState, modifier: Modifier = Modifier, bottomPadd
     val tone = LocalSkinTone.current?.takeIf { !dark }
     val placed = if (bottomPadding != null) modifier.fillMaxSize().padding(bottom = bottomPadding)
         else modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 96.dp)
-    Box(
+    // 面板、对话框开着时也要看得到
+    AboveOverlays { Box(
         placed.padding(start = 32.dp, end = 32.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -106,5 +108,5 @@ fun AppToastHost(state: AppToastState, modifier: Modifier = Modifier, bottomPadd
                 textAlign = TextAlign.Center,
             )
         }
-    }
+    } }
 }

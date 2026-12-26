@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.ui.components
 
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -43,13 +41,11 @@ fun SecondaryEntry(
     highlight: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Card(
+    PressableCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = true,
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.hop
 
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.core.animateIntAsState
@@ -83,7 +84,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /** 画面宽度对应多少个世界单位。 */
 private const val VIEW_UNITS = 5.0f
@@ -384,7 +384,7 @@ fun HopScreen(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = ::leave),
+                        .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = ::leave),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回", tint = ink, modifier = Modifier.size(22.dp))
@@ -412,7 +412,7 @@ fun HopScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                        .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
                             if (inProgress) {
                                 game.cancelCharge()
                                 paused = true
@@ -430,7 +430,7 @@ fun HopScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(ink.copy(alpha = 0.08f))
-                            .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                            .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
                                 game.cancelCharge()
                                 Leaderboard.openRanking(GameIds.HOP)
                             }
@@ -445,7 +445,7 @@ fun HopScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                        .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
                             GameSound.enabled = !GameSound.enabled
                         }
                         .padding(8.dp)
@@ -465,7 +465,7 @@ fun HopScreen(
                                 .background(ink.copy(alpha = 0.08f))
                                 .clickable(
                                     remember { MutableInteractionSource() },
-                                    SinkFeedback(),
+                                    appSinkFeedback(),
                                     enabled = enabled,
                                     onClick = onClick,
                                 )
@@ -484,7 +484,7 @@ fun HopScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(ink.copy(alpha = 0.08f))
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                        .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) {
                             game.cancelCharge()
                             picking = true
                         }
@@ -594,7 +594,7 @@ private fun SkinPicker(current: HopSkin, panel: Color, ink: Color, fx: HopFx, fr
                                 .size(120.dp, 140.dp)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(if (s == current) ACCENT.copy(alpha = 0.15f) else ink.copy(alpha = 0.05f))
-                                .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { onPick(s) },
+                                .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { onPick(s) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Canvas(Modifier.size(110.dp)) {

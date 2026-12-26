@@ -31,13 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.qrlogin.QrScannerView
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 匹配交友在 Android 上的装配：给 `:feature:community` 的 [MatchScreen] 交三件端上的东西。 */
@@ -150,15 +149,15 @@ private fun ScannerOverlay(onResult: (String) -> Unit, onClose: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             if (!granted) {
-                TextButton(
+                PillButton(
                     text = "允许使用相机",
                     onClick = { launcher.launch(Manifest.permission.CAMERA) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            TextButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消", onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

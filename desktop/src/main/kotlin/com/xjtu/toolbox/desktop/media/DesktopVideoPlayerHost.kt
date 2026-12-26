@@ -19,9 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
+import com.xjtu.toolbox.ui.components.PillButton
 import java.io.Closeable
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -69,9 +68,7 @@ object DesktopVideoPlayerHost : VideoPlayerHost {
                 Text("视频可能无法播放，请稍后重试。", color = MiuixTheme.colorScheme.error, fontSize = 12.sp)
             }
             Spacer(Modifier.height(4.dp))
-            Button(onClick = onClose, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text("返回", color = MiuixTheme.colorScheme.onPrimary)
-            }
+            PillButton("返回", onClick = onClose, primary = true)
         }
     }
 }

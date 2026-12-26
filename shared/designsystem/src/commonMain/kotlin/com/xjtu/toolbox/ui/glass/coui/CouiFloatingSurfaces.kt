@@ -159,12 +159,14 @@ internal fun Modifier.couiFloatingSurface(
     foregroundComposition: Boolean,
     beforeContent: (DrawScope.(Path) -> Unit)?,
     useMenuLightEdge: Boolean,
+    /** 垫在采到的画面上的颜色，绘制时读：玻璃背后从透出页面变成实底，材质、边缘光照旧。 */
+    backing: (() -> Color)? = null,
     surface: () -> CouiFloatingSurface,
 ): Modifier {
     require(renderer.standalone)
     return floatingSurfaces(backdrop, renderer, listOf(material), listOf(shadow), listOf(shape),
         listOf(contentLayer), contourGlowEnabled, foregroundComposition,
-        useMenuLightEdge = useMenuLightEdge,
+        useMenuLightEdge = useMenuLightEdge, backing = backing,
         beforeContent = beforeContent?.let { draw -> { _, path -> draw(path) } }) { listOf(surface()) }
 }
 
@@ -221,6 +223,7 @@ private fun Modifier.floatingSurfaces(
     contourGlowEnabled: Boolean,
     foregroundComposition: Boolean = false,
     useMenuLightEdge: Boolean = false,
+    backing: (() -> Color)? = null,
     beforeContent: (DrawScope.(Int, Path) -> Unit)? = null,
     drawOrder: List<Int>? = null,
     surfaces: () -> List<CouiFloatingSurface>,
@@ -527,7 +530,11 @@ private fun Modifier.floatingSurfaces(
                 patches.forEach { patch ->
                     patch.layer.record(size = IntSize(patch.bounds.width.toInt(), patch.bounds.height.toInt())) {
                         translate(-patch.bounds.left, -patch.bounds.top) {
+                            val under = backing?.invoke()
+                            // 最底下常垫一层不透明的：这一帧采不到画面，玻璃也不会是空的
+                            if (under != null) fillClip(under.copy(alpha = 1f))
                             backdrop.draw(this, target)
+                            if (under != null && under.alpha > 0f) fillClip(under)
                             patch.prefix.forEach { drawLayer(it) }
                         }
                     }

@@ -15,12 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 用户协议之后的匿名统计选择：
@@ -32,7 +31,7 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 @Composable
 internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
     var allow by remember { mutableStateOf(true) }
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = "匿名使用统计",
         summary = "帮助我们了解活跃设备和版本使用情况。是否允许岱宗盒子收集匿名使用统计？",
@@ -67,15 +66,15 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(4.dp))
-            TextButton(
+            PillButton(
                 text = if (allow) "允许并继续" else "暂不开启并继续",
                 onClick = { if (allow) onAllow() else onDecline() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
             if (allow) {
                 Spacer(Modifier.height(2.dp))
-                TextButton(
+                PillButton(
                     text = "暂不开启",
                     onClick = onDecline,
                     modifier = Modifier.fillMaxWidth(),

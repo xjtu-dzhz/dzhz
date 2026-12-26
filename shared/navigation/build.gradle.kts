@@ -8,6 +8,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared:model"))
+            // 把页内右滑发成系统返回手势（导航库本来就带着它）
+            implementation(libs.navigationevent.compose)
+        }
+        jvmTest.dependencies {
+            // 返回手势：离屏场景里真走一遍导航
+            implementation(compose.desktop.currentOs)
         }
     }
 }

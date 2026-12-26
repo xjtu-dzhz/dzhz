@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 
 /**
- * 盖满整屏的浮层（搜索、扫一扫），放在主界面最外层用。画在主窗口里，跟着主窗口铺到状态栏和小白条后面；
+ * 盖满整屏的浮层（搜索），放在主界面最外层用。画在主窗口里，跟着主窗口铺到状态栏和小白条后面；
  * 拦住触摸，点击不会漏到下面的页面。返回键由内容自己的 BackHandler 接。
  *
  * 不用 Dialog：Dialog 是独立窗口，系统按默认给它画黑色状态栏、白色小白条，内容怎么铺都铺不过去。

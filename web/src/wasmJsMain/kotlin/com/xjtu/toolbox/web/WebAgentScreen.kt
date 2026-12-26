@@ -34,12 +34,11 @@ import com.xjtu.toolbox.agent.PokeWhisper
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.agent.agentWelcomePlainHero
 import com.xjtu.toolbox.shell.ShellPidaiSettings
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -78,10 +77,11 @@ internal fun WebAgentScreen(
         if (panel != null && host.configError != null) LaunchedEffect(panel) { panel.expand(false) }
         WebUnavailableScreen(title = "小岱", why = host.configError ?: "正在加载…") {
             if (host.configError != null) {
-                Button(
+                PillButton(
+                    text = "重试",
                     onClick = { reloadNonce++ },
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
+                    primary = true,
+                )
             }
         }
         return

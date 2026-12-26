@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.dzpz
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -234,13 +235,12 @@ private fun WorkflowProgressCard(
                     // 步骤预览
                     StepsPreview()
                     Spacer(Modifier.height(16.dp))
-                    Button(
+                    PillButton(
+                        text = "一键申请成绩单",
                         onClick = onStart,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("一键申请成绩单", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    )
                 }
                 WorkflowState.RUNNING -> {
                     // 处理中动画
@@ -294,13 +294,12 @@ private fun WorkflowProgressCard(
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    PillButton(
+                        text = "重新申请",
                         onClick = onStart,
-                        colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                        primary = true, tonal = true,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("重新申请")
-                    }
+                    )
                 }
             }
         }
@@ -413,14 +412,14 @@ private fun DownloadSuccessCard(
 
             if (saver != null) {
                 // 操作按钮
-                Button(
+                PillButton(
                     onClick = {
                         saving = true
                         // 存到一半离开这页也要存完，并告诉用户结果
                         scope.launch { withContext(NonCancellable) { saver.save(info.filename, pdfBytes) }; saving = false }
                     },
                     enabled = !saving,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(

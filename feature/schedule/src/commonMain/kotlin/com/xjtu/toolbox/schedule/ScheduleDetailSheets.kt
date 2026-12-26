@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -32,12 +33,10 @@ import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -128,19 +127,19 @@ internal fun SystemCalendarEventSheet(
         }
         Spacer(Modifier.height(14.dp))
         // 去系统日历：页面马上要换走，不演收起
-        TextButton(
+        PillButton(
             text = "在系统日历中打开",
             onClick = { onDismiss(); onOpen() },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
         if (onSave != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = "存为自建日程",
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
         }
     }

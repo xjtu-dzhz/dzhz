@@ -3,7 +3,8 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionsScreen.kt。
 // 界面改用 MIUIX，按论坛帖子列表重排：作者头像、时间、分类、回复数、点赞、状态标签，分类筛选，下拉刷新，滑到底自动翻页。
 
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -66,9 +67,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -401,14 +402,12 @@ private fun DiscussionCard(
             .sortedByDescending { it.count }
             .take(3)
     }
-    Card(
+    PressableCard(
         // 点开时整张卡长成帖子页（一镜到底）；标题、头像、作者名各自飞到主帖里同样的位置
         modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp), Alignment.TopCenter),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = true,
         onClick = onClick,
     ) {
         // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
@@ -779,17 +778,17 @@ fun DiscussionComposer(
         },
     ) { top ->
         if (askDiagnostics && diagnostics != null) {
-            WindowDialog(
+            RoundDialog(
                 show = true,
                 title = "是否要附带诊断信息",
                 summary = "是否在消息末尾附带应用版本、设备型号、系统版本及最近一次崩溃日志以协助排错？（不含账号密码）",
                 onDismissRequest = { askDiagnostics = false },
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { askDiagnostics = false; onSubmit() })
-                    TextButton(
+                    PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = { askDiagnostics = false; onSubmit() })
+                    PillButton(
                         text = "确定",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             askDiagnostics = false

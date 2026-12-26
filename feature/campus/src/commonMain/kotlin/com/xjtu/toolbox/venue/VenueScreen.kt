@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.animation.*
 import com.xjtu.toolbox.ui.components.drillTransform
@@ -45,6 +46,8 @@ import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.overlay.RoundDialog
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
@@ -53,7 +56,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「功能说明」里支付那一句的默认值（`:app` 的内置浏览器写法）。 */
 const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过"
@@ -157,8 +159,7 @@ fun VenueScreen(
             else -> onBack()
         }
     }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
+    BackHandler(enabled = selectedTab == 1, onBack = navigateBack)
     PageScaffold(
         title = if (selectedTab == 1) "我的订单" else when (vm.page) {
             VenuePage.VenueList -> "场馆预订"
@@ -264,7 +265,7 @@ fun VenueScreen(
                     )
                 } else {
                     val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
-                    AnimatedContent(
+                    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
                         targetState = vm.page,
                         modifier = Modifier.fillMaxSize(),
                         // 场馆列表 → 选时段是进下一层：和 App 子页面同一套标准推入
@@ -275,6 +276,7 @@ fun VenueScreen(
                                 seeThrough,
                             )
                         },
+                        onBack = if (vm.page == VenuePage.SlotSelection) vm::closeVenue else null,
                         label = "VenuePage"
                     ) { page ->
                         when (page) {
@@ -333,7 +335,7 @@ fun VenueScreen(
         if (vm.showCaptcha && canBook && host != null) {
             val captchaPageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
             BackHandler(enabled = captchaPageVisible.value, onBack = vm::closeCaptcha)
-            OverlayDialog(
+            RoundDialog(
                 title = "确认并验证",
                 summary = if (vm.selectedSlots.isNotEmpty()) {
                     "已选 ${vm.selectedSlots.size} 个时段 · 合计 ¥${money2(vm.selectedSlots.sumOf { it.price })}"
@@ -375,7 +377,7 @@ fun VenueScreen(
         // ─── 预订结果弹窗（只读端进不来：没有可用的下单入口）───
         vm.bookingResult?.let { result ->
             BackHandler { vm.dismissResult(refresh = true) }
-            OverlayDialog(
+            RoundDialog(
                 title = if (result.success) "预订成功" else "预订失败",
                 show = true,
                 onDismissRequest = { vm.dismissResult(refresh = true) },
@@ -414,7 +416,7 @@ fun VenueScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (canBook && result.success && result.orderId != null && result.price > 0) {
-                        TextButton(
+                        PillButton(
                             text = "去支付",
                             onClick = {
                                 vm.dismissResult(refresh = false)
@@ -429,10 +431,10 @@ fun VenueScreen(
                                 )
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
+                            primary = true
                         )
                     }
-                    TextButton(
+                    PillButton(
                         text = "确定",
                         onClick = { vm.dismissResult(refresh = true) },
                         modifier = Modifier.fillMaxWidth()
@@ -453,7 +455,8 @@ fun VenueScreen(
             val canCancel = source.canCancel && fresh?.canCancel == true &&
                 !order.hasStarted(com.xjtu.toolbox.ui.rememberCampusNow())
             BackHandler { orderDetail = null }
-            OverlayDialog(
+            RoundSheet(
+                halfFirst = false,
                 title = "订单详情",
                 show = true,
                 onDismissRequest = { orderDetail = null }
@@ -522,48 +525,46 @@ fun VenueScreen(
                     }
                     Row(Modifier.fillMaxWidth()) {
                         if (confirmCancelInDetail) {
-                            TextButton(
+                            PillButton(
                                 text = "再想想",
                                 onClick = { confirmCancelInDetail = false },
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(20.dp))
-                            TextButton(
+                            PillButton(
                                 text = "确认取消",
                                 onClick = {
                                     orderDetail = null
                                     vm.cancelOrder(order)
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                                danger = true,
                             )
                         } else {
                             if (canPay) {
-                                TextButton(
+                                PillButton(
                                     text = "去支付",
                                     onClick = {
                                         orderDetail = null
                                         pay(order)
                                     },
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColorsPrimary()
+                                    primary = true
                                 )
                             }
                             if (canPay && canCancel) {
                                 Spacer(Modifier.width(20.dp))
                             }
                             if (canCancel) {
-                                TextButton(
+                                PillButton(
                                     text = "取消订单",
                                     onClick = { confirmCancelInDetail = true },
                                     modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        textColor = MiuixTheme.colorScheme.error
-                                    )
+                                    danger = true, tonal = true
                                 )
                             }
                             if (!canPay && !canCancel) {
-                                TextButton(
+                                PillButton(
                                     text = "关闭",
                                     onClick = { orderDetail = null },
                                     modifier = Modifier.fillMaxWidth()
@@ -578,7 +579,7 @@ fun VenueScreen(
         // ─── 取消确认 ───
         cancelTarget?.let { order ->
             BackHandler { if (!vm.orderActionLoading) cancelTarget = null }
-            OverlayDialog(
+            RoundDialog(
                 title = "取消订单",
                 show = true,
                 onDismissRequest = { if (!vm.orderActionLoading) cancelTarget = null }
@@ -597,19 +598,17 @@ fun VenueScreen(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Row(Modifier.fillMaxWidth()) {
-                        TextButton(
+                        PillButton(
                             text = "再想想",
                             onClick = { cancelTarget = null },
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(20.dp))
-                        TextButton(
+                        PillButton(
                             text = "确认取消",
                             onClick = { cancelTarget = null; vm.cancelOrder(order) },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColors(
-                                textColor = MiuixTheme.colorScheme.error
-                            )
+                            danger = true, tonal = true
                         )
                     }
                 }
@@ -880,9 +879,7 @@ private fun SlotSelectionContent(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Button(onClick = onConfirm, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text("确认预订", color = MiuixTheme.colorScheme.onPrimary)
-                    }
+                    PillButton("确认预订", onClick = onConfirm, primary = true)
                 }
             }
         }

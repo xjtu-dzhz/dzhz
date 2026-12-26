@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.bulletin
 
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,13 +16,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
@@ -356,7 +354,6 @@ fun BulletinLaunchDialog(
         title = title,
         allowDismiss = !forceAnswer,
         // 桌面端没有同窗口宿主、公告又挂在壳上（没有 Scaffold）：退回自带窗口的底部弹窗，和原来一样
-        fallbackToWindow = true,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Text(
@@ -381,43 +378,38 @@ fun BulletinLaunchDialog(
                 ChoiceList(choice, bulletin.options, bulletin.allowOther)
                 val answers = choice.answers
                 Spacer(Modifier.height(20.dp))
-                Button(
-                    onClick = { closeThen { onSubmitPoll(answers) } },
-                    enabled = answers.isNotEmpty() && !choice.otherMissing,
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        when {
+                PillButton(
+                    text = when {
                             choice.otherMissing -> "填一下「其他」再提交"
                             answers.isEmpty() -> "选一项再提交"
                             else -> "提交"
                         },
-                        color = MiuixTheme.colorScheme.onPrimary,
-                    )
-                }
-            } else if (isForceUpdate) {
-                Button(
-                    onClick = { closeThen(onPrimary) },
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    onClick = { closeThen { onSubmitPoll(answers) } },
+                    enabled = answers.isNotEmpty() && !choice.otherMissing,
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("立即更新", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                )
+            } else if (isForceUpdate) {
+                PillButton(
+                    text = "立即更新",
+                    onClick = { closeThen(onPrimary) },
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                PillButton(
                     text = "稍后",
                     onClick = { closeThen(onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             } else {
                 // 「知道了」是确认（记账后不再弹）；划走、点外面才是「稍后」
-                TextButton(
+                PillButton(
                     text = "知道了",
                     onClick = { closeThen(onPrimary) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

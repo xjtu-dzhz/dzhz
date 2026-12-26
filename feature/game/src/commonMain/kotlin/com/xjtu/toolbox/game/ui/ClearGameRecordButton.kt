@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+import com.xjtu.toolbox.ui.components.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,9 +16,8 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 internal fun ClearGameRecordButton(
@@ -44,15 +43,15 @@ internal fun ClearGameRecordButton(
 
 @Composable
 internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: () -> Unit, onClear: () -> Unit) {
-    WindowDialog(
+    RoundDialog(
         show = true,
         title = title,
         summary = summary,
         onDismissRequest = onDismiss,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
-            TextButton(text = "清除", modifier = Modifier.weight(1f), colors = appDangerTextButtonColors(), onClick = onClear)
+            PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
+            PillButton(text = "清除", modifier = Modifier.weight(1f), danger = true, onClick = onClear)
         }
     }
 }

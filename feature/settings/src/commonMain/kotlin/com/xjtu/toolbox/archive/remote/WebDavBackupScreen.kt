@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.adaptive.readableWidth
-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.glass.CouiIconMenu
@@ -23,9 +22,8 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlinx.coroutines.CoroutineScope
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /** WebDAV 云端备份独立全屏二级页：未配置/编辑态展示表单，已配置态收起为摘要卡片并突出核心同步操作。 */
 @Composable
@@ -183,20 +181,20 @@ private fun WebDavEditFormContent(controller: WebDavBackupController) {
         status = controller.status,
         onCancel = controller::cancelActiveTask,
     )
-    TextButton(
+    PillButton(
         text = "保存并测试连接",
         onClick = controller::saveAndTest,
         modifier = Modifier.fillMaxWidth(),
         enabled = controller.canOperate,
-        colors = ButtonDefaults.textButtonColorsPrimary(),
+        primary = true,
     )
     if (controller.mode == WebDavScreenMode.EDITING) {
-        TextButton(
+        PillButton(
             text = "取消编辑",
             onClick = controller::cancelEdit,
             modifier = Modifier.fillMaxWidth(),
             enabled = !controller.isBusy,
-            colors = appTonalTextButtonColors(),
+            primary = true, tonal = true,
         )
     }
 }

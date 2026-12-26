@@ -1,10 +1,11 @@
 package com.xjtu.toolbox.lms
 
+import androidx.compose.foundation.clickable
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
@@ -20,7 +21,6 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
@@ -349,7 +349,7 @@ internal fun ActivityDetailPage(
                             if (source.supportsLocalSubmission && !d.isClosed && d.userSubmitCount == 0) {
                                 item(key = "hw_submit") {
                                     var submitting by remember { mutableStateOf(false) }
-                                    Button(enabled = !submitting, onClick = {
+                                    PillButton("提交演示作业", enabled = !submitting, onClick = {
                                         submitting = true
                                         scope.launch {
                                             try {
@@ -363,7 +363,7 @@ internal fun ActivityDetailPage(
                                                 submitting = false
                                             }
                                         }
-                                    }) { Text("提交演示作业") }
+                                    })
                                 }
                             } else if (openUrl != null && !d.isClosed) {
                                 item(key = "hw_submit") {
@@ -412,7 +412,7 @@ internal fun ActivityDetailPage(
                                 item(key = "live_play_btn") {
                                     val instrStream = d.liveStreams.find { it.isInstructor }
                                     val encStream = d.liveStreams.find { it.isEncoder }
-                                    Button(
+                                    PillButton(
                                         onClick = {
                                             onPlayVideo(VideoPlayRequest(
                                                 title = d.title,
@@ -423,7 +423,7 @@ internal fun ActivityDetailPage(
                                                 startInDual = true,
                                             ))
                                         },
-                                        colors = ButtonDefaults.buttonColorsPrimary(),
+                                        primary = true,
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                     ) {
                                         Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
@@ -690,17 +690,17 @@ internal fun UploadCard(
         )
     }
 
-    Card(
+    PressableCard(
         onClick = {
             // 已经下过：点一下就打开，既不重复下载，也不受「活动已结束，学堂关了下载」影响
             // —— 文件早就在本机了，跟学堂关不关没关系。
             saved?.let { already ->
                 files?.open(already)
-                return@Card
+                return@PressableCard
             }
             if (activityClosed) {
                 showBriefMessage("活动已结束，学堂已关闭下载")
-                return@Card
+                return@PressableCard
             }
             if (isImage && source != null) {
                 val wantWidth = previewWidthPx
@@ -713,8 +713,6 @@ internal fun UploadCard(
                 save()
             }
         },
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
@@ -888,9 +886,9 @@ private fun OpenOfficialPageButton(
         myUserId = if (activity.submitByGroup) null else source.currentUserIdOrNull()
     }
 
-    Button(
+    PillButton(
         onClick = { onOpenUrl(lmsHomeworkSubmissionUrl(activity, myUserId)) },
-        colors = ButtonDefaults.buttonColorsPrimary(),
+        primary = true,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     ) {
         Icon(Icons.Default.Upload, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
@@ -1144,10 +1142,8 @@ private fun ReplayVideoRow(
 /** HLS 直播流卡片 */
 @Composable
 private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
-    Card(
+    PressableCard(
         onClick = onPlay,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
@@ -1202,7 +1198,7 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 /** 直播没有录播时，指向课件里同一节课的课堂录播。 */
 @Composable
 private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)) {
+    PressableCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))

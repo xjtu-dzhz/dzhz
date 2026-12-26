@@ -2,6 +2,8 @@ package com.xjtu.toolbox.sports
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.components.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -11,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -280,13 +281,13 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
-                    TextButton("解除本机限制", {
+                    PillButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
+                    PillButton("解除本机限制", {
                         val candidate = releaseCandidate
                         releaseCandidate = null
                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
                     }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
-                        colors = appDangerTextButtonColors(),
+                        danger = true,
                         modifier = Modifier.weight(1f))
                 }
             }
@@ -306,8 +307,9 @@ internal fun SportsCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Unit, enabled: Boolean = true, icon: ImageVector? = null) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(enabled = enabled, onClick = onClick), cornerRadius = 24.dp,
+    PressableCard(
+        onClick = onClick.takeIf { enabled },
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)), cornerRadius = 24.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -369,11 +371,11 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 vm.confirmError?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
-                TextButton(
+                PillButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))
+                PillButton(
                     if (vm.busy) "正在办理…" else "确认", { vm.submit(passCode) },
                     enabled = !vm.busy && !vm.writeUncertain,
-                    modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f), primary = true,
                 )
             }
         }

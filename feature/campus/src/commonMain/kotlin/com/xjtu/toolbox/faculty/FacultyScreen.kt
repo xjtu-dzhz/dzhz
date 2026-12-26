@@ -3,8 +3,8 @@
 package com.xjtu.toolbox.faculty
 
 
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PressableCard
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.animation.EnterExitState
@@ -200,7 +200,7 @@ fun FacultyScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                        .ownsHorizontalDrag().horizontalScroll(androidx.compose.foundation.rememberScrollState())
                         .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -344,12 +344,12 @@ fun FacultyScreen(
     // 详情期间列表离开组合：滚动位置记在上面的 listState、筛选与结果在 vm 里，筛选条横滑这类可保存的状态
     // 由 listStates 留着，返回仍停在原位（#550）。宽屏详情在右栏，始终是列表这一页。
     val listStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    com.xjtu.toolbox.platform.BackHandler(enabled = narrowDetail != null) { vm.detail = null }
     SharedAnimatedContent(
         targetState = narrowDetail,
         // 两页同时淡入淡出，中途都是半透明：垫一层页面底色，免得透出导航栈底下那页
         modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
         contentKey = { it?.teacherId },
+        onBack = if (narrowDetail != null) { { vm.detail = null } } else null,
         label = "FacultyDetail",
     ) { member ->
         if (member == null) {
@@ -405,12 +405,10 @@ private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
 /** 名片墙里的一张：方角证件照占上半，名字、身份一行、研究方向一行。 */
 @Composable
 private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
-    Card(
+    PressableCard(
         // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
@@ -463,11 +461,9 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
  */
 @Composable
 private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
-    Card(
+    PressableCard(
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = cardShowsIndication(),
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
@@ -824,6 +820,7 @@ private fun OptionPickerSheet(
     }
 
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = title,
         onDismissRequest = onDismiss,

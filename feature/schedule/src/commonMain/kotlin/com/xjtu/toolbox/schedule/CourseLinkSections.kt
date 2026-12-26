@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
+import com.xjtu.toolbox.ui.components.LayerColors
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -195,11 +196,10 @@ fun CourseLinkSections(
 }
 
 /**
- * 详情里各块的底色。不用 surfaceVariant / surfaceContainerHigh：miuix 深色主题里它们和
- * 弹窗底色同为 #242424，块和块分不开；输入框同款的 secondaryContainer 半透明在深浅两套下都看得出。
+ * 详情里各块的底色，和面板底差一级。
  */
 @Composable
-internal fun courseDetailTileColor(): Color = MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+internal fun courseDetailTileColor(): Color = LayerColors.card
 
 /**
  * 一本书的身份：归一化后的 ISBN，没有 ISBN 的退回书名。

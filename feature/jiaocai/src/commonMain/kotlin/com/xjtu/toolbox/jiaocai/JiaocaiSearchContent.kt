@@ -2,6 +2,9 @@ package com.xjtu.toolbox.jiaocai
 
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.EmptyState
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.jiaocai1.Jiaocai1Source
 import com.xjtu.toolbox.platform.BackHandler
@@ -11,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -102,7 +104,7 @@ internal fun JiaocaiSearchContent(
                 Text("搜索建议", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("高等数学", "大学物理", "程序设计").forEach { suggestion ->
@@ -174,8 +176,9 @@ internal fun JiaocaiSearchContent(
 
 @Composable
 private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
+    PressableCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)),
         cornerRadius = 20.dp,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
     ) {
@@ -259,6 +262,7 @@ private fun JiaocaiBookSheet(
     }
 
     OverlayBottomSheet(
+        halfFirst = false,
         show = true,
         title = book.title,
         onDismissRequest = onDismiss,
@@ -307,7 +311,7 @@ private fun JiaocaiBookSheet(
             if (book.hasFullText && reader != null) {
                 Spacer(Modifier.height(16.dp))
                 val ready = ssno
-                TextButton(
+                PillButton(
                     text = when {
                         ready != null -> "阅读全文"
                         resolving -> "正在获取全文地址…"
@@ -316,7 +320,7 @@ private fun JiaocaiBookSheet(
                     onClick = { if (ready != null) reader(ready) },
                     enabled = ready != null,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
             }
         }

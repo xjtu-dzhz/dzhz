@@ -18,14 +18,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.PillButton
 import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.ui.components.AppCheckRow
 import com.xjtu.toolbox.ui.components.AppOptionGroup
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
@@ -52,9 +51,9 @@ internal fun NoticeSourceSheet(
     val colors = MiuixTheme.colorScheme
     BackHandler(enabled = show) { onDismiss() }
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = "通知来源",
-        backgroundColor = colors.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -104,17 +103,13 @@ internal fun NoticeSourceSheet(
                 if (!anyMatch) Text("没有匹配的来源", modifier = Modifier.padding(20.dp), color = colors.onSurfaceVariantSummary)
             }
             Spacer(Modifier.height(12.dp))
-            Button(
+            PillButton(
+                text = if (selected.isEmpty()) "请至少选择一个来源" else "查看 ${selected.size} 个来源",
                 onClick = { onConfirm(selected) },
                 enabled = selected.isNotEmpty(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    if (selected.isEmpty()) "请至少选择一个来源" else "查看 ${selected.size} 个来源",
-                    color = colors.onPrimary,
-                )
-            }
+            )
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -134,9 +129,9 @@ internal fun NoticeRuleSheet(
     val colors = MiuixTheme.colorScheme
     BackHandler(enabled = show) { onDismiss() }
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = "通知规则",
-        backgroundColor = colors.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -176,16 +171,15 @@ internal fun NoticeRuleSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Button(
+            PillButton(
+                text = "保存",
                 onClick = {
                     onSave(draft)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("保存", color = colors.onPrimary)
-            }
+            )
             Spacer(Modifier.height(12.dp))
         }
     }

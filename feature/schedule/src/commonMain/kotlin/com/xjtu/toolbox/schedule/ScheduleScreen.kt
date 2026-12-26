@@ -5,12 +5,14 @@ import com.xjtu.toolbox.platform.rememberCopyText
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ContentCopy
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.graphicsLayer
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.delay
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.platform.BackHandler
@@ -27,14 +29,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -553,7 +548,7 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
         }.joinToString("\n\n")
         // Window* 自带窗口，不依赖外层 Scaffold 宿主
         BackHandler { vm.pendingSave = null }
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "时间冲突",
             onDismissRequest = { vm.pendingSave = null },
@@ -569,21 +564,21 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                TextButton(
+                PillButton(
                     text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
                     onClick = { vm.commitCustomCourses(submission, replaceExisting = false) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
                 if (conflicts.isNotEmpty()) {
-                    TextButton(
+                    PillButton(
                         text = if (overlaps.isEmpty()) "替换原有日程" else "保留重叠时段并替换原日程",
                         onClick = { vm.commitCustomCourses(submission, replaceExisting = true) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                        primary = true, tonal = true,
                     )
                 }
-                TextButton(
+                PillButton(
                     text = if (overlaps.isEmpty()) "取消" else "返回修改",
                     onClick = {
                         vm.pendingSave = null
@@ -601,7 +596,7 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
     vm.icsPreview?.let { preview ->
         val dismiss = { vm.icsPreview = null }
         BackHandler(onBack = dismiss)
-        WindowDialog(
+        RoundDialog(
             show = true,
             title = "导入 ${preview.courses.size} 条日程",
             summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
@@ -610,13 +605,13 @@ private fun IcsPreviewDialog(vm: ScheduleViewModel) {
             onDismissRequest = dismiss,
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "取消", onClick = dismiss, modifier = Modifier.weight(1f))
+                PillButton(text = "取消", onClick = dismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "导入",
                     onClick = vm::importIcs,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

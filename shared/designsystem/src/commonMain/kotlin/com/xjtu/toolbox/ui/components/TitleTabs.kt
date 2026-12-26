@@ -39,7 +39,7 @@ fun TitleTabs(
     anchored: @Composable BoxScope.(Int) -> Unit = {},
 ) {
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(TitleTabGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {

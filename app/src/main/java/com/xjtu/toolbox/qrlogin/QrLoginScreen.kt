@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.qrlogin
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.enterOnce
 import android.Manifest
 import android.content.pm.PackageManager
-import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -43,7 +43,6 @@ import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.ThemedLoader
@@ -52,10 +51,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed class UiState {
@@ -162,8 +159,6 @@ private fun QrLoginContent(
         }
     }
 
-    BackHandler(onBack = onBack)
-
     val scanning = state is UiState.Scanning
 
     // 取景时小白条压在暗的取景画面上，换成浅色才看得清；离开时还原。状态栏在实色标题栏上，跟随主题不动
@@ -267,17 +262,15 @@ private fun QrLoginContent(
                             }
                         }
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        PillButton("确认登录", 
                             onClick = { runAuthorize(s.scan) },
                             modifier = Modifier.fillMaxWidth(),
                             // 默认 buttonColors 是中性灰，配 onPrimary 的白字几乎看不清，
                             // 看着还像禁用。主操作要用活力色。
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("确认登录", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            primary = true,
+                        )
                         Spacer(Modifier.height(8.dp))
-                        TextButton(
+                        PillButton(
                             text = "取消",
                             onClick = { state = UiState.Scanning },
                             modifier = Modifier.fillMaxWidth(),
@@ -313,13 +306,12 @@ private fun QrLoginContent(
                             modifier = Modifier.enterOnce(3),
                         )
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        PillButton(
+                            text = "完成",
                             onClick = onBack,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("完成", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            primary = true,
+                        )
                     }
 
                     is UiState.Error -> CenterCard {
@@ -338,23 +330,21 @@ private fun QrLoginContent(
                         )
                         Spacer(Modifier.height(20.dp))
                         if (s.canRescan) {
-                            Button(
+                            PillButton(
+                                text = "重新扫描",
                                 onClick = { state = UiState.Scanning },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) {
-                                Text("重新扫描", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                                primary = true,
+                            )
                             Spacer(Modifier.height(8.dp))
                             com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
                         } else {
-                            Button(
+                            PillButton(
+                                text = "返回",
                                 onClick = onBack,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) {
-                                Text("返回", color = MiuixTheme.colorScheme.onPrimary)
-                            }
+                                primary = true,
+                            )
                         }
                     }
 
@@ -365,13 +355,12 @@ private fun QrLoginContent(
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        PillButton(
+                            text = "重新授权",
                             onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            Text("重新授权", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                            primary = true,
+                        )
                         Spacer(Modifier.height(8.dp))
                         com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = onBack)
                     }

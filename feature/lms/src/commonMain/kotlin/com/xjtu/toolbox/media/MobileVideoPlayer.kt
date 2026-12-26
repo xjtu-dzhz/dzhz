@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.components.AppSlider
+import com.xjtu.toolbox.ui.components.AppSliderColors
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
@@ -426,7 +428,7 @@ private fun MobileVideoLanes(
                     if (!isLive) {
                         val fraction = if (isScrubbing) scrubFraction
                         else if (duration > 0) currentPosition.toFloat() / duration else 0f
-                        Slider(
+                        AppSlider(
                             value = fraction.coerceIn(0f, 1f),
                             onValueChange = { value ->
                                 isScrubbing = true
@@ -441,11 +443,10 @@ private fun MobileVideoLanes(
                                 isScrubbing = false
                             },
                             // 播放器悬浮在视频画面上，主题色对比度不够，这里固定用白色
-                            colors = SliderDefaults.sliderColors(
-                                foregroundColor = Color.White,
-                                thumbColor = Color.White,
-                                backgroundColor = Color.White.copy(alpha = 0.32f),
+                            colors = AppSliderColors(
+                                fill = Color.White, track = Color.White.copy(alpha = 0.32f), knob = Color(0xFF3A3A3C),
                             ),
+                            precise = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }

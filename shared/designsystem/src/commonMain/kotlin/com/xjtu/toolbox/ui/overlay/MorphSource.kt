@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.overlay
 
+import com.xjtu.toolbox.ui.motion.smooth
 import androidx.compose.foundation.interaction.HoverInteraction
 import com.xjtu.toolbox.ui.components.pressScaleSpec
 import com.xjtu.toolbox.ui.components.PressTiming
@@ -637,12 +638,7 @@ internal fun DrawScope.textSizeOf(layout: TextLayoutResult): Float {
 }
 
 /** 共享字两份换手（元素那份 → 标题那份）：两份透明度之和恒为 1。 */
-internal fun sharedTitleSwap(progress: Float): Float = morphSmoothStep((progress - 0.1f) / 0.3f)
-
-internal fun morphSmoothStep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
+internal fun sharedTitleSwap(progress: Float): Float = smooth((progress - 0.1f) / 0.3f)
 
 // 按压压暗：和全局按压反馈（ui.components.SlowPressIndication）同一个深度，节奏见 PressTiming
 private const val PressHighlightAlpha = 0.08f

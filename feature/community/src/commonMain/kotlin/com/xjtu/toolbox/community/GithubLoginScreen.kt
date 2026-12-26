@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextLinkDefaults
 import com.xjtu.toolbox.ui.components.TextLink
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -117,7 +118,7 @@ fun GithubLoginScreen(
                     onBusyChange = { busy = it },
                     onMessage = { message = it },
                 )
-                pending == null -> Button(
+                pending == null -> PillButton(
                     onClick = {
                         busy = true; message = null
                         showManualToken = false
@@ -130,7 +131,7 @@ fun GithubLoginScreen(
                         }
                     },
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 GitHub 登录", color = colors.onPrimary)
@@ -150,14 +151,15 @@ fun GithubLoginScreen(
                             fontSize = 30.sp,
                             letterSpacing = 3.sp,
                         )
-                        Button(
+                        PillButton(
+                            text = "复制验证码并打开 GitHub",
                             onClick = {
                                 clipboard.setText(AnnotatedString(pending.userCode))
                                 uriHandler.openUri(pending.verificationUri)
                             },
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            primary = true,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("复制验证码并打开 GitHub", color = colors.onPrimary) }
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(size = 14.dp)
                             Spacer(Modifier.width(8.dp))
@@ -221,7 +223,7 @@ private fun ManualTokenLogin(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
+        PillButton(
             onClick = {
                 val raw = text.trim()
                 if (raw.isEmpty()) {
@@ -257,12 +259,12 @@ private fun ManualTokenLogin(
                 }
             },
             enabled = !busy,
-            colors = ButtonDefaults.buttonColorsPrimary(),
+            primary = true,
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (busy) CircularProgressIndicator(size = 18.dp) else Text("用 token 登录", color = colors.onPrimary)
         }
-        TextButton(
+        PillButton(
             text = "去 GitHub 创建一个 token",
             onClick = { uriHandler.openUri(GITHUB_NEW_TOKEN_URL) },
             modifier = Modifier.fillMaxWidth(),

@@ -7,8 +7,6 @@ import com.xjtu.toolbox.ui.skin.SkinPicture
 import com.xjtu.toolbox.ui.skin.SkinLoading
 import com.xjtu.toolbox.ui.skin.AppSkins
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
@@ -135,9 +133,7 @@ fun ErrorState(
             if (retrying) {
                 CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
             } else {
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton("重试", onClick = onRetry, primary = true)
             }
         }
         if (secondaryAction != null) {

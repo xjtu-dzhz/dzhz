@@ -10,9 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 
 private const val PREFS = "feature_hints"
 
@@ -43,21 +41,21 @@ fun ReportPrivacyNotice(onDecline: () -> Unit) {
         onDecline()
     }
 
-    WindowDialog(
+    RoundDialog(
         show = show.value,
         title = "使用说明",
         summary = "手账用你本机已有的记录生成，不上传。",
         onDismissRequest = { decline() },
     ) {
         Column(Modifier.fillMaxWidth()) {
-            TextButton(
+            PillButton(
                 text = "同意并继续",
                 onClick = { accept() },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = "不同意并返回",
                 onClick = { decline() },
                 modifier = Modifier.fillMaxWidth(),

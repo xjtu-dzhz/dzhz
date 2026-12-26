@@ -47,9 +47,11 @@ import com.xjtu.toolbox.main.androidNavigator
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
+import com.xjtu.toolbox.nav.allowsSwipeBack
 import com.xjtu.toolbox.nav.appPageEntries
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.refreshHomeAfterLeaving
+import com.xjtu.toolbox.nav.swipeBack
 import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import kotlinx.coroutines.delay
@@ -230,7 +232,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
         com.xjtu.toolbox.main.ProvidePidaiStage(pidaiStage) {
             Box(
-                Modifier.fillMaxSize().feedPidaiTouch(),
+                Modifier.fillMaxSize().feedPidaiTouch().swipeBack { backStack.allowsSwipeBack() },
             ) {
                 NavDisplay(backStack = backStack, onBack = back) {
                     appPageEntries(deps, back, expand)

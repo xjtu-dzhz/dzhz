@@ -74,6 +74,8 @@ include(":server")
 
 // iOS 壳：导出给 Xcode 的 framework（Xcode 工程在 iosApp/）。
 include(":ios")
+// 控件试验场：开发用的小应用，不发布
+include(":lab")
 
 // ── 模块拆分：共享层（:shared:*）与功能模块（:feature:*）。:core / :data 只剩壳与残留（依赖方向见 CONTRIBUTING.md §4）──
 include(":shared:model")

@@ -87,13 +87,13 @@ import com.xjtu.toolbox.game.ui.GameMenu
 import com.xjtu.toolbox.game.ui.PauseMenu
 import com.xjtu.toolbox.game.ui.RestartConfirmMenu
 import com.xjtu.toolbox.game.ui.leaveIcon
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import com.xjtu.toolbox.ui.rememberHaptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /** 最高分按玩法分开记：`best_blocks_marathon` 这样。 */
 fun blocksRecordId(mode: BlocksMode) = "${GameIds.BLOCKS}_${mode.id}"
@@ -146,7 +146,7 @@ private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
+            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
@@ -187,7 +187,7 @@ private fun ModePicker(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
                         .background(palette.panel)
-                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) { onPick(m) }
+                        .clickable(remember { MutableInteractionSource() }, appSinkFeedback()) { onPick(m) }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

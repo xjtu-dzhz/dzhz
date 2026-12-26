@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.community
 
 import androidx.compose.ui.graphics.Color
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.CouiMenuScope
 import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.foundation.clickable
@@ -30,10 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -144,12 +143,12 @@ fun ReasonDialog(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             reasons.forEach { (value, label) ->
-                TextButton(text = label, onClick = { onPick(value) }, modifier = Modifier.fillMaxWidth())
+                PillButton(text = label, onClick = { onPick(value) }, modifier = Modifier.fillMaxWidth())
             }
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
+            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.fillMaxWidth(), primary = true)
         }
     }
 }
@@ -165,15 +164,15 @@ fun ConfirmDialog(
     /** 删除、卸载这类做了回不去的操作：确认键换成红底白字（[appDangerTextButtonColors]）。 */
     danger: Boolean = false,
 ) {
-    OverlayDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
+    RoundDialog(show = true, title = title, summary = summary, onDismissRequest = onDismiss) {
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            TextButton(
+            PillButton(
                 text = confirm,
                 onClick = onConfirm,
                 modifier = Modifier.weight(1f),
-                colors = if (danger) appDangerTextButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
+                primary = true, danger = danger,
             )
         }
     }

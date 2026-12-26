@@ -42,17 +42,16 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.PollResult
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.ChoiceList
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.rememberChoiceState
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -176,9 +175,9 @@ private fun PollChoices(
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onCancel != null) {
-            TextButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
         }
-        TextButton(
+        PillButton(
             text = when {
                 sending -> "提交中…"
                 choice.otherMissing -> "填一下「其他」再投"
@@ -191,7 +190,7 @@ private fun PollChoices(
                 onVote(selected) { ok -> sending = false; failed = !ok }
             },
             enabled = selected.isNotEmpty() && !choice.otherMissing && !sending,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
             modifier = Modifier.weight(1f),
         )
     }

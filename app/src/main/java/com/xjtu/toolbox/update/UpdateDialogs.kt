@@ -35,15 +35,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 
@@ -89,13 +88,12 @@ internal fun UpdateNoticeDialog(
                 if (changelog.issues.isNotEmpty()) ChangelogIssues(changelog.issues)
             }
             Spacer(Modifier.height(20.dp))
-            Button(
+            PillButton(
+                text = "知道了",
                 onClick = { closing = true },
                 modifier = Modifier.fillMaxWidth(),
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("知道了", color = MiuixTheme.colorScheme.onPrimary)
-            }
+                primary = true,
+            )
         }
     }
 }
@@ -316,16 +314,15 @@ fun AutoUpdateDialog(
             // 只有 PR 包才去读 GitHub 登录：普通更新不碰那份加密存储
             val github = if (isPr) com.xjtu.toolbox.community.SecureGithubSession.get().login.collectAsState().value else null
             if (isPr && github == null) {
-                Button(
+                PillButton(
+                    text = "去浏览器下载",
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
                     },
-                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                )
                 Text(
                     "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
                     style = MiuixTheme.textStyles.footnote1,
@@ -361,10 +358,10 @@ fun AutoUpdateDialog(
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
-                    Button(
+                    PillButton(
                         // 已经下好的（含 Wi-Fi 下提前下好的）直接弹安装
                         onClick = { UpdateDownloads.start(context, updateInfo) },
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
@@ -384,34 +381,34 @@ fun AutoUpdateDialog(
             // 直接下载被 GitHub 拒掉时还有一条路
             if (isPr && github != null && running == null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                PillButton(
                     text = "去浏览器下载",
                     onClick = {
                         com.xjtu.toolbox.update.PrBuild.open(context, releaseUrl)
                         show.value = false
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
 
             Spacer(Modifier.height(8.dp))
-            TextButton(
+            PillButton(
                 text = if (running != null) "后台下载" else dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(
+                PillButton(
                     text = "取消下载",
                     onClick = {
                         waited = false
                         UpdateDownloads.cancel()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                    primary = true, tonal = true,
                 )
             }
         }

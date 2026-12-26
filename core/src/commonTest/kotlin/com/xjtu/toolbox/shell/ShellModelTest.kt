@@ -95,14 +95,10 @@ class ShellModelTest {
     @Test
     fun `按需读取的当前页随来源变化，同一份状态不必重建`() {
         var current: ShellTarget = ShellTarget.Custom("HOME")
-        var back = false
-        val nav = ShellNavState(tabs, targetOf = { current }, onSelect = {}, returningOf = { back })
+        val nav = ShellNavState(tabs, targetOf = { current }, onSelect = {})
         assertEquals("HOME", nav.selected?.id)
-        assertFalse(nav.returning)
         current = ShellTarget.Custom("PIDAI")
-        back = true
         assertEquals("PIDAI", nav.selected?.id)
-        assertTrue(nav.returning)
     }
 
     // ── 账号角标（多账号数字 / 未登录红点 / 单账号不画）──

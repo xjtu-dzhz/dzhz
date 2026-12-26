@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.shell
 
-import com.xjtu.toolbox.ui.input.LocalInputProfile
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.Constraints
+import com.xjtu.toolbox.ui.components.ProvideTabSwipeRegions
+import com.xjtu.toolbox.ui.components.TabPageMotion
+import com.xjtu.toolbox.ui.components.TabSwipeRegions
+import com.xjtu.toolbox.ui.components.tabPageSwipe
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -32,7 +33,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -43,23 +43,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.toSize
 import com.xjtu.toolbox.ui.components.LocalEnterAnimations
-import com.xjtu.toolbox.nav.ButtonZoom
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -85,10 +74,12 @@ fun ShellTabHost(
     nav: ShellNavState,
     pageHost: ShellPageHost = ShellPageHost.VISITED_TABS,
     modifier: Modifier = Modifier,
-    /** 切页放大的进度与几何；null = 这一形态不做放大（比如侧栏）。 */
-    zoom: ShellTabZoom? = null,
-    /** 切页时整页左右滑：往右边的格切，新页从右边进、旧页往左出（没有 [zoom] 时生效）。 */
-    slide: Boolean = false,
+    /** 切页时新旧两页渐隐交接、可以左右滑着换页，手势规则见 [tabPageSwipe]；false 时直接换（侧栏）。 */
+    swipe: Boolean = false,
+    /** 此刻能不能滑着换页；换页的样子不受它影响。 */
+    swipeEnabled: Boolean = true,
+    /** 页面后面铺着壁纸：交接时不能两页都变淡，会闪出底色，见 [TabPageMotion.draw]。 */
+    overWallpaper: Boolean = false,
     /** 所有页后面先铺一层底色。跟随系统壁纸时不铺：这一层是不透明的，会把窗口后面的壁纸整个盖住。 */
     solidBackdrop: Boolean = true,
     content: @Composable (ShellPage) -> Unit,
@@ -133,63 +124,33 @@ fun ShellTabHost(
     }
 
     val selectedIndex = nav.tabs.indexOf(selectedId)
-    val pageColor = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface
-    val tabSlideDistance = with(LocalDensity.current) { 28.dp.toPx() }
-    val slideOnly = slide && zoom == null
-    val profile = LocalInputProfile.current
-    // 上一次选中的格：第一次打开的页签据此决定从哪一侧滑进来
-    val lastIndex = remember { intArrayOf(selectedIndex) }
-    SideEffect { lastIndex[0] = selectedIndex }
+    val tabIds = nav.tabs.tabs.map { it.id }
+    val motion = remember(tabIds) { TabPageMotion(tabIds.size, selectedIndex.coerceAtLeast(0)) }
+    val regions = remember(tabIds) { tabIds.associateWith { TabSwipeRegions() } }
+    LaunchedEffect(motion, selectedIndex) { if (selectedIndex >= 0) motion.settle(selectedIndex) }
     Box(
         modifier.fillMaxSize().pageBackdropBase(pageBackdropColor)
-            .onSizeChanged { zoom?.hostSize = it.toSize() },
+            .tabPageSwipe(
+                motion, swipe && swipeEnabled, tabIds.size, { nav.tabs.indexOf(nav.selected?.id) },
+                { regions[nav.selected?.id] }, { index ->
+                    // 有的格不让切（没登录、不支持），选中项当场就读得到
+                    nav.onSelect(nav.tabs.tabs[index])
+                    nav.selected?.id == nav.tabs.tabs[index].id
+                },
+            ),
     ) {
         // 每页的外壳（位移、缩放、显隐）都常驻组合，很轻；重的是里面的内容，见 TabContent
         // 别在 key {} 里 return@key：Kotlin 2.4.20 会生成 R8 无法转 dex 的方法名
         nav.tabs.tabs.forEach { tab ->
             key(tab) {
                 val isActive = selectedId == tab.id
-                // 三档：zoom = 从底栏按钮放大；slideOnly = 整页左右滑；都没有 = 硬切（侧栏）
-                val animated = zoom != null || slideOnly
-                val tabAlpha by animateFloatAsState(
-                    targetValue = if (isActive) 1f else 0f,
-                    animationSpec = if (animated) tween(profile.motionMs(if (isActive) 340 else 260)) else snap(),
-                    label = "tabAlpha",
-                )
-                // 不是启动时那一页：外壳一开始就藏着，以后切过来走的是切页过渡
+                // 不是启动时那一页：切过来时不演内部入场
                 val openedBySwitch = remember { !isActive }
-                val firstEntrance = remember { Animatable(if (openedBySwitch && zoom != null) 0f else 1f) }
-                val isUnder = zoom != null && !isActive && tab.id == zoom.underId
-                // 返回时正缩回按钮的那页；它在收的时候，当前这页（退回来的）从后面浮上来
-                val isClosing = zoom != null && tab.id == zoom.closingId
-                LaunchedEffect(Unit) { if (zoom != null) firstEntrance.animateTo(1f, tween(profile.motionMs(340))) }
-                // 横移量按「几个单位」记：-1 = 在左边，1 = 在右边；一个单位多宽在绘制时定
                 val tabIndex = nav.tabs.indexOf(tab.id)
-                val offsetTarget = if (isActive) 0f else if (tabIndex < selectedIndex) -1f else 1f
-                val tabOffset = remember {
-                    Animatable(
-                        if (openedBySwitch && animated) (if (tabIndex < lastIndex[0]) -1f else 1f) else offsetTarget,
-                    )
-                }
-                LaunchedEffect(offsetTarget) {
-                    when {
-                        // 跨格切换时夹在中间的页：本来就在屏外，从一侧直接挪到另一侧，不从屏幕中间扫过去。
-                        // 只有切出去的那页（此刻在屏幕正中）和切进来的那页走动画
-                        !isActive && kotlin.math.abs(tabOffset.value) >= 1f -> tabOffset.snapTo(offsetTarget)
-                        // 照 SleepDown 的整页滑动：一条不弹的减速曲线，末尾收得干净
-                        slideOnly -> tabOffset.animateTo(offsetTarget, tween(profile.motionMs(TAB_SLIDE_MS), easing = TabSlideEasing))
-                        animated -> tabOffset.animateTo(offsetTarget, tween(profile.motionMs(260)))
-                        else -> tabOffset.snapTo(offsetTarget)
-                    }
-                }
-                val tabScale by animateFloatAsState(
-                    targetValue = if (isActive || slideOnly) 1f else 0.96f,
-                    animationSpec = if (animated) tween(profile.motionMs(360)) else snap(),
-                    label = "tabScale",
-                )
-                // 测量回调只读这个离散的「已完全藏起」：直接读逐帧变化的 tabAlpha，淡出期间每帧都要重测
+                val showing by remember(motion, tabIndex) { derivedStateOf { swipe && motion.shown(tabIndex) > 0f } }
+                // 测量回调只读这个离散的「已完全藏起」：直接读逐帧变化的进度，淡出期间每帧都要重测
                 val activeNow = rememberUpdatedState(isActive)
-                val hidden = remember { derivedStateOf { !activeNow.value && tabAlpha == 0f } }
+                val hidden = remember(motion, tabIndex) { derivedStateOf { !activeNow.value && !showing } }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -197,50 +158,9 @@ fun ShellTabHost(
                         .freezeLayoutWhile { hidden.value }
                         // 预组合着、藏起来的页签：小岱读「这页看得见的字」时别把它们一起读进去
                         .excludeFromPageText(!isActive)
-                        .zIndex(if (isClosing) 2f else if (isActive) 1f else 0f)
+                        .zIndex(if (if (swipe) tabIndex == motion.top else isActive) 1f else 0f)
                         .graphicsLayer {
-                            val z = zoom?.progress ?: 1f
-                            val returningUnder = isActive && zoom?.closingId != null
-                            when {
-                                isClosing -> zoom?.let { it.applyTo(this, it.closingIndex) }
-                                returningUnder -> {
-                                    val s = 1f + (ButtonZoom.RECEDE_SCALE - 1f) * z
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                isActive && z < 1f -> zoom?.applyTo(this)
-                                isUnder && z < 1f -> {
-                                    // 上一页整体很快淡出，不留在底下看着控件一个个消失
-                                    alpha = (1f - z / UNDER_FADE_END).coerceIn(0f, 1f)
-                                    val s = 1f + (ButtonZoom.RECEDE_SCALE - 1f) * z
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                slideOnly -> {
-                                    // 整页宽度的平移，不淡不缩；完全滑出去的页不画
-                                    val f = tabOffset.value
-                                    alpha = if (f <= -1f || f >= 1f) 0f else 1f
-                                    translationX = f * size.width
-                                }
-                                else -> {
-                                    alpha = tabAlpha * firstEntrance.value
-                                    translationX = tabOffset.value * tabSlideDistance
-                                    val entranceScale = 0.96f + 0.04f * firstEntrance.value
-                                    scaleX = tabScale * entranceScale
-                                    scaleY = tabScale * entranceScale
-                                }
-                            }
-                        }
-                        .drawWithContent {
-                            val z = zoom?.progress ?: 1f
-                            val returningUnder = isActive && zoom?.closingId != null
-                            // 放大中 / 收回中的那页垫一层实底：飞行时才是一块看得见的东西，而不是几张散的卡片
-                            if (isClosing || (isActive && z < 1f && !returningUnder)) drawRect(pageColor)
-                            drawContent()
-                            // 底下那页的压暗：打开时随新页长大加深，返回时随旧页缩走变浅
-                            if ((isUnder && z < 1f) || returningUnder) {
-                                drawRect(Color.Black.copy(alpha = ButtonZoom.RECEDE_DIM * z))
-                            }
+                            if (swipe) motion.draw(this, tabIndex, dissolve = overWallpaper) else alpha = if (isActive) 1f else 0f
                         }
                         .pointerInput(isActive) {
                             if (!isActive) {
@@ -252,11 +172,11 @@ fun ShellTabHost(
                             }
                         },
                 ) {
-                    // 让隐藏 tab 里的常驻动画停下。滑进来的页等滑到位才算「可见」：它一变可见，页内的常驻动画、
-                    // 取数都跟着重组，挤在切页那一帧里会把滑动的开头卡住
+                    // 让隐藏 tab 里的常驻动画停下。换进来的页等到位才算「可见」：它一变可见，页内的常驻动画、
+                    // 取数都跟着重组，挤在切页那一帧里会把开头卡住
                     val latestActive by rememberUpdatedState(isActive)
                     val pageVisible by remember {
-                        derivedStateOf { latestActive && (!slideOnly || tabOffset.value == 0f) }
+                        derivedStateOf { latestActive && (!swipe || motion.shown(tabIndex) == 1f) }
                     }
                     // 内容与它读的信号每页一份、终身不换：可见性变化只让读它的地方重组，不让整页插槽重跑
                     val tabContent = remember {
@@ -268,7 +188,7 @@ fun ShellTabHost(
                             CompositionLocalProvider(
                                 LocalPageVisible provides visibleSignal,
                                 LocalEnterAnimations provides enterSignal,
-                            ) { latestContent.value(page) }
+                            ) { ProvideTabSwipeRegions(regions.getValue(tab.id)) { latestContent.value(page) } }
                         }
                     }
                     DisposableEffect(tabContent) {
@@ -278,7 +198,7 @@ fun ShellTabHost(
                             tabContent.cancel()
                         }
                     }
-                    TabContentSlot(tabContent) { latestActive }
+                    TabContentSlot(tabContent) { latestActive || showing }
                 }
             }
         }
@@ -337,7 +257,7 @@ private class TabContent(ready: Boolean, val prewarm: Boolean, val content: @Com
     val backgroundWork: Boolean get() = !ready && (!composed || prewarm)
 }
 
-/** [active]：这一页正被选中（在测量里读，切过来时这一层随之重新测量）。 */
+/** [active]：这一页正被选中，或正被手指带出来（在测量里读，切过来时这一层随之重新测量）。 */
 @Composable
 private fun TabContentSlot(tab: TabContent, active: () -> Boolean) {
     SubcomposeLayout(tab.layout, Modifier.fillMaxSize()) { constraints ->
@@ -466,84 +386,6 @@ private suspend fun precomposeTabs(
             }
         }
     }
-}
-
-private const val TAB_SLIDE_MS = 360
-
-/** 照 SleepDown 主页切页的那条减速曲线：起步快、中段稳、末尾缓。 */
-private val TabSlideEasing = CubicBezierEasing(0.22f, 0.72f, 0.20f, 1f)
-private const val TAB_ZOOM_MS = 820
-
-/** 返回时当前页缩回按钮：比打开快，像收起而不是再演一遍。 */
-private const val TAB_CLOSE_MS = 640
-private const val UNDER_FADE_END = 0.3f
-
-/**
- * 切页时整页的放大（顶栏也在页面容器里，见 [ShellBarPage]）。
- * [origin] 给出底栏当前格按钮的矩形，坐标系与页面容器相同。
- */
-@Stable
-class ShellTabZoom internal constructor(
-    private val selectedIndex: () -> Int,
-    private val tabCount: () -> Int,
-) {
-    internal var underId: String? by mutableStateOf(null)
-
-    /** 返回时正缩回自己按钮的那一页（[closingIndex] 是它在底栏上的位置）；null = 没在收。 */
-    internal var closingId: String? by mutableStateOf(null)
-    internal var closingIndex = -1
-    internal var run by mutableStateOf(Animatable(1f))
-    internal var hostSize by mutableStateOf(Size.Zero)
-    var origin: ((index: Int, count: Int, size: Size) -> Rect)? = null
-
-    /** 0 = 还在按钮上，1 = 铺满。只在绘制阶段读。打开时 0→1，返回收起时 1→0。 */
-    val progress: Float get() = run.value
-
-    fun applyTo(scope: GraphicsLayerScope, index: Int = selectedIndex()) {
-        val full = hostSize
-        val from = origin?.invoke(index, tabCount(), full)
-        if (from != null && full.width > 0f) ButtonZoom.apply(scope, from, full, progress, 0f, risesFromBottom = true)
-    }
-}
-
-/** [enabled] 为假（这一形态没有底栏按钮）时返回 null，切页走普通淡入。 */
-@Composable
-fun rememberShellTabZoom(nav: ShellNavState, enabled: Boolean): ShellTabZoom? {
-    if (!enabled) return null
-    val profile = LocalInputProfile.current
-    val selectedId = nav.selected?.id
-    val zoom = remember(nav) { ShellTabZoom({ nav.tabs.indexOf(nav.selected?.id) }, { nav.tabs.tabs.size }) }
-    // 在组合里同步切到新一轮：第一帧就是起始状态，不会闪一下全屏
-    val shownId = remember { object { var id = selectedId } }
-    remember(selectedId) {
-        val previous = shownId.id
-        if (previous != selectedId) {
-            if (nav.returning && previous != null) {
-                // 返回：刚才那页缩回自己的按钮，退回去的这页本来就在，只是从后面浮上来
-                zoom.underId = null
-                zoom.closingId = previous
-                zoom.closingIndex = nav.tabs.indexOf(previous)
-                zoom.run = Animatable(1f)
-            } else {
-                zoom.closingId = null
-                zoom.underId = previous
-                zoom.run = Animatable(0f)
-            }
-        }
-    }
-    SideEffect { shownId.id = selectedId }
-    LaunchedEffect(zoom.run) {
-        if (zoom.closingId != null) {
-            zoom.run.animateTo(0f, tween(profile.motionMs(TAB_CLOSE_MS), easing = ButtonZoom.Easing))
-            zoom.closingId = null
-            zoom.run = Animatable(1f)
-            return@LaunchedEffect
-        }
-        // 新页第一次组合要好几十毫秒：等它画出来再开始计时，不然飞行的开头正好被这一帧吃掉
-        if (zoom.run.value < 1f) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        zoom.run.animateTo(1f, tween(profile.motionMs(TAB_ZOOM_MS), easing = ButtonZoom.Easing))
-    }
-    return zoom
 }
 
 /** [frozen] 为真时沿用上一次的测量约束，子树不跟着父布局尺寸动画重排。 */

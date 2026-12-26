@@ -473,12 +473,14 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
+                    com.xjtu.toolbox.ui.overlay.OverlayHost {
                     // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
                     // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                     OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
+                    }
                     }
                 }
             }
@@ -520,7 +522,7 @@ class ClipboardLinkWatcherUiTest {
     }
 
     @Test fun separateWindowDrawerHoldsTheReminderUntilItCloses() {
-        // WindowBottomSheet（新建待办 / 添加日程）是独立窗口：主窗口里的气泡和底部消息条都会被它挡住。
+        // 没有覆盖层宿主时抽屉会另开一个窗口：主窗口里的气泡和底部消息条都会被它挡住。
         // 有它开着时提醒先留着、不记「已提醒」；它一关就补冒出来。
         var windowDrawerOpen by mutableStateOf(false)
         // 先关着开关，免得抽屉还没开就先冒了；抽屉开了再打开开关触发读取
@@ -618,10 +620,12 @@ class ClipboardLinkWatcherUiTest {
         compose.setContent {
             MiuixTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
+                    com.xjtu.toolbox.ui.overlay.OverlayHost {
                     ClipboardLinkWatcher(bubbleSlotReady = { true }, focused = { true })
                     ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                     OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                         top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
+                    }
                     }
                 }
             }

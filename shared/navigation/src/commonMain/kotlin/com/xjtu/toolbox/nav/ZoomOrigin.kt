@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.nav
 
+import androidx.compose.ui.layout.LayoutCoordinates
+import com.xjtu.toolbox.ui.overlay.ElementSurface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -51,7 +53,7 @@ import kotlin.math.roundToInt
  * - 位置：锚点的坐标。打开时记一次（圆钮就用这一次），返回时卡片每帧现读，首页滚走了也落在它现在的位置；
  * - 外观：元素交的 [ZoomFace]（自绘卡面）挂在 [ElementAnchor.appearance]；没交就画元素自己每帧录下的真实画面；
  * - 藏：点开时往锚点登记一份 [ElementCover]，藏不藏只看它，和叠加层「画不画」读同一份转场状态，一次硬切；
- *   同窗口覆盖层（首页扫一扫）用 `CoverWhile` 借走同一个锚点，元素这边的画法完全一样；
+ *   同窗口覆盖层用 `CoverWhile` 借走同一个锚点，元素这边的画法完全一样；
  * - 交还：返回飞到原位附近时，叠加层的替身淡掉、元素本人接着飞完最后一段（[ElementAnchor.followTransform]），
  *   角标之类的附件跟着渐显（[ElementAnchor.presence]）。
  *
@@ -88,8 +90,7 @@ class ZoomOrigin internal constructor(
     // 以下由 rememberZoomOrigin 每次组合时更新（同 rememberUpdatedState 的做法），点击时读
     internal var shape: Shape = RectangleShape
     internal var round = false
-    internal var restFill: Color? = null
-    internal var restShadow = true
+    internal var fill = Color.Unspecified
     internal var zoomFallback = true
     internal var density: Density = Density(1f)
     internal var layoutDirection = LayoutDirection.Ltr
@@ -114,6 +115,13 @@ class ZoomOrigin internal constructor(
         follow = { ExpandOrigins.follow(this) },
         presence = { ExpandOrigins.presence(this) },
     )
+
+    /** 圆钮自己的那块表面：交了它，转场从头到尾画的就是它；没交的画录下的画面。 */
+    private val surface: ElementSurface? get() = if (round) anchor.appearance as? ElementSurface else null
+
+    /** 位置和大小认哪个节点：交了表面的认可见的那块圆，不带外面那圈触控留白。 */
+    private val place: LayoutCoordinates?
+        get() = (if (surface != null) anchor.surfaceCoordinates?.takeIf { it.isAttached } else null) ?: anchor.coordinates?.takeIf { it.isAttached }
 
     /** 挂在元素上的修饰符，等同 [Modifier.zoomOrigin]。 */
     val modifier: Modifier get() = Modifier.zoomOrigin(this)
@@ -167,22 +175,23 @@ class ZoomOrigin internal constructor(
 
     /** 只登记起点：随后那一次跳转如果正好去 [routeId]，就从这一块放大出来。 */
     internal fun arm(routeId: String, press: ZoomPress, faceOverride: (@Composable (Modifier) -> Unit)? = null) {
-        val c = anchor.coordinates?.takeIf { it.isAttached } ?: return
+        val c = place ?: return
         val bounds = c.boundsInRoot()
         if (bounds.isEmpty) return
         val face = faceOverride?.let(::ZoomFace) ?: anchor.appearance as? ZoomFace
-        ownFace = face != null
+        val surface = if (faceOverride == null) surface else null
+        ownFace = face != null || surface != null
         // 点击那一帧先录一次，叠加层第一帧就有东西画；之后转场里每帧重录。平时直接绘制，不为每张首页卡常驻离屏渲染
-        if (face == null) captureRequested = true
+        if (!ownFace) captureRequested = true
         // 放大转场接手这个元素（别的接手方用 CoverWhile 借走过的话，这里换回来）
         anchor.cover = cover
         ExpandOrigins.arm(
             routeId,
             ExpandOrigins.Origin(
                 bounds, cornerPx(), face?.content ?: content, this,
-                restFill = restFill, restShadow = restShadow,
+                surface = surface,
                 pressShrink = press.shrinkX, pressShrinkY = press.shrinkY, pressDim = press.dim,
-                round = round,
+                round = round, recorded = !ownFace && !round, fill = fill,
             ),
         )
     }
@@ -197,7 +206,7 @@ class ZoomOrigin internal constructor(
 
     /** 这个元素此刻在根布局里的矩形，不按屏幕裁（滚出屏幕也照实给）；已脱离布局返回 null。 */
     internal fun liveBounds(): Rect? {
-        val c = anchor.coordinates?.takeIf { it.isAttached } ?: return null
+        val c = place ?: return null
         val topLeft = c.localToRoot(Offset.Zero)
         val bottomRight = c.localToRoot(Offset(c.size.width.toFloat(), c.size.height.toFloat()))
         return Rect(topLeft, bottomRight).takeIf { it.width > 0f && it.height > 0f }
@@ -205,7 +214,7 @@ class ZoomOrigin internal constructor(
 
     /** 元素本地尺寸（px）；已脱离布局时为 null。 */
     internal fun localSize(): Size? {
-        val c = anchor.coordinates?.takeIf { it.isAttached } ?: return null
+        val c = place ?: return null
         return Size(c.size.width.toFloat(), c.size.height.toFloat()).takeIf { it.width > 0f && it.height > 0f }
     }
 
@@ -256,8 +265,8 @@ class ZoomOrigin internal constructor(
 /**
  * @param shape 元素的形状：转场的起始圆角、一镜到底的圆角都从它按元素尺寸现算。
  * @param round 元素是一颗圆钮（走 [ButtonZoom] 的容器变形，不是卡片）。由登记的地方明说，不按尺寸猜。
- * @param restFill 圆钮自己的底色、[restShadow] 有无投影：按钮面板缩回按钮的最后一段渐变成它（见 [ButtonMorphCover]）。
  * @param face 自绘卡面（转场里画它，不录元素本身）；null = 画元素每帧的真实画面。
+ * @param fill 元素的底色。没给 [face] 时，窗口长大多出来的地方先铺它，再渐渐换成页面的底色。
  * @param zoom false = 只给一镜到底用（报位置），ROM 不支持时不退回 Compose 放大，页面普通滑入。
  * @param anchor 元素已有的锚点（同一个元素还要变成同窗口浮层时传进来共用）。
  */
@@ -265,18 +274,16 @@ class ZoomOrigin internal constructor(
 fun rememberZoomOrigin(
     shape: Shape = RectangleShape,
     round: Boolean = false,
-    restFill: Color? = null,
-    restShadow: Boolean = true,
     zoom: Boolean = true,
     anchor: ElementAnchor = rememberElementAnchor(),
+    fill: Color = Color.Unspecified,
     face: (@Composable (Modifier) -> Unit)? = null,
 ): ZoomOrigin {
     val layer = rememberGraphicsLayer()
     val origin = remember(anchor, layer) { ZoomOrigin(anchor, layer) }
     origin.shape = shape
     origin.round = round
-    origin.restFill = restFill
-    origin.restShadow = restShadow
+    origin.fill = fill
     origin.zoomFallback = zoom
     origin.density = LocalDensity.current
     origin.layoutDirection = LocalLayoutDirection.current
@@ -295,13 +302,11 @@ fun rememberZoomOrigin(
 fun rememberZoomOrigin(
     corner: Dp,
     round: Boolean = false,
-    restFill: Color? = null,
-    restShadow: Boolean = true,
     zoom: Boolean = true,
     face: (@Composable (Modifier) -> Unit)? = null,
 ): ZoomOrigin {
     val shape = remember(corner) { if (corner == 0.dp) RectangleShape else RoundedCornerShape(corner) }
-    return rememberZoomOrigin(shape, round, restFill, restShadow, zoom, face = face)
+    return rememberZoomOrigin(shape, round, zoom, face = face)
 }
 
 /**

@@ -46,7 +46,7 @@ fun ZoomableBox(
     }
 
     Box(
-        modifier
+        modifier.ownsHorizontalDrag()
             .onWheelZoom { center, factor ->
                 val next = (scale * factor).coerceIn(1f, 6f)
                 // 指针底下的那一点缩放前后不动：相对中心的偏移按倍率放大

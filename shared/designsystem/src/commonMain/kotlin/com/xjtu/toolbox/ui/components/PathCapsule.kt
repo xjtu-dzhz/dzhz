@@ -58,9 +58,9 @@ fun PathCapsule(
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+            .background(MiuixTheme.colorScheme.secondaryContainer)
             .animateContentSize()
-            .horizontalScroll(rememberScrollState())
+            .ownsHorizontalDrag().horizontalScroll(rememberScrollState())
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(0.dp),

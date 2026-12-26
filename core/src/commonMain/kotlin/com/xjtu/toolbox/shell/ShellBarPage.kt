@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.shell
 
+import com.xjtu.toolbox.nav.RecedingContent
+import com.xjtu.toolbox.ui.components.tabSwipeZone
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.background
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
@@ -20,7 +22,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 
@@ -52,6 +53,8 @@ internal fun ShellBarPage(
     wallpaper: PageWallpaper?,
     solidBehindPage: Boolean,
     frostCards: Boolean,
+    /** 见 [ShellTab.drawsOwnBackground]。 */
+    ownBackground: Boolean,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -85,8 +88,8 @@ internal fun ShellBarPage(
                     // 壁纸层的几何全程不变，玻璃卡片的采样快照才不会过期（#846）。
                     // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
                     // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
-                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
-                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                    val body: @Composable () -> Unit = {
+                        Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
                             if (underTop) {
                                 val top = heights.stable
                                 heights.composed = top
@@ -96,15 +99,16 @@ internal fun ShellBarPage(
                             }
                         }
                     }
+                    if (ownBackground) body() else RecedingContent(Modifier.fillMaxSize()) { body() }
                 }
             },
             {
                 if (bar != null) {
                     CompositionLocalProvider(
                         LocalCouiPageBackdrop provides couiPageBackdrop,
-                        LocalShellTabPage provides true,
                     ) {
-                        bar()
+                        // 顶栏上左右滑一律是换页
+                        RecedingContent(Modifier.tabSwipeZone()) { bar() }
                     }
                 }
             },

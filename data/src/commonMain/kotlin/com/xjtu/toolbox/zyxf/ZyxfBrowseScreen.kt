@@ -170,13 +170,8 @@ fun ZyxfBrowseScreen(
     )
 
     // 目录内返回上一级；已在根目录时交给宿主。
-    // 隐藏的 visited tab 仍留在组合里，返回键只该由当前可见的这一页接管
-    BackHandler(enabled = visible && (stack.size > 1 || searching)) {
-        when {
-            searching -> vm.clearSearch()
-            else -> vm.goTo(stack.lastIndex - 1)
-        }
-    }
+    // 检索时先退检索（上一级目录的返回交给下面的 SharedAnimatedContent，跟手缩回那张卡）
+    BackHandler(enabled = visible && searching) { vm.clearSearch() }
 
     // 搜索框、面包屑、排序条都放进列表里跟着滚，不钉在顶上：玻璃顶栏下面铺的是列表，
     // 钉住的头部要么被压在玻璃后面，要么自己占一截、让玻璃底下永远只是一条纯色。
@@ -255,6 +250,7 @@ fun ZyxfBrowseScreen(
                     if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size, seeThrough)
                 },
                 contentKey = { it.lastOrNull()?.id },
+                onBack = if (visible && !searching && stack.size > 1) { { vm.goTo(stack.lastIndex - 1) } } else null,
                 label = "zyxfFolder",
             ) { path ->
                 val pageId = path.lastOrNull()?.id ?: 0

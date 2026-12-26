@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.degree
 
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.compose.animation.animateContentSize
@@ -305,7 +306,7 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
     val rings = p.nodes.filter { it.required > 0 }
     if (rings.size > 1) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+            Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             rings.forEach { RingTile(it) { onJump(it) } }
@@ -700,7 +701,7 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
 private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val cs = MiuixTheme.colorScheme
     // 抽屉默认白底，里面的课组卡也是白的；垫 surface 灰底才分得出
-    OverlayBottomSheet(show = true, title = "「${target.name}」抵哪一组", backgroundColor = cs.surface, onDismissRequest = onDismiss) {
+    OverlayBottomSheet(show = true, title = "「${target.name}」抵哪一组", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("只记在本机，用来估算进度，教务那边不变", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
             roots.forEach { root ->
@@ -741,7 +742,7 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
 private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
     val cs = MiuixTheme.colorScheme
     val diffs = p.nodes.flatMap { it.flattened }.filter { it.differsFromOfficial }
-    OverlayBottomSheet(show = true, title = "与教务对账", backgroundColor = cs.surface, onDismissRequest = onDismiss) {
+    OverlayBottomSheet(show = true, title = "与教务对账", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "本页按课程成绩重算；教务的完成报告可能没刷新，以教务为准。" +
@@ -902,10 +903,10 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
         delay(300)
         vm.searchPlans(query, grade)
     }
-    OverlayBottomSheet(show = true, title = "换培养方案", onDismissRequest = onDismiss) {
+    OverlayBottomSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 vm.gradeChoices.forEach { g ->
                     val active = g == grade
                     Text(

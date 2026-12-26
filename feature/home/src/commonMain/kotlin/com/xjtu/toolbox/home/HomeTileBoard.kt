@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
+import com.xjtu.toolbox.ui.components.fingertipGlow
 import com.xjtu.toolbox.ui.skin.propSize
 import com.xjtu.toolbox.ui.skin.sceneLayout
 import com.xjtu.toolbox.ui.skin.drawSkinScene
@@ -85,7 +88,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -152,12 +154,16 @@ import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.Editorial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -212,13 +218,16 @@ internal val HomeReorderMotion = folmeSpring(damping = 0.86f, response = 0.55f, 
 private val HomeAvoidMotion = folmeSpring(damping = 0.9f, response = 0.42f, visibilityThreshold = Offset(0.002f, 0.002f))
 
 /**
- * 被拖的卡片挨近时，旁边的卡片先被「推」开一点：推多远按距离的平方衰减（贴得越近推得越狠，
- * 稍远就几乎不动），最多推开 [AVOID_PUSH_CELLS] 格。这是真正换位之前的预兆，也是换位之后的余波。
- * 推移的弹簧略欠阻尼：手指掠过时卡片轻晃一下就回正，不来回摆好几下。
+ * 被拖的卡片挨近时，旁边的卡片先被「推」开一点（见 [TileNudge]）：这是真正换位之前的预兆，也是换位之后的余波。
+ * 越近越推不动，最多推开 [AVOID_PUSH_CELLS] 格；[AVOID_PUSH_RESIST] 越大，阻力来得越早。
  */
-private const val AVOID_PUSH_CELLS = 0.19f
+private const val AVOID_PUSH_CELLS = 0.13f
 private const val AVOID_PUSH_REACH = 1.2f
-private val HomeNudgeMotion = folmeSpring(damping = 0.72f, response = 0.5f, visibilityThreshold = Offset(0.001f, 0.001f))
+private const val AVOID_PUSH_RESIST = 1.6f
+
+/** 手指带动周围：旁边的卡片顺着拖动的方向被带走这么久的路程（秒），最多 [AVOID_WAKE_MAX] 格。划得快带得多，停下就回来。 */
+private const val AVOID_WAKE_SECONDS = 0.018f
+private const val AVOID_WAKE_MAX = 0.07f
 
 /** 被推到最远时卡片自己再缩这么多：让开的同时往后退一点。 */
 private const val AVOID_PUSH_SHRINK = 0.03f
@@ -261,8 +270,12 @@ private const val GROUP_RECEDE_SCALE = 0.04f
 private const val GROUP_RECEDE_FADE = 0.45f
 private val GROUP_PUSH = 14.dp
 
+/** 松手落位的弹簧：落下的卡片、旁边让开过的卡片都用它，一起动身、一起到位。 */
+internal const val DROP_DAMPING = 0.8f
+internal const val DROP_RESPONSE = 0.36f
+
 /** 松手落位（px）。 */
-internal val HomeDropMotion = folmeSpring(damping = 0.8f, response = 0.36f, visibilityThreshold = 0.5f)
+internal val HomeDropMotion = folmeSpring(damping = DROP_DAMPING, response = DROP_RESPONSE, visibilityThreshold = 0.5f)
 
 /** 拿起：快一点、弹一下。 */
 internal val HomeGrabMotion = folmeSpring(damping = 0.7f, response = 0.3f, visibilityThreshold = 0.001f)
@@ -294,7 +307,6 @@ private val TilePressIn = tween<Float>(240, easing = CubicBezierEasing(0.4f, 0f,
 
 /** 按到底时缩多少、暗多少。 */
 private const val TILE_PRESS_SHRINK = 0.035f
-private const val TILE_PRESS_DIM = 0.1f
 
 /**
  * 果冻（#745）：松手走欠阻尼弹簧，按压深度冲过 0 再来回晃几下；按下时竖向压得比横向多，
@@ -658,7 +670,8 @@ private fun GroupHeaderBlock(
             }
             .graphicsLayer { alpha = chromeProgress().coerceIn(0f, 1f) }
     }
-    Column(headerReveal) {
+    // 整个标题区一次定高：标题行和下面的空分开取整，加起来会和几何表差一个像素
+    Column(headerReveal.height(GROUP_HEADER_HEIGHT)) {
         // 组头和本组第一排卡片同一拍弹入（同一套缩放 + 上浮 + 淡入），不再在卡片弹入时干杵着
         val headerEntrance = rememberRevealProgress(
             key = group.id,
@@ -690,7 +703,6 @@ private fun GroupHeaderBlock(
                 editProgress = chromeProgress,
             )
         }
-        Spacer(Modifier.height(GROUP_HEADER_HEIGHT - GROUP_HEADER_ROW))
     }
 }
 
@@ -983,7 +995,6 @@ private fun Modifier.tileOpen(
                     val pressed = ZoomPress(
                         shrinkX = TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH),
                         shrinkY = TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH),
-                        dim = TILE_PRESS_DIM * depth,
                     )
                     origin.open(face.key, pressed, face.onSeamlessClick, fallback = onOpen)
                 }
@@ -1241,11 +1252,8 @@ private fun HomeTileItem(
                 translationY = 16.dp.toPx() * (1f - entry) + push.y * rowUnit
                 alpha = entry.coerceIn(0f, 1f)
             }
-            .drawWithContent {
-                drawContent()
-                val dim = TILE_PRESS_DIM * pressDepth.value
-                if (dim > 0f) drawRoundRect(Color.Black.copy(alpha = dim), cornerRadius = CornerRadius(radius.toPx()))
-            },
+            // 短按整张变暗，长按时这张亮起来，挨着的卡片边上接到一线光（见 GlowField）
+            .fingertipGlow(RoundedCornerShape(radius), radius),
     ) {
         // 柔光玻璃已没有每卡的采样层，圆角和材质可以原地更新，保住卡面组合身份。
         HomeTileFaceBox(
@@ -1385,10 +1393,71 @@ private fun BoxScope.TileResizeGrip(face: HomeServiceRow, radius: Dp, chromeProg
     }
 }
 
-/** 一块卡的位置与让位推开量（格）：都是弹簧，只在布局、绘制阶段读。 */
+/**
+ * 一张卡被旁边拖过的卡片推开多少（格）。像浮在水里：每张卡拴在自己的位置上，被挤开、也被划过的水流带一下，
+ * 有惯性也有阻力，手停了才慢慢回正；一松手就和落下的那张一起归位。大卡沉、小卡轻，同一下划过去先后不齐。
+ *
+ * 目标每帧都在变，所以自己按帧积分，不用 Animatable：每帧重启一次动画，速度接不顺，看着就是贴着公式走。
+ */
+@Stable
+private class TileNudge {
+    var value by mutableStateOf(Offset.Zero)
+        private set
+    var velocity = Offset.Zero
+        private set
+
+    /** [ghost]：被拖卡片的中心（格），没在拖时为 null。没在拖、也已经回正时不占帧。 */
+    suspend fun follow(ghost: () -> Offset?, me: () -> HomeTile) {
+        while (true) {
+            snapshotFlow { ghost() != null }.first { it }
+            var last = withFrameNanos { it }
+            var before: Offset? = null
+            var flow = Offset.Zero
+            val x = SteppedSpring(value.x, velocity.x)
+            val y = SteppedSpring(value.y, velocity.y)
+            do {
+                val now = withFrameNanos { it }
+                val left = ((now - last) / 1e9f).coerceIn(0f, 0.034f)
+                last = now
+                val at = ghost()
+                val from = before
+                before = at
+                if (left > 0f) {
+                    val moving = if (at != null && from != null) (at - from) / left else Offset.Zero
+                    flow += (moving - flow) * (1f - exp(-left / 0.05f))
+                }
+                val tile = me()
+                val target = if (at == null) Offset.Zero else pushed(tile, at, flow)
+                // 还在推：大卡沉、小卡轻。松手了：带着此刻的速度，按落位的弹簧回去
+                val response = if (at == null) DROP_RESPONSE else (0.34f + 0.05f * sqrt(tile.w * tile.h)).coerceAtMost(0.5f)
+                val damping = if (at == null) DROP_DAMPING else 0.68f
+                x.step(left, target.x, response, damping)
+                y.step(left, target.y, response, damping)
+                val place = Offset(x.value, y.value)
+                val v = Offset(x.speed, y.speed)
+                val still = at == null && place.getDistance() < 0.001f && v.getDistance() < 0.01f
+                velocity = if (still) Offset.Zero else v
+                value = if (still) Offset.Zero else place
+            } while (!still)
+        }
+    }
+
+    private fun pushed(me: HomeTile, ghost: Offset, flow: Offset): Offset {
+        val away = Offset(me.x + me.w / 2f, me.y + me.h / 2f) - ghost
+        val distance = away.getDistance()
+        val near = (1f - distance / ((me.w + me.h) / 4f + AVOID_PUSH_REACH)).coerceIn(0f, 1f)
+        if (near == 0f || distance < 0.01f) return Offset.Zero
+        val force = near * near * (3f - 2f * near)
+        val give = (1f - 1f / (1f + force * AVOID_PUSH_RESIST)) * (1f + 1f / AVOID_PUSH_RESIST)
+        val wake = (flow * AVOID_WAKE_SECONDS).let { it * (AVOID_WAKE_MAX / maxOf(AVOID_WAKE_MAX, it.getDistance())) }
+        return away / distance * (AVOID_PUSH_CELLS * give) + wake * force
+    }
+}
+
+/** 一块卡的位置与让位推开量（格）：只在布局、绘制阶段读。 */
 private data class TileSlide(
     val pos: Animatable<Offset, androidx.compose.animation.core.AnimationVector2D>,
-    val nudge: Animatable<Offset, androidx.compose.animation.core.AnimationVector2D>,
+    val nudge: TileNudge,
 )
 
 @Composable
@@ -1396,22 +1465,10 @@ private fun rememberTileSlide(tile: HomeTile, avoidFrom: Offset?, ghostCell: () 
     // 位置：跟数据弹簧（拖动中被挤开的块平滑补位）。只在 offset 的布局阶段读，补位动画不逐帧重组卡面
     val pos = remember { Animatable(Offset(tile.x, tile.y), Offset.VectorConverter) }
     val avoid = rememberUpdatedState(avoidFrom)
-    // 挨近就被推开：目标按离被拖卡片的距离现算，弹簧带着惯性追它
     val ghostAt = rememberUpdatedState(ghostCell)
     val self = rememberUpdatedState(tile)
-    val nudge = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    LaunchedEffect(nudge) {
-        snapshotFlow {
-            val ghost = ghostAt.value() ?: return@snapshotFlow Offset.Zero
-            val me = self.value
-            val away = Offset(me.x + me.w / 2f, me.y + me.h / 2f) - ghost
-            val distance = away.getDistance()
-            val near = (1f - distance / ((me.w + me.h) / 4f + AVOID_PUSH_REACH)).coerceIn(0f, 1f)
-            // 平滑阶梯：远处先有一点点动静，越近推得越快，贴上时趋于平缓——不是到跟前才猛地一躲
-            val force = near * near * (3f - 2f * near)
-            if (distance < 0.01f) Offset.Zero else away / distance * (AVOID_PUSH_CELLS * force)
-        }.collectLatest { nudge.animateTo(it, HomeNudgeMotion) }
-    }
+    val nudge = remember { TileNudge() }
+    LaunchedEffect(nudge) { nudge.follow({ ghostAt.value() }, { self.value }) }
     // 目标格一变就改道。不用 LaunchedEffect(tile.x, tile.y)：它每变一次就整个重启，正在走的那段被取消、
     // 速度清零，再重新等一次错峰，手指快速掠过几格时周围的卡一顿一顿地跟
     LaunchedEffect(pos) {

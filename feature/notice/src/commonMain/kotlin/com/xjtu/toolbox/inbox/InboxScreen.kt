@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.input.appCombinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.alpha
@@ -100,7 +101,6 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -111,7 +111,6 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -623,11 +622,11 @@ private fun RowMarksDialog(
             ImportanceRow(level = InboxRules.importanceOf(InboxStore.snapshot(), m.item.id)) {
                 InboxStore.setImportance(m.item.id, it)
             }
-            TextButton(
+            PillButton(
                 text = "完成",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -942,7 +941,6 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
     OverlayBottomSheet(
         show = show,
         title = "收纳设置",
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
@@ -1054,16 +1052,16 @@ private fun InboxDetailDialog(
                 }
             }
             if (onAskPidai == null) {
-                TextButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), primary = true)
             } else {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    TextButton(text = "知道了", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PillButton(text = "知道了", onClick = onDismiss, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(12.dp))
-                    TextButton(
+                    PillButton(
                         text = "接着问小岱",
                         onClick = { onDismiss(); onAskPidai() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

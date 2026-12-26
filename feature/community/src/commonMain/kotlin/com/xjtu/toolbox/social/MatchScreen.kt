@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.social
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,10 +71,11 @@ import com.xjtu.toolbox.ui.components.CodeMatrixView
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.overlay.RoundDialog
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -84,9 +85,7 @@ import androidx.compose.material.icons.Icons
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import com.xjtu.toolbox.ui.components.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 import com.xjtu.toolbox.ui.glass.toPaddingValues
@@ -490,12 +489,12 @@ private fun MyCodeCard(
         }
         Spacer(Modifier.height(8.dp))
         // 这一端出不了码时复制出来是空串（wasmJs）⇒ 那一颗就禁用，别让人复制一段空文本再去问为什么。
-        TextButton(
+        PillButton(
             text = "复制文字",
             onClick = onCopy,
             enabled = code.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
     }
 }
@@ -515,19 +514,19 @@ private fun TheirCodeCard(
         if (onScan != null || onPickImage != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onScan != null) {
-                    TextButton(
+                    PillButton(
                         text = "扫一扫",
                         onClick = onScan,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
                 if (onPickImage != null) {
-                    TextButton(
+                    PillButton(
                         text = "从相册选图",
                         onClick = onPickImage,
                         modifier = Modifier.weight(1f),
-                        colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                        primary = true, tonal = true,
                     )
                 }
             }
@@ -565,12 +564,12 @@ private fun TheirCodeCard(
             Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
         }
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        PillButton(
             text = "算一算",
             onClick = onCompute,
             modifier = Modifier.fillMaxWidth(),
             enabled = code.isNotBlank(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
     }
 }
@@ -608,7 +607,8 @@ private fun ShareSettingsDialog(
 
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
-    OverlayDialog(
+    RoundSheet(
+        halfFirst = false,
         show = true,
         title = "分享哪些",
         summary = "本机计算，不上传；关掉的项不进码",
@@ -617,7 +617,7 @@ private fun ShareSettingsDialog(
         Column {
             Column(
                 Modifier
-                    .heightIn(max = 400.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()).tabContentBottomPadding()
             ) {
                 TextField(
@@ -722,11 +722,11 @@ private fun ShareSettingsDialog(
                 ) { onDims(dims.copy(identity = it)) }
             }
             Spacer(Modifier.height(16.dp))
-            TextButton(
+            PillButton(
                 text = "好了",
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -900,11 +900,11 @@ private fun ResultCard(
 
             Spacer(Modifier.height(12.dp))
             FriendTimetableAction(hasTimetable, onSaveFriend)
-            TextButton(
+            PillButton(
                 text = "复制结果",
                 onClick = onCopy,
                 modifier = Modifier.fillMaxWidth(),
-                colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
+                primary = true, tonal = true,
             )
         }
     }
@@ -914,11 +914,11 @@ private fun ResultCard(
 @Composable
 private fun FriendTimetableAction(hasTimetable: Boolean, onSave: () -> Unit) {
     if (hasTimetable) {
-        TextButton(
+        PillButton(
             text = "存为好友课表",
             onClick = onSave,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
         Spacer(Modifier.height(8.dp))
     } else {
@@ -936,7 +936,7 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
     var name by remember { mutableStateOf(initialName) }
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
     BackHandler(enabled = pageVisible.value, onBack = onDismiss)
-    OverlayDialog(
+    RoundDialog(
         show = true,
         title = "存为好友课表",
         summary = "仅存本机，同名覆盖",
@@ -951,12 +951,12 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
                 singleLine = true,
             )
             Spacer(Modifier.height(16.dp))
-            TextButton(
+            PillButton(
                 text = "存下",
                 onClick = { onSave(name.trim()) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

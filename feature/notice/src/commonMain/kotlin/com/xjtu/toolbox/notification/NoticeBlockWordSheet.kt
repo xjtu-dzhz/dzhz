@@ -20,8 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import com.xjtu.toolbox.ui.components.PillButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.components.TextField
@@ -45,9 +44,9 @@ internal fun NoticeBlockWordSheet(
     val words = selected.toList() + noticeRuleWords(custom)
     val colors = MiuixTheme.colorScheme
     OverlayBottomSheet(
+        halfFirst = false,
         show = show,
         title = "屏蔽词",
-        backgroundColor = colors.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -88,12 +87,13 @@ internal fun NoticeBlockWordSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Button(
+            PillButton(
+                text = "添加屏蔽词",
                 onClick = { onConfirm(words) },
                 enabled = words.isNotEmpty(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                primary = true,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            ) { Text("添加屏蔽词") }
+            )
         }
     }
 }

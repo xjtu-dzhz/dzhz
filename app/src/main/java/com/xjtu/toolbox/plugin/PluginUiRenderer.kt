@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.plugin
 
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
@@ -61,8 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
@@ -90,14 +90,10 @@ import com.xjtu.toolbox.plugin.api.UiTextNode
 import com.xjtu.toolbox.plugin.api.UiTextStyle
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.LoadingState
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -180,7 +176,7 @@ internal fun PluginUiTree(
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(),
                         onClick = { onAction(node.actionId, null) },
                     )
             } else {
@@ -238,12 +234,10 @@ internal fun PluginUiTree(
         )
 
         // 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
-        is UiCardNode -> Card(
+        is UiCardNode -> PressableCard(
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 16.dp,
             colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            pressFeedbackType = if (node.actionId.isEmpty()) PressFeedbackType.None else appPressFeedbackType(),
-            showIndication = node.actionId.isNotEmpty(),
             onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
         ) {
             CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
@@ -257,29 +251,22 @@ internal fun PluginUiTree(
         is UiButtonNode -> run {
             val buttonModifier = if (node.fillWidth) modifier.fillMaxWidth() else modifier
             when (node.style) {
-            UiButtonStyle.Filled -> Button(
+            UiButtonStyle.Filled -> PillButton(
+                text = node.label,
                 onClick = { onAction(node.actionId, null) },
                 enabled = node.enabled,
                 modifier = buttonModifier,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(
-                    node.label,
-                    color = if (node.enabled) {
-                        MiuixTheme.colorScheme.onPrimary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-            }
+                primary = true,
+            )
 
-            UiButtonStyle.Tonal -> Button(
+            UiButtonStyle.Tonal -> PillButton(
+                text = node.label,
                 onClick = { onAction(node.actionId, null) },
                 enabled = node.enabled,
                 modifier = buttonModifier,
-            ) { Text(node.label) }
+            )
 
-            UiButtonStyle.Plain -> TextButton(
+            UiButtonStyle.Plain -> PillButton(
                 text = node.label,
                 onClick = { onAction(node.actionId, null) },
                 enabled = node.enabled,
@@ -407,7 +394,7 @@ internal fun PluginUiTree(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = SinkFeedback(),
+                                    indication = appSinkFeedback(),
                                     onClick = { onAction(node.actionId, null) },
                                 )
                         } else {
@@ -486,7 +473,7 @@ internal fun PluginUiTree(
                     .clip(RoundedCornerShape(50))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = SinkFeedback(),
+                        indication = appSinkFeedback(),
                         enabled = node.enabled,
                         role = Role.Button,
                         onClick = { onAction(node.actionId, null) },

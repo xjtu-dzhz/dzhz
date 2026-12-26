@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.game.xiangqi
 
 import androidx.compose.foundation.layout.Spacer
+import com.xjtu.toolbox.ui.components.LayerColors
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import com.xjtu.toolbox.ui.theme.AppFontFamily
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
@@ -87,13 +90,11 @@ import com.xjtu.toolbox.game.xiangqi.rules.Position
 import com.xjtu.toolbox.ui.isWideLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
@@ -303,7 +304,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
         )
 
         // 终局提示。按 docs/ui-guidelines.md「页面与 MIUIX 组件」，浮层必须留在 Scaffold 内容作用域里。
-        OverlayDialog(
+        RoundDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",
             onDismissRequest = { resultDialogOpen = false },
@@ -314,25 +315,26 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                     style = MiuixTheme.textStyles.body1,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
+                    PillButton(
                         // 关掉弹窗不等于重开：多数人想先回头看一眼最后那步棋是怎么被将死的
                         text = "看看棋盘",
                         modifier = Modifier.weight(1f),
                         onClick = { resultDialogOpen = false },
                     )
-                    Button(
+                    PillButton(
+                        text = "再来一局",
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         onClick = {
                             resultDialogOpen = false
                             restart()
                         },
-                    ) { Text("再来一局", color = MiuixTheme.colorScheme.onPrimary) }
+                    )
                 }
             }
         }
 
-        OverlayDialog(
+        RoundDialog(
             show = pendingDraw,
             title = "提和",
             onDismissRequest = { pendingDraw = false },
@@ -343,20 +345,21 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                     style = MiuixTheme.textStyles.body1,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(
+                    PillButton(
                         text = "不同意",
                         modifier = Modifier.weight(1f),
                         onClick = { pendingDraw = false },
                     )
-                    Button(
+                    PillButton(
+                        text = "同意",
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         onClick = {
                             pendingDraw = false
                             game.agreeDraw()
                             bump()
                         },
-                    ) { Text("同意", color = MiuixTheme.colorScheme.onPrimary) }
+                    )
                 }
             }
         }
@@ -702,7 +705,7 @@ private fun XiangqiOnlineSection(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+                    .background(LayerColors.card)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

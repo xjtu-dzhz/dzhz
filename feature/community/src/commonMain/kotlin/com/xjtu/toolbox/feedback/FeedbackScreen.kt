@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.feedback
 
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +94,8 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
+import com.xjtu.toolbox.ui.overlay.RoundDialog
+import com.xjtu.toolbox.ui.overlay.RoundSheet
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -103,15 +106,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -590,9 +590,9 @@ private fun AskForm(
 
     privacyNotice?.let { notice ->
         BackHandler { privacyNotice = null }
-        OverlayDialog(show = true, title = "已打码", summary = notice, onDismissRequest = { privacyNotice = null }) {
+        RoundDialog(show = true, title = "已打码", summary = notice, onDismissRequest = { privacyNotice = null }) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
+                PillButton(
                     text = "恢复原文",
                     onClick = {
                         edit(beforeScrub)
@@ -601,16 +601,16 @@ private fun AskForm(
                     },
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(text = "好的", onClick = { privacyNotice = null }, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.weight(1f))
+                PillButton(text = "好的", onClick = { privacyNotice = null }, primary = true, modifier = Modifier.weight(1f))
             }
         }
     }
     previewDiagnostics?.let { text ->
         BackHandler { previewDiagnostics = null }
-        OverlayDialog(show = true, title = "会附上的诊断信息", onDismissRequest = { previewDiagnostics = null }) {
+        RoundSheet(show = true, title = "会附上的诊断信息", onDismissRequest = { previewDiagnostics = null }, halfFirst = false) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(text, style = MiuixTheme.textStyles.footnote1, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
-                TextButton(text = "知道了", onClick = { previewDiagnostics = null }, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.fillMaxWidth())
+                PillButton(text = "知道了", onClick = { previewDiagnostics = null }, primary = true, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -851,7 +851,7 @@ private fun FooterLinks(vararg links: Pair<String, () -> Unit>) {
 private fun AboutDialog(onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    OverlayDialog(show = true, title = "盒子做什么", onDismissRequest = onDismiss) {
+    RoundSheet(show = true, title = "盒子做什么", onDismissRequest = onDismiss, halfFirst = false) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "盒子不替代移动交大，只把这几类做得更好用：入口难找的、信息分散的、缺少汇总和图表的、手机上不好用的。" +
@@ -867,7 +867,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                 "回复会出现在「我的反馈」，可能隔几天；",
                 "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",
             ).forEach { Text("· $it", style = MiuixTheme.textStyles.footnote1, color = summary) }
-            TextButton(text = "知道了", onClick = onDismiss, colors = ButtonDefaults.textButtonColorsPrimary(), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            PillButton(text = "知道了", onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }
 }
@@ -975,7 +975,7 @@ private fun LazyListScope.mineTab(
         item(key = "empty") {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(title = "还没有提过反馈", subtitle = "提了之后回复会出现在这里", modifier = Modifier.fillMaxWidth().height(260.dp))
-                TextButton(text = "去提一条", onClick = onWrite, colors = ButtonDefaults.textButtonColorsPrimary())
+                PillButton(text = "去提一条", onClick = onWrite, primary = true)
             }
         }
         return
@@ -1175,13 +1175,11 @@ private fun QuestionRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(CARD_RADIUS)
-    Card(
+    PressableCard(
         modifier = Modifier.fillMaxWidth().then(if (highlighted) Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.55f), shape) else Modifier),
         cornerRadius = CARD_RADIUS,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
-        pressFeedbackType = appPressFeedbackType(),
-        showIndication = true,
         onClick = onClick,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

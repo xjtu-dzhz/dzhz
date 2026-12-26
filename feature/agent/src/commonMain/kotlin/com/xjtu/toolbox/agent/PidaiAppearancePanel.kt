@@ -42,6 +42,7 @@ import com.xjtu.toolbox.agent.bot.cast.CastCharacter
 import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xjtu.toolbox.ui.components.Switch
@@ -49,7 +50,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 小岱形象选择：角色，以及经典小岱的颜色。
@@ -239,7 +239,7 @@ private fun PersonaRow(characterId: String) {
     }
     if (!editing) return
     var draft by remember(characterId) { mutableStateOf(current) }
-    top.yukonga.miuix.kmp.window.WindowDialog(
+    com.xjtu.toolbox.ui.overlay.RoundDialog(
         show = true,
         title = "角色提示词",
         summary = "调整回复语气，新对话生效",
@@ -304,7 +304,7 @@ private fun CharacterTile(
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 enabled = enabled,
             ) { onClick() }
             .semantics {
@@ -350,7 +350,7 @@ private fun ColorDot(
             .height(46.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
             ) { onClick() }
             .semantics {
                 contentDescription = "颜色：$label"

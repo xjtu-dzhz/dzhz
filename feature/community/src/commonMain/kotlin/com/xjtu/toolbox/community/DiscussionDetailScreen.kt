@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.ui.glass.ReportScrollPosition
@@ -32,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
@@ -75,7 +77,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.*
 import com.xjtu.toolbox.ui.components.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -913,20 +914,20 @@ private fun CommunityEditor(
     }
 
     if (confirmDiscard) {
-        OverlayDialog(
+        RoundDialog(
             show = true,
             title = "放弃这次编辑？",
             summary = "写的内容不会保存。",
             onDismissRequest = { confirmDiscard = false },
         ) {
             Row(Modifier.fillMaxWidth()) {
-                TextButton(text = "继续写", onClick = { confirmDiscard = false }, modifier = Modifier.weight(1f))
+                PillButton(text = "继续写", onClick = { confirmDiscard = false }, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
-                TextButton(
+                PillButton(
                     text = "放弃",
                     onClick = { confirmDiscard = false; onClose() },
                     modifier = Modifier.weight(1f),
-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
+                    danger = true,
                 )
             }
         }

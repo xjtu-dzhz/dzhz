@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import com.xjtu.toolbox.ui.glass.coui.menu.MorphContentBlur
+import com.xjtu.toolbox.ui.glass.coui.menu.morphContentBlur
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -345,6 +347,11 @@ private fun MorphMenu(
                                 }
                             }
                         }
+                    }
+                    // 放大时里面的字由糊变清，和按钮变菜单、从触点弹出的菜单同一条规则；收起时整块糊，在上面
+                    .graphicsLayer {
+                        val blur = if (closing) 0f else MorphContentBlur.toPx() * morphContentBlur(progress())
+                        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
                     }
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),

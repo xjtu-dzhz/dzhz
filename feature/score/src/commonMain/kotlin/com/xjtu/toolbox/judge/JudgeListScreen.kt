@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.datetime.daysUntil
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.FullPageState
@@ -37,8 +39,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.components.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -89,20 +89,20 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                 .fillMaxSize()
         ) {
             BackHandler(enabled = confirming) { confirming = false }
-            OverlayDialog(
+            RoundDialog(
                 show = confirming,
                 title = "确认一键好评",
                 summary = "将为 ${vm.unfinished.size} 门课程全部提交好评${vm.confirmText}",
                 onDismissRequest = { confirming = false }
             ) {
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
+                    PillButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(20.dp))
-                    TextButton(
+                    PillButton(
                         text = "确定",
                         onClick = { confirming = false; vm.autoJudgeAll() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
+                        primary = true
                     )
                 }
             }
@@ -166,11 +166,11 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
 @Composable
 private fun <Q> AutoJudgeBlock(vm: JudgeViewModel<Q>, onClick: () -> Unit) {
     Column(Modifier.readableWidth().fillMaxWidth().padding(bottom = 2.dp)) {
-        Button(
+        PillButton(
             onClick = { if (!vm.isAutoJudging) onClick() },
             modifier = Modifier.fillMaxWidth(0.84f).height(44.dp).align(Alignment.CenterHorizontally),
             enabled = !vm.isAutoJudging,
-            colors = ButtonDefaults.buttonColorsPrimary(),
+            primary = true,
         ) {
             Icon(Icons.Default.ThumbUp, contentDescription = null, tint = MiuixTheme.colorScheme.onPrimary)
             Spacer(Modifier.width(8.dp))

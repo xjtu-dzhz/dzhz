@@ -26,14 +26,12 @@ import com.xjtu.toolbox.auth.AuthExpiryHandler
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
-import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.MobileMainScreen
-import com.xjtu.toolbox.main.MobileScan
 import com.xjtu.toolbox.main.MobileSearchHost
 import com.xjtu.toolbox.main.MobileTabPages
 import com.xjtu.toolbox.main.MobileWindowLayers
@@ -175,9 +173,6 @@ private fun IosMainTabs(
             accountType = workspace.accountType,
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(iosWebVpn.toVpnUrl(url)) }),
         ),
-        scan = MobileScan(
-            page = { onBack, onLibrarySeat -> IosScanScreen(context, onBack) { onLibrarySeat(it.focusTarget()) } },
-        ),
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
         glassStyle = glassNavStyle(look.navBarStyle, isWide = false),
@@ -185,7 +180,7 @@ private fun IosMainTabs(
         isRestoring = false,
         restoreStep = "",
         // iOS 的应用不能自己退出
-        onExit = null,
+        canExit = false,
         sheets = {},
     )
 }

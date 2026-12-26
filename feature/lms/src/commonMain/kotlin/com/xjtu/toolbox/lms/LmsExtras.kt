@@ -29,13 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.CouiIconMenu
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 思源学堂的附加功能：各页顶栏菜单里一项，点开是一张只放这一个功能的半屏页。 */
@@ -107,8 +105,6 @@ internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Co
     OverlayBottomSheet(
         show = extra != null,
         title = shown?.title,
-        // 里面是卡片，垫 surface 底色才分得出边界
-        backgroundColor = MiuixTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
     ) {
         Column(
@@ -123,13 +119,6 @@ internal fun LmsExtraSheet(extra: LmsExtra?, onDismiss: () -> Unit, content: @Co
     }
 }
 
-/** 半屏页底部的操作按钮：默认底色和弹窗底色分不开，换成卡片色。 */
+/** 半屏页底部的操作按钮。 */
 @Composable
-internal fun ExtraAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    TextButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        colors = ButtonDefaults.textButtonColors(color = AppCardColor),
-    )
-}
+internal fun ExtraAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = PillButton(text, onClick, modifier)

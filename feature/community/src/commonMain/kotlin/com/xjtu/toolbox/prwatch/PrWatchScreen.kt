@@ -48,6 +48,7 @@ import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
@@ -56,8 +57,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -379,13 +378,12 @@ private fun PackageBlock(
     }
     val install = host.onInstall
     val direct = install != null && signedIn
-    Button(
+    PillButton(
+        text = if (direct) "下载并安装" else "去浏览器下载",
         onClick = { if (install != null && signedIn) install(pull, pkg) else open(pkg.browserUrl) },
-        colors = ButtonDefaults.buttonColorsPrimary(),
+        primary = true,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Text(if (direct) "下载并安装" else "去浏览器下载", color = MiuixTheme.colorScheme.onPrimary)
-    }
+    )
     if (install != null && !signedIn) CouiSettingsCard {
         ArrowPreference(title = "登录 GitHub 账号", summary = "登录后可以直接在这里下载安装", onClick = onSignIn)
     } else if (direct) CouiSettingsCard {

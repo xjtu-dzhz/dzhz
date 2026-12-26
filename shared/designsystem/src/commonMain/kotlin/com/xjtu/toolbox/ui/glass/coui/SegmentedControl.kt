@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
@@ -39,12 +40,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -58,6 +57,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -136,7 +136,6 @@ fun SegmentedControl(
     val labelPresses = labels.indices.map { key(it) { rememberCouiPressMotion() } }
     val contourEnabled = backdrop != null && LocalCouiContourGlowEnabled.current
     val contour = remember(contourEnabled) { if (contourEnabled && couiEffectsSupported) CouiContour(style = CouiContourStyle.Button) else null }
-    val edgePaint = remember { Paint() }
     val indicatorShape = remember { CouiShape(999.dp, 2f) }
     val indicatorDrawing = remember(density, rtl) { SegmentIndicatorDrawing() }
     val contentLayer = if (backdrop != null) rememberGraphicsLayer() else null
@@ -144,12 +143,11 @@ fun SegmentedControl(
     val material = remember(dark, thin) { CouiSegmentedControlDefaults.material(dark).thinned(thin) }
     val labelColor = textStyle.color.takeOrElse { CouiTheme.colorSchemeFor(dark).onSurface }
     val shadow = remember { CouiFloatingShadow(0f, Color.Transparent, 0f, 0f, 0f, Color.Transparent, Rect.Zero, 0f) }
-    val (lightInput, light) = if (backdrop != null) {
-        rememberCouiSpotlight(enabled, SpotlightPreset.OpaqueMedium2, dark,
-            noise = CouiSegmentedControlDefaults.spotlightNoise(dark),
-            dither = CouiSegmentedControlDefaults.spotlightDither(dark),
-            inputTarget = { _, _ -> if (session.allowLight) lightCoordinates else null })
-    } else Modifier to null
+    // 放在卡片里（没有采样源）也有跟手光，和顶栏里那条一样
+    val (lightInput, light) = rememberCouiSpotlight(enabled, SpotlightPreset.OpaqueMedium2, dark,
+        noise = CouiSegmentedControlDefaults.spotlightNoise(dark),
+        dither = CouiSegmentedControlDefaults.spotlightDither(dark),
+        inputTarget = { _, _ -> if (session.allowLight) lightCoordinates else null })
     val measurer = rememberTextMeasurer()
     // 字体完成异步解析时，自然宽度必须与 BasicText 一起更新。
     val resolvedTypeface = LocalFontFamilyResolver.current.resolve(textStyle.fontFamily,
@@ -168,19 +166,26 @@ fun SegmentedControl(
             touch.release(Offset.Zero)
             press.release()
             labelPresses.forEach { it.release() }
-            motion.release()
+            motion.settle(session.preview)
         }
     }
     DisposableEffect(motion) { onDispose { motion.dispose() } }
 
     // 标签总宽超过一屏时整条横向滚动（见下面的 BoxWithConstraints）。
     val scrollState = rememberScrollState()
-    BoxWithConstraints(modifier.height(if (small) CouiSegmentedControlDefaults.smallHeight else CouiSegmentedControlDefaults.height)
-        .horizontalScroll(scrollState)) {
-        val defaultPadding = with(density) {
-            (if (small) CouiSegmentedControlDefaults.smallPadding else CouiSegmentedControlDefaults.padding).roundToPx()
+    val defaultPadding = with(density) {
+        (if (small) CouiSegmentedControlDefaults.smallPadding else CouiSegmentedControlDefaults.padding).roundToPx()
+    }
+    val desired = (naturalWidths.sum() + defaultPadding * 2f).roundToInt()
+    // 一屏放得下就不套横向滚动：滚动容器会裁掉左右两边，跟手拉伸时整条被切掉一截
+    var overflows by remember { mutableStateOf(false) }
+    BoxWithConstraints(modifier.ownsHorizontalDrag().height(if (small) CouiSegmentedControlDefaults.smallHeight else CouiSegmentedControlDefaults.height)
+        .layout { measurable, constraints ->
+            overflows = constraints.hasBoundedWidth && desired > constraints.maxWidth
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
-        val desired = (naturalWidths.sum() + defaultPadding * 2f).roundToInt()
+        .then(if (overflows) Modifier.horizontalScroll(scrollState) else Modifier)) {
         // 这里的约束来自外面那层 horizontalScroll，宽度是无限的：整条按自然宽度排布，宽过一屏就由那层滚动平移。
         // 原版把各格平均压到可用宽度里，一屏塞不下时每格都会被压到比文字还窄，所有标签一起缩成「…」
         // （学习通课程页 7 个分类窄屏就是这样）。收起一屏放得下时内容自然宽 < 可视宽，滚动量恒为 0，行为和以前一致。
@@ -197,6 +202,7 @@ fun SegmentedControl(
         LaunchedEffect(selectedIndex, geometry) {
             // 手指还按在上面时不自动滚：拖选会连续改选中项，跟着滚会跟手势打架。
             if (session.touching) return@LaunchedEffect
+            if (!overflows) return@LaunchedEffect
             if (scrollState.maxValue == 0) withFrameNanos { }
             val viewport = actualWidth - scrollState.maxValue
             if (scrollState.maxValue <= 0 || viewport <= 0) return@LaunchedEffect
@@ -220,7 +226,7 @@ fun SegmentedControl(
                     }) {
                         clipPath(clip) {
                             drawSegmentIndicator(motion.rect(geometry, indicatorPress.scale.value), geometry.height,
-                                indicatorShape, indicatorDrawing, contour, edgePaint, dark, indicatorColor)
+                                indicatorShape, indicatorDrawing, contour, dark, indicatorColor)
                             // 直接混合已绘制材质，不能先写进透明内容层。
                             light?.invoke(this)
                         }
@@ -252,7 +258,8 @@ fun SegmentedControl(
                         clipPath(background) {
                             drawRect(containerColor)
                             drawSegmentIndicator(motion.rect(geometry, indicatorPress.scale.value), geometry.height,
-                                indicatorShape, indicatorDrawing, null, edgePaint, dark, indicatorColor)
+                                indicatorShape, indicatorDrawing, null, dark, indicatorColor)
+                            light?.invoke(this)
                         }
                         drawContent()
                     }
@@ -266,7 +273,7 @@ fun SegmentedControl(
                 .then(content).clip(if (backdrop != null) CouiCapsuleShape else indicatorShape)) {
                 Row(Modifier.fillMaxSize().padding(horizontal = with(density) { padding.toDp() })
                     .onGloballyPositioned { inputCoordinates = it }
-                    .pointerInput(geometry, labels, enabled, commitOnRelease) {
+                    .pointerInput(geometry, labels, enabled, commitOnRelease, overflows) {
                         if (!enabled) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown()
@@ -280,7 +287,7 @@ fun SegmentedControl(
                             val indicator = motion.rect(geometry, indicatorPress.scale.value).inflate(10f)
                             // 整条能横滚时（滚动量 > 0）不再「按住选中项拖就滑选」：那条横拖要留给外层滚动，
                             // 否则从选中那一格起手就滚不动。能滚时横拖一律滚，点按照旧选中——只在溢出时有区别。
-                            val dragSelects = scrollState.maxValue <= 0
+                            val dragSelects = !overflows
                             val dragging = dragSelects &&
                                 (geometry.hit(downPosition.x) == current.value || indicator.contains(downPosition))
                             if (dragging) {
@@ -292,7 +299,6 @@ fun SegmentedControl(
                             // 原厂只在拖动时从每项两侧扣掉切换距离，普通点按使用完整项目。
                             val switchDistance = CouiSegmentedControlDefaults.switchDistance.toPx().toInt().toFloat()
                             val hitInset = if (dragging) switchDistance else 0f
-                            var rubberOrigin = down.position.x
                             var ownsDrag = false
                             var completed = false
                             val tracker = CouiVelocityTracker()
@@ -319,17 +325,14 @@ fun SegmentedControl(
                                     }
                                     tracker.add(change, coordinates)
                                     if (change.pressed) touch.move(windowPosition)
-                                    val target = geometry.hit(change.position.x + padding, hitInset)
-                                    if (dragging && change.pressed) {
-                                        if (target != null && target != session.preview) {
-                                            session.select(target, commitOnRelease) { submit.value(it) }
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        } else if (!motion.moving) {
-                                            if (motion.resetRubberOrigin) { rubberOrigin = change.position.x; motion.resetRubberOrigin = false }
-                                            motion.dragRubber(change.position.x - rubberOrigin, indicatorPress.scale.value,
-                                                session.preview == 0 || session.preview == labels.lastIndex,
-                                                switchDistance)
-                                        }
+                                    // 拖着时按滑块该在的位置判断到了哪一格，不按手指：抓着滑块边上拖也不会提前换格
+                                    val target = if (dragging) {
+                                        val center = motion.follow(change.position.x - down.position.x, 10.dp.toPx())
+                                        geometry.hit(center, hitInset) ?: session.preview
+                                    } else geometry.hit(change.position.x + padding, hitInset)
+                                    if (dragging && change.pressed && target != null && target != session.preview) {
+                                        session.select(target, commitOnRelease) { submit.value(it) }
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                     if (target != pressedLabel && (!dragging || target != null)) {
                                         pressedLabel?.let { labelPresses[it].release() }
@@ -355,7 +358,7 @@ fun SegmentedControl(
                                 }
                                 press.release()
                                 session.finish(!completed, current.value, commitOnRelease) { submit.value(it) }
-                                motion.release()
+                                motion.settle(session.preview)
                                 indicatorPress.release()
                                 labelPresses.forEach { it.release() }
                             }
@@ -407,7 +410,7 @@ private class SegmentIndicatorDrawing {
 
 /** 原厂指示器的专属径向投影；轮廓仍复用公共 Drawable 后端。 */
 private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, shape: CouiShape,
-    drawing: SegmentIndicatorDrawing, contour: CouiContour?, paint: Paint, dark: Boolean, color: Color) {
+    drawing: SegmentIndicatorDrawing, contour: CouiContour?, dark: Boolean, color: Color) {
     if (rect.width <= 0f || rect.height <= 0f) return
     drawing.update(rect.size, shape, this)
     translate(rect.left, rect.top) {
@@ -420,9 +423,8 @@ private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, s
         clipPath(drawing.path) {
             drawRect(color, size = rect.size)
             contour?.let {
-                paint.shader = it.shader(rect.size, density, rect.height / 2f, 2f, Color.Transparent,
-                    0f, if (dark) .15f else .8f, 1f, 1.8f * density)
-                drawIntoCanvas { canvas -> canvas.drawRect(0f, 0f, rect.width, rect.height, paint) }
+                it.draw(this, rect.height / 2f, Color.Transparent, lineAlpha = if (dark) .15f else .8f,
+                    innerGlowAlpha = 0f, lineWidthPx = 1.8f * density, size = rect.size)
             }
         }
     }

@@ -21,16 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * MFA 短信验证弹窗，挂在 [MfaDialogSource.activeMfaRequest] 上。
@@ -113,10 +113,10 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
                 }
                 if (codeSent) {
-                    TextButton(
+                    PillButton(
                         text = if (verifying) "验证中…" else "验证并登录",
                         onClick = {
-                            if (codeInput.length != 6) { err = "请输入6位验证码"; return@TextButton }
+                            if (codeInput.length != 6) { err = "请输入6位验证码"; return@PillButton }
                             verifying = true; err = null
                             if (!req.submit(codeInput)) {
                                 err = "提交失败"
@@ -125,7 +125,7 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                         },
                         enabled = !verifying,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
+                        primary = true
                     )
                 } else if (sending) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +141,7 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
         if (inWindow) {
             MorphDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, zIndex = MfaZIndex, content = body)
         } else {
-            WindowDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, content = body)
+            RoundDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, content = body)
         }
     }
 }

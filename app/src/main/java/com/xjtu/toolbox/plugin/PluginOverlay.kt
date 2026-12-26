@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import com.xjtu.toolbox.ui.components.TextLink
-import top.yukonga.miuix.kmp.utils.SinkFeedback
+import com.xjtu.toolbox.ui.input.appSinkFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -484,7 +484,7 @@ private fun PluginNavDrawer(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
-                                        indication = SinkFeedback(),
+                                        indication = appSinkFeedback(),
                                         onClick = { collapsed[group] = !isCollapsed },
                                     )
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -572,7 +572,7 @@ private fun NavPageRow(
             .background(tint)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
+                indication = appSinkFeedback(),
                 onClick = onClick,
             )
             .padding(horizontal = 8.dp, vertical = 8.dp),

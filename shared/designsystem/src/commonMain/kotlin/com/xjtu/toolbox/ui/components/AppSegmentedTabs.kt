@@ -1,5 +1,15 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.glass.coui.CouiFloatingRenderer
 import com.xjtu.toolbox.ui.glass.coui.CouiSegmentedControlDefaults
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiToolbarBackdrop
@@ -112,7 +122,7 @@ private fun GlassSegmentedTabs(
     )
 }
 
-/** 同款样式：普通填色轨道 + 白色滑块，点击切换。 */
+/** 同款样式：普通填色轨道 + 白色滑块。点哪格到哪格；按住选中的块能拖，经过哪格就切到哪格，和玻璃那套一样。 */
 @Composable
 private fun SegmentedTabsFallback(
     labels: List<String>,
@@ -130,13 +140,40 @@ private fun SegmentedTabsFallback(
     val track = if (tone != null) tone.ink.copy(alpha = if (dark) .12f else .08f) else if (dark) Color.White.copy(alpha = .12f) else Color.Black.copy(alpha = .06f)
     val thumb = if (tone != null) { if (dark) tone.accent.copy(alpha = .34f) else tone.card } else if (dark) Color.White.copy(alpha = .2f) else Color.White.copy(alpha = .72f)
     val shape = RoundedCornerShape(percent = 50)
+    // 拖着时块在第几格（可以是两格之间）；没拖时是 null
+    var held by remember { mutableStateOf<Float?>(null) }
+    val current by rememberUpdatedState(selectedIndex)
+    val pick by rememberUpdatedState(onSelected)
     val progress by animateFloatAsState(
-        selectedIndex.toFloat(),
-        tween(240),
+        held ?: selectedIndex.toFloat(),
+        if (held != null) spring(1f, 900f) else tween(240),
         label = "segmentedFallback",
     )
     BoxWithConstraints(
-        modifier.height(height).clip(shape).background(track).drawBehind {
+        modifier.ownsHorizontalDrag().pointerInput(labels.size) {
+            val px = inset.toPx()
+            awaitEachGesture {
+                val cell = (size.width - px * 2f) / labels.size
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val start = current
+                if (((down.position.x - px) / cell).toInt() != start) return@awaitEachGesture
+                val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+                var chosen = start
+                try {
+                    horizontalDrag(drag.id) { change ->
+                        change.consume()
+                        val at = (start + (change.position.x - down.position.x) / cell).coerceIn(0f, labels.lastIndex.toFloat())
+                        held = at
+                        if (at.roundToInt() != chosen) {
+                            chosen = at.roundToInt()
+                            pick(chosen)
+                        }
+                    }
+                } finally {
+                    held = null
+                }
+            }
+        }.height(height).clip(shape).background(track).drawBehind {
             val px = inset.toPx()
             val cell = (size.width - px * 2f) / labels.size
             drawRoundRect(

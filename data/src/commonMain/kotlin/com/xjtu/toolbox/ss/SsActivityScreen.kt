@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.ss
 
+import androidx.compose.foundation.clickable
 import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.input.cardShowsIndication
-import com.xjtu.toolbox.ui.input.appPressFeedbackType
+import com.xjtu.toolbox.ui.components.PillButton
+import com.xjtu.toolbox.ui.components.PressableCard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -18,7 +19,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberCoroutineScope
+import com.xjtu.toolbox.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,15 +82,10 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.components.TextField
 import com.xjtu.toolbox.ui.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.components.overScrollVertical
 
@@ -249,11 +245,9 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: 
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
-                    Card(
-                        Modifier.fillMaxWidth(),
-                        pressFeedbackType = if (m.activityId.isNotBlank()) appPressFeedbackType() else top.yukonga.miuix.kmp.utils.PressFeedbackType.None,
-                        showIndication = m.activityId.isNotBlank() && cardShowsIndication(),
+                    PressableCard(
                         onClick = if (m.activityId.isNotBlank()) ({ vm.open(m.activityId) }) else null,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(m.cover, vm, Modifier.padding(end = 12.dp).size(width = 72.dp, height = 54.dp))
@@ -345,7 +339,7 @@ private fun Tag(text: String, highlight: Boolean) {
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: SsActivityViewModel, info: SsActivityViewModel.CardInfo?, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    PressableCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(a.cover, vm, Modifier.padding(end = 12.dp).size(width = 84.dp, height = 64.dp))
         Column(Modifier.weight(1f)) {
@@ -418,7 +412,7 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
             }
         }
     }
-    OverlayDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
+    RoundDialog(show = signing, title = "现场签到 / 签退", summary = "输入现场给出的 6 位验证码", onDismissRequest = { signing = false }) {
         TextField(
             value = code,
             onValueChange = { code = it.filter(Char::isLetterOrDigit).take(6) },
@@ -429,14 +423,14 @@ private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<D
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth()) {
-            TextButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
+            PillButton(text = "取消", onClick = { signing = false }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(20.dp))
-            TextButton(
+            PillButton(
                 text = "提交",
                 enabled = code.length == 6,
                 onClick = { signing = false; vm.signIn(code) },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -492,21 +486,15 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->
-                Button(onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (d.locationRequired) "现场签到 / 签退（需定位）" else "现场签到 / 签退", onClick = onSign, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied && d.applyMode != SsApplyMode.ONE_CLICK ->
-                Button(onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (d.applyMode == SsApplyMode.GROUP) "去网页团体报名" else "去网页上传附件报名", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth(), primary = true)
             d.needApply && !d.applied ->
-                Button(onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text(if (vm.busy) "提交中…" else blocker ?: "一键报名", color = MiuixTheme.colorScheme.onPrimary)
-                }
+                PillButton(if (vm.busy) "提交中…" else blocker ?: "一键报名", onClick = { vm.apply() }, enabled = blocker == null && !vm.busy, modifier = Modifier.fillMaxWidth(), primary = true)
         }
         if (d.canCancel) {
-            TextButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+            PillButton(text = "取消报名", onClick = { vm.cancel() }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
         }
-        TextButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
+        PillButton(text = "在网页中打开", onClick = { onOpenWeb(web) }, modifier = Modifier.fillMaxWidth())
     }
 }

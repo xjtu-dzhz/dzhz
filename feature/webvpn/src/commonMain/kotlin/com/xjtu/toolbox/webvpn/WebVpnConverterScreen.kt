@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.webvpn
 
+import com.xjtu.toolbox.ui.components.PillButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -25,7 +26,6 @@ import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppSuggestionChip
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -138,9 +138,7 @@ fun WebVpnConverterScreen(
                     )
                     if (onOpenApply != null) {
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onOpenApply, modifier = Modifier.fillMaxWidth(), colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary()) {
-                            Text("申请 WebVPN 权限", color = MiuixTheme.colorScheme.onPrimary)
-                        }
+                        PillButton("申请 WebVPN 权限", onClick = onOpenApply, modifier = Modifier.fillMaxWidth(), primary = true)
                     }
                 }
             }
@@ -210,11 +208,12 @@ fun WebVpnConverterScreen(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    PillButton(
+                        text = "转换",
                         onClick = { convert() },
-                        colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                        primary = true,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("转换", color = MiuixTheme.colorScheme.onPrimary) }
+                    )
 
                     if (convertedUrl.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
@@ -230,9 +229,9 @@ fun WebVpnConverterScreen(
                         // 仅在「原始→WebVPN」方向显示访问按钮（结果是 webvpn URL，可以直接在浏览器打开）
                         if (!isReversed && convertedUrl.startsWith("http")) {
                             Spacer(Modifier.height(12.dp))
-                            Button(
+                            PillButton(
                                 onClick = { onOpenWithWebVpn(convertedUrl) },
-                                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
+                                primary = true,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)

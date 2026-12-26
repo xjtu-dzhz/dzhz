@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import com.xjtu.toolbox.ui.components.ownsHorizontalDrag
 import com.xjtu.toolbox.ui.input.platformInputProfile
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -57,7 +58,6 @@ import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.xjtu.toolbox.ui.glass.PageScaffold
-import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
@@ -101,11 +101,9 @@ fun CommunityPage(
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
     // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
-    CompositionLocalProvider(
-        LocalTabRoot provides (root && LocalTabRoot.current),
-        LocalShellTabPage provides (root && LocalShellTabPage.current),
-    ) {
-        PageScaffold(
+    CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
+        // 往里走的页面有上一级，左右滑不换底栏
+        Box(if (root) Modifier else Modifier.ownsHorizontalDrag()) { PageScaffold(
             title = title,
             onBack = onBack,
             actions = actions,
@@ -131,7 +129,7 @@ fun CommunityPage(
                     content(top)
                 }
             }
-        }
+        } }
     }
 }
 
