@@ -2,6 +2,9 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
 import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.components.hasUserWallpaper
+import com.xjtu.toolbox.ui.components.pageSummaryColor
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.components.LocalReducedEffects
 import com.xjtu.toolbox.ui.components.frostedCardFinish
@@ -279,7 +282,14 @@ fun ScheduleGrid(
     }
 
     val timeLineColor = SemanticColors.current.danger.foreground
-    val dayHighlight = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+    // 共享壁纸的遮罩按正文色计算。日期和两套作息的小字直接画在壁纸上，不再额外压淡。
+    val colors = MiuixTheme.colorScheme
+    val onWallpaper = hasUserWallpaper
+    val axisTextColor = pageSummaryColor
+    val otherTimeColor = if (onWallpaper) axisTextColor else axisTextColor.copy(alpha = 0.75f)
+    val dayTint = colors.primary.copy(alpha = 0.10f)
+    val dayHighlight = if (onWallpaper) dayTint.compositeOver(colors.surfaceContainer) else dayTint
+    val todayInk = if (onWallpaper) readableOn(dayHighlight, preferred = colors.primary) else colors.primary
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -319,15 +329,14 @@ fun ScheduleGrid(
                     Text(
                         day, fontSize = 12.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isToday) MiuixTheme.colorScheme.primary
-                               else MiuixTheme.colorScheme.onSurface
+                        color = if (isToday) todayInk else colors.onSurface
                     )
                     if (holidayName != null) {
                         Text(
                             holidayName,
                             fontSize = CompactTypography.fontSize,
                             lineHeight = CompactTypography.lineHeight,
-                            color = MiuixTheme.colorScheme.error,
+                            color = if (onWallpaper) colors.onSurface else colors.error,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
@@ -336,8 +345,7 @@ fun ScheduleGrid(
                             "${date.monthNumber}/${date.dayOfMonth}",
                             fontSize = CompactTypography.fontSize,
                             lineHeight = CompactTypography.lineHeight,
-                            color = if (isToday) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = if (isToday) todayInk else axisTextColor,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
@@ -345,7 +353,7 @@ fun ScheduleGrid(
                 }
             }
         }
-        if (weekDates != null) AllDayStrip(weekDates, allDayEvents, leftColWidth)
+        if (weekDates != null) AllDayStrip(weekDates, allDayEvents, leftColWidth, onWallpaper, axisTextColor)
 
         // ── 网格主体：BoxWithConstraints 精确定位 ──
         BoxWithConstraints(
@@ -357,7 +365,6 @@ fun ScheduleGrid(
             val dayWidth = (maxWidth - leftColWidth) / 7
 
             // 背景层：左轴（节号 + 起止时间）+ 时段通栏带。
-            val axisTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
             Column(Modifier.fillMaxSize()) {
                 rows.forEachIndexed { i, row ->
                     val startText = formatMinuteOfDay(axisTimes[i].first)
@@ -389,7 +396,7 @@ fun ScheduleGrid(
                                     Text(row.label, fontSize = CompactTypography.fontSize, lineHeight = CompactTypography.lineHeight, fontWeight = FontWeight.Bold, color = axisTextColor)
                                 }
                                 ScheduleAxisTime("$startText-$endText", color = axisTextColor)
-                                if (otherText != null) ScheduleAxisTime(otherText, color = axisTextColor.copy(alpha = 0.75f))
+                                if (otherText != null) ScheduleAxisTime(otherText, color = otherTimeColor)
                             }
                         }
                     } else {
@@ -408,7 +415,7 @@ fun ScheduleGrid(
                                 )
                                 if (otherText != null) {
                                     ScheduleAxisTime("$startText-$endText", color = axisTextColor)
-                                    ScheduleAxisTime(otherText, color = axisTextColor.copy(alpha = 0.75f))
+                                    ScheduleAxisTime(otherText, color = otherTimeColor)
                                 } else {
                                     ScheduleAxisTime(startText, color = axisTextColor)
                                     ScheduleAxisTime(endText, color = axisTextColor)
@@ -745,6 +752,11 @@ data class SlotMark(val color: Color? = null)
  */
 class SlotMenu(val preview: @Composable (Color) -> Unit, val items: CouiMenuScope.(openDetail: () -> Unit) -> Unit)
 
+/** 「经典」、无壁纸、主题自带背景都沿用普通卡片。 */
+@Composable
+internal fun scheduleGlassWallpaper(): PageWallpaper? =
+    if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
+
 /** 顶部横幅和课格共用同一份壁纸快照。色底叠在玻璃上，保留考试临近时的警示色。 */
 @Composable
 internal fun ScheduleBannerSurface(
@@ -753,10 +765,7 @@ internal fun ScheduleBannerSurface(
     color: Color,
     content: @Composable () -> Unit,
 ) {
-    // 「经典」只用原来的横幅底色，不叠加壁纸玻璃或系统壁纸的柔光描边。
-    val backing = if (LocalGlassStyle.current) {
-        scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
-    } else null
+    val backing = scheduleCardBacking(radius, MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.68f))
     Surface(
         modifier = modifier.then(backing ?: Modifier),
         shape = RoundedCornerShape(radius),
@@ -767,7 +776,7 @@ internal fun ScheduleBannerSurface(
 /** 系统壁纸不能采样，只画柔光描边。无壁纸或主题自带背景时沿用各自的普通底色。 */
 @Composable
 internal fun scheduleCardBacking(radius: Dp, systemFill: Color): Modifier? {
-    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null } ?: return null
+    val wallpaper = scheduleGlassWallpaper() ?: return null
     val dark = LocalIsDarkTheme.current
     val reduced = LocalReducedEffects.current
     if (wallpaper.system) {
@@ -808,10 +817,9 @@ fun CourseCell(
     val radius = 12.dp
     val shape = RoundedCornerShape(radius)
     val colors = MiuixTheme.colorScheme
-    // 主题自带的背景很淡，课格照没有壁纸时画实色
-    val wallpaper = LocalPageWallpaper.current?.takeIf { it.skin == null }
+    val wallpaper = scheduleGlassWallpaper()
     val customWallpaper = wallpaper != null && !wallpaper.system
-    val glassFill = if (LocalFrostedWallpaper.current != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val glassFill = if (customWallpaper && LocalFrostedWallpaper.current != null) wallpaperGlassFill(isDark) else Color.Transparent
     // 自定义壁纸下课格的课程色（#963：原来 0.19 / 0.24 在玻璃上太淡，认不出是哪门课）
     val courseTint = color.copy(alpha = if (isDark) 0.34f else 0.30f)
     val fillColor = when {
@@ -889,9 +897,12 @@ private class CourseCellLook(
 @Composable
 private fun BoxScope.CourseCellBackground(look: CourseCellLook) {
     val backing = look.backing
-    if (backing == null) Spacer(Modifier.matchParentSize().then(look.flat))
-    else Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-    if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.courseTint))
+    if (backing == null) {
+        Spacer(Modifier.matchParentSize().then(look.flat))
+    } else {
+        Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+        if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.courseTint))
+    }
 }
 
 /** 课格上的字和角标（透明底）。 */
@@ -1033,7 +1044,13 @@ private val ALL_DAY_BAR_HEIGHT = 18.dp
 
 /** 星期头下面的「全天」一栏；这周没有全天日程就不占地方。超出两行的折成「+n」。 */
 @Composable
-private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<String>>, leftColWidth: Dp) {
+private fun AllDayStrip(
+    weekDates: List<LocalDate>,
+    events: Map<LocalDate, List<String>>,
+    leftColWidth: Dp,
+    onWallpaper: Boolean,
+    axisTextColor: Color,
+) {
     val bars = remember(weekDates, events) { allDayBars(weekDates, events) }
     if (bars.isEmpty()) return
     val shown = bars.filter { it.lane < ALL_DAY_MAX_LANES }
@@ -1047,7 +1064,7 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
             "全天",
             fontSize = CompactTypography.fontSize,
             lineHeight = CompactTypography.lineHeight,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = axisTextColor,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(leftColWidth).height(barHeight).wrapContentHeight(),
         )
@@ -1057,6 +1074,10 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
             } else {
                 SystemCalendarAccent
             }
+            // 全天条很窄，不单独采样；用不透明的色底保留日历与考试的区分。
+            val tint = barAccent.copy(alpha = 0.18f)
+            val colors = MiuixTheme.colorScheme
+            val fill = if (onWallpaper) tint.compositeOver(colors.surfaceContainer) else tint
             Box(
                 Modifier
                     .offset(x = leftColWidth + dayWidth * bar.start, y = (barHeight + 2.dp) * bar.lane)
@@ -1064,7 +1085,7 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
                     .height(barHeight)
                     .padding(horizontal = 1.5.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(barAccent.copy(alpha = 0.18f)),
+                    .background(fill),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
@@ -1072,7 +1093,7 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
                     fontSize = CompactTypography.fontSize,
                     lineHeight = CompactTypography.lineHeight,
                     fontWeight = FontWeight.Medium,
-                    color = barAccent,
+                    color = if (onWallpaper) readableOn(fill, preferred = colors.onSurface) else barAccent,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
@@ -1083,7 +1104,7 @@ private fun AllDayStrip(weekDates: List<LocalDate>, events: Map<LocalDate, List<
                 "+$n",
                 fontSize = CompactTypography.fontSize,
                 lineHeight = CompactTypography.lineHeight,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = axisTextColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .offset(x = leftColWidth + dayWidth * col, y = (barHeight + 2.dp) * ALL_DAY_MAX_LANES)
