@@ -173,6 +173,16 @@ private fun AppSessionContent(
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
+    if (eulaAccepted && demo == null) {
+        com.xjtu.toolbox.ui.VisiblePageEffect {
+            com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
+        }
+        val weather by com.xjtu.toolbox.weather.CampusWeatherStore.snapshots.collectAsStateWithLifecycle()
+        val venueOrders by com.xjtu.toolbox.venue.VenueOrderCache.revision.collectAsStateWithLifecycle()
+        LaunchedEffect(weather, venueOrders) {
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        }
+    }
     if (!eulaAccepted) {
         EulaScreen(onAccept = {
             credentialStore.acceptEula()

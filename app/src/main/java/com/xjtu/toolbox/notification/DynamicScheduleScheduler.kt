@@ -21,6 +21,11 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.toJavaTime
+import com.xjtu.toolbox.util.toKx
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.cachedReservationRainHint
+import com.xjtu.toolbox.weather.classRainHint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -28,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlin.time.Instant
 
 /** 一条持续更新的通知 + 一个下一边界闹钟；不跑每分钟 Worker，不启动前台服务。 */
 internal object DynamicScheduleScheduler {
@@ -105,6 +111,22 @@ internal object DynamicScheduleScheduler {
             val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
             val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
             val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
+            val instant = Instant.fromEpochMilliseconds(nowMs)
+            val weather = if (notifyOn && !plan.ongoing && plan.current != null) CampusWeatherStore.cached(instant) else null
+            val venueRain = weather?.cachedReservationRainHint(cache, instant)
+            val classRain = plan.current?.let { item ->
+                val course = item.course
+                weather?.classRainHint(
+                    now.toLocalDate().toKx(), course.courseName, course.location, course.startSection, course.endSection,
+                    item.startMinute, item.endMinute, instant,
+                )
+            }
+            val rainHint = listOfNotNull(classRain, venueRain?.text).joinToString(" · ").ifEmpty { null }
+            val weatherExpiry = weather?.takeIf { rainHint != null }?.let {
+                (it.fetchedAt + CampusWeather.MAX_AGE_SECONDS) * 1000
+            }
+            val nextRefreshAt = listOfNotNull(plan.nextRefreshAt, weatherExpiry, venueRain?.start?.toEpochMilliseconds())
+                .filter { it > nowMs }.min()
             // 查 Room 期间切了账号/关了开关，旧账号这一轮必须失效。
             if (accounts.activeAccountId() != account ||
                 (AccountContext.activeAccountId != null && AccountContext.activeAccountId != account)) {
@@ -118,7 +140,11 @@ internal object DynamicScheduleScheduler {
                 plan.current?.let { walkPlanFor(todayItems, it) }
             } else null
             com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
-                if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
+                if (notifyOn && isEnabled(context)) {
+                    DynamicScheduleNotifier.post(
+                        context, plan.copy(nextRefreshAt = nextRefreshAt), nowMs, walk?.let { walkHintText(it, nowMs) }, rainHint,
+                    )
+                }
                 else DynamicScheduleNotifier.cancel(context)
                 val dndNext = if (dndOn) {
                     AutoDndScheduler.apply(context, todayItems, nowMs)
@@ -128,7 +154,7 @@ internal object DynamicScheduleScheduler {
                 }
                 val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
                 // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-                schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
+                schedule(context, listOfNotNull(nextRefreshAt, dndNext, walkWake).min())
             }
         } catch (e: CancellationException) {
             throw e

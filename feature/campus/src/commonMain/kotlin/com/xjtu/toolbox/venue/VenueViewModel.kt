@@ -332,7 +332,7 @@ internal class VenueViewModel(
         ordersError = null
         viewModelScope.launch {
             try {
-                if (orders == null) pages?.read<List<OrderInfo>>(ORDERS_PAGE)?.takeIf { it.value.isNotEmpty() }?.let { last ->
+                if (orders == null) pages?.let { VenueOrderCache.read(it) }?.takeIf { it.value.isNotEmpty() }?.let { last ->
                     orders = last.value
                     ordersSavedAt = last.at
                 }
@@ -341,7 +341,7 @@ internal class VenueViewModel(
                 orders = if (reset) result.orders else (orders.orEmpty() + result.orders).distinctBy { it.orderId }
                 nextOrderPage = result.page + 1
                 ordersHasMore = result.hasMore
-                if (reset) pages?.write(ORDERS_PAGE, result.orders)
+                pages?.let { VenueOrderCache.save(it, orders.orEmpty()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -387,4 +387,3 @@ internal class VenueViewModel(
 }
 
 private const val VENUES_PAGE = "venues"
-private const val ORDERS_PAGE = "venue_orders"

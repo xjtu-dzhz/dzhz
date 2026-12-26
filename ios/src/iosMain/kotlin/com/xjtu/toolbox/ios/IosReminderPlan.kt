@@ -19,6 +19,11 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.weather.CampusWeatherStore
+import com.xjtu.toolbox.weather.cachedReservationRainHint
+import com.xjtu.toolbox.weather.classRainHint
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -31,6 +36,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -65,12 +71,22 @@ internal object IosReminderPlan {
     private const val BEFORE_EXAM_MS = 60 * 60_000L
 
     /** [term] 是本学期的课表和考试，还没同步过是 null。 */
-    fun build(accountId: String, term: ScheduleCards.TermSchedule?): List<IosNotice> {
+    suspend fun build(accountId: String, term: ScheduleCards.TermSchedule?, cache: ScheduleCacheStore): List<IosNotice> {
         if (accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return emptyList()
         val now = iosNowMs()
+        val instant = Instant.fromEpochMilliseconds(now)
+        val weather = CampusWeatherStore.cached(instant)
+        val reservation = weather?.cachedReservationRainHint(cache, instant)
         return buildList {
             if (term != null) {
-                addAll(classes(term, now, IosReminderOptions.classAheadMinutes))
+                val classes = classes(term, now, IosReminderOptions.classAheadMinutes, weather)
+                val upcoming = if (reservation != null) classes.indexOfFirst {
+                    val delivery = Instant.fromEpochMilliseconds(it.at ?: return@indexOfFirst false)
+                    delivery >= instant && delivery < reservation.start && weather?.isUsable(delivery) == true
+                } else -1
+                addAll(classes.mapIndexed { index, notice ->
+                    if (index == upcoming && reservation != null) notice.copy(body = "${notice.body} · ${reservation.text}") else notice
+                })
                 if (ReminderState().isEnabled(ReminderKind.SCHEDULE)) addAll(exams(term, now))
             }
             addAll(IosTodoReminders.plan(accountId, now))
@@ -80,7 +96,7 @@ internal object IosReminderPlan {
     }
 
     /** 课前提醒。节假日的教务课 [ScheduleCards.TermSchedule.coursesOn] 已经滤掉，自建日程照常。 */
-    private fun classes(term: ScheduleCards.TermSchedule, now: Long, ahead: Int): List<IosNotice> {
+    private fun classes(term: ScheduleCards.TermSchedule, now: Long, ahead: Int, weather: CampusWeather?): List<IosNotice> {
         // 没有开学日期算不出是第几周，宁可不提醒，也不把别的周的课报出来
         if (ahead <= 0 || term.startDate == null) return emptyList()
         val today = campusDateTimeOf(now).date
@@ -88,20 +104,27 @@ internal object IosReminderPlan {
             val date = today.plus(offset, DateTimeUnit.DAY)
             term.coursesOn(date, includeExams = false)
                 .filter { it.startMinute in 0 until CourseItem.MINUTES_PER_DAY }
-                .mapIndexed { index, course -> classNotice(date, index, course, ahead) }
+                .mapIndexed { index, course -> classNotice(date, index, course, ahead, weather) }
         }
     }
 
-    private fun classNotice(date: LocalDate, index: Int, course: WidgetCourse, ahead: Int) = IosNotice(
-        id = "class:$date:$index",
-        // 自建日程没有节次，不一定是课
-        title = if (course.startSection > 0) "$ahead 分钟后上课：${course.name}" else "$ahead 分钟后：${course.name}",
-        body = listOf("${minuteOfDayText(course.startMinute)}–${minuteOfDayText(course.endMinute)}", course.location)
-            .filter { it.isNotBlank() }.joinToString(" · "),
-        link = SCHEDULE_LINK,
-        at = campusMinuteMs(date, course.startMinute) - ahead * 60_000L,
-        thread = "class",
-    )
+    private fun classNotice(date: LocalDate, index: Int, course: WidgetCourse, ahead: Int, weather: CampusWeather?): IosNotice {
+        val at = campusMinuteMs(date, course.startMinute) - ahead * 60_000L
+        val rain = weather?.classRainHint(
+            date, course.name, course.location, course.startSection, course.endSection, course.startMinute, course.endMinute,
+            Instant.fromEpochMilliseconds(at),
+        )
+        return IosNotice(
+            id = "class:$date:$index",
+            // 自建日程没有节次，不一定是课
+            title = if (course.startSection > 0) "$ahead 分钟后上课：${course.name}" else "$ahead 分钟后：${course.name}",
+            body = listOfNotNull("${minuteOfDayText(course.startMinute)}–${minuteOfDayText(course.endMinute)}", course.location, rain)
+                .filter { it.isNotBlank() }.joinToString(" · "),
+            link = SCHEDULE_LINK,
+            at = at,
+            thread = "class",
+        )
+    }
 
     /** 考试：前 3 天早上、前一天晚上各一次，写明时刻的开考前 1 小时再一次。 */
     private fun exams(term: ScheduleCards.TermSchedule, now: Long): List<IosNotice> {

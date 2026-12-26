@@ -276,9 +276,16 @@ private fun IosAccountEffects(workspace: IosWorkspace) {
     val session = workspace.session
     LaunchedEffect(session) { session?.refreshIdentity() }
     val revision by IosSignals.scheduleRevision.collectAsState()
-    LaunchedEffect(workspace, revision) { IosSystem.sync(workspace) }
+    val weather by com.xjtu.toolbox.weather.CampusWeatherStore.snapshots.collectAsState()
+    val venueOrders by com.xjtu.toolbox.venue.VenueOrderCache.revision.collectAsState()
+    LaunchedEffect(workspace, revision, weather, venueOrders) { IosSystem.sync(workspace) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(workspace, lifecycle) {
         if (workspace.demo == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { IosAutoSync.runIfDue(workspace) }
+    }
+    if (workspace.demo == null) {
+        com.xjtu.toolbox.ui.VisiblePageEffect {
+            com.xjtu.toolbox.weather.CampusWeatherStore.refresh()
+        }
     }
 }
