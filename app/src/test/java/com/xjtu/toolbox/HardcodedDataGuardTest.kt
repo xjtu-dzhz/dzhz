@@ -10,7 +10,7 @@ import java.io.File
  *
  * - 大段文本与静态数据请放成独立文件（见 `docs/bundled-content.md`），确需留在 Kotlin 里的必须在 [reviewedLargeStrings] 写明原因。
  * - `sk-` 密钥形态守卫独立在 `SecretLiteralGuardTest`。
- * - 放在 `:app` 的理由同 [PlainTextButtonGuardTest]：只改单个 feature 的 PR 也会跑这里的单测。
+ * - 放在 `:app` 是因为：只改单个 feature 的 PR 也会跑这里的单测。
  */
 class HardcodedDataGuardTest {
 
