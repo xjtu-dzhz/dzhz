@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.yellowpage
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
@@ -45,8 +47,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 校园黄页。 */
@@ -128,7 +128,7 @@ fun YellowPageScreen(
                 horizontalSpacing = 0.dp,
             ) {
                 fullLineItem {
-                    io.github.dzhz.ui.fields.AppSearchBar(
+                    io.github.dzhz.ui.fields.SearchField(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索 ${data?.departments?.size ?: 0} 个机构或电话号码",
@@ -154,8 +154,8 @@ fun YellowPageScreen(
                     Text(
                         (if (query.isBlank()) "" else "搜索结果 · ") + "${shown.size} 个" +
                             data?.updateTime?.takeIf { it.isNotBlank() }?.let { " · 更新于 $it" }.orEmpty(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                 }
@@ -192,11 +192,11 @@ private fun DepartmentCard(
     modifier: Modifier = Modifier,
 ) {
     val copy = rememberCopyText()
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             department.name,
-            style = MiuixTheme.textStyles.body1,
+            style = DzhzTheme.type.body,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

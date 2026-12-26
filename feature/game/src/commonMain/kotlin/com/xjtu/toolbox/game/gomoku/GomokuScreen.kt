@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.gomoku
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
@@ -74,7 +75,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
@@ -280,8 +280,8 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 val (text, color) = when (ui.outcome) {
                     GomokuOutcome.XJTU_WIN -> GomokuTexts.XJTU_WIN to XjtuColor
                     GomokuOutcome.SJTU_WIN -> (taunt ?: "上交获胜") to SjtuColor
-                    GomokuOutcome.DRAW -> GomokuTexts.DRAW_TEXT to MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    GomokuOutcome.ONGOING -> "先连成五子者胜" to MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    GomokuOutcome.DRAW -> GomokuTexts.DRAW_TEXT to DzhzTheme.colors.muted
+                    GomokuOutcome.ONGOING -> "先连成五子者胜" to DzhzTheme.colors.muted
                 }
                 GameHint(text, color = color)
             }
@@ -616,7 +616,7 @@ private fun GomokuOnlineSection(
             toMove == myStone -> "轮到你落子"
             else -> "等待对方落子…"
         }
-        GameHint(hint, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        GameHint(hint, color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
         NoticeBar(
             "对方提议和棋",
             Modifier.padding(bottom = 8.dp),

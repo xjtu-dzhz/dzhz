@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.LoadingState
@@ -38,8 +40,6 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.overlay.ElementSheet
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.theme.TextSizes
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「系统日历」管理面板（公共层）：
@@ -96,7 +96,7 @@ internal fun ScheduleCalendarSheet(
                         // 开着又正在同步：转圈，同步完才能关
                         loading = p.autoSyncEnabled && sync.busy,
                         startAction = {
-                            SettingsIcon(Icons.Default.Sync, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Sync, DzhzTheme.colors.accent)
                         },
                         onCheckedChange = { on -> sync.setAutoSyncEnabled(on) },
                     )
@@ -105,7 +105,7 @@ internal fun ScheduleCalendarSheet(
                         summary = sync.targetDisplayLabel(),
                         enabled = !sync.busy,
                         startAction = {
-                            SettingsIcon(Icons.Default.CalendarMonth, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.CalendarMonth, DzhzTheme.colors.accent)
                         },
                         onClick = {
                             sync.loadWritableCalendars(requestPermission = false)
@@ -117,7 +117,7 @@ internal fun ScheduleCalendarSheet(
                         summary = reminderSummary(p.reminderMinutes),
                         enabled = !sync.busy,
                         startAction = {
-                            SettingsIcon(Icons.Default.Notifications, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Notifications, DzhzTheme.colors.accent)
                         },
                         onClick = { showReminders = true },
                     )
@@ -139,7 +139,7 @@ internal fun ScheduleCalendarSheet(
                         },
                         enabled = sync.hasTermTimetable(),
                         startAction = {
-                            SettingsIcon(Icons.Default.Event, MiuixTheme.colorScheme.primary)
+                            SettingsIcon(Icons.Default.Event, DzhzTheme.colors.accent)
                         },
                         onClick = { sync.prepareTermTimetable(enableAutoSyncOnConfirm = false) },
                     )
@@ -160,7 +160,7 @@ internal fun ScheduleCalendarSheet(
                                 Text(
                                     calendarSyncDateTime(ts),
                                     Modifier.padding(end = 10.dp),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    color = DzhzTheme.colors.muted,
                                     fontSize = TextSizes.Note,
                                 )
                             }
@@ -252,7 +252,7 @@ fun ExportIcsPreference(onClick: () -> Unit) {
     ArrowPreference(
         title = "导出日历文件 (ICS)",
         summary = "把正在看的学期存成文件，可导入其他日历应用",
-        startAction = { SettingsIcon(Icons.Default.Download, MiuixTheme.colorScheme.primary) },
+        startAction = { SettingsIcon(Icons.Default.Download, DzhzTheme.colors.accent) },
         onClick = onClick,
     )
 }
@@ -289,7 +289,7 @@ private fun TargetCalendarPickerDialog(
                 } else if (sync.calendarsNeedPermission) {
                     Text(
                         "授权读取日历后可选择设备上其他可写日历。",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = DzhzTheme.colors.muted,
                         fontSize = TextSizes.Note,
                         modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp),
                     )

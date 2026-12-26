@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.AppSliderHeight
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.animation.core.Animatable
@@ -36,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 主页设置抽屉里拖背景滑条（模糊程度、背景不透明度）时，让出视线看主页背景（#433）。
@@ -126,9 +126,9 @@ internal fun Modifier.peekSheetModifier(peek: HomeSliderPeek): Modifier {
             peek.fade = value
         }
     }
-    val dim = MiuixTheme.colorScheme.windowDimming
-    val labelBg = MiuixTheme.colorScheme.surface.copy(alpha = 0.86f)
-    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
+    val dim = DzhzTheme.colors.scrim
+    val labelBg = DzhzTheme.colors.page.copy(alpha = 0.86f)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = DzhzTheme.colors.ink)
     val measurer = rememberTextMeasurer()
     return onGloballyPositioned { peek.sheet = it }.drawWithContent {
         val f = peek.fade

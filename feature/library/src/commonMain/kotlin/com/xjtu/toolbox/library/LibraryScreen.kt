@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SeatState
 import io.github.dzhz.ui.controls.SeatCell
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -22,9 +25,6 @@ import io.github.dzhz.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import io.github.dzhz.ui.platform.BackHandler
@@ -460,11 +460,11 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
                     status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
                     else -> "暂时查不到座位状态，可以直接预约"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = when {
-                    blocked -> MiuixTheme.colorScheme.error
-                    status is LibrarySeatStatus.Known -> MiuixTheme.colorScheme.primary
-                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    blocked -> DzhzTheme.colors.danger
+                    status is LibrarySeatStatus.Known -> DzhzTheme.colors.accent
+                    else -> DzhzTheme.colors.muted
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
@@ -503,9 +503,9 @@ private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: 
 private fun SwapNoteText(note: String) {
     Text(
         note,
-        style = MiuixTheme.textStyles.body2,
+        style = DzhzTheme.type.small,
         fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.error,
+        color = DzhzTheme.colors.danger,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -535,8 +535,8 @@ private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifie
                     ConfirmState.Ready -> "约上后请在 30 分钟内入馆签到"
                     ConfirmState.Unverified -> "没核对到最新状态，提交后以学校为准"
                 },
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (state == ConfirmState.Taken) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = if (state == ConfirmState.Taken) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
             Row(Modifier.fillMaxWidth()) {

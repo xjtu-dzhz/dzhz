@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import io.github.dzhz.ui.background.ImageCropContent
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 
 const val PROFILE_AVATAR_DECODE_EDGE = 2048
 const val PROFILE_AVATAR_EDGE = 512

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -44,10 +46,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.glass.toPaddingValues
 
@@ -188,8 +188,8 @@ private fun ToolDefinitionSheet(tool: PluginToolManifest, onDismiss: () -> Unit)
         ) {
             Text(
                 text = "长按文本可以选中复制",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
             TextField(

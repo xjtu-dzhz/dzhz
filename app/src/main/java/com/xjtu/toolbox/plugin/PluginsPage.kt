@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.Avatar
@@ -76,7 +79,7 @@ import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownOption
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.lists.ArrowPreference
 import io.github.dzhz.ui.lists.PreferenceSpec
@@ -107,10 +110,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -354,7 +354,7 @@ private class InstallFlow(val entry: MarketEntry?, val installedVersion: String?
 
 @Composable
 private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -> Unit, onDismiss: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val entry = flow.entry
     val ready = flow.ready
     val manifest = ready?.manifest
@@ -375,9 +375,9 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = name,
-                                style = MiuixTheme.textStyles.body1,
+                                style = DzhzTheme.type.body,
                                 fontWeight = FontWeight.SemiBold,
-                                color = cs.onSurface,
+                                color = cs.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
@@ -390,8 +390,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                                 (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
                                 version?.let { if (old != null) "v$old → v$it" else "v$it" },
                             ).joinToString(" · "),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = cs.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -399,7 +399,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                 }
             }
             when {
-                flow.error != null -> Callout(flow.error.orEmpty(), cs.error)
+                flow.error != null -> Callout(flow.error.orEmpty(), cs.danger)
                 flow.committing || manifest == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                     LoadingArc()
                     Spacer(Modifier.width(10.dp))
@@ -409,36 +409,36 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                             entry != null -> "正在下载并校验" + if (entry.size > 0) "（${formatByteSize(entry.size)}）…" else "…"
                             else -> "正在读取并校验…"
                         },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = cs.muted,
                     )
                 }
                 else -> {
                     // 校验过的包里实际写着什么：简介、能碰什么（更新时标出这次新增的）
                     manifest.summary.takeIf { it.isNotBlank() }?.let {
-                        Text(text = it, style = MiuixTheme.textStyles.body2, color = cs.onSurface)
+                        Text(text = it, style = DzhzTheme.type.small, color = cs.ink)
                     }
                     Column(
                         Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(text = "访问范围（已校验）", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                        Text(text = "访问范围（已校验）", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
                         accessLines(manifest, ready.previousRecord?.manifest).forEach { line ->
                             Column {
                                 Text(
                                     text = if (line.added) "新增 · ${line.title}" else line.title,
-                                    style = MiuixTheme.textStyles.footnote1,
+                                    style = DzhzTheme.type.note,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (line.added) cs.primary else cs.onSurface,
+                                    color = if (line.added) cs.accent else cs.ink,
                                 )
-                                Text(text = line.detail, style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+                                Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
                             }
                         }
                     }
                     // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
                     Callout(
                         text = if (manifest.isWebUi) webUiInstallNotice(ready.startsEnabled) else pluginInstallSecurityNotice(manifest.isWeb),
-                        color = if (manifest.isWeb) cs.onSurfaceVariantSummary else cs.error,
+                        color = if (manifest.isWeb) cs.muted else cs.danger,
                     )
                     // 市场地址用户可改：不是官方目录时，dex 插件的信任就落在那个第三方目录上，明说
                     val catalog = remember { PluginCatalogSettings.url }
@@ -446,7 +446,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                         Callout(
                             text = "这个插件来自第三方目录（${catalog.substringAfter("://").substringBefore('/')}），岱宗盒子没有审核过。" +
                                 "安装后它可以读取你的账号数据和登录会话。",
-                            color = cs.error,
+                            color = cs.danger,
                         )
                     }
                 }
@@ -458,8 +458,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                     Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(text = if (old != null) "更新内容" else "说明", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface)
-                    notes?.let { Text(text = it, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary) }
+                    Text(text = if (old != null) "更新内容" else "说明", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink)
+                    notes?.let { Text(text = it, style = DzhzTheme.type.note, color = cs.muted) }
                     notesUrl?.let { url ->
                         val uriHandler = LocalUriHandler.current
                         TextLink(text = "查看原文", onClick = { runCatching { uriHandler.openUri(url) } }, chevron = true)
@@ -490,7 +490,7 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
 
 /** 弹窗里一段带底色的提示：颜色既是字色，也按它淡淡铺底。 */
 @Composable
-private fun Callout(text: String, color: Color) = NoticeBar(text, tone = if (color == MiuixTheme.colorScheme.error) NoticeTone.Danger else NoticeTone.Info)
+private fun Callout(text: String, color: Color) = NoticeBar(text, tone = if (color == DzhzTheme.colors.danger) NoticeTone.Danger else NoticeTone.Info)
 
 internal fun webUiInstallNotice(startsEnabled: Boolean): String = if (startsEnabled) {
     "此扩展会在学校实时乐跑页运行脚本，可读取和修改网页内容与登录数据。" +
@@ -542,8 +542,8 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "功能有限，更安全",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -552,13 +552,13 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "功能丰富，权限等同 App，",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Text(
                 text = "务必确认来源",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.error,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.danger,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -567,8 +567,8 @@ private fun TypeLegend() {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = "修改指定网页，启用前确认来源",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -602,11 +602,11 @@ private fun PluginRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = record.manifest.name,
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     color = if (dimmed) {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        DzhzTheme.colors.muted
                     } else {
-                        MiuixTheme.colorScheme.onSurface
+                        DzhzTheme.colors.ink
                     },
                     textDecoration = if (dimmed) TextDecoration.LineThrough else null,
                     maxLines = 1,
@@ -616,8 +616,8 @@ private fun PluginRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = record.versionName.ifBlank { "v${record.versionCode}" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                 )
             }
@@ -627,11 +627,11 @@ private fun PluginRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = status,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = if (broken) {
-                        MiuixTheme.colorScheme.error
+                        DzhzTheme.colors.danger
                     } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        DzhzTheme.colors.muted
                     },
                 )
                 // web 插件开着 VPN 时提醒一句（插件整体停用就不加）
@@ -639,8 +639,8 @@ private fun PluginRow(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "· 经 WebVPN",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.accent,
                         maxLines = 1,
                     )
                 }
@@ -648,8 +648,8 @@ private fun PluginRow(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = record.manifest.author,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
@@ -662,8 +662,8 @@ private fun PluginRow(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = record.manifest.summary,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -672,8 +672,8 @@ private fun PluginRow(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "工具 ${record.enabledToolCount()}/${record.manifest.tools.size}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
@@ -767,7 +767,7 @@ private fun MarketTab(
         ) {
             item(key = "filters") {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    AppSearchBar(
+                    SearchField(
                         query = query,
                         onQueryChange = { query = it },
                         label = "搜索插件",
@@ -957,13 +957,13 @@ private fun MarketSectionHeader(title: String, trailing: String? = null, modifie
     ) {
         Text(
             text = title,
-            style = MiuixTheme.textStyles.title4,
+            style = DzhzTheme.type.title,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             modifier = Modifier.weight(1f),
         )
         if (trailing != null) {
-            Text(text = trailing, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(text = trailing, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -1014,16 +1014,16 @@ private fun FeaturedCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = entry.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = listOfNotNull(entry.downloadCountLabel(), entry.author.takeIf { it.isNotBlank() }).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1032,8 +1032,8 @@ private fun FeaturedCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = entry.summary,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1063,9 +1063,9 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = entry.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -1076,8 +1076,8 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = entry.summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1085,8 +1085,8 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 Text(
                     text = listOfNotNull(entry.downloadCountLabel(), entry.author, entry.version)
                         .filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1151,8 +1151,8 @@ private fun SettingsSheet(demo: Boolean, onDismiss: () -> Unit, onInstallFromFil
                     )
                     Text(
                         text = "在线市场从这个地址读插件列表；留空就用默认市场。",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 ArrowPreference(
@@ -1337,8 +1337,8 @@ private val DetailTextInset = PreferenceSpec.cardHorizontalMargin + PreferenceSp
 private fun DetailNote(text: String) {
     Text(
         text = text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(horizontal = DetailTextInset, vertical = 6.dp),
     )
 }
@@ -1510,8 +1510,8 @@ internal fun DetailPage(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "版本 " + (record?.versionName?.ifBlank { "${record.versionCode}" } ?: market?.version.orEmpty()),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = DzhzTheme.type.small,
+                                    color = DzhzTheme.colors.ink,
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -1523,11 +1523,11 @@ internal fun DetailPage(
                                     !record.enabled -> "已停用"
                                     else -> "已启用"
                                 },
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = DzhzTheme.type.note,
                                 color = when {
-                                    broken -> MiuixTheme.colorScheme.error
-                                    record != null && offer != null -> MiuixTheme.colorScheme.primary
-                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    broken -> DzhzTheme.colors.danger
+                                    record != null && offer != null -> DzhzTheme.colors.accent
+                                    else -> DzhzTheme.colors.muted
                                 },
                             )
                         }
@@ -1536,21 +1536,21 @@ internal fun DetailPage(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = "$label · 仅统计 GitHub Release 附件",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                     val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
                     if (summary.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text(text = summary, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
                     }
                     market?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = tags.joinToString("  ") { "#$it" },
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.accent,
                         )
                     }
                 }
@@ -1580,8 +1580,8 @@ internal fun DetailPage(
                     if (notes != null) {
                         Text(
                             text = notes,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.ink,
                             modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
                         )
                     }
@@ -1724,7 +1724,7 @@ internal fun DetailPage(
                 SettingsCard {
                     PreferenceItem(
                     if (uninstalling) "正在卸载…" else "卸载插件",
-                    icon = { Icon(Icons.Default.Delete, null, Modifier.size(PreferenceSpec.iconSize), tint = MiuixTheme.colorScheme.error) },
+                    icon = { Icon(Icons.Default.Delete, null, Modifier.size(PreferenceSpec.iconSize), tint = DzhzTheme.colors.danger) },
                     enabled = !uninstalling, onClick = { confirm = true },
                 )
                 }

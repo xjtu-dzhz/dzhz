@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -99,10 +102,8 @@ import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.ArchiveIo
 import java.io.File
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Android 侧的设置页宿主。 */
 @Composable
@@ -934,8 +935,8 @@ private fun NoticeSourceSheet(
         ) {
             Text(
                 (if (selected.isEmpty()) "还没选来源" else "已选 ${selected.size} 个") + " · 选得越多越费电",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             SourceCategory.entries.forEach { category ->
                 val sources = NotificationSource.byCategory(category)
@@ -946,7 +947,7 @@ private fun NoticeSourceSheet(
                 ) {
                     Text(
                         category.displayName,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -969,14 +970,14 @@ private fun NoticeSourceSheet(
 
             Text(
                 "只推含关键词的",
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 20.dp, bottom = 4.dp)
             )
             Text(
                 "逗号分隔，留空则全推。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             TextField(

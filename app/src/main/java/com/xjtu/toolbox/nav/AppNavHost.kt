@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.nav
 
+import io.github.dzhz.ui.nav.PageTransition
+import io.github.dzhz.ui.nav.PageEntries
+import io.github.dzhz.ui.nav.PageStack
 import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -142,9 +145,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
-import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
-import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
 
 /** 画子页要用的那几样（压栈与放到底栏上共用）。 */
@@ -197,7 +197,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
  */
 @Composable
 fun AppNavHost(
-    backStack: NavBackStack,
+    backStack: PageStack,
     deps: AppPageDeps,
     mainContent: @Composable () -> Unit,
 ) {
@@ -244,10 +244,10 @@ fun AppPageAsTab(route: AppRoute, deps: AppPageDeps, onBack: () -> Unit) =
     PageAsTab(route, onBack) { expand -> appPageEntries(deps, onBack, expand) }
 
 /** 返回栈里每种子页画什么；跳转一律交给 router。[back] 是页面要退回时调的。 */
-fun NavEntryBuilder.appPageEntries(
+fun PageEntries.appPageEntries(
     deps: AppPageDeps,
     back: () -> Unit,
-    expand: (KClass<out AppRoute>) -> NavTransition,
+    expand: (KClass<out AppRoute>) -> PageTransition,
 ) {
     with(PageEnv(deps, back, expand)) {
         schedulePages()
@@ -265,7 +265,7 @@ fun NavEntryBuilder.appPageEntries(
 private class PageEnv(
     val deps: AppPageDeps,
     val back: () -> Unit,
-    val expand: (KClass<out AppRoute>) -> NavTransition,
+    val expand: (KClass<out AppRoute>) -> PageTransition,
 ) {
     val demo = deps.demo
     val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
@@ -279,7 +279,7 @@ private class PageEnv(
     val onOpenWithWebVpn = deps.onOpenWithWebVpn
 
     /** 登记一页（见 [mobilePage]）。 */
-    private inline fun <reified T : AppRoute> NavEntryBuilder.page(noinline content: @Composable (T) -> Unit) =
+    private inline fun <reified T : AppRoute> PageEntries.page(noinline content: @Composable (T) -> Unit) =
         mobilePage(deps, expand(T::class), content)
 
     /** 拿站点会话，拿不到（被清掉、切了账号）就退回。 */
@@ -320,7 +320,7 @@ private class PageEnv(
     }
 
     /** 课表、小岱、学辅，以及教务日常的几页。 */
-    fun NavEntryBuilder.schedulePages() {
+    fun PageEntries.schedulePages() {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
         page<AppRoute.Schedule> {
             AndroidScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
@@ -433,7 +433,7 @@ private class PageEnv(
     }
 
     /** 图书馆与校园卡。 */
-    fun NavEntryBuilder.campusLifePages() {
+    fun PageEntries.campusLifePages() {
         page<AppRoute.Library> {
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
@@ -519,7 +519,7 @@ private class PageEnv(
     }
 
     /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
-    fun NavEntryBuilder.servicePages() {
+    fun PageEntries.servicePages() {
         page<AppRoute.Coupon> {
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
@@ -576,7 +576,7 @@ private class PageEnv(
     }
 
     /** 思源学堂与教材。 */
-    fun NavEntryBuilder.lmsPages() {
+    fun PageEntries.lmsPages() {
         val lmsPage: @Composable (AppRoute.Lms) -> Unit = { route ->
             val courseId = route.courseId
             val activityId = route.activityId
@@ -742,7 +742,7 @@ private class PageEnv(
     }
 
     /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
-    fun NavEntryBuilder.schoolInfoPages() {
+    fun PageEntries.schoolInfoPages() {
         page<AppRoute.SchoolCourse> {
             // 没会话就直接退回。
             val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
@@ -838,7 +838,7 @@ private class PageEnv(
     }
 
     /** 插件、内置浏览器、设置、消息收纳、扫一扫、小贴士、公告详情。 */
-    fun NavEntryBuilder.systemPages() {
+    fun PageEntries.systemPages() {
         // 插件管理：列表和详情是两个路由类型，各占一层返回栈
         page<AppRoute.Plugins> {
             com.xjtu.toolbox.plugin.PluginsPage(
@@ -1040,7 +1040,7 @@ private class PageEnv(
     }
 
     /** 社区、反馈、教师检索。 */
-    fun NavEntryBuilder.communityPages() {
+    fun PageEntries.communityPages() {
         page<AppRoute.Community> {
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
@@ -1095,7 +1095,7 @@ private class PageEnv(
     }
 
     /** 游戏、学期总结、匹配、账号、WebVPN 转换。 */
-    fun NavEntryBuilder.gamePages() {
+    fun PageEntries.gamePages() {
         page<AppRoute.Games> {
             GamesScreen(onBack = back, onNavigate = router::open)
         }

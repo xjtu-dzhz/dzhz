@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.overlay.PreviewMenu
@@ -34,8 +36,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 一条回复（楼层或楼中楼）：头像 | 名字、「时间 · #楼层 · 回复」、正文、表情 | 右侧竖排的赞。
@@ -62,13 +62,13 @@ fun CommentItem(
     corner: Dp = 16.dp,
     below: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val menu = rememberPreviewMenu()
     var expanded by remember(comment.id) { mutableStateOf(false) }
     // 长按浮起这一条：上面一排全部表情，下面是能做的事（回复、引用、分享、采纳、编辑、折叠、删除）
     PreviewMenu(menu, cornerRadius = corner, containerColor = surface, accessory = {
         ReactionPanel(comment.reactions, comment.canReact) { menu.close(); onReact(it) }
-    }) { menuActions(actions, colors.error) }
+    }) { menuActions(actions, colors.danger) }
     Column(modifier) {
         Row(
             Modifier
@@ -147,14 +147,14 @@ fun sortComments(items: List<GithubDiscussionComment>, sort: CommentSort): List<
 
 @Composable
 fun CommentsHeader(total: Int, sort: CommentSort, onSort: (CommentSort) -> Unit, message: String?) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("评论", style = MiuixTheme.textStyles.headline2, fontWeight = FontWeight.SemiBold)
+        Text("评论", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(6.dp))
-        Text("$total", style = MiuixTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
+        Text("$total", style = DzhzTheme.type.small, color = colors.muted)
         Spacer(Modifier.weight(1f))
         if (message != null) {
-            Text(message, style = MiuixTheme.textStyles.footnote1, color = colors.error, maxLines = 1)
+            Text(message, style = DzhzTheme.type.note, color = colors.danger, maxLines = 1)
         } else AppSegmentedTabs(CommentSort.entries.map { it.label }, CommentSort.entries.indexOf(sort), { onSort(CommentSort.entries[it]) }, compact = true)
     }
 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.go
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
@@ -68,10 +70,8 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.adaptive.isWideLayout
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import io.github.dzhz.ui.glass.toPaddingValues
 
@@ -177,8 +177,8 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
 @Composable
 private fun GoVersus(state: GoGameState) {
     VersusBar(
-        left = Contender("黑 · 西交", "执黑先行", StonePaints.GoBlack, accent = MiuixTheme.colorScheme.onSurface),
-        right = Contender("白 · 上交", "贴 3.75 子", StonePaints.GoWhite, accent = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+        left = Contender("黑 · 西交", "执黑先行", StonePaints.GoBlack, accent = DzhzTheme.colors.ink),
+        right = Contender("白 · 上交", "贴 3.75 子", StonePaints.GoWhite, accent = DzhzTheme.colors.muted),
         activeLeft = if (state.phase == GoPhase.PLAYING) state.turn == Stone.BLACK else null,
         modifier = Modifier.padding(top = 4.dp),
     )
@@ -198,7 +198,7 @@ private fun GoHintLine(state: GoGameState) {
         GoPhase.SCORING -> (if (stuck != null) "双方都已无处可下 · " else "") + "数子：点棋子标记死子，再点一次取消"
         GoPhase.FINISHED -> "对局结束"
     }
-    GameHint(text, color = if (reason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    GameHint(text, color = if (reason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
 }
 
 @Composable
@@ -228,7 +228,7 @@ private fun GoSizePicker(state: GoGameState) {
         Text(
             "棋盘",
             fontSize = 14.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(end = 12.dp),
         )
         AppSegmentedTabs(
@@ -271,8 +271,8 @@ private fun GoResultDialog(state: GoGameState, onDismiss: () -> Unit) {
                 } else {
                     "对方中途认输"
                 },
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.body,
+                color = DzhzTheme.colors.muted,
             )
             PillButton(
                 text = "再来一局",
@@ -602,14 +602,14 @@ private fun GoOnlineSection(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         VersusBar(
-            left = Contender(if (meBlack) "我 · 黑" else "我 · 白", "本机", if (meBlack) StonePaints.GoBlack else StonePaints.GoWhite, accent = MiuixTheme.colorScheme.primary),
-            right = Contender(if (meBlack) "对手 · 白" else "对手 · 黑", "联机", if (meBlack) StonePaints.GoWhite else StonePaints.GoBlack, accent = MiuixTheme.colorScheme.onSurfaceVariantSummary),
+            left = Contender(if (meBlack) "我 · 黑" else "我 · 白", "本机", if (meBlack) StonePaints.GoBlack else StonePaints.GoWhite, accent = DzhzTheme.colors.accent),
+            right = Contender(if (meBlack) "对手 · 白" else "对手 · 黑", "联机", if (meBlack) StonePaints.GoWhite else StonePaints.GoBlack, accent = DzhzTheme.colors.muted),
             activeLeft = if (finished) null else turn == myColor,
             modifier = Modifier.padding(top = 4.dp),
         )
         GameHint(
             statusText,
-            color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
         )
         NoticeBar(
             "对方提议按现有盘面数子",

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
@@ -41,8 +44,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import com.xjtu.toolbox.community.ConfirmDialog
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,6 @@ import io.github.dzhz.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.page.AppPageScaffold
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 全局"要打开哪个插件页"的信号；设置页写它，[PluginPageOverlayHost] 读它。 */
@@ -236,7 +236,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
 
     // 插件画图时要用宿主主题（isDarkTheme / primaryColor）；没注入就一直是 false + 0
     val darkTheme = LocalIsDarkTheme.current
-    val primaryArgb = MiuixTheme.colorScheme.primary.toArgb()
+    val primaryArgb = DzhzTheme.colors.accent.toArgb()
     LaunchedEffect(page, darkTheme, primaryArgb) {
         val openedPage = page ?: return@LaunchedEffect
         openedPage.runtime.applyTheme(darkTheme, primaryArgb)
@@ -455,7 +455,7 @@ private fun PluginNavDrawer(
                     .fillMaxHeight()
                     .fillMaxWidth(0.72f)
                     .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp))
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(DzhzTheme.colors.page)
                     // 吃掉面板空白处的点击：不然会落到下面的遮罩上，把抽屉关掉
                     .pointerInput(Unit) { detectTapGestures { } }
                     .statusBarsPadding()
@@ -464,8 +464,8 @@ private fun PluginNavDrawer(
             ) {
                 Text(
                     text = "目录",
-                    style = MiuixTheme.textStyles.title1,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = DzhzTheme.type.large,
+                    color = DzhzTheme.colors.ink,
                 )
                 Spacer(Modifier.height(18.dp))
 
@@ -488,8 +488,8 @@ private fun PluginNavDrawer(
                             ) {
                                 Text(
                                     text = group,
-                                    style = MiuixTheme.textStyles.title2,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = DzhzTheme.type.large,
+                                    color = DzhzTheme.colors.ink,
                                     modifier = Modifier.weight(1f),
                                 )
                                 ExpandArrow(!isCollapsed)
@@ -517,14 +517,14 @@ private fun PluginNavDrawer(
                 ) {
                     Text(
                         text = "v$version · $pluginId",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.End,
                     )
                     Text(
                         text = "作者：$author",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.End,
                     )
                     // TextLink 自带 10dp 内边距，往右拉回去，链接文字才和上面两行右边对齐

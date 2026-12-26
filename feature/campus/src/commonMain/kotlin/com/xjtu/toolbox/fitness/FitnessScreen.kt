@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.fitness
 
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.lists.Dot
@@ -50,9 +53,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 @kotlinx.serialization.Serializable
@@ -259,15 +259,15 @@ fun FitnessScreen(
                                         Column {
                                             Text(
                                                 "项目成绩",
-                                                style = MiuixTheme.textStyles.body1,
+                                                style = DzhzTheme.type.body,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
                                             if (result.items.any { it.value == "未测" }) {
                                                 Text(
                                                     "灰色的项目学校还没有成绩：可能是这一年还没测，也可能是你这个年级不用测，以体育部的通知为准。",
-                                                    style = MiuixTheme.textStyles.footnote1,
-                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    style = DzhzTheme.type.note,
+                                                    color = DzhzTheme.colors.muted,
                                                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).offset(y = (-6).dp),
                                                 )
                                             }
@@ -331,22 +331,22 @@ private fun Throwable.isAuthExpiry(): Boolean =
 
 @Composable
 private fun ScoreHero(score: FitnessScore) {
-    val primary = MiuixTheme.colorScheme.primary
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = DzhzTheme.colors.accent
+    val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Box(Modifier.fillMaxWidth()) {
             io.github.dzhz.ui.motion.HeroMesh(
                 base = io.github.dzhz.ui.surface.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)
+                Text("体测总分", color = summary, style = DzhzTheme.type.note)
                 val total = score.totalScore.trim().toDoubleOrNull()
                 if (total != null) {
                     RollingNumberText(value = total,
                         format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
-                        color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
-                } else Text(score.totalScore, color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
-                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = MiuixTheme.textStyles.body2)
+                        color = primary, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold)
+                } else Text(score.totalScore, color = primary, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold)
+                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = DzhzTheme.type.small)
             }
         }
     }
@@ -355,28 +355,28 @@ private fun ScoreHero(score: FitnessScore) {
 private fun FitnessItemRow(item: FitnessItem, onClick: (() -> Unit)?) {
     // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
     val untested = item.value == "未测"
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     val accent = when {
         untested -> muted.copy(alpha = 0.5f)
         item.tone.lowercase() == "green" -> Color(0xFF2E7D32)
-        item.tone.lowercase() == "red" -> MiuixTheme.colorScheme.error
-        else -> MiuixTheme.colorScheme.primary
+        item.tone.lowercase() == "red" -> DzhzTheme.colors.danger
+        else -> DzhzTheme.colors.accent
     }
-    CompositionLocalProvider(LocalContentColor provides if (untested) muted else MiuixTheme.colorScheme.onSurface) {
+    CompositionLocalProvider(LocalContentColor provides if (untested) muted else DzhzTheme.colors.ink) {
         ListRow(item.name, Modifier.enterOnce(), leading = { Dot(accent, size = 9.dp) }, trailing = {
             Column(horizontalAlignment = Alignment.End) {
                     if (untested) {
-                        Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
+                        Text("暂未测试", style = DzhzTheme.type.small, color = muted)
                     } else {
                         Text(
                             item.value,
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             item.grade,
                             color = accent,
-                            style = MiuixTheme.textStyles.footnote1
+                            style = DzhzTheme.type.note
                         )
                     }
                 }

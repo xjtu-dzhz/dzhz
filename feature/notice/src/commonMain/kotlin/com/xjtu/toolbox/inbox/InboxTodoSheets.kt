@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SwatchRow
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,9 +55,7 @@ import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.overlay.RoundDialog
 
@@ -159,8 +160,8 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                                 trailing = {
                                     Text(
                                         "${formatTwoDigits(hour)}:${formatTwoDigits(minute)}",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = if (editingTime) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                        style = DzhzTheme.type.small,
+                                        color = if (editingTime) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
                                     )
                                 },
                                 onClick = { editingTime = !editingTime },
@@ -171,7 +172,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     AppWheelPicker(hour, { hour = it }, 0..23, "小时", Modifier.weight(1f))
-                                    Text(":", style = MiuixTheme.textStyles.title3, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text(":", style = DzhzTheme.type.title, color = DzhzTheme.colors.muted)
                                     AppWheelPicker(minute, { minute = it }, 0..59, "分钟", Modifier.weight(1f))
                                 }
                             }
@@ -317,8 +318,8 @@ private fun DueEditor(
         ) {
             Text(
                 "时间",
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
+                style = DzhzTheme.type.body,
+                color = DzhzTheme.colors.ink,
                 modifier = Modifier.width(52.dp),
             )
             AppWheelPicker(
@@ -331,8 +332,8 @@ private fun DueEditor(
             )
             Text(
                 ":",
-                style = MiuixTheme.textStyles.title3,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.title,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
             AppWheelPicker(
@@ -438,22 +439,22 @@ internal fun EditDueDialog(
 @Composable
 internal fun TodoColorField(current: Int?, onPick: (Int?) -> Unit) {
     val empty = remember(CourseColors.revision) { CourseColors.palette().isEmpty() }
-    Text("颜色", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text("颜色", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     Spacer(Modifier.height(4.dp))
     TodoSwatches(current, onPick)
     Spacer(Modifier.height(4.dp))
     Text(
         if (empty) "色片取自课程颜色，日程里还没有课；调色盘可以自己挑"
         else "色片取自课程颜色；想要别的颜色用调色盘",
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
     )
 }
 
 /** 长按抽屉里的重要程度：四档单选。只影响角标与通知措辞，不参与排序。 */
 @Composable
 internal fun ImportanceRow(level: Int, onPick: (Int) -> Unit) {
-    Text("重要程度", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text("重要程度", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     Spacer(Modifier.height(6.dp))
     AppSegmentedTabs(
         tabs = IMPORTANCE_CHOICES.map { it.first },
@@ -472,13 +473,13 @@ private fun SheetSection(title: String, trailing: String? = null) {
     ) {
         Text(
             title,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
         )
         if (trailing != null) {
             Spacer(Modifier.weight(1f))
-            Text(trailing, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(trailing, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }

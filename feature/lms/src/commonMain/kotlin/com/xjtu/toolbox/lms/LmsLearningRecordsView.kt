@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -17,8 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.cancellation.CancellationException
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary) -> Unit) {
@@ -115,7 +115,7 @@ internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @C
 /** 直接加载并显示一项结果，失败可单独重试。 */
 @Composable
 internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -129,7 +129,7 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     }
     val value = result
     when {
-        value == null -> RecordLine("正在加载…", colors.onSurfaceVariantSummary)
+        value == null -> RecordLine("正在加载…", colors.muted)
         value.isFailure -> ErrorState("加载失败", onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
@@ -143,6 +143,6 @@ internal fun RecordTitle(text: String) {
 
 /** 半屏页卡片里的一行文字。 */
 @Composable
-internal fun RecordLine(text: String, color: Color = MiuixTheme.colorScheme.onSurface) {
-    Text(text, Modifier.padding(vertical = 6.dp), color = color, style = MiuixTheme.textStyles.body2)
+internal fun RecordLine(text: String, color: Color = DzhzTheme.colors.ink) {
+    Text(text, Modifier.padding(vertical = 6.dp), color = color, style = DzhzTheme.type.small)
 }

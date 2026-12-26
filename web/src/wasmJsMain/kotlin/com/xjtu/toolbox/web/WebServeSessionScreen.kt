@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,9 +28,7 @@ import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.controls.PillButton
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** serve 模式的会话屏：登录 / 登出。 */
 @Composable
@@ -39,7 +39,7 @@ fun WebServeSessionScreen(
     onAuthorizationChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
@@ -120,7 +120,7 @@ fun WebServeSessionScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row {
-            Text("登录", color = colors.onSurface, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Text("登录", color = colors.ink, fontSize = 18.sp, modifier = Modifier.weight(1f))
             TextLink(text = "返回", onClick = onBack, chevron = true, enabled = !busy)
             if (!busy) {
                 TextLink(text = "设置", onClick = onOpenSettings)
@@ -132,7 +132,7 @@ fun WebServeSessionScreen(
         if (authenticated != true && (!session.hasToken || sessionFailed)) {
             Text(
                 if (session.hasToken) "访问令牌可能不对，请重新输入服务器启动时打印的令牌" else "请输入服务器的访问令牌",
-                color = colors.onBackgroundVariant,
+                color = colors.muted,
                 fontSize = 12.sp,
             )
             TextField(
@@ -157,11 +157,11 @@ fun WebServeSessionScreen(
         }
 
         when (authenticated) {
-            null -> Text("正在检查登录状态…", color = colors.onSurface, fontSize = 13.sp)
+            null -> Text("正在检查登录状态…", color = colors.ink, fontSize = 13.sp)
             true -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已登录", color = colors.onSurface, fontSize = 14.sp)
-                    TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.error)
+                    Text("已登录", color = colors.ink, fontSize = 14.sp)
+                    TextLink(text = "退出登录", onClick = { doLogout() }, enabled = !busy, color = colors.danger)
                 }
             }
             false -> SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
@@ -193,7 +193,7 @@ fun WebServeSessionScreen(
         }
 
         error?.let {
-            Text(it, color = colors.error, fontSize = 12.sp)
+            Text(it, color = colors.danger, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
     }

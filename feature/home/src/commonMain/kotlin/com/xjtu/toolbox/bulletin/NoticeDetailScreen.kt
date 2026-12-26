@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.bulletin
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
@@ -35,9 +37,7 @@ import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 站内公告详情。首页公告条「查看详情」的目标页：
@@ -107,7 +107,7 @@ fun NoticeDetailScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         bulletinLevelLabel(level),
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = DzhzTheme.type.note,
                         color = accent,
                         fontWeight = FontWeight.Bold,
                     )
@@ -115,7 +115,7 @@ fun NoticeDetailScreen(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     current.title,
-                    style = MiuixTheme.textStyles.title4,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(14.dp))
@@ -123,8 +123,8 @@ fun NoticeDetailScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GithubMarkdown(
                             current.body.ifBlank { "这条公告没有更多内容。" },
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            textStyle = MiuixTheme.textStyles.body2,
+                            color = DzhzTheme.colors.muted,
+                            textStyle = DzhzTheme.type.small,
                         )
                     }
                 }

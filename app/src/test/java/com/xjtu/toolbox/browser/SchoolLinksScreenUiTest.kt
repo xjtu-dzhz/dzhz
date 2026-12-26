@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -26,7 +27,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「校园链接」功能页（#1056）的界面行为：两件并列的事各一张卡——「默认打开校园链接」与「自动识别剪贴板」，
@@ -53,7 +53,7 @@ class SchoolLinksScreenUiTest {
         onClipboardChange: (Boolean) -> Unit = {},
     ) {
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     SchoolLinksScreen(
                         onBack = {},

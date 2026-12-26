@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.hop
 
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.PictureChoices
@@ -73,7 +75,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
-import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.ImageBitmap
@@ -81,7 +82,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 画面宽度对应多少个世界单位。 */
 private const val VIEW_UNITS = 5.0f

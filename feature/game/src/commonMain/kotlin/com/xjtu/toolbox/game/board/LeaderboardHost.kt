@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game.board
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.RankRow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,10 +50,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.appSinkFeedback
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -127,17 +127,17 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
                     Text(
                         "上榜了",
-                        fontSize = MiuixTheme.textStyles.title4.fontSize,
+                        fontSize = DzhzTheme.type.title.fontSize,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
-                        color = MiuixTheme.colorScheme.onBackground,
+                        color = DzhzTheme.colors.ink,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
                         "${boardTitle(pending.game)} 全服榜 · ${pending.score} 分",
-                        fontSize = MiuixTheme.textStyles.body1.fontSize,
+                        fontSize = DzhzTheme.type.body.fontSize,
                         textAlign = TextAlign.Center,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        color = DzhzTheme.colors.ink,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -164,15 +164,15 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
             ) {
                 AppCheckbox(silent, null)
                 Spacer(Modifier.width(10.dp))
-                Text("后续上榜不再提示", style = MiuixTheme.textStyles.body1)
+                Text("后续上榜不再提示", style = DzhzTheme.type.body)
             }
             Text(
                 "上榜只上传名字和分数，不含账号、学号。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             err?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
             }
             val cleaned = Leaderboard.sanitizeName(name)
             PillButton(
@@ -240,7 +240,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
         title = "$title 全服榜",
         summary = snapshot?.let { if (it.total > 0) "共 ${it.total} 人上榜" else null },
     ) {
-        val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        val muted = DzhzTheme.colors.muted
         when {
             loading -> LoadingState(message = null, compact = true)
 
@@ -272,7 +272,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                     ) {
                         Text(
                             "你的名次",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = DzhzTheme.type.note,
                             color = muted,
                             modifier = Modifier.weight(1f),
                         )
@@ -280,8 +280,8 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                         val renameLabel = rememberMorphSharedText(renameAnchor)
                         Text(
                             "改名",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.accent,
                             modifier = Modifier
                                 .morphSource(renameAnchor, cornerRadius = 8.dp)
                                 .clip(RoundedCornerShape(8.dp))
@@ -338,11 +338,11 @@ private fun RenameDialog(
             )
             Text(
                 "改的是榜上那一行，分数保留。名字不能和别人重复。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             err?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
             }
             val cleaned = Leaderboard.sanitizeName(name)
             val unchanged = cleaned == state.current

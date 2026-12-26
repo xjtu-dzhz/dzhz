@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.PillButton
@@ -45,8 +47,6 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.ui.theme.serviceColor
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 顶栏和搜索展开状态由宿主管理。两端共用同一份目录、快捷词、匹配和结果列表。 */
 @Composable
@@ -209,9 +209,9 @@ private val SEARCH_GROUP_GAP = 20.dp
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
     )
 }
@@ -227,7 +227,7 @@ private fun SearchResultRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val (vector, tint) = when (icon) {
         is SearchIcon.Route -> HomeIcons.of(icon.route) to serviceColor(icon.route.id)
         SearchIcon.Agent -> Icons.Default.TravelExplore to primary

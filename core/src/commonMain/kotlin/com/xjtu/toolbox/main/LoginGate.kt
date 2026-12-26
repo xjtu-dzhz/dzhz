@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +43,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 
 /** 门禁要问会话的几件事。登录任务归会话，不归页面：页面离开、窗口关掉它都照样跑完。 */
@@ -151,13 +151,13 @@ fun LoginGate(
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+            Text(title, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.ink)
             val message = failure
             if (message == null) {
                 ThemedLoader()
-                Text("正在连接${type.label}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("正在连接${type.label}…", color = DzhzTheme.colors.muted)
             } else {
-                Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
+                Text(message, color = DzhzTheme.colors.muted, textAlign = TextAlign.Center)
                 if (loginState.hasCredentials) {
                     // 一次只登一遍：这次结果出来之前、网关冷却没过之前都不能再点
                     val enabled = !waiting && lockedFor == 0L

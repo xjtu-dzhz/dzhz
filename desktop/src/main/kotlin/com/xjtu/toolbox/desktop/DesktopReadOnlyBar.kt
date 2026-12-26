@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 单实例锁没抢到时的横幅（B-13）：顶在窗口最上面，一直挂着，直到这一份进程退出。

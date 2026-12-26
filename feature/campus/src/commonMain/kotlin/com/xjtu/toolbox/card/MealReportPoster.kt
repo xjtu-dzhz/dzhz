@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.theme.DzhzColors
+import io.github.dzhz.ui.theme.ProvideColors
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.background
@@ -61,9 +66,6 @@ import io.github.dzhz.ui.overlay.ImmersiveDialog
 import io.github.dzhz.ui.theme.Editorial
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
 
@@ -89,7 +91,7 @@ private val PAPER_BASE_DARK = Color(0xFF1C1A17)
 @Composable
 private fun posterColors(dark: Boolean, appPrimary: Color? = null): PosterColors {
     // 弹窗里外面包了一层固定深色的 MiuixTheme，那里的 primary 是默认色：用调用方带进来的 App 主题色（#935）
-    val primary = appPrimary ?: MiuixTheme.colorScheme.primary
+    val primary = appPrimary ?: DzhzTheme.colors.accent
     return remember(dark, primary) {
         if (!dark) {
             // 深色模式下的主题色偏亮，在浅纸上压暗一些保证对比
@@ -162,7 +164,7 @@ private fun MealReportEntryContent(report: MealReport, onOpen: () -> Unit) {
             Text("干饭人账单", style = Editorial.headline, color = INK)
             Text(
                 "${report.meals} 顿 · ${report.persona} · 生成一张能分享的海报",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = INK_MUTED,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -180,11 +182,11 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
     // 打开时跟 App 的深浅、主题色一致（#935）；想要另一种自己切，切了存图也是那张。
     // 下面要包一层固定深色的主题（弹窗底色、按钮），在那之前把 App 的两项取出来
     val appDark = LocalIsDarkTheme.current
-    val appPrimary = MiuixTheme.colorScheme.primary
+    val appPrimary = DzhzTheme.colors.accent
     var darkPoster by remember { mutableStateOf(appDark) }
     // 铺到系统栏下面；底色不透明（半透明会把底下的图表、小岱球透上来），固定深色，按钮也跟着用深色配色
     ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = false) {
-        MiuixTheme(colors = top.yukonga.miuix.kmp.theme.darkColorScheme()) {
+        ProvideColors(DzhzColors.Dark) {
         Column(Modifier.fillMaxSize().background(Color(0xFF0C0D10)).statusBarsPadding().navigationBarsPadding()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -207,7 +209,7 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
                     Icon(
                         if (darkPoster) Icons.Default.DarkMode else Icons.Default.LightMode,
                         contentDescription = if (darkPoster) "暗色海报，点按切换为浅色" else "浅色海报，点按切换为暗色",
-                        tint = MiuixTheme.colorScheme.onSurface,
+                        tint = DzhzTheme.colors.ink,
                     )
                 }
                 PillButton(

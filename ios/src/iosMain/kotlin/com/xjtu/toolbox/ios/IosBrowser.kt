@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +29,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.controls.TextLink
 
 /** 触摸直接交给网页，不等 Compose 先判断是不是自己的手势，否则滚动、点击都会慢一拍。 */
@@ -60,7 +60,7 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
         if (link != null) action(link) else showFailure("当前网页地址无法转发")
     }
 
-    Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(DzhzTheme.colors.card)) {
         MobileBrowserToolbar(
             currentUrl = page.url,
             title = page.title,

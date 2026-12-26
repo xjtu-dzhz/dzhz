@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.nav.rememberPageStack
 import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -69,7 +70,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import kotlin.coroutines.resume
 
 /**
@@ -143,8 +143,8 @@ private fun AppSessionContent(
     }
 
     // 类型参数必须写父类型，否则推断成 AppRoute.Main，存盘时序列化失败
-    val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
-    else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
+    val backStack = if (demo == null) rememberPageStack<AppRoute>(AppRoute.Main)
+    else remember { io.github.dzhz.ui.nav.pageStackOf(AppRoute.Main) }
     val hostView = LocalView.current
     val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
     val tabs = rememberMainTabs({ credentialStore.defaultTab }, { credentialStore.bottomTabs }, demo != null)

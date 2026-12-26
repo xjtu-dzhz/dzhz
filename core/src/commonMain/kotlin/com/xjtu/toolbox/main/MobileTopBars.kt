@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.overlay.LocalElementAnchor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,8 +22,6 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.LocalGlassPageBackdrop
 import io.github.dzhz.ui.glass.LocalOnGlassBar
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 主界面顶栏：glass 风格下由 COUI 顶栏表面采样这一页正文（主 tab 大字、小岱钉死小标题）。 */
 @Composable
@@ -38,7 +38,7 @@ internal fun MainTopBar(
     onScan: (ZoomOrigin) -> Unit,
     onSettings: () -> Unit,
 ) {
-    val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
+    val color = if (glassStyle) Color.Transparent else DzhzTheme.colors.page
     // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
     // 放到底栏上的子页自带顶栏
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
@@ -110,7 +110,7 @@ internal fun MainTopBar(
                     Icon(
                         Icons.Outlined.Settings,
                         contentDescription = "设置",
-                        tint = MiuixTheme.colorScheme.onSurface,
+                        tint = DzhzTheme.colors.ink,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -122,7 +122,7 @@ internal fun MainTopBar(
 /** 顶栏的「扫一扫」圆钮。[onScan] 收到这颗圆钮，扫码页从它长出来。 */
 @Composable
 private fun ScanAction(onScan: (ZoomOrigin) -> Unit) {
-    val tint = MiuixTheme.colorScheme.onSurface
+    val tint = DzhzTheme.colors.ink
     val source = rememberZoomOrigin(CircleShape, round = true)
     HomeRoundAction(onClick = { onScan(source) }, source = source) {
         // 图标与图书馆页顶栏那颗「扫座位码」是同一份矢量（`ScanIcon`）：同一件事不画两个样子

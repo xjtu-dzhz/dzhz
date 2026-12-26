@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,6 @@ import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Icon
 
 @Composable
 internal fun ClearGameRecordButton(

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.PreferenceItem
@@ -32,8 +34,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // GitHub 的公开分类接口不返回所属分区，按仓库网页端对照；名字和 slug 会改，按分类 ID 认。
 enum class DiscussionSection(val title: String, internal val categoryIds: List<String> = emptyList()) {
@@ -120,7 +120,7 @@ private fun sectionIcon(section: DiscussionSection?): ImageVector = when (sectio
 
 @Composable
 private fun DiscussionSectionRow(title: String, icon: ImageVector, selected: Boolean, toggle: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     PreferenceItem(
         title,
         // 「全部讨论」是单选一页，下面几个分区能同时勾几个：角色和选没选中照实念
@@ -128,7 +128,7 @@ private fun DiscussionSectionRow(title: String, icon: ImageVector, selected: Boo
             if (toggle) { role = Role.Checkbox; toggleableState = ToggleableState(selected) } else { role = Role.Tab; this.selected = selected }
         },
         icon = {
-            Icon(icon, null, Modifier.size(20.dp), tint = if (selected) colors.primary else colors.onSurfaceVariantSummary)
+            Icon(icon, null, Modifier.size(20.dp), tint = if (selected) colors.accent else colors.muted)
             Spacer(Modifier.width(12.dp))
         },
         onClick = onClick, selected = selected,

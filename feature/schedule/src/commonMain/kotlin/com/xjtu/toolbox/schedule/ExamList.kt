@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.surface.SolidCard
@@ -12,9 +15,6 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -105,10 +105,10 @@ internal fun EndedToggleRow(label: String, expanded: Boolean, onToggle: () -> Un
     ExpandRow(
         label, expanded, onToggle,
         leading = {
-            Icon(Icons.Default.TaskAlt, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))
+            Icon(Icons.Default.TaskAlt, contentDescription = null, tint = DzhzTheme.colors.muted, modifier = Modifier.size(20.dp))
         },
         trailing = {
-            Text(if (expanded) "收起" else "查看", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+            Text(if (expanded) "收起" else "查看", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
         },
         content = content,
     )

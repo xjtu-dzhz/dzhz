@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.ListRow
@@ -29,8 +31,6 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -133,7 +133,7 @@ fun CourseLinkSections(
                 WaterType.ABSENCE -> colors.danger.foreground
                 WaterType.LATE -> colors.warning.foreground
                 WaterType.NORMAL -> colors.success.foreground
-                WaterType.LEAVE, WaterType.UNKNOWN -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                WaterType.LEAVE, WaterType.UNKNOWN -> DzhzTheme.colors.muted
             },
             title = "本次考勤：${r.status.displayName}",
             subtitle = null,
@@ -149,7 +149,7 @@ fun CourseLinkSections(
     bookProblem?.let {
         LinkRow(
             icon = Icons.AutoMirrored.Filled.MenuBook,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            tint = DzhzTheme.colors.muted,
             title = "教材没取到",
             subtitle = it,
             onClick = null,
@@ -166,7 +166,7 @@ fun CourseLinkSections(
     lmsCourse?.let { lc ->
         LinkRow(
             icon = Icons.Default.School,
-            tint = MiuixTheme.colorScheme.primary,
+            tint = DzhzTheme.colors.accent,
             title = "思源学堂",
             subtitle = listOfNotNull(
                 lc.name.takeIf { it.isNotBlank() && it != course.courseName },
@@ -210,7 +210,7 @@ private fun TextbookRow(book: TextbookItem) {
             note = textbookSummary(book).orEmpty(),
             titleLines = 1,
             noteLines = 3,
-            leading = { Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+            leading = { Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted) },
             trailing = { ExpandArrow(expanded) },
             onClickLabel = if (expanded) "收起" else "展开",
             onClick = { expanded = !expanded },

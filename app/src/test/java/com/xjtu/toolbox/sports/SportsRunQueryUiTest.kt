@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,9 +31,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -71,7 +69,7 @@ class SportsRunQueryUiTest {
         val vm = CampusSportsViewModel(source(scoreFails)) { start }
         vm.open(SportsDestination.Run("current"))
         compose.setContent {
-            MiuixTheme(controller = remember { ThemeController(colorSchemeMode = if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }) {
+            DzhzTheme(dark = dark) {
                 // Robolectric cannot render Android's GPU mesh shadows.
                 CompositionLocalProvider(LocalIsDarkTheme provides dark, LocalDensity provides Density(1f, fontScale),
                     LocalReducedEffects provides true) {
@@ -134,7 +132,7 @@ class SportsRunQueryUiTest {
     @Test fun aFailedScoreRefreshDoesNotMisreportMatchedCountsAsAMismatch() {
         val page = SportsPage.Run(terms, "current", schoolScore,
             SportsRunRecords(emptyList(), rows, 1, false), start = start, scoreError = "合成成绩刷新失败")
-        compose.setContent { MiuixTheme { SportsRunDashboard(page, today = LocalDate(2026, 12, 3)) } }
+        compose.setContent { DzhzTheme { SportsRunDashboard(page, today = LocalDate(2026, 12, 3)) } }
         compose.onNodeWithText("合成成绩刷新失败").assertExists()
         compose.onAllNodes(hasText("与学校统计不一致", substring = true)).assertCountEquals(0)
     }

@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,6 @@ import com.xjtu.toolbox.game.merge.clearMergeGameBestScore
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlinx.browser.localStorage
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「合成西交大」在浏览器这一端的载体：浏览器本身就是那个 JS 引擎。 */
 @Composable
@@ -48,7 +48,7 @@ internal fun WebGameMergeScreen(onBack: () -> Unit) {
             GlassPageTopAppBar(
                 title = "合成西交大",
                 // 与 Android 那一屏同一句话、同一个位置。
-                color = MiuixTheme.colorScheme.surface,
+                color = DzhzTheme.colors.page,
                 pinned = true,
                 navigationIcon = { BackButton(onBack) },
             )

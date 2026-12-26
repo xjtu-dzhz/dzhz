@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.Canvas
@@ -56,9 +59,6 @@ import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface ScanState {
     data object Asking : ScanState
@@ -153,7 +153,7 @@ private fun ScanContent(
     }
 
     val scanning = state == ScanState.Scanning
-    Box(Modifier.fillMaxSize().background(if (scanning) Color.Black else MiuixTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(if (scanning) Color.Black else DzhzTheme.colors.card)) {
         // 取景画面铺到屏幕底边，顶部被标题栏盖住
         if (scanning) {
             Viewfinder(onResult = ::onDecoded) {
@@ -162,18 +162,18 @@ private fun ScanContent(
         }
         Column(Modifier.fillMaxSize()) {
             // 标题栏自己让开状态栏，这层底色把状态栏那一段补上，取景画面不会透出来
-            Box(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.background)) {
+            Box(Modifier.fillMaxWidth().background(DzhzTheme.colors.card)) {
                 GlassPageTopAppBar(
                     title = "扫一扫",
-                    color = MiuixTheme.colorScheme.background,
-                    titleColor = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.card,
+                    titleColor = DzhzTheme.colors.ink,
                     pinned = true,
                     navigationIcon = {
                         GlassToolbarActionButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
+                                tint = DzhzTheme.colors.ink,
                             )
                         }
                     },
@@ -190,7 +190,7 @@ private fun ScanContent(
                     }
                     ScanState.Notifying -> ScanCard { LoadingState("已扫描，正在通知电脑…", compact = true) }
                     is ScanState.Confirm -> ScanCard {
-                        ScanIcon(Icons.Filled.QrCodeScanner, MiuixTheme.colorScheme.primary)
+                        ScanIcon(Icons.Filled.QrCodeScanner, DzhzTheme.colors.accent)
                         ScanTitle("确认登录")
                         ScanDetail("确认后，电脑将以此账号登录西安交通大学统一身份认证（$LOGIN_HOST）。")
                         accountLabel?.let { AccountChip(it) }
@@ -209,7 +209,7 @@ private fun ScanContent(
                         ScanDetail("电脑端已完成登录。")
                     }
                     is ScanState.Failed -> ScanCard {
-                        ScanIcon(Icons.Filled.ErrorOutline, MiuixTheme.colorScheme.error)
+                        ScanIcon(Icons.Filled.ErrorOutline, DzhzTheme.colors.danger)
                         ScanTitle(now.title)
                         ScanDetail(now.message)
                         if (now.canRescan) {
@@ -274,7 +274,7 @@ private fun Viewfinder(onResult: (String) -> Unit, onFailure: () -> Unit) {
 @Composable
 private fun ScanCard(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        SolidCard(Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.surface) {
+        SolidCard(Modifier.fillMaxWidth(), color = DzhzTheme.colors.page) {
             Column(
                 Modifier.fillMaxWidth().padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -294,7 +294,7 @@ private fun ScanTitle(text: String) {
     Text(
         text,
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurface,
+        color = DzhzTheme.colors.ink,
         modifier = Modifier.padding(top = 16.dp),
     )
 }
@@ -304,7 +304,7 @@ private fun ScanDetail(text: String) {
     Text(
         text,
         textAlign = TextAlign.Center,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(top = 8.dp),
     )
 }

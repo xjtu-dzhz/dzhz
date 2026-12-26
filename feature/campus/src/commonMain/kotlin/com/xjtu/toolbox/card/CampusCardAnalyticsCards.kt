@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.NamePlate
 import io.github.dzhz.ui.lists.RankRow
 import io.github.dzhz.ui.lists.PodiumPlace
@@ -36,19 +39,17 @@ import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.motion.rememberRevealProgress
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 分析页各卡统一的标题行：主题色小方块图标 + 标题 + 右侧一句小字。 */
 @Composable
 internal fun AnalyticsHeader(icon: ImageVector, title: String, trailing: String? = null) {
-    val tint = MiuixTheme.colorScheme.primary
+    val tint = DzhzTheme.colors.accent
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint, size = 28.dp)
         Spacer(Modifier.width(10.dp))
-        Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(title, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         trailing?.let {
-            Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -67,23 +68,23 @@ internal fun SpendingHeroCard(
     rangeLabel: String,
 ) {
     val shape = ContinuousRoundedShape(Corners.Card)
-    val primary = MiuixTheme.colorScheme.primary
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = DzhzTheme.colors.accent
+    val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth().appCardShadow(shape = shape, strong = true)) {
 Box {
         HeroMesh(base = AppCardColor, accent = primary, modifier = Modifier.matchParentSize())
         Column(Modifier.padding(20.dp)) {
             Text(
                 if (rangeLabel.isNotEmpty()) "$rangeLabel · 总支出" else "总支出",
-                style = MiuixTheme.textStyles.footnote1, color = summary,
+                style = DzhzTheme.type.note, color = summary,
             )
             Spacer(Modifier.height(2.dp))
             RollingNumberText(
                 value = totalSpend,
                 format = { "¥" + money0(it) },
-                style = MiuixTheme.textStyles.title1,
+                style = DzhzTheme.type.large,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
                 durationMillis = 800,
             )
             val facts = buildList {
@@ -138,9 +139,9 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
     val max = hourly.max().toFloat()
     val peak = hourly.indices.maxBy { hourly[it] }
     val grow = rememberRevealProgress(hourly, spec = tween(600, easing = FastOutSlowInEasing))
-    val idle = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f)
-    val track = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.06f)
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val idle = DzhzTheme.colors.muted.copy(alpha = 0.35f)
+    val track = DzhzTheme.colors.muted.copy(alpha = 0.06f)
+    val summary = DzhzTheme.colors.muted
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
@@ -171,7 +172,7 @@ internal fun MealRhythmCard(hourly: List<Int>, mealStats: Map<String, MealTimeSt
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 listOf("0", "6", "12", "18", "24").forEach {
-                    Text(it, style = MiuixTheme.textStyles.footnote2, color = summary)
+                    Text(it, style = DzhzTheme.type.note, color = summary)
                 }
             }
             val present = mealColors.keys.filter { mealStats[it] != null }
@@ -194,7 +195,7 @@ internal fun TopMerchantsCard(monthlyStats: List<MonthlyStats>) {
             .take(5)
     }
     if (merchants.isEmpty()) return
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {

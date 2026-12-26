@@ -2,7 +2,10 @@
 
 package com.xjtu.toolbox.agent
 
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -69,9 +72,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 
 /**
@@ -100,7 +100,7 @@ internal fun SessionMenu(
             exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.92f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
             val shape = RoundedCornerShape(24.dp)
-            val ink = MiuixTheme.colorScheme.onSurface
+            val ink = DzhzTheme.colors.ink
             Column(
                 Modifier
                     .widthIn(max = 304.dp)
@@ -108,7 +108,7 @@ internal fun SessionMenu(
                     .heightIn(max = 480.dp)
                     .shadow(22.dp, shape, ambientColor = ink.copy(alpha = 0.16f), spotColor = ink.copy(alpha = 0.22f))
                     .clip(shape)
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
+                    .background(DzhzTheme.colors.card)
                     .border(0.5.dp, ink.copy(alpha = 0.07f), shape),
             ) {
                 MenuHeader(count = sessions.count { it.id != AgentPushFocus.SESSION_ID }, onNewChat = onNewChat)
@@ -137,7 +137,7 @@ internal fun SessionListPane(
         Text(
             "历史对话",
             modifier = Modifier.padding(start = 18.dp, top = 6.dp, bottom = 8.dp),
-            style = MiuixTheme.textStyles.title3,
+            style = DzhzTheme.type.title,
             fontWeight = FontWeight.Bold,
         )
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
@@ -160,11 +160,11 @@ private class BelowEnd(private val gap: Int, private val margin: Int) : PopupPos
 private fun MenuHeader(count: Int, onNewChat: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("历史对话", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
+            Text("历史对话", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
             Text(
                 if (count == 0) "还没有对话" else "$count 个对话",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
         PillButton("新对话", onNewChat, small = true, tonal = true, icon = Icons.Default.Add)
@@ -183,9 +183,9 @@ private fun LazyListScope.sessionItems(
     if (model.isEmpty) {
         item(key = "empty") {
             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.History, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f), modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.History, contentDescription = null, tint = DzhzTheme.colors.muted.copy(alpha = 0.5f), modifier = Modifier.size(30.dp))
                 Spacer(Modifier.height(8.dp))
-                Text("聊过的会出现在这里", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("聊过的会出现在这里", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
         }
         return
@@ -208,9 +208,9 @@ private fun LazyListScope.sessionItems(
             Text(
                 section.group.label,
                 modifier = Modifier.enter(i).padding(start = 12.dp, top = 10.dp, bottom = 4.dp),
-                style = MiuixTheme.textStyles.footnote2,
+                style = DzhzTheme.type.note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
             )
         }
         section.sessions.forEach { session ->
@@ -246,20 +246,20 @@ private fun SessionRow(
     onLongClick: (() -> Unit)? = null,
     icon: ImageVector? = null,
 ) {
-    val scheme = MiuixTheme.colorScheme
-    val accent = scheme.primary
+    val scheme = DzhzTheme.colors
+    val accent = scheme.accent
     val bg by animateColorAsState(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent, tween(200), label = "sessionRowBg")
     val swatch = if (icon != null) accent else SWATCHES[(session.id.hashCode() and Int.MAX_VALUE) % SWATCHES.size]
-    CompositionLocalProvider(LocalContentColor provides if (isCurrent) accent else scheme.onSurface) {
+    CompositionLocalProvider(LocalContentColor provides if (isCurrent) accent else scheme.ink) {
         ListRow(
             session.title,
             modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(bg),
             note = formatSessionTime(session.updatedAt),
-            noteColor = scheme.onSurfaceVariantSummary,
+            noteColor = scheme.muted,
             leading = {
                 IconTile(swatch, size = 34.dp) {
                     if (icon != null) Icon(icon, contentDescription = null, tint = swatch, modifier = Modifier.size(18.dp))
-                    else Text(session.title.trim().take(1).ifEmpty { "·" }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = swatch)
+                    else Text(session.title.trim().take(1).ifEmpty { "·" }, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = swatch)
                 }
             },
             trailing = if (isCurrent) ({ Icon(Icons.Default.Check, contentDescription = "当前对话", tint = accent, modifier = Modifier.size(18.dp)) }) else null,

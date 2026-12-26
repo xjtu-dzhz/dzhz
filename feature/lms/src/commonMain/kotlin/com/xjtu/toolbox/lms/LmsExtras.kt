@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 思源学堂的附加功能：各页顶栏菜单里一项，点开是一张只放这一个功能的半屏页。 */
 internal enum class LmsExtra(val title: String, val icon: ImageVector) {
@@ -86,7 +86,7 @@ internal fun LmsExtrasMenu(extras: List<LmsExtra>, enabled: Boolean = true, onOp
         GlassIconMenu(
             expanded = expanded,
             onExpandedChange = { expanded = it },
-            icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多功能", tint = MiuixTheme.colorScheme.onSurface) },
+            icon = { Icon(Icons.Default.MoreVert, contentDescription = "更多功能", tint = DzhzTheme.colors.ink) },
         ) {
             extras.forEach { extra -> option(extra.title, icon = extra.icon) { onOpen(extra) } }
         }

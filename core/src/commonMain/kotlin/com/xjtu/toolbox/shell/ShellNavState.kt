@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import top.yukonga.miuix.kmp.basic.Badge
-import top.yukonga.miuix.kmp.basic.Text
 
 /**
  * 底栏 / 侧栏共用的状态：当前在哪一页、哪一格该高亮、有没有账号角标、点了怎么办。

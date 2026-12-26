@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -24,7 +26,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -81,7 +82,6 @@ import io.github.dzhz.ui.platform.decodeImage
 import io.github.dzhz.ui.platform.decodeImageSize
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -307,8 +307,8 @@ private fun SeatPlanView(
     // 手势协程只在换图时重启，里面要读最新的选中和回调
     val currentSelected by androidx.compose.runtime.rememberUpdatedState(selectedSeatId)
     val toggleFavorite by androidx.compose.runtime.rememberUpdatedState(onToggleFavorite)
-    val primary = MiuixTheme.colorScheme.primary
-    val favColor = MiuixTheme.colorScheme.primaryVariant
+    val primary = DzhzTheme.colors.accent
+    val favColor = DzhzTheme.colors.accent
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     // 重绘细看时一屏上百个座位号，缓存要够大
@@ -790,7 +790,7 @@ private fun PlanMinimap(
     val width = 120.dp
     val height = (width * ratio).coerceIn(64.dp, 150.dp)
     LaunchedEffect(planKey, scene, turns) { mini.bind(planKey to turns, w, h, home, turns, clipToHome = true) }
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val dim = rememberPlanDim()
     val shape = RoundedCornerShape(10.dp)
     Canvas(
@@ -903,7 +903,7 @@ private fun PlanCornerButton(
     ) {
         Icon(
             icon, contentDescription = description, modifier = iconModifier.size(20.dp),
-            tint = if (active) Color.White else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            tint = if (active) Color.White else DzhzTheme.colors.muted,
         )
     }
 }
@@ -933,7 +933,7 @@ internal fun FloorPlanView(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val density = LocalDensity.current
     val dim = rememberPlanDim()
     val t = remember { PlanTransform() }

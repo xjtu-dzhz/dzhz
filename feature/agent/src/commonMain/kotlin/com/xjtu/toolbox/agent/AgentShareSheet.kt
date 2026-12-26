@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.selection.toggleable
@@ -34,10 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.rememberCopyText
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.RoundSheet
 import kotlin.time.Clock
 
@@ -62,11 +62,11 @@ internal fun AgentShareSheet(
     }
     val copy = rememberCopyText()
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     RoundSheet(show = true, title = "分享材料", onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sendHint ?: "仅存本机，7 天后自动清理", style = MiuixTheme.textStyles.footnote1, color = summary,
+                Text(sendHint ?: "仅存本机，7 天后自动清理", style = DzhzTheme.type.note, color = summary,
                     modifier = Modifier.weight(1f))
                 AppIconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(32.dp)) {
                     Icon(if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
@@ -76,7 +76,7 @@ internal fun AgentShareSheet(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = windowHeight * if (expanded) .75f else .5f), state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                 if (entries.isEmpty()) item {
-                    Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = MiuixTheme.textStyles.body2, color = summary,
+                    Text("从其他应用分享或拖入文字、链接、图片，会先收在这里。", style = DzhzTheme.type.small, color = summary,
                         modifier = Modifier.padding(vertical = 24.dp))
                 }
                 items(entries, key = { it.id }) { item ->
@@ -110,8 +110,8 @@ private fun MaterialCard(
     var editing by remember(item.id) { mutableStateOf(false) }
     var confirmed by remember(item.id, text) { mutableStateOf(false) }
     val hints = remember(text) { sharePrivacyHints(text) }
-    val ink = MiuixTheme.colorScheme.onSurface
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val ink = DzhzTheme.colors.ink
+    val summary = DzhzTheme.colors.muted
     val lines = remember(text) { text.trim().lines().map { it.trim() }.filter { it.isNotEmpty() } }
     val allowed = canSend && (text.isNotBlank() || item.images.isNotEmpty()) &&
         (hints.isEmpty() || confirmed) && (item.images.isEmpty() || supportsImages)
@@ -119,23 +119,23 @@ private fun MaterialCard(
     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(lines.firstOrNull() ?: "图片", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+            Text(lines.firstOrNull() ?: "图片", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text(shareTimeLabel(item.updatedAt), style = MiuixTheme.textStyles.footnote2, color = summary)
+            Text(shareTimeLabel(item.updatedAt), style = DzhzTheme.type.note, color = summary)
         }
         if (editing) {
             TextField(value = text, onValueChange = { text = it.take(30_000) }, maxLines = if (expanded) 14 else 8,
-                textStyle = MiuixTheme.textStyles.body2, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
+                textStyle = DzhzTheme.type.small, modifier = Modifier.fillMaxWidth().padding(end = 6.dp))
         } else if (lines.size > 1) {
-            Text(lines.drop(1).joinToString("\n"), style = MiuixTheme.textStyles.footnote1, color = summary,
+            Text(lines.drop(1).joinToString("\n"), style = DzhzTheme.type.note, color = summary,
                 maxLines = if (expanded) 14 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 6.dp))
         }
         if (item.images.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item.images.forEach { AttachmentThumb(it, host, 52.dp) }
         }
         if (item.images.isNotEmpty() && !supportsImages) {
-            Text("当前模型不支持图片，请先切换模型", style = MiuixTheme.textStyles.footnote2, color = summary)
+            Text("当前模型不支持图片，请先切换模型", style = DzhzTheme.type.note, color = summary)
         }
         if (hints.isNotEmpty()) Row(
             Modifier.clip(ContinuousRoundedShape(Corners.Block))
@@ -145,8 +145,8 @@ private fun MaterialCard(
         ) {
             AppCheckbox(confirmed, null)
             Spacer(Modifier.width(6.dp))
-            Text("含${hints.joinToString("、")}，确认交给当前 AI 服务商", style = MiuixTheme.textStyles.footnote2,
-                color = if (confirmed) summary else MiuixTheme.colorScheme.error)
+            Text("含${hints.joinToString("、")}，确认交给当前 AI 服务商", style = DzhzTheme.type.note,
+                color = if (confirmed) summary else DzhzTheme.colors.danger)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardIcon(Icons.Outlined.DeleteOutline, "删除材料", onClick = onRemove)
@@ -165,7 +165,7 @@ private fun MaterialCard(
 private fun CardIcon(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     AppIconButton(onClick = onClick, modifier = Modifier.size(36.dp), enabled = enabled) {
         Icon(icon, label, modifier = Modifier.size(18.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = if (enabled) 1f else .35f))
+            tint = DzhzTheme.colors.muted.copy(alpha = if (enabled) 1f else .35f))
     }
 }
 

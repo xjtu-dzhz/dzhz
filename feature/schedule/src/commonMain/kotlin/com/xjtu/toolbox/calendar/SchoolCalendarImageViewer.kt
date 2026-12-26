@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureViewer
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.animation.core.Animatable
@@ -25,9 +28,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 校历页里的「教务处校历原图」卡片，点击全屏查看。
@@ -50,14 +50,14 @@ internal fun SchoolCalendarImageCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+                Text(image.label, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
                 Text(
                     if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
-            Icon(Icons.Default.ZoomIn, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Icon(Icons.Default.ZoomIn, contentDescription = null, tint = DzhzTheme.colors.muted)
         }
         Spacer(Modifier.height(10.dp))
         val ratio = loaded?.let { it.bitmap.width.toFloat() / it.bitmap.height } ?: placeholderRatio
@@ -73,7 +73,7 @@ internal fun SchoolCalendarImageCard(
                 .fillMaxWidth()
                 .aspectRatio(shownRatio)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+                .background(DzhzTheme.colors.fill.copy(alpha = 0.5f)),
         ) {
             if (loaded != null) {
                 Image(

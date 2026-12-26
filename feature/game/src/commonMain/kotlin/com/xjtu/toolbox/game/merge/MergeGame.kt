@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.merge
 
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -34,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.game.ui.LeaveButton
 import io.github.dzhz.ui.glass.GlassPageTopAppBar
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
 
 fun clearMergeGameBestScore() = GameStore.clearRecord(LocalGameRecord.MERGE)
 

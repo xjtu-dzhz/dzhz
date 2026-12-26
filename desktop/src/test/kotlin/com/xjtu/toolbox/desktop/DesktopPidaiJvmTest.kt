@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,7 +55,6 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
 import java.io.File
 import javax.swing.SwingUtilities

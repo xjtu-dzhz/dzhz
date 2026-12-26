@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Immutable
 import com.xjtu.toolbox.settings.SettingsStore
@@ -15,7 +16,6 @@ import androidx.compose.ui.Modifier
 import io.github.dzhz.ui.background.HeroCustomBackground
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.skin.SkinWallpaperPicture
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 首页背景：主题底色、自选图片，或透出系统壁纸。 */
 @Immutable
@@ -42,7 +42,7 @@ internal fun rememberHomeBackground(layoutStore: HomeLayoutStore, revision: Int)
 /** 画首页背景，两种布局共用。图片上盖主题底色，盖到正文看得清为止（见 WallpaperCover）。 */
 @Composable
 internal fun HomeWallpaper(background: HomeBackground, modifier: Modifier = Modifier) {
-    val surface = MiuixTheme.colorScheme.surface
+    val surface = DzhzTheme.colors.page
     Box(modifier) {
         when {
             background.mode == "system" -> Box(Modifier.matchParentSize().background(surface.copy(alpha = 0.80f)))

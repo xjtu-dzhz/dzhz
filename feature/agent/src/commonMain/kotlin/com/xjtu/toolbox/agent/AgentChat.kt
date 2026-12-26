@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.BubbleTail
@@ -89,9 +92,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.markdown.MarkdownText
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
@@ -461,11 +461,11 @@ internal fun ChatPanel(
                         // 卡片里：消息滚到输入栏后面就渐隐，不在它下面露出半行字
                         panel?.collapsed == false -> Modifier.background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to MiuixTheme.colorScheme.surface.copy(alpha = 0f), 0.5f to MiuixTheme.colorScheme.surface,
+                                0f to DzhzTheme.colors.page.copy(alpha = 0f), 0.5f to DzhzTheme.colors.page,
                             ),
                         )
                         glass || panel != null -> Modifier
-                        else -> Modifier.background(MiuixTheme.colorScheme.surface)
+                        else -> Modifier.background(DzhzTheme.colors.page)
                     },
                 )
         ) {
@@ -480,7 +480,7 @@ internal fun ChatPanel(
                 Icon(
                     Icons.Default.ChevronRight,
                     contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    tint = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(end = 8.dp).size(18.dp),
                 )
             }, onClick = { onOpenConfig() })
@@ -607,7 +607,7 @@ private fun PushFlash(active: Boolean, card: Boolean = false, content: @Composab
             alpha.animateTo(0f, androidx.compose.animation.core.tween(440))
         }
     }
-    val color = MiuixTheme.colorScheme.primary
+    val color = DzhzTheme.colors.accent
     val flashing: @Composable () -> Unit = {
         Box(
             Modifier.fillMaxWidth().drawBehind {
@@ -643,19 +643,19 @@ private fun AgentTraceCard(
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             leading()
-            Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = accent)
+            Text(label, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = accent)
             if (!expanded && live && summary.isNotBlank()) {
                 StreamingText(
                     summary,
                     Modifier.weight(1f),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.footnote1,
+                    color = DzhzTheme.colors.muted,
+                    style = DzhzTheme.type.note,
                 )
             } else if (!expanded && summary.isNotBlank()) {
                 Text(
                     summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -681,7 +681,7 @@ private fun ReasoningBar(
     AgentTraceCard(
         label = "思考",
         summary = text.take(240).collapseWhitespace(),
-        accent = MiuixTheme.colorScheme.primary,
+        accent = DzhzTheme.colors.accent,
         expandable = text.isNotBlank(),
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -693,14 +693,14 @@ private fun ReasoningBar(
         details = {
             Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 // 流式 Markdown 的未闭合列表、代码块会反复重排；生成时用稳定文本，结束后再排版。
-                if (streaming) Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                if (streaming) Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
                 else MarkdownText(
                     text = text,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = DzhzTheme.colors.muted,
                     images = images,
                     onLink = { url -> onNavigate(AppRoute.Browser(url)) },
                     // 和流式阶段的纯文本同一字号，结束时不跳
-                    bodyStyle = MiuixTheme.textStyles.body2,
+                    bodyStyle = DzhzTheme.type.small,
                 )
             }
         },
@@ -729,8 +729,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
         hasError -> labels.joinToString(" · ").ifBlank { "调用失败" }
         else -> labels.joinToString(" · ")
     }
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val tint = if (hasError) MiuixTheme.colorScheme.error else muted
+    val muted = DzhzTheme.colors.muted
+    val tint = if (hasError) DzhzTheme.colors.danger else muted
     AgentTraceCard(
         label = if (running) "调用中" else "工具",
         summary = summary,
@@ -757,8 +757,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
                             i in recovered -> "${toolLabel(event)} · 参数有误，已自动重试"
                             else -> "${toolLabel(event)} · $err"
                         },
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (err != null && i !in recovered) MiuixTheme.colorScheme.error else muted,
+                        style = DzhzTheme.type.note,
+                        color = if (err != null && i !in recovered) DzhzTheme.colors.danger else muted,
                     )
                 }
             }
@@ -768,8 +768,8 @@ private fun ToolCallNote(events: List<ChatMessage>, modifier: Modifier = Modifie
 /** 用户自己的一句。刚说出来的那句把字写出来：一行放得下就一个个飞进来，放不下的由糊变清；写完换回普通文字，能选字。 */
 @Composable
 private fun UserText(msg: ChatMessage, modifier: Modifier) {
-    val style = MiuixTheme.textStyles.body1
-    val ink = MiuixTheme.colorScheme.onPrimary
+    val style = DzhzTheme.type.body
+    val ink = DzhzTheme.colors.onAccent
     var spoken by remember(msg.timestamp) { mutableStateOf(VoiceTranscript.take(msg.content)) }
     if (!spoken) {
         Text(msg.content, modifier = modifier, style = style, color = ink)
@@ -831,7 +831,7 @@ private fun MessageBubble(
                 // 只发图不打字时不画空气泡——一个空的蓝色圆角块看着像渲染坏了。
                 if (msg.content.isNotBlank()) {
                     Bubble(
-                        Modifier.widthIn(max = 300.dp), tail = BubbleTail.TopEnd, color = MiuixTheme.colorScheme.primary,
+                        Modifier.widthIn(max = 300.dp), tail = BubbleTail.TopEnd, color = DzhzTheme.colors.accent,
                         padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         // 能改的那条长按是编辑，其余的长按选字：气泡自己不接手势，让给里面
                         onLongClick = onEdit.takeIf { canEdit },
@@ -874,7 +874,7 @@ private fun MessageBubble(
                                 SelectionContainer {
                                     MarkdownText(
                                         text = msg.content,
-                                        color = MiuixTheme.colorScheme.onSurface,
+                                        color = DzhzTheme.colors.ink,
                                         modifier = Modifier.fillMaxWidth(),
                                         images = host.images,
                                         onLink = { url ->

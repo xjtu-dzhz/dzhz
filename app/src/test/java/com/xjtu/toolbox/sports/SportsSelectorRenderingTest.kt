@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import android.graphics.Bitmap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -28,7 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -39,9 +39,9 @@ class SportsSelectorRenderingTest {
 
     @Test fun heldPressChangesTheCardButLeavesRoundedCornersClear() {
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 // 和 App 主题同一份按压反馈（XJTUToolBoxTheme 里提供的就是它）：裸 MiuixTheme 的默认反馈随 miuix 版本变，测不到 App 实际画的
-                val tint = MiuixTheme.colorScheme.onSurface
+                val tint = DzhzTheme.colors.ink
                 CompositionLocalProvider(LocalIndication provides remember(tint) { SlowPressIndication(tint) }) {
                     Box(Modifier.fillMaxSize().background(Color(0xFFE7EEF6)).padding(16.dp)) {
                         SportsChoice("学期", "2026~2027学年上学期", {})

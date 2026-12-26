@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Avatar
 import androidx.compose.foundation.layout.offset
@@ -52,9 +55,6 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import com.xjtu.toolbox.ui.markdown.issueNumbersIn
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
@@ -181,7 +181,7 @@ fun <S> AnimatedContentTransitionScope<S>.communitySlide(forward: Boolean): Cont
 @Composable
 fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     GlassToolbarActionButton(onClick = onClick, enabled = enabled) {
-        Icon(icon, contentDescription = description, tint = MiuixTheme.colorScheme.onSurface)
+        Icon(icon, contentDescription = description, tint = DzhzTheme.colors.ink)
     }
 }
 
@@ -249,7 +249,7 @@ fun MentionSuggestions(
                 val user = matched[i]
                 PillButton({ onPick(user) }, small = true) {
                     CommunityAvatar(user.avatar, user.login, 22.dp, Modifier.offset((-8).dp))
-                    Text("@${user.login}", style = MiuixTheme.textStyles.body2)
+                    Text("@${user.login}", style = DzhzTheme.type.small)
                 }
             }
         }
@@ -290,7 +290,7 @@ fun AdminTag() = CommunityTag("管理员")
 @Composable
 fun DiscussionNumber(number: Int) {
     Spacer(Modifier.width(6.dp))
-    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text("#$number", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 HH:mm / MM-dd / yyyy-MM-dd。 */

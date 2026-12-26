@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,8 +61,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
 /** 学期总结在桌面上的落点：键值缓存、数据目录与本机登录会话；手机上读 DataCache / Room 的那几处在这里是桌面自己的存储。 */
@@ -192,7 +192,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
         when {
             s == null -> LoadingArc()
             ended == null -> {
-                Text("还没到时候", color = Color.White, style = MiuixTheme.textStyles.title2)
+                Text("还没到时候", color = Color.White, style = DzhzTheme.type.large)
                 Text(
                     s.current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周，全部结束后才能生成这学期的总结。" }
                         ?: "校历里还没有已经结束的学期。",
@@ -200,7 +200,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 )
             }
             else -> {
-                Text(if (ended.code in saved) "${ended.name} 的总结" else "${ended.name} 结束啦", color = Color.White, style = MiuixTheme.textStyles.title2)
+                Text(if (ended.code in saved) "${ended.name} 的总结" else "${ended.name} 结束啦", color = Color.White, style = DzhzTheme.type.large)
                 Text(
                     "用这台电脑上已有的课表、考勤、成绩、待办、校园卡、体测，以及小游戏和使用记录拼一份回顾。只在本机计算，不会上传，生成后会保存下来。",
                     color = Color.White.copy(alpha = 0.9f),

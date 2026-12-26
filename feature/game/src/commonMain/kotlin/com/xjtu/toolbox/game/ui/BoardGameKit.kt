@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.VersusTurn
 import io.github.dzhz.ui.controls.VersusSide
 import io.github.dzhz.ui.controls.PillButton
@@ -36,8 +38,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 三个棋类游戏（五子棋 / 围棋 / 象棋）共用的画法：木纹棋盘、带高光的立体棋子、
@@ -173,7 +173,7 @@ fun GameActionRow(actions: List<GameAction>, modifier: Modifier = Modifier) {
 
 /** 状态提示条：固定高度，文字变化不会把下面的棋盘顶来顶去。 */
 @Composable
-fun GameHint(text: String?, modifier: Modifier = Modifier, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
+fun GameHint(text: String?, modifier: Modifier = Modifier, color: Color = DzhzTheme.colors.muted) {
     Box(modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         // 提示换内容（轮到谁、谁赢了）时新的一句轻轻弹进来，胜负那一刻有个「落定」的感觉
         androidx.compose.animation.AnimatedContent(

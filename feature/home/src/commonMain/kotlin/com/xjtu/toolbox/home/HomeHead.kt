@@ -2,6 +2,9 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.AgendaRow
 import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.ui.components.rememberHeadImage
@@ -71,9 +74,6 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 一页首页的头部：头图、用户选的外观，以及「设置首页头图」弹窗开没开。 */
 @Stable
@@ -408,7 +408,7 @@ private fun HeadSheet(
 
 @Composable
 private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val bar: Color
     val title: String
     val from: String
@@ -421,7 +421,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
             time = HomeHeadlines.whenText(item.at, now)
         }
         is HeadItem.Exam -> {
-            bar = colors.error
+            bar = colors.danger
             title = item.exam.title
             from = listOfNotNull("考试", item.exam.place).joinToString(" · ")
             time = item.exam.whenText(now)
@@ -433,7 +433,7 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
     AgendaRow(
         title = title,
         time = parts.last(),
-        color = if (item.urgentAt(now)) colors.error else bar,
+        color = if (item.urgentAt(now)) colors.danger else bar,
         note = from,
         hint = if (parts.size > 1) parts.first() else "",
         onClick = onClick,

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,7 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -30,7 +30,7 @@ class PluginWebUiConsentTest {
         var enabled by mutableStateOf(false)
         var pending = CompletableDeferred<Unit>()
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     DetailPage(
                         record = record.copy(enabled = enabled), market = null, broken = false, installedSize = null,
@@ -82,7 +82,7 @@ class PluginWebUiConsentTest {
         var enabled by mutableStateOf(false)
         var changes = 0
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     DetailPage(
                         record = record.copy(enabled = enabled), market = null, broken = false, installedSize = null,

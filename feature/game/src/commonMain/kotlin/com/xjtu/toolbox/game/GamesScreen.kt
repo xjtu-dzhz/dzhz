@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.Tag
@@ -52,9 +55,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.adaptive.readableWidth
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.rememberSeamlessOpen
@@ -196,15 +196,15 @@ fun GamesScreen(
                 Spacer(Modifier.height(22.dp))
                 Text(
                     "棋类对弈",
-                    style = MiuixTheme.textStyles.title4,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp),
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     if (supportsOnline) "同屏双人，或者两台手机扫码联机" else "同屏双人，两个人轮流点同一块屏幕",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(start = 4.dp),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -277,17 +277,17 @@ private fun ArcadeCard(entry: GameEntry, onClick: () -> Unit, modifier: Modifier
             Column(Modifier.padding(16.dp)) {
                 IconTile(entry.icon, Color.White, size = 36.dp)
                 Spacer(Modifier.height(14.dp))
-                Text(entry.title, style = MiuixTheme.textStyles.headline1, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(entry.summary, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(alpha = 0.8f))
+                Text(entry.title, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(entry.summary, style = DzhzTheme.type.note, color = Color.White.copy(alpha = 0.8f))
                 Spacer(Modifier.height(18.dp))
                 Text(
                     if (entry.stat != null) entry.statLabel else "还没玩过",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = Color.White.copy(alpha = 0.75f),
                 )
                 Text(
                     entry.stat ?: "开一局",
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
@@ -302,7 +302,7 @@ private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
     // ROM 支持时从这一行一镜到底；不支持就普通打开，不做 Compose 放大
     val origin = rememberZoomOrigin(18.dp, zoom = false)
     val seamless = rememberSeamlessOpen()
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     ListRow(
         entry.title,
         origin.modifier,
@@ -312,9 +312,9 @@ private fun BoardGameRow(entry: GameEntry, onClick: () -> Unit) {
         trailing = {
             Text(
                 entry.stat ?: "未对局",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 fontWeight = if (entry.stat != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (entry.stat != null) MiuixTheme.colorScheme.onSurface else muted.copy(alpha = 0.7f),
+                color = if (entry.stat != null) DzhzTheme.colors.ink else muted.copy(alpha = 0.7f),
             )
         },
         below = if (entry.modes.isEmpty()) null else ({

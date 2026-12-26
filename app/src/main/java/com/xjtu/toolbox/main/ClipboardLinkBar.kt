@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -67,9 +70,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.page.BottomDock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -313,15 +313,15 @@ internal fun BottomActionPillBar(
                         Icon(
                             leadingIcon,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text,
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = DzhzTheme.colors.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -331,7 +331,7 @@ internal fun BottomActionPillBar(
                             Icon(
                                 Icons.Default.ChevronRight,
                                 contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
+                                tint = DzhzTheme.colors.accent,
                                 modifier = Modifier.size(18.dp),
                             )
                         }

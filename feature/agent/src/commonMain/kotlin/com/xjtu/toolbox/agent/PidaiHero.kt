@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.feedback.Bubble
 import androidx.compose.foundation.clickable
@@ -30,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 挑一句闲话当问候的第二行；避开推广句和带动作的句子，也避开刚说过的那句。 */
 private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): String? {
@@ -54,7 +54,7 @@ fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
         agentWelcomePlainHero(title, facts, now)
         return
     }
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val look = pidaiNavAppearance()
     val host = ProactiveBubbleHost
     var line by remember(facts) {
@@ -126,7 +126,7 @@ fun PidaiHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
             BloubBotIcon(
                 beat = beat,
                 ink = look.ink,
-                paper = MiuixTheme.colorScheme.surface,
+                paper = DzhzTheme.colors.page,
                 cast = look.cast,
                 shape = look.shape,
                 pokeSerial = pokes.serial,
@@ -146,17 +146,17 @@ Column {
                 title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             Box {
-                Text(line, style = MiuixTheme.textStyles.body2, color = Color.Transparent)
+                Text(line, style = DzhzTheme.type.small, color = Color.Transparent)
                 Text(
                     line.take(shown),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }

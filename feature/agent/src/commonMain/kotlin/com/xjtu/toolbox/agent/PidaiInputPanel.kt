@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.overlay.DockSheetState
 import io.github.dzhz.ui.overlay.DockSheet
@@ -7,7 +9,6 @@ import io.github.dzhz.ui.overlay.DockDetent
 import io.github.dzhz.ui.feedback.BubbleHost
 import io.github.dzhz.ui.feedback.Bubble
 import androidx.compose.ui.unit.DpSize
-import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.Animatable
@@ -46,7 +47,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /** 这张卡片开着多少、在哪一档。每个窗口一份，挂在小岱的舞台上。卡片本身是组件库的 `DockSheet`，这里管小岱怎么踩在上面。 */
@@ -217,7 +217,7 @@ private fun PidaiSpeech(text: String?, onLeft: Boolean, modifier: Modifier) {
     if (text != null) last = text
     val tail = if (onLeft) BubbleTail.BottomStart else BubbleTail.BottomEnd
     BubbleHost(text != null, tail, modifier) {
-        Bubble(Modifier.widthIn(max = 240.dp), tail, floating = true) { Text(last, style = MiuixTheme.textStyles.body2, maxLines = 2) }
+        Bubble(Modifier.widthIn(max = 240.dp), tail, floating = true) { Text(last, style = DzhzTheme.type.small, maxLines = 2) }
     }
 }
 

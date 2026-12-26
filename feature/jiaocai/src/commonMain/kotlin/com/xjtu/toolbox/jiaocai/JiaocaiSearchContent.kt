@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.jiaocai
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.BookCover
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.feedback.ErrorState
@@ -29,15 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -84,7 +85,7 @@ internal fun JiaocaiSearchContent(
             // 有壁纸时透明（同 #852 的「局部底色挡壁纸」）
             .background(io.github.dzhz.ui.background.pageBackgroundColor)
     ) {
-        AppSearchBar(
+        SearchField(
             query = keyword,
             onQueryChange = { vm.keyword = it },
             label = "书名、作者或课程",
@@ -98,7 +99,7 @@ internal fun JiaocaiSearchContent(
 
         if (!hasSearched && !isLoading) {
             Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Text("搜索建议", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+                Text("搜索建议", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().ownsHorizontalDrag().horizontalScroll(rememberScrollState()),
@@ -145,7 +146,7 @@ internal fun JiaocaiSearchContent(
                             fullLineItem {
                                 Text(
                                     "${books.size} 本",
-                                    style = MiuixTheme.textStyles.subtitle,
+                                    style = DzhzTheme.type.small.strong,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
@@ -184,7 +185,7 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     book.title,
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -193,8 +194,8 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         book.author,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -203,8 +204,8 @@ private fun BookCard(book: JiaocaiBook, onClick: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         book.summary,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -254,8 +255,8 @@ private fun JiaocaiBookSheet(
             if (book.author.isNotBlank()) {
                 Text(
                     book.author,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -266,18 +267,18 @@ private fun JiaocaiBookSheet(
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                         Text(
                             key,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.muted,
                             modifier = Modifier.width(88.dp)
                         )
-                        Text(value, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+                        Text(value, style = DzhzTheme.type.small, modifier = Modifier.weight(1f))
                     }
                 }
             } else if (book.summary.isNotBlank()) {
                 Text(
                     book.summary,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
             }
 
@@ -326,15 +327,15 @@ private fun MyTextbooksSection(
     if (list.isEmpty()) {
         SolidCard(Modifier.readableWidth().padding(16.dp).fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("本学期教材", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
-                Text("暂无配书信息，可以按书名或课程搜索。", style = MiuixTheme.textStyles.body2)
+                Text("本学期教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
+                Text("暂无配书信息，可以按书名或课程搜索。", style = DzhzTheme.type.small)
             }
         }
         return
     }
 
     Column(Modifier.readableWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text("本学期我的教材", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+        Text("本学期我的教材", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { item ->
@@ -350,7 +351,7 @@ private fun MyTextbookRow(item: JiaocaiTermTextbook) {
         Column(Modifier.padding(14.dp)) {
             Text(
                 item.courseName,
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -360,8 +361,8 @@ private fun MyTextbookRow(item: JiaocaiTermTextbook) {
                 listOf(item.textbookName, item.author, item.publisher)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

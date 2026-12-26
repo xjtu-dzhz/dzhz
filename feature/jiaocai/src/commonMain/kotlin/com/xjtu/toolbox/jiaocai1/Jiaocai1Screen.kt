@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.jiaocai1
 
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.BookCover
 import io.github.dzhz.ui.lists.ListRow
@@ -54,7 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -66,9 +70,6 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.controls.AppSegmentedTabs
@@ -312,8 +313,8 @@ private fun ShelfTab(
             ) {
                 Text(
                     "共 ${uniqueItems.size} 本",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (onImportPdf != null) {
@@ -370,7 +371,7 @@ private fun ShelfCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     row.title.ifBlank { "未命名教材" },
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -379,8 +380,8 @@ private fun ShelfCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         row.author,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -392,8 +393,8 @@ private fun ShelfCard(
                 }
                 Text(
                     listOf(progressLabel, whenLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
             // 48dp 触摸目标：紧挨着整卡点击区，小了极易误触进阅读器
@@ -452,7 +453,7 @@ private fun SearchTab(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)) {
             Column(Modifier.padding(12.dp)) {
-                AppSearchBar(
+                SearchField(
                     query = keyword,
                     onQueryChange = onKeywordChange,
                     label = "按${field.label}检索",
@@ -509,8 +510,8 @@ private fun SearchTab(
                 fullLineItem {
                     Text(
                         "共 ${result.totalRows} 条",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
@@ -563,7 +564,7 @@ private fun Jiaocai1BookCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    book.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                    book.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOf(book.author, book.publishDate).filter { it.isNotBlank() }
@@ -571,8 +572,8 @@ private fun Jiaocai1BookCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         meta.joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -580,8 +581,8 @@ private fun Jiaocai1BookCard(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "索书号 ${book.callNo}",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -730,7 +731,7 @@ private fun CategoryBrowseAllRow(
     node: Jiaocai1Category,
     onClick: () -> Unit,
 ) {
-    CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.primary) {
+    CompositionLocalProvider(LocalContentColor provides DzhzTheme.colors.accent) {
         ListRow(
             "查看本类图书",
             note = node.name,
@@ -760,12 +761,12 @@ private fun CategoryRow(
 @Composable
 private fun CategoryMark(label: String, tinted: Boolean = false) {
     val ch = coverInitial(label)
-    val fg = if (tinted) MiuixTheme.colorScheme.primary
-    else MiuixTheme.colorScheme.onPrimaryContainer
+    val fg = if (tinted) DzhzTheme.colors.accent
+    else DzhzTheme.colors.onAccent
     IconTile(fg, size = 36.dp) {
         Text(
             ch,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.SemiBold,
             color = fg,
         )

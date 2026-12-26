@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,9 +32,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 桌面端的「我的」：当前账号、账号管理、常用入口、设置与退出。组件与手机上的「我的」是同一份。 */
 @Composable
@@ -69,14 +69,14 @@ internal fun DesktopProfileScreen(
                     Icon(
                         Icons.AutoMirrored.Filled.Logout, null,
                         Modifier.size(PreferenceSpec.iconSize),
-                        tint = MiuixTheme.colorScheme.error,
+                        tint = DzhzTheme.colors.danger,
                     )
                     Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                     Text(
                         "退出当前账号",
                         fontSize = PreferenceSpec.titleSize,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.error,
+                        color = DzhzTheme.colors.danger,
                     )
                 }
             }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.prwatch
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.platform.showFailure
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,9 +61,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 装 PR 测试包这件事，各端给什么就能做什么。 */
 interface PrWatchHost {
@@ -288,7 +288,7 @@ private fun PullPage(
     WatchPage("PR #${first.number}", onBack, refreshing = loading, onRefresh = { round++ }) {
         Text(
             pull.title,
-            style = MiuixTheme.textStyles.title4,
+            style = DzhzTheme.type.title,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
@@ -430,7 +430,7 @@ private fun StateText(state: CheckState?, chevron: Boolean) = Row(verticalAlignm
     if (chevron) Icon(
         Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = null,
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+        tint = DzhzTheme.colors.muted.copy(alpha = 0.6f),
         modifier = Modifier.padding(start = 4.dp).size(20.dp),
     )
 }
@@ -442,16 +442,16 @@ private fun StateText(state: CheckState) {
         CheckState.FAILED -> "没过" to colors.danger.foreground
         CheckState.RUNNING -> "在跑" to colors.warning.foreground
         CheckState.PASSED -> "通过" to colors.success.foreground
-        CheckState.SKIPPED -> "跳过" to MiuixTheme.colorScheme.onSurfaceVariantSummary
+        CheckState.SKIPPED -> "跳过" to DzhzTheme.colors.muted
     }
-    Text(text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = color)
+    Text(text, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = color)
 }
 
 @Composable
-private fun Hint(text: String, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
+private fun Hint(text: String, color: Color = DzhzTheme.colors.muted) {
     Text(
         text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         color = color,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 4.dp),
     )

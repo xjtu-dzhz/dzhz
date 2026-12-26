@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.drillTransform
 import io.github.dzhz.ui.page.ownsHorizontalDrag
@@ -42,8 +44,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class HomeworkState { LOADING, FALLBACK, READY, PARTIAL }
 
@@ -691,7 +691,7 @@ internal fun rememberLmsImageLoader(source: LmsSource): HtmlImageLoader =
     remember(source) { { url -> source.imageBytes(url) } }
 @Composable
 internal fun SectionHeader(title: String) {
-    val ink = MiuixTheme.colorScheme.onSurface
+    val ink = DzhzTheme.colors.ink
     Text(
         title,
         fontSize = 14.sp,
@@ -770,13 +770,13 @@ internal fun LmsSource.batchDestination(course: String? = null): String = when {
 @Composable
 private fun LmsVideoUnavailable(request: VideoPlayRequest, onBack: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(24.dp),
+        Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(request.title, color = MiuixTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(request.title, color = DzhzTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(
             "当前版本暂不支持播放，请在思源学堂观看。",
-            color = MiuixTheme.colorScheme.error,
+            color = DzhzTheme.colors.danger,
             fontSize = 13.sp,
         )
         PillButton("返回", onClick = onBack, primary = true)

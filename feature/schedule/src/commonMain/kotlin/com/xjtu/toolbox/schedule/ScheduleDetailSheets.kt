@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Arrangement
@@ -35,9 +38,6 @@ import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
  * 课程以外的几种详情弹层：考试、系统日历日程。和课程详情同一套（见 DetailSheets、ElementSheet）——
@@ -59,7 +59,7 @@ internal fun ExamDetailSheet(
     val exam = entry.item
     val name = exam.courseName.ifBlank { "考试" }
     // 和周视图里考试格同一种颜色：格子长成色块，颜色不跳
-    val color = MiuixTheme.colorScheme.error
+    val color = DzhzTheme.colors.danger
     val glyph = remember(name) { courseHeaderGlyph(name, agenda = false) }
     val countdown = examCountdownLabel(exam, nowOnCampus())
     val ended = ExamCountdown.phaseOf(exam, nowOnCampus()) == ExamCountdown.ExamPhase.ENDED
@@ -79,13 +79,13 @@ internal fun ExamDetailSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FactIcon(Icons.Default.EventSeat)
                     Spacer(Modifier.width(8.dp))
-                    Text("座位", style = MiuixTheme.textStyles.body2)
+                    Text("座位", style = DzhzTheme.type.small)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         exam.seatNumber,
-                        style = MiuixTheme.textStyles.title3,
+                        style = DzhzTheme.type.title,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                     )
                 }
             }
@@ -159,7 +159,7 @@ private fun DetailFacts(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun FactIcon(icon: ImageVector) {
-    Icon(icon, null, Modifier.size(17.dp), tint = MiuixTheme.colorScheme.primary)
+    Icon(icon, null, Modifier.size(17.dp), tint = DzhzTheme.colors.accent)
 }
 
 /** 信息卡里的一行：同一列图标、同一种字。 */
@@ -168,7 +168,7 @@ private fun FactRow(icon: ImageVector, text: String, selectable: Boolean = false
     Row(verticalAlignment = Alignment.CenterVertically) {
         FactIcon(icon)
         Spacer(Modifier.width(8.dp))
-        val body: @Composable () -> Unit = { Text(text, style = MiuixTheme.textStyles.body2) }
+        val body: @Composable () -> Unit = { Text(text, style = DzhzTheme.type.small) }
         if (selectable) SelectionContainer { body() } else body()
     }
 }

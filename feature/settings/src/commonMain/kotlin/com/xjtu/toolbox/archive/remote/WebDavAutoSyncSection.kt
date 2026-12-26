@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.lists.ExpandRow
@@ -23,8 +25,6 @@ import com.xjtu.toolbox.archive.sync.SyncOptions
 import com.xjtu.toolbox.archive.sync.SyncProfileRef
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val SYNC_INTERVAL_CHOICES = listOf(
     0 to "仅打开应用",
@@ -118,7 +118,7 @@ private fun AutoSyncOptionsBlock(
             ) {
                 Text(
                     text = "请先测试连接通过后再开启",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = SemanticColors.current.warning.foreground,
                     modifier = Modifier.weight(1f),
                 )
@@ -131,8 +131,8 @@ private fun AutoSyncOptionsBlock(
         }
         Text(
             text = "同步频率",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
         AppSegmentedTabs(

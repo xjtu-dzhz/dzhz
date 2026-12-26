@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.media.PictureViewer
 import io.github.dzhz.ui.lists.ListRow
@@ -55,9 +58,6 @@ import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
@@ -258,10 +258,10 @@ internal fun ActivityDetailPage(
                 // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
                 if (onOpenCourse != null) {
                     io.github.dzhz.ui.glass.GlassToolbarActionButton(onClick = onOpenCourse) {
-                        top.yukonga.miuix.kmp.basic.Icon(
+                        io.github.dzhz.ui.controls.Icon(
                             Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = "打开课程",
-                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+                            tint = io.github.dzhz.ui.theme.DzhzTheme.colorScheme.ink,
                         )
                     }
                 }
@@ -430,9 +430,9 @@ internal fun ActivityDetailPage(
                                         primary = true,
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                     ) {
-                                        Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                                        Icon(Icons.Default.LiveTv, null, Modifier.size(18.dp), tint = DzhzTheme.colors.onAccent)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("多机位观看直播", color = MiuixTheme.colorScheme.onPrimary)
+                                        Text("多机位观看直播", color = DzhzTheme.colors.onAccent)
                                     }
                                 }
                                 // 单独的流列表
@@ -527,7 +527,7 @@ internal fun ActivityDetailPage(
 @Composable
 private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
     val color = activityTypeVisual(activity.type).second
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(
         Modifier.fillMaxWidth().padding(vertical = 4.dp)
             // 活动列表里那张卡长成的（一镜到底）
@@ -553,16 +553,16 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             Text(
                 if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
                 else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
-                fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+                fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.ink,
                 // 活动卡上的标题飞到这里（一镜到底）
                 modifier = Modifier.sharedText(activityTitleKey(activity.id)),
             )
             val timeLine = lmsActivityTimeLine(activity)
             if (timeLine.isNotEmpty() && !timed) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.onSurfaceVariantSummary)
+                    Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.muted)
                     Spacer(Modifier.width(6.dp))
-                    Text(timeLine, fontSize = 13.sp, color = cs.onSurfaceVariantSummary)
+                    Text(timeLine, fontSize = 13.sp, color = cs.muted)
                 }
             }
             val facts = buildList {
@@ -589,17 +589,17 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
 /** 顶部状态标签：直播按学校口径（见 [liveStatusText]），作业看交没交，其余只说结束没有。 */
 @Composable
 private fun activityStatus(activity: LmsActivity): Pair<String, Color>? {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     return when {
         activity.type == LmsActivityType.LECTURE_LIVE -> liveStatusText(activity)?.let { text ->
             text to when (activity.liveStatus) {
                 "live_in_progress" -> Color(0xFFC62828)
-                "replay_unpublished" -> if (activity.liveReplayVideos.any(LmsReplayPlayback::playable)) cs.primary else cs.onSurfaceVariantSummary
-                else -> cs.onSurfaceVariantSummary
+                "replay_unpublished" -> if (activity.liveReplayVideos.any(LmsReplayPlayback::playable)) cs.accent else cs.muted
+                else -> cs.muted
             }
         }
         activity.type == LmsActivityType.HOMEWORK && activity.userSubmitCount > 0 -> "已提交" to Color(0xFF16A34A)
-        activity.isClosed -> "已结束" to cs.onSurfaceVariantSummary
+        activity.isClosed -> "已结束" to cs.muted
         else -> null
     }
 }
@@ -703,7 +703,7 @@ internal fun UploadCard(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(fileTypeIcon(upload.type), null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+            Icon(fileTypeIcon(upload.type), null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(upload.name, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -711,7 +711,7 @@ internal fun UploadCard(
                 if (saved != null) {
                     Text("已下载", fontSize = 12.sp, color = Color(0xFF22C55E))
                 } else if (upload.readableSize.isNotEmpty()) {
-                    Text(upload.readableSize, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(upload.readableSize, fontSize = 12.sp, color = DzhzTheme.colors.muted)
                 }
             }
             if (isDownloading) {
@@ -724,7 +724,7 @@ internal fun UploadCard(
                 // （serve 形态不端附件的三个地址）
                 Icon(
                     if (isImage) Icons.Default.ZoomIn else Icons.Default.Download,
-                    null, tint = MiuixTheme.colorScheme.primary
+                    null, tint = DzhzTheme.colors.accent
                 )
             } else if (!lookupDone) {
                 // 还在查「是不是已经下过」，先转一下，别把下载图标亮出来骗人点
@@ -776,7 +776,7 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
                     Icons.Default.Schedule,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -788,13 +788,13 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
                 Spacer(Modifier.width(8.dp))
                 val remain = deadline?.let { remainingLabel(it) }
                 if (activity.isClosed) {
-                    Text("已关闭", fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
+                    Text("已关闭", fontSize = 12.sp, color = DzhzTheme.colors.danger)
                 } else if (remain != null) {
                     Text(
                         remain,
                         fontSize = 12.sp,
-                        color = if (remain == "已过期") MiuixTheme.colorScheme.error
-                        else MiuixTheme.colorScheme.primary,
+                        color = if (remain == "已过期") DzhzTheme.colors.danger
+                        else DzhzTheme.colors.accent,
                     )
                 }
             }
@@ -815,7 +815,7 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
                 Text(
                     extras.joinToString(" · "),
                     fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
@@ -833,7 +833,7 @@ private fun NoSubmissionCard(closed: Boolean) {
                 Icons.Default.AssignmentLate,
                 contentDescription = null,
                 modifier = Modifier.size(32.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                tint = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -871,9 +871,9 @@ private fun OpenOfficialPageButton(
         primary = true,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     ) {
-        Icon(Icons.Default.Upload, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
+        Icon(Icons.Default.Upload, null, Modifier.size(18.dp), tint = DzhzTheme.colors.onAccent)
         Spacer(Modifier.width(6.dp))
-        Text(text, color = MiuixTheme.colorScheme.onPrimary)
+        Text(text, color = DzhzTheme.colors.onAccent)
     }
 }
 
@@ -934,23 +934,23 @@ private fun SubmissionCard(
                     val statusColor = when {
                         sub.isDraft -> Color(0xFFFF9800)
                         sub.status == "graded" -> Color(0xFF4CAF50)
-                        sub.status == "submitted" -> MiuixTheme.colorScheme.primary
+                        sub.status == "submitted" -> DzhzTheme.colors.accent
                         sub.status == "returned" -> Color(0xFFFF9800)
-                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        else -> DzhzTheme.colors.muted
                     }
                     Text(sub.statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = statusColor)
                     if (sub.isResubmitted) {
                         Spacer(Modifier.width(8.dp))
-                        Text("(重新提交)", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("(重新提交)", fontSize = 12.sp, color = DzhzTheme.colors.muted)
                     }
                 }
-                Text(sub.scoreDisplay, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                Text(sub.scoreDisplay, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
             }
 
             val submittedAt = sub.submittedAt
             if (submittedAt != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = 12.sp, color = DzhzTheme.colors.muted)
             }
 
             if (sub.content.isNotBlank()) {
@@ -971,7 +971,7 @@ private fun SubmissionCard(
             val correctUploads = sub.submissionCorrect.uploads
             if (correctUploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("批改附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("批改附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 correctUploads.forEach { upload ->
                     UploadCard(upload, source, activityClosed = activityClosed, files = files)
                 }
@@ -980,7 +980,7 @@ private fun SubmissionCard(
             // 提交附件
             if (sub.uploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("提交附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("提交附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 sub.uploads.forEach { upload ->
                     UploadCard(upload, source, activityClosed = activityClosed, files = files)
                     // 「下载批改版」要真能把文件落下来（`attachmentUrl` 只有 `:data` 那条链给得出）：
@@ -1035,13 +1035,13 @@ private fun LazyListScope.replayItems(
     // 一节课的几路回放收在同一张卡里：卡头是「多机位播放」，下面每路一行，点整行播放、右边只留下载
     item(key = "${keyPrefix}_group") {
         val dual = LmsReplayPlayback.dual(title, videos, headers)
-        val cs = MiuixTheme.colorScheme
+        val cs = DzhzTheme.colors
         SolidCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("$heading · ${videos.size} 路", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+                Text("$heading · ${videos.size} 路", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.ink,
                     modifier = Modifier.weight(1f))
                 if (dual != null) {
                     PillButton("多机位播放", { onPlayVideo(dual) }, primary = true, small = true, icon = Icons.Default.PlayArrow)
@@ -1075,29 +1075,29 @@ private fun ReplayVideoRow(
     // onPlay 必须是最后一个参数：调用方用尾随 lambda 传它
     onPlay: () -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val screen = "屏幕" in video.readableLabel || "电脑" in video.readableLabel
     ListRow(
         video.readableLabel,
         note = video.readableSize,
         titleLines = Int.MAX_VALUE,
         leading = {
-            IconTile(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, cs.primary, size = 40.dp)
+            IconTile(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, cs.accent, size = 40.dp)
         },
         // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
         // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
-        below = if (video.isBestAudio) ({ Text("主音源", fontSize = 12.sp, color = cs.primary) }) else null,
+        below = if (video.isBestAudio) ({ Text("主音源", fontSize = 12.sp, color = cs.accent) }) else null,
         trailing = {
             // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
             when {
                 downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.onSurfaceVariantSummary)
+                    Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.muted)
                 }
                 downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                 }
                 onDownload != null -> AppIconButton(onClick = onDownload) {
-                    Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.primary)
+                    Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.accent)
                 }
             }
         },
@@ -1127,7 +1127,7 @@ private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
                     Text("HLS 直播", fontSize = 12.sp, color = Color(0xFFC62828))
                     // 同上：直播流的 mute 也是多路同放时的静音提示
                     if (!stream.mute) {
-                        Text("含音频", fontSize = 12.sp, color = MiuixTheme.colorScheme.primary)
+                        Text("含音频", fontSize = 12.sp, color = DzhzTheme.colors.accent)
                     }
                 }
             }
@@ -1166,11 +1166,11 @@ private fun String?.toInstantOrNull(): kotlin.time.Instant? =
 private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
     SolidCard(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), padding = PaddingValues()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.primary)
+            Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = DzhzTheme.colors.accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("看这节课的录播", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(lesson.title, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(lesson.title, fontSize = 13.sp, color = DzhzTheme.colors.muted)
             }
         }
     }

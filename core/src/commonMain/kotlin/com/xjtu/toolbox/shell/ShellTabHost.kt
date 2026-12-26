@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -8,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.page.TabPageHost
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 页面底色跟着内容一起画：这一层同时是底栏的取样源，底色由外面铺的话，自己不透底的页录出来是一片透明。 */
 private fun Modifier.pageBackdropBase(color: Color): Modifier = drawWithContent {
@@ -31,7 +31,7 @@ fun ShellTabHost(
     solidBackdrop: Boolean = true,
     content: @Composable (ShellPage) -> Unit,
 ) {
-    val base = modifier.fillMaxSize().pageBackdropBase(if (solidBackdrop) MiuixTheme.colorScheme.surface else Color.Transparent)
+    val base = modifier.fillMaxSize().pageBackdropBase(if (solidBackdrop) DzhzTheme.colors.page else Color.Transparent)
     val tabs = nav.tabs.tabs
     if (!nav.keepsVisitedTabPages(pageHost)) {
         Box(base) { content(nav.currentShellPage()) }

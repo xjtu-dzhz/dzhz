@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.AppIconButton
@@ -20,8 +23,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.github.dzhz.ui.feedback.overScrollVertical
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -342,8 +343,8 @@ fun CustomCourseDialog(
             SectionHeader(
                 title = "时间",
                 trailing = if (isTimeValid) formatDuration(durationMinutes) else "结束需晚于开始",
-                trailingColor = if (isTimeValid) MiuixTheme.colorScheme.onSurfaceVariantSummary
-                else MiuixTheme.colorScheme.error
+                trailingColor = if (isTimeValid) DzhzTheme.colors.muted
+                else DzhzTheme.colors.danger
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TimeChip(
@@ -398,14 +399,14 @@ fun CustomCourseDialog(
                     selectedWeeks.size == 1 -> "第 ${selectedWeeks.first()} 周"
                     else -> "已选 ${selectedWeeks.size} 周"
                 },
-                trailingColor = if (selectedWeeks.isEmpty()) MiuixTheme.colorScheme.error
-                else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                trailingColor = if (selectedWeeks.isEmpty()) DzhzTheme.colors.danger
+                else DzhzTheme.colors.muted
             )
             if (beyondWeeks.isNotEmpty()) {
                 Text(
                     "另有第 ${beyondWeeks.sorted().joinToString("、")} 周超出本学期的 $totalWeeks 周，保存时会保留",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -523,7 +524,7 @@ private fun formatDuration(minutes: Int): String {
 private fun SectionHeader(
     title: String,
     trailing: String? = null,
-    trailingColor: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    trailingColor: Color = DzhzTheme.colors.muted
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
@@ -531,13 +532,13 @@ private fun SectionHeader(
     ) {
         Text(
             title,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             modifier = Modifier.weight(1f)
         )
         if (trailing != null) {
-            Text(trailing, style = MiuixTheme.textStyles.footnote1, color = trailingColor)
+            Text(trailing, style = DzhzTheme.type.note, color = trailingColor)
         }
     }
 }
@@ -562,13 +563,13 @@ private fun TimeChip(
     error: Boolean = false,
     onClick: () -> Unit,
 ) = PillButton(onClick, modifier, tonal = selected, small = true) {
-    Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     Spacer(Modifier.width(8.dp))
     Text(
         time,
-        style = MiuixTheme.textStyles.body1,
+        style = DzhzTheme.type.body,
         fontWeight = FontWeight.SemiBold,
-        color = if (error) MiuixTheme.colorScheme.error else Color.Unspecified,
+        color = if (error) DzhzTheme.colors.danger else Color.Unspecified,
         maxLines = 1,
     )
 }
@@ -595,9 +596,9 @@ private fun TimeWheels(
             )
             Text(
                 ":",
-                style = MiuixTheme.textStyles.title3,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
             AppWheelPicker(

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -51,9 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.lists.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 桌面端的设置偏好存储（进程一份）。 */
 internal val desktopSettings: SettingsStore by lazy {
@@ -215,8 +215,8 @@ private fun DesktopNoticeSection() {
     }
     Text(
         "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。" + macNotificationHint(),
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -377,8 +377,8 @@ internal fun DesktopDataPrivacySection(
         status?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }

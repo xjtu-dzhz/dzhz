@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.degree
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandRow
 import androidx.compose.ui.semantics.Role
 import io.github.dzhz.ui.surface.LayerColors
@@ -77,17 +80,14 @@ import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.controls.AppOptionGroup
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 private fun credits(value: Double): String =
@@ -272,23 +272,23 @@ private fun askAboutPlan(name: String) = AgentForward(
 
 @Composable
 private fun PlanChooser(name: String, onClick: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(name, style = DzhzTheme.type.note, color = cs.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        Icon(Icons.Default.SwapHoriz, null, tint = cs.primary, modifier = Modifier.size(16.dp))
+        Icon(Icons.Default.SwapHoriz, null, tint = cs.accent, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(2.dp))
-        Text("换方案", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary)
+        Text("换方案", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
     }
 }
 
 /** 首屏共用部分：方案名、总学分、三段条与图例、各大类环形概览。 */
 @Composable
 private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val pending = p.inProgressCredits.coerceAtMost((p.required - p.counted).coerceAtLeast(0.0))
     val remaining = (p.required - p.counted - pending).coerceAtLeast(0.0)
     PlanChooser(p.planName, onChoose)
@@ -296,20 +296,20 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
         io.github.dzhz.ui.motion.RollingNumberText(
             value = p.counted,
             format = { credits(it.toDouble()) },
-            style = MiuixTheme.textStyles.title1,
+            style = DzhzTheme.type.large,
             fontWeight = FontWeight.Bold,
-            color = cs.onSurface,
+            color = cs.ink,
         )
-        Text(" / ${credits(p.required)} 学分", style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(bottom = 4.dp))
+        Text(" / ${credits(p.required)} 学分", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.padding(bottom = 4.dp))
         Spacer(Modifier.weight(1f))
-        Text(headline, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = cs.onSurface, modifier = Modifier.padding(bottom = 4.dp))
+        Text(headline, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.padding(bottom = 4.dp))
     }
     SegmentBar(p.counted, pending, p.required, height = 10.dp)
     Legend(
         listOfNotNull(
-            LegendItem("已修 ${credits(p.counted)}", cs.primary),
-            LegendItem("在修 ${credits(pending)}", cs.primary.copy(alpha = 0.35f)).takeIf { pending > 0 },
-            LegendItem("还差 ${credits(remaining)}", cs.onSurface.copy(alpha = 0.12f)).takeIf { remaining > 0 },
+            LegendItem("已修 ${credits(p.counted)}", cs.accent),
+            LegendItem("在修 ${credits(pending)}", cs.accent.copy(alpha = 0.35f)).takeIf { pending > 0 },
+            LegendItem("还差 ${credits(remaining)}", cs.ink.copy(alpha = 0.12f)).takeIf { remaining > 0 },
         ),
     )
     val rings = p.nodes.filter { it.required > 0 }
@@ -325,7 +325,7 @@ private fun HeroCore(p: DegreeProgress, headline: String, onChoose: () -> Unit, 
 
 @Composable
 private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onReconcile: () -> Unit, onJump: (DegreeNode) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     val unmet = p.nodes.count { !it.satisfied }
     SolidCard(Modifier.fillMaxWidth()) {
@@ -343,8 +343,8 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     p.officialTaken?.let { "教务显示 ${credits(it)}" + (p.calculatedAt?.let { at -> " · ${at.take(10)}" } ?: "") } ?: "暂无教务报告",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     modifier = Modifier.weight(1f),
                 )
                 val diffs = p.reconcileCount()
@@ -356,20 +356,20 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
                     TextLink("重新计算", vm::recalculate)
                 }
             }
-            vm.notice?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.error) }
+            vm.notice?.let { Text(it, style = DzhzTheme.type.note, color = cs.danger) }
         }
     }
 }
 
 @Composable
 private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: () -> Unit, onJump: (DegreeNode) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             HeroCore(p, headline = if (remaining > 0) "转过去还差 ${credits(remaining)}" else "转过去已修满", onChoose = onChoose, onJump = onJump)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("按你现有成绩估算", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
+                Text("按你现有成绩估算", style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.weight(1f))
                 TextLink("回到我的方案", onBackToMine)
             }
         }
@@ -387,8 +387,8 @@ private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(
             node.name,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -399,21 +399,21 @@ private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
 /** 环形进度：已修实色、在修浅色；达标打勾，否则写百分比。 */
 @Composable
 private fun ProgressRing(node: DegreeNode, size: Dp, stroke: Dp) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val counted = node.counted.coerceIn(0.0, node.required.coerceAtLeast(0.0))
     val pending = node.pendingCredits.coerceIn(0.0, (node.required - counted).coerceAtLeast(0.0))
     val percent = "${(fraction(node.counted, node.required) * 100).toInt()}%"
     RingChart(
-        listOf(RingPart(counted.toFloat(), cs.primary), RingPart(pending.toFloat(), cs.primary.copy(alpha = 0.35f))),
+        listOf(RingPart(counted.toFloat(), cs.accent), RingPart(pending.toFloat(), cs.accent.copy(alpha = 0.35f))),
         description = if (node.satisfied) "已完成" else "进度",
         total = node.required.toFloat(),
         size = size,
         stroke = stroke,
     ) {
         if (node.satisfied) {
-            Icon(Icons.Default.Check, null, tint = cs.primary, modifier = Modifier.size(size * 0.38f))
+            Icon(Icons.Default.Check, null, tint = cs.accent, modifier = Modifier.size(size * 0.38f))
         } else {
-            Text(percent, style = MiuixTheme.textStyles.footnote2, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            Text(percent, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.ink)
         }
     }
 }
@@ -421,13 +421,13 @@ private fun ProgressRing(node: DegreeNode, size: Dp, stroke: Dp) {
 /** 已修一段实色、在修一段浅色、其余是底色。 */
 @Composable
 private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp = 5.dp) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val did = done.coerceIn(0.0, total.coerceAtLeast(0.0))
     val doing = pending.coerceIn(0.0, (total - did).coerceAtLeast(0.0))
     // 剩下的也当一段传，否则按各段之和算，永远是满的
     val left = if (total > 0) total - did - doing else 1.0
     SegmentedBar(
-        listOf(did.toFloat() to cs.primary, doing.toFloat() to cs.primary.copy(alpha = 0.35f), left.toFloat() to cs.onSurface.copy(alpha = 0.12f)),
+        listOf(did.toFloat() to cs.accent, doing.toFloat() to cs.accent.copy(alpha = 0.35f), left.toFloat() to cs.ink.copy(alpha = 0.12f)),
         height = height,
         trackColor = Color.Transparent,
     )
@@ -435,16 +435,16 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
 
 @Composable
 private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan: Boolean, onToggle: () -> Unit, onPick: (DegreeLooseCourse) -> Unit, onAskAgent: (() -> Unit)?) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         ExpandRow(
             open, onToggle,
             header = {
                 Text(
                     if (otherPlan) "${courses.size} 门课在这个方案里没对上" else "${courses.size} 门课没归进方案",
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
-                    color = cs.onSurface,
+                    color = cs.ink,
                     modifier = Modifier.weight(1f),
                 )
                 if (open && onAskAgent != null) TextLink("问小岱", onAskAgent)
@@ -462,11 +462,11 @@ private fun Unplaced(courses: List<DegreeLooseCourse>, open: Boolean, otherPlan:
                                 c.inProgress -> "在修"
                                 else -> "${credits(c.credit)} 学分" + (c.score?.let { " · $it" } ?: "") + if (c.passed) "" else " · 未通过"
                             },
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = DzhzTheme.type.note,
                             color = when {
-                                c.inProgress -> cs.primary
-                                c.passed -> cs.onSurfaceVariantSummary
-                                else -> cs.error
+                                c.inProgress -> cs.accent
+                                c.passed -> cs.muted
+                                else -> cs.danger
                             },
                         )
                     },
@@ -493,7 +493,7 @@ private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses
 /** 模块一张卡：头部环形进度 + 已修/要求，点头部整张折叠；课程组是卡里一块块底色。 */
 @Composable
 private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
@@ -504,18 +504,18 @@ private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
                 ProgressRing(node, size = 42.dp, stroke = 4.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(node.name, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                    Text(node.name, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold, color = cs.ink)
                     Text(
                         (if (node.required > 0) "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分" else "已修 ${credits(node.earned)} 学分") +
                             node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = cs.muted,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 when {
-                    node.satisfied -> Text("已完成", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary)
-                    node.required > 0 -> Text("差 ${credits(node.required - node.counted)}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                    node.satisfied -> Text("已完成", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.accent)
+                    node.required > 0 -> Text("差 ${credits(node.required - node.counted)}", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = cs.ink)
                 }
                 if (node.hasBody) ExpandArrow(open, Modifier.padding(start = 4.dp))
             }
@@ -560,14 +560,14 @@ private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onTogg
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (nested) {
-                if (node.satisfied) Dot(MiuixTheme.colorScheme.primary, size = 10.dp) else Dot(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.25f), size = 10.dp, hollow = true)
+                if (node.satisfied) Dot(DzhzTheme.colors.accent, size = 10.dp) else Dot(DzhzTheme.colors.ink.copy(alpha = 0.25f), size = 10.dp, hollow = true)
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 node.name,
-                style = if (nested) MiuixTheme.textStyles.footnote1 else MiuixTheme.textStyles.body2,
+                style = if (nested) DzhzTheme.type.note else DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
@@ -581,7 +581,7 @@ private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onTogg
 /** 展开的内容缩进一级，左边一条竖线连着上面的头部：一眼看出课属于哪个组。 */
 @Composable
 private fun GroupBody(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
-    val line = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+    val line = DzhzTheme.colors.ink.copy(alpha = 0.1f)
     Column(
         Modifier.fillMaxWidth().padding(start = 18.dp, bottom = 6.dp).drawBehind {
             drawLine(line, Offset(0f, 2.dp.toPx()), Offset(0f, size.height - 2.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
@@ -601,8 +601,8 @@ private fun NodeBody(node: DegreeNode, actions: ConfirmedActions) {
     node.requirementText?.let {
         Text(
             it,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
         )
     }
@@ -614,14 +614,14 @@ private fun NodeBody(node: DegreeNode, actions: ConfirmedActions) {
 /** 手动抵扣的课集中列在这里，点一门就能改组或撤销。 */
 @Composable
 private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: ConfirmedActions) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Text(
                 "手动抵扣 ${items.size} 门",
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Medium,
-                color = cs.onSurface,
+                color = cs.ink,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
             )
             items.forEach { (node, course) ->
@@ -633,8 +633,8 @@ private fun ManualCard(items: List<Pair<DegreeNode, DegreeCourse>>, actions: Con
                         noteLines = Int.MAX_VALUE,
                         onClick = open,
                         trailing = {
-                            Text("${credits(course.credit)} 学分", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
-                            Icon(Icons.Default.MoreVert, contentDescription = "改组或撤销", tint = cs.onSurfaceVariantSummary, modifier = Modifier.size(18.dp))
+                            Text("${credits(course.credit)} 学分", style = DzhzTheme.type.note, color = cs.muted)
+                            Icon(Icons.Default.MoreVert, contentDescription = "改组或撤销", tint = cs.muted, modifier = Modifier.size(18.dp))
                         },
                     )
                 }
@@ -651,16 +651,16 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
         row { open = true }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, morph = MenuMorph.FromRow) {
             AppDropdownMenuItem(
-                text = { Text("改抵到其他组", style = MiuixTheme.textStyles.body1) },
-                leadingIcon = { Icon(Icons.Default.SwapHoriz, null, tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) },
+                text = { Text("改抵到其他组", style = DzhzTheme.type.body) },
+                leadingIcon = { Icon(Icons.Default.SwapHoriz, null, tint = DzhzTheme.colors.ink, modifier = Modifier.size(20.dp)) },
                 onClick = {
                     open = false
                     actions.onChange(course, nodeId)
                 },
             )
             AppDropdownMenuItem(
-                text = { Text("撤销抵扣", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Close, null, tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(20.dp)) },
+                text = { Text("撤销抵扣", style = DzhzTheme.type.body, color = DzhzTheme.colors.danger) },
+                leadingIcon = { Icon(Icons.Default.Close, null, tint = DzhzTheme.colors.danger, modifier = Modifier.size(20.dp)) },
                 onClick = {
                     open = false
                     actions.onUndo(course.code)
@@ -673,15 +673,15 @@ private fun ConfirmedMenuHost(course: DegreeCourse, nodeId: String, actions: Con
 /** 选抵到哪一组：按顶层大类分组列出末级课组，当前那组打勾。 */
 @Composable
 private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     // 抽屉默认白底，里面的课组卡也是白的；垫 surface 灰底才分得出
     RoundSheet(show = true, title = "「${target.name}」抵哪一组", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("只记在本机，用来估算进度，教务那边不变", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            Text("只记在本机，用来估算进度，教务那边不变", style = DzhzTheme.type.note, color = cs.muted)
             roots.forEach { root ->
                 val leaves = root.flattened.filter { it.children.isEmpty() }
                 if (leaves.isEmpty()) return@forEach
-                Text(root.name, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                Text(root.name, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                 leaves.forEach { node ->
                     val current = node.id == target.current
                     val amount = if (node.required > 0) "${credits(node.counted)}/${credits(node.required)}" else "已修 ${credits(node.earned)}"
@@ -696,33 +696,33 @@ private fun GroupPicker(target: PickTarget, roots: List<DegreeNode>, onPick: (St
 /** 与教务对账：总学分、各组学分不一致的地方和解析方案时的诊断，集中放这里，不在正文里逐组标红。 */
 @Composable
 private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val diffs = p.nodes.flatMap { it.flattened }.filter { it.differsFromOfficial }
     RoundSheet(show = true, title = "与教务对账", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "本页按课程成绩重算；教务的完成报告可能没刷新，以教务为准。" +
                     (p.officialTaken?.let { "\n总学分：教务 ${credits(it)}，重算 ${credits(p.counted)}" } ?: ""),
-                style = MiuixTheme.textStyles.footnote1,
-                color = cs.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
             )
             if (diffs.isNotEmpty()) {
                 AppOptionGroup {
                     diffs.forEach { node ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(node.name, style = MiuixTheme.textStyles.body2, color = cs.onSurface, modifier = Modifier.weight(1f))
+                            Text(node.name, style = DzhzTheme.type.small, color = cs.ink, modifier = Modifier.weight(1f))
                             Text(
                                 "教务 ${credits(node.officialTaken ?: 0.0)} · 重算 ${credits(node.counted)}",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = cs.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = cs.muted,
                             )
                         }
                     }
                 }
             }
             if (p.warnings.isNotEmpty()) {
-                Text("方案数据", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                Text(p.warnings.joinToString("\n"), style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(start = 4.dp))
+                Text("方案数据", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                Text(p.warnings.joinToString("\n"), style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.padding(start = 4.dp))
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -732,21 +732,21 @@ private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
 /** 课程组的学分：「已修/要求」，没达标再跟一个「差 X」；要求是 0 的（选修模块）只说修了多少。 */
 @Composable
 private fun Amount(node: DegreeNode) {
-    val cs = MiuixTheme.colorScheme
-    val style = MiuixTheme.textStyles.footnote1
+    val cs = DzhzTheme.colors
+    val style = DzhzTheme.type.note
     if (node.required <= 0) {
-        Text("已修 ${credits(node.earned)}", style = style, color = cs.onSurfaceVariantSummary)
+        Text("已修 ${credits(node.earned)}", style = style, color = cs.muted)
         return
     }
     Text(
         "${credits(node.counted)}/${credits(node.required)}",
         style = style,
         fontWeight = if (node.satisfied) FontWeight.Medium else FontWeight.Normal,
-        color = if (node.satisfied) cs.primary else cs.onSurfaceVariantSummary,
+        color = if (node.satisfied) cs.accent else cs.muted,
     )
     if (!node.satisfied) {
         Spacer(Modifier.width(6.dp))
-        Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.Bold, color = cs.onSurface)
+        Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.Bold, color = cs.ink)
     }
 }
 
@@ -761,7 +761,7 @@ private fun CourseRow(c: DegreeCourse, nodeId: String, actions: ConfirmedActions
 
 @Composable
 private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val passed = c.status == DegreeCourseStatus.PASSED
     val note = when {
         passed || c.userConfirmed || c.matchedByName -> null
@@ -777,15 +777,15 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(c.name, style = MiuixTheme.textStyles.footnote1, color = if (passed) cs.onSurface else cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f, fill = false))
+                Text(c.name, style = DzhzTheme.type.note, color = if (passed) cs.ink else cs.muted, modifier = Modifier.weight(1f, fill = false))
                 when {
                     c.userConfirmed -> Tag("手动")
                     c.matchedByName -> Tag("按课名")
-                    c.status == DegreeCourseStatus.IN_PROGRESS -> Tag("在修", color = cs.primary)
+                    c.status == DegreeCourseStatus.IN_PROGRESS -> Tag("在修", color = cs.accent)
                 }
             }
             note?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote2, color = if (c.status == DegreeCourseStatus.FAILED) cs.error else cs.onSurfaceVariantSummary)
+                Text(it, style = DzhzTheme.type.note, color = if (c.status == DegreeCourseStatus.FAILED) cs.danger else cs.muted)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -794,8 +794,8 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
                 if (c.score != null) append(c.score).append(" · ")
                 append(credits(c.credit)).append(" 学分")
             },
-            style = MiuixTheme.textStyles.footnote1,
-            color = cs.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = cs.muted,
         )
     }
 }
@@ -803,20 +803,20 @@ private fun CourseRowContent(c: DegreeCourse, modifier: Modifier) {
 /** 课程前面的小记号：通过实心勾、在修主题色圆点、挂科红点、没修空心圈。 */
 @Composable
 private fun CourseMark(status: DegreeCourseStatus) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     when (status) {
-        DegreeCourseStatus.PASSED -> Dot(cs.primary)
+        DegreeCourseStatus.PASSED -> Dot(cs.accent)
         // 和图例、进度条里「在修」同一个浅色
-        DegreeCourseStatus.IN_PROGRESS -> Dot(cs.primary.copy(alpha = 0.35f))
-        DegreeCourseStatus.FAILED -> Dot(cs.error)
-        else -> Dot(cs.onSurface.copy(alpha = 0.3f), hollow = true)
+        DegreeCourseStatus.IN_PROGRESS -> Dot(cs.accent.copy(alpha = 0.35f))
+        DegreeCourseStatus.FAILED -> Dot(cs.danger)
+        else -> Dot(cs.ink.copy(alpha = 0.3f), hollow = true)
     }
 }
 
 /** 换方案：默认看自己这一级，年级能切，名字能搜。 */
 @Composable
 private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     var query by remember { mutableStateOf("") }
     var grade by remember { mutableStateOf(vm.defaultGrade) }
     LaunchedEffect(query, grade) {
@@ -825,7 +825,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
     }
     RoundSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppSearchBar(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
+            SearchField(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
             AppChipTabRow(vm.gradeChoices, grade, { grade = it }, { "${it}级" }, containerColor = LayerColors.sheet, bleed = 16.dp)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vm.browsing) {
@@ -846,7 +846,7 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     }
                 }
                 if (vm.planHasMore) {
-                    Text("只列前 ${vm.planResults.size} 个", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary, modifier = Modifier.padding(8.dp))
+                    Text("只列前 ${vm.planResults.size} 个", style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.padding(8.dp))
                 }
                 Spacer(Modifier.height(16.dp))
             }

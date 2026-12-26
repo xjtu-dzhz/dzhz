@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.VerticalSectionDivider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,10 +36,7 @@ import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 屁岱主界面。
@@ -105,8 +105,8 @@ fun AgentScreen(
                 if (leaks.isNotEmpty()) {
                     Text(
                         "参数里像是有${leaks.joinToString("、")}，确认是你要发出去的再允许",
-                        color = MiuixTheme.colorScheme.error,
-                        style = MiuixTheme.textStyles.body2,
+                        color = DzhzTheme.colors.danger,
+                        style = DzhzTheme.type.small,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -478,7 +478,7 @@ fun AgentScreen(
                     .width(300.dp)
                     .fillMaxHeight()
                     // 顶部让出玻璃顶栏
-                    .padding(top = contentTopPadding).background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
+                    .padding(top = contentTopPadding).background(DzhzTheme.colors.page), propagateMinConstraints = true) {
                 SessionListPane(
                     sessions = vm.sessions,
                     currentId = vm.currentSessionId,

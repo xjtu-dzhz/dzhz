@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +32,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Camera and picker results belong to one uninterrupted visit to the page. */
 internal class MobileMatchScanner(
@@ -131,7 +131,7 @@ private fun MatchCameraOverlay(camera: QrCamera, onResult: (String) -> Unit, onC
                     granted == true -> "对准对方屏幕上的二维码"
                     else -> "得先允许用一下相机"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )

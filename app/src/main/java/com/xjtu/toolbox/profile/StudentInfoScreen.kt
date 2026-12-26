@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.overlay.SmoothRoundedShape
 import androidx.compose.ui.draw.clip
 import io.github.dzhz.ui.lists.FieldRow
@@ -60,9 +63,6 @@ import com.xjtu.toolbox.util.toDialableTels
 import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -171,19 +171,19 @@ private fun HelloProfile.mentorLines(): List<String> = buildList {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IdentityCard(p: HelloProfile, modifier: Modifier) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(p.name.ifBlank { "?" }, size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                if (p.name.isNotBlank()) Text(p.name, style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = cs.onSurface)
-                if (p.sno.isNotBlank()) Text(p.sno, style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
+                if (p.name.isNotBlank()) Text(p.name, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold, color = cs.ink)
+                if (p.sno.isNotBlank()) Text(p.sno, style = DzhzTheme.type.small, color = cs.muted)
             }
         }
         val major = listOf(p.departmentName, p.professionName).filter(String::isNotBlank).joinToString(" · ")
-        if (major.isNotBlank()) Text(major, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = cs.onSurface)
+        if (major.isNotBlank()) Text(major, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, color = cs.ink)
         val chips = listOf(p.gradeLine(), p.className, p.academyName, p.campusName).filter(String::isNotBlank)
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -223,9 +223,9 @@ private fun InfoCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 trailing?.invoke()
@@ -237,7 +237,7 @@ private fun InfoCard(
 
 @Composable
 private fun StatusText(text: String) =
-    Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
 
 /**
  * 字段排成格子：栏目名小字在上、值在下。短值两两并排，长值独占一行（纯排版，不按名字判断）。
@@ -295,7 +295,7 @@ private fun MaskedLine(field: StudentInfoField) = FieldRow(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MentorRow(role: String, name: String, office: String, phone: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val dial = rememberPhoneDialer()
     val copy = rememberCopyText()
     val numbers = remember(phone) { phone.toDialableTels() }
@@ -303,12 +303,12 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
     var choosing by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(role, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            Text(role, style = DzhzTheme.type.note, color = cs.muted)
             Text(
                 name,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.SemiBold,
-                color = cs.onSurface,
+                color = cs.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.copyOnLongPress(name, copy),
@@ -317,8 +317,8 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
             if (sub.isNotBlank()) {
                 Text(
                     sub,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     modifier = Modifier.copyOnLongPress(shownPhone.ifBlank { office }, copy),
                 )
             }
@@ -343,7 +343,7 @@ private fun MentorRow(role: String, name: String, office: String, phone: String)
 @Composable
 private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, modifier: Modifier) {
     val context = LocalContext.current
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val revealed = ss.revealedAt != null
     var left by remember(ss.revealedAt) { mutableIntStateOf(REVEAL_SECONDS) }
     LaunchedEffect(ss.revealedAt) {
@@ -374,20 +374,20 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
         title = "敏感信息",
         modifier = modifier,
         trailing = {
-            if (revealed) Text("$left 秒后隐藏", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
-            else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+            if (revealed) Text("$left 秒后隐藏", style = DzhzTheme.type.note, color = cs.muted)
+            else Icon(Icons.Default.Lock, contentDescription = null, tint = cs.muted, modifier = Modifier.size(16.dp))
         },
     ) {
         if (revealed) {
             ProgressLine(progress, Modifier.fillMaxWidth(), height = 3.dp)
             if (sections.sensitive.isNotEmpty()) FieldGrid(sections.sensitive, copyable = false)
             sections.restricted.forEach { part ->
-                Text(part.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                Text(part.title, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = cs.ink)
                 part.rows.forEach { row ->
                     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) { FieldGrid(row, copyable = false) }
                 }
             }
-            Text("显示期间本页禁止截图", style = MiuixTheme.textStyles.footnote2, color = cs.onSurfaceVariantSummary)
+            Text("显示期间本页禁止截图", style = DzhzTheme.type.note, color = cs.muted)
         } else {
             // 占位条：只示意「这里有内容」，宽度固定，不泄露任何长度
             listOf(0.72f, 0.5f, 0.86f).forEach { w ->
@@ -395,12 +395,12 @@ private fun SensitiveCard(sections: StudentInfoSections, ss: StudentInfoState, m
             }
             Text(
                 "证件、出生与住址" + sections.restricted.joinToString("") { "、${it.title}" } + "，系统验证后显示 $REVEAL_SECONDS 秒",
-                style = MiuixTheme.textStyles.footnote1,
-                color = cs.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
             )
-            ss.error?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = cs.error) }
+            ss.error?.let { Text(it, style = DzhzTheme.type.note, color = cs.danger) }
             if (keyguardMissing) {
-                Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = MiuixTheme.textStyles.footnote1, color = cs.error)
+                Text("这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏", style = DzhzTheme.type.note, color = cs.danger)
             }
             PillButton(
                 text = "验证后查看",

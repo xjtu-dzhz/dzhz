@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -71,9 +75,6 @@ import io.github.dzhz.ui.overlay.rememberMorphSource
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.overlay.rememberMorphViewport
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
@@ -470,8 +471,8 @@ private fun TimelineRow(
     attendanceStatus: WaterType? = null,
 ) {
     val accent = when (e.kind) {
-        EntryKind.EXAM -> MiuixTheme.colorScheme.error
-        EntryKind.HOMEWORK -> MiuixTheme.colorScheme.primary
+        EntryKind.EXAM -> DzhzTheme.colors.danger
+        EntryKind.HOMEWORK -> DzhzTheme.colors.accent
         EntryKind.COURSE -> courseColors.colorOf(e.title)
         EntryKind.CALENDAR -> SystemCalendarAccent
         EntryKind.TODO -> TodoAccent
@@ -489,15 +490,15 @@ private fun TimelineRow(
                     e.startMinute >= 24 * 60 -> "待定"
                     else -> minuteOfDayText(e.startMinute)
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Bold,
                 color = accent.copy(alpha = alpha),
             )
             if (e.endMinute > 0) {
                 Text(
                     minuteOfDayText(e.endMinute),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted.copy(alpha = alpha),
                 )
             }
         }
@@ -585,9 +586,9 @@ private fun TimelineCardBody(
             val sharedTitle = rememberMorphSharedText()
             Text(
                 e.title,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
+                color = DzhzTheme.colors.ink.copy(alpha = alpha),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).then(sharedTitle.modifier),
@@ -606,8 +607,8 @@ private fun TimelineCardBody(
             Spacer(Modifier.height(2.dp))
             Text(
                 sub,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted.copy(alpha = alpha),
             )
         }
     }
@@ -622,7 +623,7 @@ private fun TodayAttendanceBadge(status: WaterType) {
             WaterType.NORMAL -> colors.success.foreground
             WaterType.LATE -> colors.warning.foreground
             WaterType.ABSENCE -> colors.danger.foreground
-            WaterType.LEAVE, WaterType.UNKNOWN -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+            WaterType.LEAVE, WaterType.UNKNOWN -> DzhzTheme.colors.muted
         },
     )
 }
@@ -664,12 +665,12 @@ private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit
     ) {
         val meta = listOfNotNull(todo.course, SelfTodoRules.dueText(todo)?.let { "$it 截止" }).joinToString(" · ")
         if (meta.isNotEmpty()) {
-            Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             Spacer(Modifier.height(8.dp))
         }
         if (note.isNotEmpty()) {
             androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(note, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
+                Text(note, style = DzhzTheme.type.small, color = DzhzTheme.colors.ink)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -791,8 +792,8 @@ internal val SystemCalendarAccent = Color(SYSTEM_CALENDAR_COLOR)
 private fun UpcomingRow(item: UpcomingItem, onNavigate: (AppRoute) -> Unit, onCalendarClick: (SystemCalendarEvent) -> Unit) {
     val onClick = item.event?.let { { onCalendarClick(it) } } ?: item.route?.let { { onNavigate(it) } }
     val accent = when (item.kind) {
-        UpcomingKind.EXAM -> MiuixTheme.colorScheme.error
-        UpcomingKind.HOMEWORK -> MiuixTheme.colorScheme.primary
+        UpcomingKind.EXAM -> DzhzTheme.colors.danger
+        UpcomingKind.HOMEWORK -> DzhzTheme.colors.accent
         UpcomingKind.CALENDAR -> SystemCalendarAccent
     }
     SolidCard(
@@ -946,7 +947,7 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
  */
 @Composable
 private fun EndedSemesterRow(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
-    val source = rememberMorphSource(highlight = MiuixTheme.colorScheme.onSurface)
+    val source = rememberMorphSource(highlight = DzhzTheme.colors.ink)
     val latestRow = rememberUpdatedState(row to textbooks)
     val content: @Composable BoxScope.() -> Unit = remember(source) {
         {
@@ -970,9 +971,9 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
         Text(
             course.courseName,
             modifier = sharedName.modifier,
-            style = MiuixTheme.textStyles.body1,
+            style = DzhzTheme.type.body,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             onTextLayout = sharedName.onTextLayout,
         )
         // 第一行给上课时间：整学期视图里最常被问的是「这课周几」
@@ -983,9 +984,9 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
             Spacer(Modifier.height(4.dp))
             Text(
                 slotLine,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
             )
         }
         val line = listOfNotNull(
@@ -997,8 +998,8 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
             Spacer(Modifier.height(2.dp))
             Text(
                 line,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
         if (books.isNotEmpty()) {
@@ -1006,13 +1007,13 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.EditCalendar, null, Modifier.size(14.dp),
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
                     books.joinToString("；") { it.textbookName },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.accent,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1042,9 +1043,9 @@ private val DOW_NAMES = listOf("", "一", "二", "三", "四", "五", "六", "�
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
     )
 }
@@ -1084,7 +1085,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
     val busiest = perDay.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
     val dayNames = WEEKDAY_NAMES_ZH
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("本周", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+        Text("本周", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text(
             when {
@@ -1092,8 +1093,8 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
                 remaining == 0 -> "今天之后这周没有课了"
                 else -> "今天之后还有 $remaining 节课" + (busiest?.let { "，${dayNames[it.index]}最满（${it.value} 节）" } ?: "")
             },
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.height(12.dp))
         SolidCard(Modifier.fillMaxWidth()) {
@@ -1107,19 +1108,19 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
                     ) {
                         Text(
                             dayNames[i] + if (isToday) " · 今天" else "",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                             color = when {
-                                isToday -> MiuixTheme.colorScheme.primary
-                                past -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                else -> MiuixTheme.colorScheme.onSurface
+                                isToday -> DzhzTheme.colors.accent
+                                past -> DzhzTheme.colors.muted
+                                else -> DzhzTheme.colors.ink
                             },
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             if (n == 0) "没课" else "$n 节",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                 }

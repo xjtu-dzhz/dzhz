@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.SeatColors
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -84,7 +84,7 @@ internal class PlanPalette(
 @Composable
 internal fun rememberPlanPalette(): PlanPalette {
     val dark = io.github.dzhz.ui.theme.LocalIsDarkTheme.current
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     // 座位的颜色和列表里的座位格同一套。别人约了的只描边，我的整格填满，同一个琥珀色也分得开
     val seats = SeatColors.current
     return remember(dark, primary, seats) {

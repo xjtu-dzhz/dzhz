@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.lists.GroupRowShape
@@ -60,9 +63,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -374,7 +374,7 @@ internal fun ActivityListPage(
                             Text(
                                 countLabel,
                                 fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                             )
                         }
@@ -523,8 +523,8 @@ private fun BatchDownloadDialog(
 private fun BatchOptionRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2)
-            Text(summary, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(title, style = DzhzTheme.type.small)
+            Text(summary, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -535,20 +535,20 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
         Column(Modifier.padding(14.dp)) {
             when (state) {
                 is LmsBatchDownload.State.Collecting -> {
-                    Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text("正在整理 ${state.courseName}（${state.done + 1}/${state.total}）", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+                    Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = DzhzTheme.colors.muted)
                     Spacer(Modifier.height(8.dp))
                     ProgressLine(null)
                 }
                 is LmsBatchDownload.State.Downloading -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("正在下载 ${state.done}/${state.total}" + if (state.failed > 0) "，失败 ${state.failed}" else "",
-                            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         io.github.dzhz.ui.controls.TextLink(text = "停止", onClick = { LmsBatchDownload.cancel() })
                     }
-                    Text(state.current, style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.current, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = DzhzTheme.colors.muted)
                     Spacer(Modifier.height(8.dp))
                     ProgressLine(if (state.total == 0) null else state.done.toFloat() / state.total)
                 }
@@ -557,7 +557,7 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                         Column(Modifier.weight(1f)) {
                             Text(
                                 (if (state.cancelled) "已停止" else "下载完成") + "：${state.ok} 个文件",
-                                style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                                style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                             )
                             val notes = buildList {
                                 if (state.forbidden > 0) add("${state.forbidden} 个活动已结束、学堂关闭了下载")
@@ -566,10 +566,10 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                                 if (state.videosQueued > 0) add("${state.videosQueued} 段回放已加入下载管理")
                                 if (state.ok == 0 && state.failed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
                             }
-                            if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted)
                             Text("在「${pathLabel}${state.courseName}」",
-                                style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
                         io.github.dzhz.ui.controls.TextLink(text = "知道了", onClick = { LmsBatchDownload.dismiss() })
                     }
@@ -607,7 +607,7 @@ private fun LazyStaggeredGridScope.activityGroups(
                 "$label · ${list.size} 项",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
             )
         }
@@ -636,7 +636,7 @@ private fun CourseHero(course: LmsCourseSummary) {
                 facts,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                color = DzhzTheme.colors.ink.copy(alpha = 0.78f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 96.dp, bottom = 14.dp),
@@ -706,7 +706,7 @@ private fun LmsActivityCardBody(
     onClick: () -> Unit,
 ) {
     val (icon, color) = activityTypeVisual(activity.type)
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Box(
         Modifier
             .fillMaxWidth()
@@ -724,7 +724,7 @@ private fun LmsActivityCardBody(
             IconTile(icon, color, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
+                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.ink,
                     modifier = Modifier.sharedText(activityTitleKey(activity.id)),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
@@ -738,18 +738,18 @@ private fun LmsActivityCardBody(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(activity.type.displayName(), fontSize = 12.sp, color = color)
-                    time?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariantSummary) }
+                    time?.let { Text(it, fontSize = 12.sp, color = cs.muted) }
                     if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Tag("${activity.topicCount} 帖")
                     when {
                         submitted -> Tag("已提交", color = Color(0xFF16A34A))
-                        activity.isClosed -> Tag("已结束", color = cs.onSurfaceVariantSummary)
+                        activity.isClosed -> Tag("已结束", color = cs.muted)
                     }
                 }
             }
             if (selected != null) {
                 if (enabled) AppCheckbox(selected, null)
             } else {
-                Icon(Icons.Default.ChevronRight, null, tint = cs.onSurfaceVariantSummary)
+                Icon(Icons.Default.ChevronRight, null, tint = cs.muted)
             }
         }
     }

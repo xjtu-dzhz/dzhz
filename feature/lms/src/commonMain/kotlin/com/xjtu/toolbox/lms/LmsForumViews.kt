@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.controls.Avatar
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,9 +41,6 @@ import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsForumViews"
 
@@ -64,11 +64,11 @@ private fun ForumStatusBadge(text: String, color: Color) {
 
 @Composable
 private fun CountLabel(icon: ImageVector, text: String, active: Boolean = false) {
-    val tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val tint = if (active) DzhzTheme.colors.accent else DzhzTheme.colors.muted
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, color = tint)
+        Text(text, style = DzhzTheme.type.note, color = tint)
     }
 }
 
@@ -82,7 +82,7 @@ internal fun LmsForumTopicCard(
     source: LmsSource,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     SolidCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -111,7 +111,7 @@ internal fun LmsForumTopicCard(
                     Text(
                         formatLmsTime(topic.createdAt),
                         fontSize = 12.sp,
-                        color = colors.onSurfaceVariantSummary
+                        color = colors.muted
                     )
                 }
                 if (topic.isTopped) {
@@ -128,7 +128,7 @@ internal fun LmsForumTopicCard(
             // 标题
             Text(
                 topic.title,
-                style = MiuixTheme.textStyles.title4,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -140,8 +140,8 @@ internal fun LmsForumTopicCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     plain,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = colors.muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -155,13 +155,13 @@ internal fun LmsForumTopicCard(
                         Icons.Default.AttachFile,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = colors.primary
+                        tint = colors.accent
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "${topic.uploads.size} 个附件",
                         fontSize = 12.sp,
-                        color = colors.primary
+                        color = colors.accent
                     )
                 }
             }
@@ -182,7 +182,7 @@ internal fun LmsForumTopicCard(
                 CountLabel(Icons.Outlined.Visibility, "${topic.userVisitsNumber}")
                 if (topic.unreadReplyCount > 0) {
                     Spacer(Modifier.weight(1f))
-                    ForumStatusBadge("${topic.unreadReplyCount} 条未读", colors.primary)
+                    ForumStatusBadge("${topic.unreadReplyCount} 条未读", colors.accent)
                 }
             }
         }
@@ -198,7 +198,7 @@ internal fun LmsForumReplyCard(
     reply: LmsForumReply,
     source: LmsSource,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().padding(vertical = 4.dp), corner = Corners.Block) {
         Column(Modifier.padding(14.dp)) {
             // 作者行
@@ -223,7 +223,7 @@ internal fun LmsForumReplyCard(
                     Text(
                         formatLmsTime(reply.createdAt),
                         fontSize = 11.sp,
-                        color = colors.onSurfaceVariantSummary
+                        color = colors.muted
                     )
                 }
                 if (reply.likeCount > 0) {
@@ -258,12 +258,12 @@ internal fun LmsForumReplyCard(
                                     "${comment.createdBy.name}: ",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = colors.primary
+                                    color = colors.accent
                                 )
                                 Text(
                                     rememberLmsPlainText(source, comment.content),
                                     fontSize = 12.sp,
-                                    color = colors.onSurface
+                                    color = colors.ink
                                 )
                             }
                         }
@@ -357,7 +357,7 @@ internal fun LmsForumTopicDetailPage(
                                     Text(
                                         "${formatLmsTime(topic.createdAt)} · ${topic.userVisitsNumber} 次浏览",
                                         fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        color = DzhzTheme.colors.muted
                                     )
                                 }
                                 if (topic.isTopped) {
@@ -374,7 +374,7 @@ internal fun LmsForumTopicDetailPage(
                             // 标题
                             Text(
                                 topic.title,
-                                style = MiuixTheme.textStyles.title2,
+                                style = DzhzTheme.type.large,
                                 fontWeight = FontWeight.Bold
                             )
 

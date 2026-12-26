@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.zyxf
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.TextLink
@@ -51,8 +53,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -218,8 +218,8 @@ fun ZyxfBrowseScreen(
                     Text(
                         if (vm.truncated) "检索结果（较多，已截断；关键词更具体能看到更多）"
                         else "检索结果 · ${entries.size} 条",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
                 }
@@ -424,12 +424,12 @@ private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
 }
 
 /**
- * 默认的搜索框（桌面、Web 用）：页面级搜索统一用 [io.github.dzhz.ui.fields.AppSearchBar]，自带胶囊底色；
+ * 默认的搜索框（桌面、Web 用）：页面级搜索统一用 [io.github.dzhz.ui.fields.SearchField]，自带胶囊底色；
  * 手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
  */
 @Composable
 fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    io.github.dzhz.ui.fields.AppSearchBar(
+    io.github.dzhz.ui.fields.SearchField(
         query = query,
         onQueryChange = onQueryChange,
         label = "搜课件、历年卷、笔记…",
@@ -515,15 +515,15 @@ private fun SectionLabel(title: String, count: Int, trailing: (@Composable () ->
     ) {
         Text(
             title,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = DzhzTheme.colors.muted,
         )
         Spacer(Modifier.width(6.dp))
         Text(
             "$count",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted.copy(alpha = 0.7f),
         )
         if (trailing != null) {
             Spacer(Modifier.weight(1f))
@@ -562,9 +562,9 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, actions: ZyxfEn
         Spacer(Modifier.width(10.dp))
         Text(
             entry.name,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             // 点开时名字飞成色带上的名字；fill = false 让名字只有字那么宽，和色带上那一端一样按字宽缩放
@@ -580,7 +580,7 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, actions: ZyxfEn
 @Composable
 private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifier = Modifier, cells: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val shape = GroupRowShape(first, last)
-    val line = MiuixTheme.colorScheme.dividerLine
+    val line = DzhzTheme.colors.outline
     Column(
         modifier
             .padding(horizontal = 16.dp)

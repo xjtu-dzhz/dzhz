@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -43,9 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementSheet
 
 // ══════════════════════════════════════════
@@ -119,7 +120,7 @@ private fun verse(quote: String): String {
 /** 卷首题记：大号衬线字、居中，进场时缓缓浮起。 */
 @Composable
 private fun ChangelogEpigraph(quote: String?, caption: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "epigraph-alpha")
@@ -140,7 +141,7 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
                 fontFamily = FontFamily.Serif,
                 fontSize = 54.sp,
                 lineHeight = 54.sp,
-                color = cs.primary.copy(alpha = 0.32f),
+                color = cs.accent.copy(alpha = 0.32f),
                 modifier = Modifier.height(34.dp),
             )
             Text(
@@ -151,7 +152,7 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                color = cs.onSurface,
+                color = cs.ink,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             Spacer(Modifier.height(18.dp))
@@ -160,14 +161,14 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
             Modifier
                 .width(28.dp)
                 .height(1.5.dp)
-                .background(cs.primary.copy(alpha = 0.55f), RoundedCornerShape(1.dp)),
+                .background(cs.accent.copy(alpha = 0.55f), RoundedCornerShape(1.dp)),
         )
         Spacer(Modifier.height(10.dp))
         Text(
             caption,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             letterSpacing = 1.sp,
-            color = cs.onSurfaceVariantSummary,
+            color = cs.muted,
         )
     }
 }
@@ -175,14 +176,14 @@ private fun ChangelogEpigraph(quote: String?, caption: String) {
 /** 多版本叠在一起时的版本小标题：版本号 + 一道细线。 */
 @Composable
 private fun ChangelogVersionHeader(version: String, quote: String?, first: Boolean) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     if (!first) Spacer(Modifier.height(18.dp))
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
         Text(
             "v$version",
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.Bold,
-            color = cs.primary,
+            color = cs.accent,
         )
         Spacer(Modifier.width(10.dp))
         SectionDivider(startInset = 0.dp, endInset = 0.dp, modifier = Modifier.weight(1f))
@@ -191,9 +192,9 @@ private fun ChangelogVersionHeader(version: String, quote: String?, first: Boole
         Text(
             quote,
             fontFamily = FontFamily.Serif,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             letterSpacing = 1.sp,
-            color = cs.onSurfaceVariantSummary,
+            color = cs.muted,
             modifier = Modifier.padding(bottom = 6.dp),
         )
     }
@@ -202,17 +203,17 @@ private fun ChangelogVersionHeader(version: String, quote: String?, first: Boole
 /** 一条改动：emoji 落在浅色圆底里，正文留足行距。 */
 @Composable
 private fun ChangelogLine(emoji: String, text: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        IconTile(cs.primary, size = 32.dp) {
+        IconTile(cs.accent, size = 32.dp) {
             Text(emoji, fontSize = 15.sp)
         }
         Spacer(Modifier.width(12.dp))
         Text(
             text,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             lineHeight = 22.sp,
-            color = cs.onSurface,
+            color = cs.ink,
             modifier = Modifier.weight(1f).padding(top = 5.dp),
         )
     }
@@ -221,14 +222,14 @@ private fun ChangelogLine(emoji: String, text: String) {
 /** 已知问题：浅红底的一小块，与改动条目分开。 */
 @Composable
 private fun ChangelogIssues(issues: List<String>) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().padding(top = 10.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Text("已知问题", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = cs.error)
+        Text("已知问题", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.danger)
         issues.forEach { issue ->
             Row(Modifier.padding(top = 6.dp)) {
-                Text("·", style = MiuixTheme.textStyles.body2, color = cs.error)
+                Text("·", style = DzhzTheme.type.small, color = cs.danger)
                 Spacer(Modifier.width(8.dp))
-                Text(issue, style = MiuixTheme.textStyles.body2, lineHeight = 21.sp, color = cs.onSurfaceVariantSummary)
+                Text(issue, style = DzhzTheme.type.small, lineHeight = 21.sp, color = cs.muted)
             }
         }
     }
@@ -291,13 +292,13 @@ fun AutoUpdateDialog(
             if (meta.isNotEmpty()) {
                 Text(
                     meta.joinToString(" · "),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(8.dp))
             }
             if (body.isNotBlank()) {
-                GithubMarkdown(body, textStyle = MiuixTheme.textStyles.body2)
+                GithubMarkdown(body, textStyle = DzhzTheme.type.small)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -318,8 +319,8 @@ fun AutoUpdateDialog(
                 )
                 Text(
                     "浏览器里要登录过 GitHub。也可以在「岱宗盒子 Dev」的开发者选项里登录，直接下载安装。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             } else if (downloadUrl.isNotEmpty()) {
@@ -329,20 +330,20 @@ fun AutoUpdateDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = MiuixTheme.colorScheme.primary, progress = { running.percent / 100f })
+                        LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = DzhzTheme.colors.accent, progress = { running.percent / 100f })
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "正在下载 ${running.percent}%",
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.primary
+                            style = DzhzTheme.type.body,
+                            color = DzhzTheme.colors.accent
                         )
                     }
                 } else {
                     if (download is UpdateDownloads.State.Failed) {
                         Text(
                             download.message,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
@@ -352,7 +353,7 @@ fun AutoUpdateDialog(
                         primary = true,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onPrimary)
+                        Icon(Icons.Default.Download, null, Modifier.size(16.dp), tint = DzhzTheme.colors.onAccent)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             when (download) {
@@ -360,7 +361,7 @@ fun AutoUpdateDialog(
                                 is UpdateDownloads.State.Failed -> "继续下载"
                                 else -> "下载并安装"
                             },
-                            color = MiuixTheme.colorScheme.onPrimary,
+                            color = DzhzTheme.colors.onAccent,
                         )
                     }
                 }

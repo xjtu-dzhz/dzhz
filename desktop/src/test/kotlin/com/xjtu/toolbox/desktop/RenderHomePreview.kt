@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import com.xjtu.toolbox.ui.skin.AppSkins
 import com.xjtu.toolbox.ui.skin.readTheme
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -64,8 +66,6 @@ import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon
 
 /** Offline previews of the real shared home screen; values below are demonstration fixtures. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -273,7 +273,7 @@ fun main(args: Array<String>) {
             scene = ImageComposeScene(spec.width, spec.height, Density(spec.density, spec.fontScale)) {
                 XJTUToolBoxTheme(darkModeOverride = if (spec.dark) "dark" else "light") {
                     CompositionLocalProvider(LocalIsWideLayout provides (spec.width >= 840)) {
-                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                             if ("samples" in spec.name) SkinSamplesGallery(if ("samples2" in spec.name) 1 else 0) else if ("scenes" in spec.name) SkinScenesGallery() else if (gallery) io.github.dzhz.ui.background.PageWallpaperHost(com.xjtu.toolbox.shell.rememberSharedPageWallpaper(), Modifier.fillMaxSize()) { if ("wallpaper" !in spec.name) SkinControlsGallery() } else if (spec.height == 915 || head) {
                                 AppShell(
                                     nav = ShellNavState(tabs, ShellTarget.App(AppRoute.Main), {}),
@@ -288,7 +288,7 @@ fun main(args: Array<String>) {
                                                 listOf(Icons.Default.Search, Icons.Default.QrCodeScanner,
                                                     Icons.Default.NotificationsNone).forEach { icon ->
                                                     Box(Modifier.size(36.dp).background(
-                                                        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                                        DzhzTheme.colors.ink.copy(alpha = 0.06f),
                                                         CircleShape), contentAlignment = Alignment.Center) {
                                                         Icon(icon, null, modifier = Modifier.size(19.dp))
                                                     }

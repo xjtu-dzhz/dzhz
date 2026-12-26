@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +24,6 @@ import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CoroutineScope
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.Icon
 
 /** WebDAV 云端备份独立全屏二级页：未配置/编辑态展示表单，已配置态收起为摘要卡片并突出核心同步操作。 */
 @Composable

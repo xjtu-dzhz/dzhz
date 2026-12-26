@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PollOption
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
@@ -11,8 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 本地先记上这一票，失败时调用方换回原来的。 */
 fun GithubPoll.votedFor(optionId: String) = copy(
@@ -23,11 +23,11 @@ fun GithubPoll.votedFor(optionId: String) = copy(
 /** 帖子里的投票：没投过时点选项投票，投过或不能投时显示结果。 */
 @Composable
 fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val results = poll.voted || !poll.canVote
     SolidCard(Modifier.fillMaxWidth().padding(top = 8.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(poll.question, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+        Text(poll.question, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
         val most = poll.options.maxOfOrNull { it.votes } ?: 0
         poll.options.forEach { option ->
             PollOption(
@@ -42,8 +42,8 @@ fun DiscussionPollCard(poll: GithubPoll, onVote: (GithubPollOption) -> Unit) {
                 !poll.canVote -> " · 登录 GitHub 后可投票"
                 else -> ""
             },
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = colors.muted,
         )
     }
 }

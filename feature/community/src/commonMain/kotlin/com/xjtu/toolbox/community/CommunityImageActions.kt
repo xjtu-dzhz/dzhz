@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -9,10 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 编辑器工具栏里的「图片」：贴一个图片链接，插成 Markdown 图片。 */
 @Composable
@@ -27,7 +27,7 @@ internal fun CommunityImageActions(enabled: Boolean, onInsert: (String) -> Unit)
     RoundDialog(show = true, title = "插入图片", onDismissRequest = { show = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextField(value = url, onValueChange = { url = it; error = null }, label = "https:// 图片地址", singleLine = true, modifier = Modifier.fillMaxWidth())
-            error?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
+            error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(text = "取消", modifier = Modifier.weight(1f), onClick = { show = false })
                 PillButton(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,7 +34,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 共享壳在两种窗口形状下的形态：五格是画成侧栏、还是画成底栏，以及五格挤不挤得下。 */
 @OptIn(ExperimentalComposeUiApi::class)

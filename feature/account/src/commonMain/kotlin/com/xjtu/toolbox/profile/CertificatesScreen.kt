@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,8 +26,6 @@ import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.ReportScrollPosition
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -128,8 +128,8 @@ fun CertificatesScreen(
                     // 分组名就是标题；需要额外条件的（学信网要另注册账号）跟一个短词
                     Text(
                         listOfNotNull(group.title, group.hint).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 item(key = "${group.title}-group") {
@@ -138,7 +138,7 @@ fun CertificatesScreen(
                             if (index > 0) SectionDivider()
                             ProfileMenuRow(
                                 Icons.Default.Description,
-                                MiuixTheme.colorScheme.primary,
+                                DzhzTheme.colors.accent,
                                 item.title,
                                 subtitle = item.subtitle,
                                 onClick = { onNavigate(item.route) },
@@ -159,8 +159,8 @@ fun CertificatesScreen(
                 if (accountType == AccountType.POSTGRADUATE) {
                     Text(
                         "在读证明、学籍证明暂只支持本科生",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }

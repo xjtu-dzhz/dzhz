@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
@@ -35,9 +37,7 @@ import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.RoundDialog
 
 /** 共享的登录屏。 */
@@ -58,13 +58,13 @@ fun LoginScreen(
     onOpenSettings: (() -> Unit)? = null,
     onOpenAccounts: (() -> Unit)? = null,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val busy = state is LoginUiState.Submitting
     // 空输入按不住按钮只是省一次必然失败的往返；真正的判据在宿主（它还要判断 service 的冷却/熔断）
     val canSubmit = !busy && username.isNotBlank() && password.isNotEmpty()
 
     Box(
-        modifier = Modifier.fillMaxSize().background(cs.background).imePadding(),
+        modifier = Modifier.fillMaxSize().background(cs.card).imePadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -77,11 +77,11 @@ fun LoginScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, color = cs.onBackground, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = cs.ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
                 subtitle,
-                color = cs.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.body2,
+                color = cs.muted,
+                style = DzhzTheme.type.small,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(8.dp))
@@ -118,8 +118,8 @@ fun LoginScreen(
             (state as? LoginUiState.Failed)?.let { failed ->
                 Text(
                     failed.message,
-                    color = cs.error,
-                    style = MiuixTheme.textStyles.footnote1,
+                    color = cs.danger,
+                    style = DzhzTheme.type.note,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -135,9 +135,9 @@ fun LoginScreen(
                     LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                     // 文案要说明「可能正在等短信验证码」：MFA 是弹窗，但用户可能没立刻看到
-                    Text("正在登录…", color = cs.onPrimary)
+                    Text("正在登录…", color = cs.onAccent)
                 } else {
-                    Text("登录", color = cs.onPrimary)
+                    Text("登录", color = cs.onAccent)
                 }
             }
 
@@ -150,8 +150,8 @@ fun LoginScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     it,
-                    color = cs.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.footnote2,
+                    color = cs.muted,
+                    style = DzhzTheme.type.note,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -195,8 +195,8 @@ fun MfaCodeDialog(
         Column(Modifier.fillMaxWidth().imePadding()) {
             Text(
                 phone?.let { "验证码已发送至 $it" } ?: "正在获取手机号…",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.body1,
+                color = DzhzTheme.colors.muted,
+                style = DzhzTheme.type.body,
             )
             Spacer(Modifier.height(12.dp))
             TextField(
@@ -209,7 +209,7 @@ fun MfaCodeDialog(
             )
             (localError ?: error)?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+                Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             }
             Spacer(Modifier.height(16.dp))
             Row {

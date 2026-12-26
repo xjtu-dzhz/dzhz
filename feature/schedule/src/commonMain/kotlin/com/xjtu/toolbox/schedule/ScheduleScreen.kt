@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.feedback.ProgressLine
@@ -32,9 +36,6 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
@@ -553,8 +554,8 @@ private fun ConflictDialog(vm: ScheduleViewModel, onReviseBatch: () -> Unit) {
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
                         .verticalScroll(rememberScrollState()),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
                 PillButton(
                     text = if (overlaps.isEmpty()) "都保留" else "保留重叠时段",
@@ -1031,8 +1032,8 @@ private fun SchedulePageHeader(
         timeHint?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
@@ -1042,7 +1043,7 @@ private fun SchedulePageHeader(
         }
         // 刷新失败但有缓存时告知「这可能是旧数据」
         if (showStale) {
-            WallpaperPanel(Modifier .fillMaxWidth() .padding(horizontal = 16.dp, vertical = 6.dp), color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)) {
+            WallpaperPanel(Modifier .fillMaxWidth() .padding(horizontal = 16.dp, vertical = 6.dp), color = DzhzTheme.colors.accent.copy(alpha = 0.55f)) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1050,14 +1051,14 @@ private fun SchedulePageHeader(
                     Icon(
                         Icons.Outlined.CloudOff,
                         contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = DzhzTheme.colors.muted,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "网络异常，正在展示缓存数据",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.footnote1,
+                        color = DzhzTheme.colors.muted,
+                        style = DzhzTheme.type.note,
                         modifier = Modifier.weight(1f),
                     )
                     androidx.compose.foundation.layout.Box(
@@ -1067,7 +1068,7 @@ private fun SchedulePageHeader(
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
-                        Text("重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+                        Text("重试", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
                     }
                 }
             }
@@ -1289,9 +1290,9 @@ private fun ScheduleSidePane(
                 if (todayFocus != null) {
                     Text(
                         if (todayFocus.ongoing) "正在上" else "下一节",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = DzhzTheme.colors.accent,
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -1317,14 +1318,14 @@ private fun ScheduleSidePane(
         } else if (!s.viewingCurrentTerm) {
             Text(
                 "点一门课查看详情",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(16.dp),
             )
         } else {
             Text(
                 "今天的课",
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
@@ -1377,13 +1378,13 @@ private fun ExamListSheet(
                     Icon(
                         Icons.Outlined.EventAvailable, contentDescription = null,
                         modifier = Modifier.size(56.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                        tint = DzhzTheme.colors.muted.copy(alpha = 0.5f),
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "本学期暂无考试安排",
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.body,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             } else {
@@ -1657,7 +1658,7 @@ private fun ScheduleTabContent(
 @Composable
 private fun rememberSlotBadge(attendanceMarks: AttendanceMarks?): (ScheduleSlot, Int) -> SlotMark? {
     val attendanceColors = SemanticColors.current
-    val neutralAttendanceColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val neutralAttendanceColor = DzhzTheme.colors.muted
     fun badgeOf(slot: ScheduleSlot, week: Int): SlotMark? {
         if ((slot as? CourseItem)?.isExam == true) return null
         val idx = attendanceMarks ?: return null
@@ -1686,12 +1687,12 @@ private fun gridHeaderOf(header: (@Composable () -> Unit)?, weekNote: String?): 
             Column {
                 header?.invoke()
                 if (weekNote != null) {
-                    WallpaperPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
+                    WallpaperPanel(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), color = DzhzTheme.colors.accent.copy(alpha = 0.5f)) {
                         Text(
                             weekNote,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.onAccent
                         )
                     }
                 }
@@ -1890,7 +1891,7 @@ private fun CourseDetailContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         course.courseName,
-                        style = MiuixTheme.textStyles.headline2,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -1906,8 +1907,8 @@ private fun CourseDetailContent(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         it,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -1990,7 +1991,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         if (course.location.isNotEmpty()) Icons.Default.Place else Icons.Default.Person,
-                        null, Modifier.size(17.dp), tint = MiuixTheme.colorScheme.primary,
+                        null, Modifier.size(17.dp), tint = DzhzTheme.colors.accent,
                     )
                     Spacer(Modifier.width(8.dp))
                     SelectionContainer {
@@ -1999,7 +2000,7 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
                                 course.location.takeIf { it.isNotEmpty() },
                                 course.teacher.takeIf { it.isNotEmpty() },
                             ).joinToString("  ·  "),
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                         )
                     }
                     if (seatCount != null) {
@@ -2011,12 +2012,12 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.CalendarMonth, null, Modifier.size(17.dp),
-                    tint = MiuixTheme.colorScheme.primaryVariant,
+                    tint = DzhzTheme.colors.accent,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     listOfNotNull(timeText, dateText).joinToString("  ·  "),
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                 )
             }
         }
@@ -2138,33 +2139,33 @@ private fun UnscheduledBanner(
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
     WallpaperPanel(modifier, color = accent.copy(alpha = 0.08f)) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 "${courses.size} 门课没排时间地点",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Bold,
                 color = accent,
             )
             courses.forEach { u ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(u.name, style = MiuixTheme.textStyles.body2, maxLines = 1)
+                        Text(u.name, style = DzhzTheme.type.small, maxLines = 1)
                         val detail = listOfNotNull(
                             u.teacher.takeIf { it.isNotEmpty() },
                             u.weeksText.takeIf { it.isNotEmpty() },
                             unscheduledCreditLabel(u, credits),
                         ).joinToString(" · ")
                         if (detail.isNotEmpty()) {
-                            Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
                         }
                     }
                     // 文字链接而不是按钮：横幅本身已经是一块色底，再叠按钮底太重（#564）
                     io.github.dzhz.ui.controls.TextLink(
                         text = "忽略",
                         onClick = { onDismiss(u) },
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = DzhzTheme.colors.muted,
                     )
                     io.github.dzhz.ui.controls.TextLink(text = "填时间", onClick = { onFill(u) })
                 }
@@ -2181,7 +2182,7 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
     // 三天以内才转成警示色。整学期都红着，红色就不再是信号了。
     val urgent = next.daysLeft <= 3
     val wallpaper = if (LocalGlassStyle.current) LocalPageWallpaper.current?.takeIf { it.skin == null } else null
-    val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+    val accent = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent
     val semantic = if (urgent) SemanticColors.current.danger else SemanticColors.current.info
     val ink = if (wallpaper == null) accent else semantic.foreground
     // 自定义壁纸已经很糊时没有采样底。页面遮罩只按黑白字计算，给彩色字补同组底色。
@@ -2220,11 +2221,11 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                         },
                         label = "examDays",
                     ) { label ->
-                        Text(label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
+                        Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
                     }
                     Text(
                         " · ${next.exam.courseName}",
-                        style = MiuixTheme.textStyles.body2,
+                        style = DzhzTheme.type.small,
                         fontWeight = FontWeight.Bold,
                         color = ink,
                         maxLines = 1,
@@ -2239,11 +2240,11 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                 if (detail.isNotBlank()) {
                     Text(
                         detail,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = when {
                             needsBacking -> ink
-                            wallpaper != null -> MiuixTheme.colorScheme.onSurface
-                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            wallpaper != null -> DzhzTheme.colors.ink
+                            else -> DzhzTheme.colors.muted
                         },
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

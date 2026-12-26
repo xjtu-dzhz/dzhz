@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.IconTile
 import androidx.compose.ui.semantics.semantics
@@ -36,9 +39,6 @@ import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 公告主题强调色（暖橙金） */
 val LmsBulletinColor = Color(0xFFD97706)
@@ -97,7 +97,7 @@ internal fun LmsBulletinCard(
                         Text(
                             text = bulletin.createdBy.name,
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -106,14 +106,14 @@ internal fun LmsBulletinCard(
                         Text(
                             text = formatLmsTime(bulletin.createdAt),
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = DzhzTheme.colors.muted
                         )
                     }
                     if (bulletin.uploads.isNotEmpty()) {
                         Text(
                             text = "📎 ${bulletin.uploads.size} 个附件",
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.primary
+                            color = DzhzTheme.colors.accent
                         )
                     }
                 }
@@ -184,8 +184,8 @@ internal fun BulletinDetailPage(
                             } else {
                                 Text(
                                     text = "（无正文描述）",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    style = DzhzTheme.type.small,
+                                    color = DzhzTheme.colors.muted
                                 )
                             }
                         }
@@ -212,7 +212,7 @@ internal fun BulletinDetailPage(
                                 Icon(
                                     imageVector = fileTypeIcon(upload.type),
                                     contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.primary,
+                                    tint = DzhzTheme.colors.accent,
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Spacer(Modifier.width(12.dp))
@@ -228,7 +228,7 @@ internal fun BulletinDetailPage(
                                     Text(
                                         text = upload.readableSize,
                                         fontSize = 12.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        color = DzhzTheme.colors.muted
                                     )
                                 }
                                 // 本端落不下文件（serve 形态，见 `LmsSource.supportsDownload`）就不摆下载钮
@@ -271,9 +271,9 @@ private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 text = bulletin.title.ifBlank { "未命名公告" },
-                style = MiuixTheme.textStyles.title4,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(10.dp))
             MetaRow(
@@ -311,6 +311,6 @@ private fun MetaRow(
     value: String
 ) {
     FieldRow(label, value, leading = {
-        Icon(icon, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Icon(icon, null, Modifier.size(16.dp), tint = DzhzTheme.colors.muted)
     })
 }

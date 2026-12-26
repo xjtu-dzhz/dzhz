@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.attendance
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.GlassIconMenu
@@ -44,9 +47,6 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import io.github.dzhz.ui.page.AppTabPager
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlinx.datetime.plus
 import com.xjtu.toolbox.cache.savedPages
@@ -225,17 +225,17 @@ private fun RecordList(
         itemsIndexed(records, key = { _, it -> it.sbh }) { i, record ->
             SolidCard(Modifier.enterOnce()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(record.courseName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    Text(record.courseName, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                     Text(
                         strings.recordDetail(record.date, record.startTime, record.endTime, record.status.localizedName(strings)),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted
                     )
                     if (record.location.isNotBlank()) {
                         Text(
                             record.location,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                 }
@@ -285,20 +285,20 @@ private fun StreamList(
                     Column(Modifier.weight(1f)) {
                         Text(
                             stream.collectTime.ifBlank { strings.unknownTime },
-                            style = MiuixTheme.textStyles.body1,
+                            style = DzhzTheme.type.body,
                             fontWeight = FontWeight.SemiBold,
                         )
                         if (stream.location.isNotBlank()) {
                             Text(
                                 stream.location,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.small,
+                                color = DzhzTheme.colors.muted,
                             )
                         }
                     }
                     Tag(
                         if (stream.effective) strings.streamEffective else strings.streamIneffective,
-                        color = if (stream.effective) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = if (stream.effective) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -329,11 +329,11 @@ private fun StatList(
             val colors = SemanticColors.current
             SolidCard(Modifier.enterOnce()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(stat.subjectName, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    Text(stat.subjectName, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                     Text(
                         strings.statSummary(stat.normalCount, stat.lateCount, stat.absenceCount, stat.leaveCount),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted
                     )
                     // 四种状态各占多少，一眼能看出这门课有没有问题；进场时从左到右揭开
                     Spacer(Modifier.height(10.dp))
@@ -342,9 +342,9 @@ private fun StatList(
                             stat.normalCount.toFloat() to colors.success.foreground,
                             stat.lateCount.toFloat() to colors.warning.foreground,
                             stat.absenceCount.toFloat() to colors.danger.foreground,
-                            stat.leaveCount.toFloat() to MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                            stat.leaveCount.toFloat() to DzhzTheme.colors.muted.copy(alpha = 0.5f),
                         ),
-                        trackColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
+                        trackColor = DzhzTheme.colors.outline.copy(alpha = 0.12f),
                         height = 6.dp,
                         delayMillis = 120,
                     )

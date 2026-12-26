@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.media
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.ProgressLine
 import androidx.compose.foundation.selection.toggleable
@@ -86,9 +90,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -279,7 +280,7 @@ fun DownloadManagerScreen(
                     ) {
                         Text(
                             "已选 $selectedTotal 项",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f),
                         )
@@ -292,8 +293,8 @@ fun DownloadManagerScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     "同时删除文件",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                 )
                             }
                         }
@@ -479,7 +480,7 @@ fun DownloadManagerScreen(
 
             pendingDelete?.let { request ->
                 RoundDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
-                    Text("确定删除「${request.name}」及其文件？", style = MiuixTheme.textStyles.body2)
+                    Text("确定删除「${request.name}」及其文件？", style = DzhzTheme.type.small)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
@@ -548,8 +549,8 @@ private fun DownloadSectionHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ExpandArrow(expanded)
-            Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(title, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("$count", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -563,7 +564,7 @@ private fun DownloadSwipeRow(
     content: @Composable () -> Unit,
 ) {
     SwipeActionRow(
-        swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, MiuixTheme.colorScheme.error,
+        swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, DzhzTheme.colors.danger,
             removesRow = false, run = onDelete) else null,
         swipeRight = null,
         modifier = modifier.clip(RoundedCornerShape(16.dp)),
@@ -575,7 +576,7 @@ private fun DownloadSwipeRow(
 @Composable
 private fun LeadingIconWell(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color = MiuixTheme.colorScheme.primary,
+    tint: Color = DzhzTheme.colors.accent,
 ) {
     IconTile(icon, tint, size = 42.dp)
 }
@@ -614,7 +615,7 @@ private fun DownloadedFileCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     record.name,
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -622,8 +623,8 @@ private fun DownloadedFileCard(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     "${record.categoryLabel} · ${formatDownloadTime(record.savedAt)}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
@@ -643,7 +644,7 @@ private fun GlobalControls(
                 Column(Modifier.weight(1f)) {
                     Text(
                         "下载进行中",
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -656,8 +657,8 @@ private fun GlobalControls(
                                 append("$paused 个已暂停")
                             }
                         }.ifBlank { "${stats.activeCount} 个任务" },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 io.github.dzhz.ui.controls.TextLink(
@@ -669,7 +670,7 @@ private fun GlobalControls(
                             onRefresh()
                         }
                     },
-                    color = MiuixTheme.colorScheme.error,
+                    color = DzhzTheme.colors.danger,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -716,10 +717,10 @@ private fun DownloadTaskCard(
     onPlay: (() -> Unit)? = null,
 ) {
     val statusTint = when (task.status) {
-        DownloadStatus.DOWNLOADING -> MiuixTheme.colorScheme.primary
-        DownloadStatus.COMPLETED -> MiuixTheme.colorScheme.primary
-        DownloadStatus.FAILED -> MiuixTheme.colorScheme.error
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        DownloadStatus.DOWNLOADING -> DzhzTheme.colors.accent
+        DownloadStatus.COMPLETED -> DzhzTheme.colors.accent
+        DownloadStatus.FAILED -> DzhzTheme.colors.danger
+        else -> DzhzTheme.colors.muted
     }
     SolidCard(
         Modifier.fillMaxWidth(),
@@ -752,7 +753,7 @@ private fun DownloadTaskCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         task.activityTitle,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -765,8 +766,8 @@ private fun DownloadTaskCard(
                         Tag(if (task.cameraType == "instructor") "教师画面" else "电脑屏幕")
                         Text(
                             formatDownloadTime(task.createTime),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -787,7 +788,7 @@ private fun DownloadTaskCard(
                                 Icon(
                                     Icons.Default.PlayArrow,
                                     contentDescription = "播放",
-                                    tint = MiuixTheme.colorScheme.primary,
+                                    tint = DzhzTheme.colors.accent,
                                 )
                             }
                         }
@@ -820,22 +821,22 @@ private fun DownloadTaskCard(
                         }
                         if (task.status == DownloadStatus.PAUSED) append(" · 已暂停")
                     },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.accent,
                 )
             } else if (task.status == DownloadStatus.COMPLETED) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     formatByteSize(task.downloadedSize),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             } else if (task.status == DownloadStatus.FAILED) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     task.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -868,21 +869,21 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
         ) {
             Text(
                 "保存位置",
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 "文件：${dirInfo.filesLocation}\n" +
                     "回放视频：$videoDir",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.accent,
                 fontWeight = FontWeight.Medium
             )
             dirInfo.notes.forEach { note ->
                 Text(
                     "• $note",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -922,8 +923,8 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
         ) {
             Text(
                 message,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(4.dp))
             PillButton(

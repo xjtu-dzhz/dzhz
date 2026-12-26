@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.controls.Tag
@@ -81,10 +83,8 @@ import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -194,8 +194,8 @@ private fun ActivityList(vm: IosSsActivityViewModel, padding: PaddingValues, gla
                 }
                 if (vm.groupProof) Text(
                     "讲座、报告、分享会这类活动通常能开集体活动证明，活动介绍里多半不写；能否开以主办方为准。",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -258,8 +258,8 @@ private fun MineList(vm: IosSsActivityViewModel, padding: PaddingValues, glassTo
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     listOf(m.start, m.activityStatus, m.review).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                 )
                             }
                         }
@@ -283,7 +283,7 @@ private fun Cover(url: String?, vm: SsActivityViewModel, modifier: Modifier) {
 /** 正文里明写的「集体活动 / 校级活动 / 院级活动」加粗染主题色。 */
 @Composable
 private fun highlightTagWords(text: String): AnnotatedString {
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = DzhzTheme.colors.accent
     return remember(text, accent) {
         val pattern = Regex(EXPLICIT_TAG_WORDS.joinToString("|"))
         buildAnnotatedString {
@@ -304,15 +304,15 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) = AppFil
 @Composable
 private fun statusColor(s: SsActivityStatus) = when (s) {
     SsActivityStatus.ONGOING -> Color(0xFF2E9D5B)
-    SsActivityStatus.UPCOMING -> MiuixTheme.colorScheme.primary
-    SsActivityStatus.ENDED -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    SsActivityStatus.UPCOMING -> DzhzTheme.colors.accent
+    SsActivityStatus.ENDED -> DzhzTheme.colors.muted
 }
 
 @Composable
 private fun StatusPill(s: SsActivityStatus) = Tag(s.label, color = statusColor(s))
 
 @Composable
-private fun Tag(text: String, highlight: Boolean) = Tag(text, color = if (highlight) MiuixTheme.colorScheme.primary else Color.Unspecified)
+private fun Tag(text: String, highlight: Boolean) = Tag(text, color = if (highlight) DzhzTheme.colors.accent else Color.Unspecified)
 
 @Composable
 private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsActivityViewModel.CardInfo?, onClick: () -> Unit) {
@@ -327,7 +327,7 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
             }
             Spacer(Modifier.height(6.dp))
             val meta = listOf(a.type, a.org).filter { it.isNotBlank() }.joinToString(" · ")
-            if (meta.isNotBlank()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotBlank()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 详情（后台预取）到了用明写的标签；没到之前只能按标题推测
             val explicit = info?.explicitTags.orEmpty()
             val tags = explicit.map { it to true } + listOfNotNull(
@@ -343,7 +343,7 @@ private fun ActivityCard(a: SsActivity, vm: IosSsActivityViewModel, info: IosSsA
                     "${a.participants} 人参与",
                     a.points.takeIf { it.isNotBlank() && it != "0" }?.let { "$it 分" },
                 ).joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
         }
         }
@@ -444,8 +444,8 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
         }
         facts.forEach { (k, v) ->
             Row(Modifier.padding(vertical = 3.dp)) {
-                Text(k, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(64.dp))
-                Text(v, style = MiuixTheme.textStyles.footnote1)
+                Text(k, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, modifier = Modifier.width(64.dp))
+                Text(v, style = DzhzTheme.type.note)
             }
         }
         val body = remember(d.contentHtml, d.notice) {
@@ -454,7 +454,7 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: IosSsActivityViewMod
         }
         if (body.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(highlightTagWords(body), style = MiuixTheme.textStyles.body2)
+            Text(highlightTagWords(body), style = DzhzTheme.type.small)
         }
     }
     Spacer(Modifier.height(14.dp))

@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.IconTile
@@ -23,9 +27,6 @@ import io.github.dzhz.ui.motion.enterOnce
 import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.overlay.RoundSheet
 import androidx.compose.material.icons.filled.Tune
@@ -66,7 +67,7 @@ import kotlinx.datetime.LocalDateTime
 import com.xjtu.toolbox.schedule.XjtuTime
 import kotlin.math.roundToInt
 import io.github.dzhz.ui.controls.AppChipTabRow
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.util.campusClockText
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -128,16 +129,16 @@ private fun getSmartTags(room: RoomInfo, currentPeriod: Int): List<Pair<String, 
     if (isNowFree) {
         val freePeriods = consecutiveFree(room.status, currentPeriod)
         if (wasBusy) {
-            tags.add("刚解放" to MiuixTheme.colorScheme.primaryVariant)
+            tags.add("刚解放" to DzhzTheme.colors.accent)
         }
         when {
-            freePeriods >= 4 -> tags.add("空闲≥4节" to MiuixTheme.colorScheme.primary)
-            freePeriods >= 2 -> tags.add("空闲${freePeriods}节" to MiuixTheme.colorScheme.primary)
-            else -> tags.add("本节空闲" to MiuixTheme.colorScheme.secondary)
+            freePeriods >= 4 -> tags.add("空闲≥4节" to DzhzTheme.colors.accent)
+            freePeriods >= 2 -> tags.add("空闲${freePeriods}节" to DzhzTheme.colors.accent)
+            else -> tags.add("本节空闲" to DzhzTheme.colors.fill)
         }
     }
 
-    if (room.size >= 100) tags.add("大教室" to MiuixTheme.colorScheme.primaryVariant)
+    if (room.size >= 100) tags.add("大教室" to DzhzTheme.colors.accent)
 
     return tags
 }
@@ -452,10 +453,10 @@ fun EmptyRoomScreen(
 
                     Text(
                         "教学楼",
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                     )
-                    AppSearchBar(
+                    SearchField(
                         query = buildingQuery,
                         onQueryChange = { buildingQuery = it },
                         label = "搜索教学楼",
@@ -464,8 +465,8 @@ fun EmptyRoomScreen(
                     if (isLive && sheetBuildings.isEmpty()) {
                         Text(
                             if (vm.isLoading) "正在读取这个校区的楼…" else "这个校区的实时状态还没拿到",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.muted,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
                         )
                     }
@@ -490,8 +491,8 @@ fun EmptyRoomScreen(
                         val byPeriod = if (vm.availableSources.count { it != RoomSource.LIVE } > 1) "「课表 CDN」或「直查教务」" else "「按节找空闲」"
                         Text(
                             "部分教学楼暂无实时状态，可切到${byPeriod}查看。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                         )
                     }
@@ -536,16 +537,16 @@ fun EmptyRoomScreen(
             // 选节次：要空的节次与时间、每节空闲柱状图（有数时）、区间滑条。按节查与此刻综合共用
             val periodPicker: @Composable (counts: List<Int>?, showNow: Boolean) -> Unit = { counts, showNow ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("第${startPeriod}-${endPeriod}节", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+                    Text("第${startPeriod}-${endPeriod}节", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(6.dp))
                     Text(
                         XjtuTime.getTimeRangeStr(startPeriod, endPeriod, summer),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                     Spacer(Modifier.weight(1f))
                     if (showNow && currentPeriod >= 0) {
-                        Tag("现在第${currentPeriod + 1}节", color = MiuixTheme.colorScheme.primary)
+                        Tag("现在第${currentPeriod + 1}节", color = DzhzTheme.colors.accent)
                     }
                 }
                 if (counts != null) {
@@ -578,7 +579,7 @@ fun EmptyRoomScreen(
                                     Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(50))
-                                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
+                                        .background(DzhzTheme.colors.accent.copy(alpha = 0.10f))
                                         .clickable { showFilterSheet.value = true }
                                         .padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -586,7 +587,7 @@ fun EmptyRoomScreen(
                                     Icon(
                                         Icons.Default.Apartment,
                                         contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.primary,
+                                        tint = DzhzTheme.colors.accent,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(Modifier.width(5.dp))
@@ -597,29 +598,29 @@ fun EmptyRoomScreen(
                                         } else {
                                             vm.selectedBuildings.joinToString("、").ifEmpty { "选择教学楼" }
                                         },
-                                        style = MiuixTheme.textStyles.body2,
+                                        style = DzhzTheme.type.small,
                                         fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.primary,
+                                        color = DzhzTheme.colors.accent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     Text(
                                         " · ${selectedCampus.removeSuffix("校区")}",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.75f),
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.accent.copy(alpha = 0.75f),
                                         maxLines = 1,
                                     )
                                     Icon(
                                         Icons.Default.KeyboardArrowDown,
                                         contentDescription = "调整楼栋与校区",
-                                        tint = MiuixTheme.colorScheme.primary,
+                                        tint = DzhzTheme.colors.accent,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
                                 if (isLive) {
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
-                                    Tag(if (snap == null) "实时" else "实时 · " + campusClockText(snap.fetchedAt), Modifier.padding(start = 6.dp), color = MiuixTheme.colorScheme.primary)
+                                    Tag(if (snap == null) "实时" else "实时 · " + campusClockText(snap.fetchedAt), Modifier.padding(start = 6.dp), color = DzhzTheme.colors.accent)
                                 }
                                 if (!isLive && availableDates.isNotEmpty()) io.github.dzhz.ui.controls.AppSegmentedTabs(
                                     tabs = availableDates.mapIndexed { index, date ->
@@ -643,8 +644,8 @@ fun EmptyRoomScreen(
                                     vm.scheduleNote?.let { note ->
                                         Text(
                                             note,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.primary,
+                                            style = DzhzTheme.type.note,
+                                            color = DzhzTheme.colors.accent,
                                             modifier = Modifier.padding(bottom = 8.dp),
                                         )
                                     }
@@ -676,8 +677,8 @@ fun EmptyRoomScreen(
                                     if (combinedFilter != COMBINED_NOW && combinedLater.any { it.lingering }) {
                                         Text(
                                             "有人在用：没排课但此刻有人，可能拖过下一节",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            style = DzhzTheme.type.note,
+                                            color = DzhzTheme.colors.muted,
                                             modifier = Modifier.padding(top = 8.dp),
                                         )
                                     }
@@ -693,8 +694,8 @@ fun EmptyRoomScreen(
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         "其它使用：没排课但有人在用",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted,
                                     )
                                 }
                                 // 刷新中不在这里再挂一行「正在更新」：下拉刷新的指示器条件相同，已经在转了
@@ -715,8 +716,8 @@ fun EmptyRoomScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     "直查教务 ${progress.first}/${progress.second}",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                 )
                             }
                             } // 课表数据源的节次/日期筛选
@@ -871,15 +872,15 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconTile(Icons.Default.Apartment, MiuixTheme.colorScheme.primary, size = 32.dp)
+                                    IconTile(Icons.Default.Apartment, DzhzTheme.colors.accent, size = 32.dp)
                                     Spacer(Modifier.width(9.dp))
-                                    Text(building, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+                                    Text(building, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.weight(1f))
                                     LiveMiniBar(liveByBuilding[building].orEmpty(), Modifier.padding(end = 8.dp))
                                     Text(
                                         "${buildingRooms.size} 间",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted
                                     )
                                 }
                             }
@@ -945,14 +946,14 @@ fun EmptyRoomScreen(
                             ) {
                                 Text(
                                     "${displayRooms.size} 间教室",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.small,
+                                    color = DzhzTheme.colors.muted,
                                 )
                                 if (rooms.size != displayRooms.size) {
                                     Text(
                                         " / 共 ${rooms.size}",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
                                     )
                                 }
                             }
@@ -963,14 +964,14 @@ fun EmptyRoomScreen(
                                     Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconTile(Icons.Default.Apartment, MiuixTheme.colorScheme.primary, size = 32.dp)
+                                    IconTile(Icons.Default.Apartment, DzhzTheme.colors.accent, size = 32.dp)
                                     Spacer(Modifier.width(9.dp))
-                                    Text(building, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+                                    Text(building, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.weight(1f))
                                     Text(
                                         "${buildingRooms.size} 间",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted
                                     )
                                 }
                             }
@@ -1017,13 +1018,13 @@ private fun SmartRoomCard(
                 onLongClick = { copy(room.name) }
             ),
         color = if (isNowFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)) {
+            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         room.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1036,8 +1037,8 @@ private fun SmartRoomCard(
                             isNowFree -> "${room.size} 座 · 之后没课"
                             else -> "${room.size} 座"
                         },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
                 tags.firstOrNull()?.let { (label, color) ->
@@ -1045,7 +1046,7 @@ private fun SmartRoomCard(
                         Text(
                             label,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = DzhzTheme.type.note,
                             color = color,
                             fontWeight = FontWeight.Bold
                         )
@@ -1058,9 +1059,9 @@ private fun SmartRoomCard(
                 Spacer(Modifier.height(10.dp))
                 io.github.dzhz.ui.media.SegmentStripe(
                     lit = room.status.map { it == 0 },
-                    color = MiuixTheme.colorScheme.primary,
+                    color = DzhzTheme.colors.accent,
                     currentIndex = currentPeriod,
-                    offColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.14f),
+                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
                     height = 5.dp,
                     breaks = slotBreaks(room.status.size),
                 )
@@ -1077,22 +1078,22 @@ private fun SmartRoomCard(
                         val isFree = value == 0
                         val isCurrent = index == currentPeriod
                         val bgColor = if (isFree) {
-                            MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            DzhzTheme.colors.accent.copy(alpha = 0.12f)
                         } else {
-                            MiuixTheme.colorScheme.error.copy(alpha = 0.12f)
+                            DzhzTheme.colors.danger.copy(alpha = 0.12f)
                         }
                         val txtColor = if (isFree) {
-                            MiuixTheme.colorScheme.primary
+                            DzhzTheme.colors.accent
                         } else {
-                            MiuixTheme.colorScheme.error
+                            DzhzTheme.colors.danger
                         }
 
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (isCurrent) MiuixTheme.colorScheme.primary else bgColor), propagateMinConstraints = true) {
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (isCurrent) DzhzTheme.colors.accent else bgColor), propagateMinConstraints = true) {
                             Text(
                                 text = "${index + 1}",
                                 modifier = Modifier.padding(vertical = 7.dp),
                                 fontSize = 10.sp,
-                                color = if (isCurrent) MiuixTheme.colorScheme.onPrimary else txtColor,
+                                color = if (isCurrent) DzhzTheme.colors.onAccent else txtColor,
                                 textAlign = TextAlign.Center,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                             )
@@ -1132,10 +1133,10 @@ private fun LiveRoomCard(
         status.indices.firstOrNull { it > currentPeriod && status[it] != 0 }
     } else null
     val (badge, badgeColor) = when {
-        room.isFree -> "空闲" to MiuixTheme.colorScheme.primary
+        room.isFree -> "空闲" to DzhzTheme.colors.accent
         room.isInUse -> "${room.people} 人" to IN_USE_COLOR
-        room.isInClass -> "上课中" to MiuixTheme.colorScheme.error
-        else -> null to MiuixTheme.colorScheme.onSurfaceVariantSummary
+        room.isInClass -> "上课中" to DzhzTheme.colors.danger
+        else -> null to DzhzTheme.colors.muted
     }
     // 状态与人数已在右边的标签里，这里只补座位数、下一节课或正在上的课
     val summary = when {
@@ -1153,13 +1154,13 @@ private fun LiveRoomCard(
                 onLongClick = { copy(room.name) }
             ),
         color = if (room.isFree) io.github.dzhz.ui.surface.AppCardColor
-            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, MiuixTheme.colorScheme.surface, 0.35f)) {
+            else androidx.compose.ui.graphics.lerp(io.github.dzhz.ui.surface.AppCardColor, DzhzTheme.colors.page, 0.35f)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         room.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1168,8 +1169,8 @@ private fun LiveRoomCard(
                         Spacer(Modifier.height(3.dp))
                         Text(
                             summary,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1183,9 +1184,9 @@ private fun LiveRoomCard(
                 Spacer(Modifier.height(10.dp))
                 io.github.dzhz.ui.media.SegmentStripe(
                     lit = status.map { it == 0 },
-                    color = MiuixTheme.colorScheme.primary,
+                    color = DzhzTheme.colors.accent,
                     currentIndex = currentPeriod,
-                    offColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.14f),
+                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
                     height = 5.dp,
                     breaks = slotBreaks(status.size),
                 )
@@ -1213,24 +1214,24 @@ private fun CombinedBuildingHeader(building: String, freeNow: Int, freeLater: In
         Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.11f)), propagateMinConstraints = true) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(DzhzTheme.colors.accent.copy(alpha = 0.11f)), propagateMinConstraints = true) {
             Icon(
                 Icons.Default.Apartment,
                 contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
+                tint = DzhzTheme.colors.accent,
                 modifier = Modifier.padding(7.dp).size(17.dp),
             )
         }
         Spacer(Modifier.width(9.dp))
         Text(
             building,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (freeNow > 0) CountTag("空闲 $freeNow", MiuixTheme.colorScheme.primary)
+        if (freeNow > 0) CountTag("空闲 $freeNow", DzhzTheme.colors.accent)
         if (freeLater > 0) {
             if (freeNow > 0) Spacer(Modifier.width(6.dp))
             CountTag("稍后 $freeLater", IN_USE_COLOR)
@@ -1271,7 +1272,7 @@ private fun UpcomingRoomCard(
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(room.name, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(room.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         listOfNotNull(
@@ -1279,8 +1280,8 @@ private fun UpcomingRoomCard(
                             occupancy,
                             "连空 ${upcoming.run} 节",
                         ).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1291,9 +1292,9 @@ private fun UpcomingRoomCard(
                 Spacer(Modifier.height(10.dp))
                 io.github.dzhz.ui.media.SegmentStripe(
                     lit = status.map { it == 0 },
-                    color = MiuixTheme.colorScheme.primary,
+                    color = DzhzTheme.colors.accent,
                     currentIndex = currentPeriod,
-                    offColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.14f),
+                    offColor = DzhzTheme.colors.outline.copy(alpha = 0.14f),
                     height = 5.dp,
                     breaks = slotBreaks(status.size),
                 )

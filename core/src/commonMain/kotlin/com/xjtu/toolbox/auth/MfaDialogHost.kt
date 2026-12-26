@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +29,6 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberOverlayHost
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * MFA 短信验证弹窗，挂在 [MfaDialogSource.activeMfaRequest] 上。
@@ -94,8 +94,8 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                         codeSent -> "验证码已发送到绑定的手机"
                         else -> "正在获取手机号…"
                     },
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.body,
+                    color = DzhzTheme.colors.muted,
                 )
                 if (codeSent) {
                     TextField(
@@ -108,7 +108,7 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     )
                 }
                 err?.let {
-                    Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+                    Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
                 }
                 if (codeSent) {
                     PillButton(
@@ -129,7 +129,7 @@ fun MfaDialogHost(sessionManager: MfaDialogSource?) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("准备中…", style = MiuixTheme.textStyles.body1)
+                        Text("准备中…", style = DzhzTheme.type.body)
                     }
                 }
             }

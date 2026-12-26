@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.profile
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,12 +49,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.account.PROFILE_GAP
 import com.xjtu.toolbox.account.PROFILE_RADIUS
@@ -402,11 +403,11 @@ internal fun ProfileTab(
             if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
                 SolidCard(Modifier.enterOnce().fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Text("统一身份认证", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
+                    Text("统一身份认证", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                     Text(
                         "用学号（或手机号）和统一认证密码登录",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Spacer(Modifier.height(18.dp))
                     TextField(
@@ -440,7 +441,7 @@ internal fun ProfileTab(
                     )
                     if (loginError != null) {
                         Spacer(Modifier.height(6.dp))
-                        Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
+                        Text(loginError!!, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 4.dp))
                     }
                     Spacer(Modifier.height(18.dp))
                     PillButton(
@@ -456,11 +457,11 @@ internal fun ProfileTab(
                         primary = true,
                     ) {
                         if (isLoggingIn) {
-                            LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = MiuixTheme.colorScheme.onPrimary)
+                            LoadingArc(size = 20.dp, strokeWidth = 2.dp, color = DzhzTheme.colors.onAccent)
                             Spacer(Modifier.width(12.dp))
-                            Text(loginStage, color = MiuixTheme.colorScheme.onPrimary)
+                            Text(loginStage, color = DzhzTheme.colors.onAccent)
                         } else {
-                            Text("登录", style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onPrimary)
+                            Text("登录", style = DzhzTheme.type.small.strong, color = DzhzTheme.colors.onAccent)
                         }
                     }
                     if (isLoggingIn) {
@@ -473,17 +474,17 @@ internal fun ProfileTab(
                         ProgressLine(
                             progress = animatedProgress,
                             modifier = Modifier.fillMaxWidth(),
-                            trackColor = MiuixTheme.colorScheme.surfaceVariant
+                            trackColor = DzhzTheme.colors.card
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f))
+                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.6f))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             "密码加密保存在本机，只发往学校统一认证",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted.copy(alpha = 0.6f),
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -546,14 +547,14 @@ internal fun ProfileTab(
                                 Icons.AutoMirrored.Filled.Logout,
                                 null,
                                 Modifier.size(PreferenceSpec.iconSize),
-                                tint = MiuixTheme.colorScheme.error,
+                                tint = DzhzTheme.colors.danger,
                             )
                             Spacer(Modifier.width(PreferenceSpec.iconSpacing))
                             Text(
                                 "退出登录",
                                 fontSize = PreferenceSpec.titleSize,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.error,
+                                color = DzhzTheme.colors.danger,
                             )
                         }
                     }

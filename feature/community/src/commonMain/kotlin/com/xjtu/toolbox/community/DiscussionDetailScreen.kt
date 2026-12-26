@@ -4,6 +4,9 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Byline
 import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.fields.SendKey
@@ -70,10 +73,7 @@ import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 编辑页正在写什么。 */
@@ -351,13 +351,13 @@ fun DiscussionDetailScreen(
                             comments.loading || !commentsReady -> LoadingArc(size = 22.dp)
                             comments.loaded && comments.items.isEmpty() -> Text(
                                 "还没有人回复，来抢沙发",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.small,
+                                color = DzhzTheme.colors.muted,
                             )
                             comments.loaded && comments.cursor == null -> Text(
                                 "— 到底了 —",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                             )
                         }
                     }
@@ -377,8 +377,8 @@ private fun OriginalPost(
     menu: List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.primary
+    val colors = DzhzTheme.colors
+    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
     val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
     val imageModifier: (@Composable (String) -> Modifier)? = remember(discussion.id, stripImages) {
@@ -411,7 +411,7 @@ private fun OriginalPost(
             Box(Modifier.fillMaxWidth()) {
                 Text(
                     discussion.title,
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.sharedText(PostShared.title(discussion.id)),
                 )
@@ -469,7 +469,7 @@ fun DiscussionStateTags(discussion: GithubDiscussion, modifier: Modifier = Modif
         if (discussion.pinned) CommunityTag("置顶", COMMUNITY_ORANGE)
         if (discussion.answered) CommunityTag("已解答", COMMUNITY_GREEN)
         discussion.closedReason?.let { CommunityTag("已关闭 · ${closeReasonLabel(it)}", COMMUNITY_PURPLE) }
-        if (discussion.locked) CommunityTag("已锁定", MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (discussion.locked) CommunityTag("已锁定", DzhzTheme.colors.muted)
     }
 }
 
@@ -489,7 +489,7 @@ private fun Floor(
     menu: (GithubDiscussionComment) -> List<MenuAction>,
     onToggleAnswer: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     // 长按面板里的事：回复、采纳打头，后面是引用、分享、编辑、折叠、删除
     val actions = buildList {
         if (canReply) add(MenuAction("回复") { onReply(null) })
@@ -551,7 +551,7 @@ private fun ReplyComposer(
     onSentShown: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var focused by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
@@ -599,9 +599,9 @@ private fun ReplyComposer(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surface)
+            .background(colors.page)
             // 顶上一道细线，和正文分开
-            .drawBehind { drawRect(colors.dividerLine, size = androidx.compose.ui.geometry.Size(size.width, 0.5.dp.toPx())) }
+            .drawBehind { drawRect(colors.outline, size = androidx.compose.ui.geometry.Size(size.width, 0.5.dp.toPx())) }
             .then(keyboardAvoid)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -614,7 +614,7 @@ private fun ReplyComposer(
         if (targetLabel != null) {
             ClosableChip(targetLabel, onClearTarget)
         }
-        error?.let { Text(it, color = colors.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 12.dp)) }
+        error?.let { Text(it, color = colors.danger, style = DzhzTheme.type.note, modifier = Modifier.padding(start = 12.dp)) }
         if (preview && text.isNotBlank()) {
             SolidCard(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                 Box(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) { GithubMarkdown(text) }
@@ -653,7 +653,7 @@ private fun ReplyComposer(
                         AppIconButton({ preview = !preview }) {
                             Icon(
                                 Icons.Outlined.Visibility, if (preview) "收起预览" else "预览 Markdown", Modifier.size(20.dp),
-                                tint = if (preview) colors.primary else colors.onSurfaceVariantSummary,
+                                tint = if (preview) colors.accent else colors.muted,
                             )
                         }
                     }
@@ -752,7 +752,7 @@ private fun CommunityEditor(
                 minLines = 10,
                 mentionCandidates = mentionCandidates,
             )
-            error?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
+            error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
     }
     val submitText = if (sending) "$submitLabel…" else submitLabel
 

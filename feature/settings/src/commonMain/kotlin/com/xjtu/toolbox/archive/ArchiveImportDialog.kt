@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.archive
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,8 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 导入存档的弹窗（三端同一个）。
@@ -57,8 +57,8 @@ fun ArchiveImportDialog(
             if (mirrorStep && note == null) {
                 Text(
                     ArchiveImportPrompt.NO_BACKUP,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
             }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.schedule.WeekSpan
 import io.github.dzhz.ui.schedule.WeekShift
 import io.github.dzhz.ui.schedule.WeekRow
@@ -10,7 +11,6 @@ import io.github.dzhz.ui.schedule.WeekDay
 import androidx.compose.foundation.ScrollState
 import kotlinx.datetime.LocalDate
 
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -119,7 +119,7 @@ fun ScheduleGrid(
     slotMenu: (ScheduleSlot) -> SlotMenu? = { null },
     onSlotClick: (ScheduleSlot) -> Unit = {},
 ) {
-    val scheme = MiuixTheme.colorScheme
+    val scheme = DzhzTheme.colors
     val courseColors = rememberCourseColors(allCourseNames)
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val todaySummer = XjtuTime.isSummerTime()
@@ -137,7 +137,7 @@ fun ScheduleGrid(
         WeekItem(
             key, slot.slotDayOfWeek - 1, from, to, slot.slotName,
             color = when {
-                course?.isExam == true -> scheme.error
+                course?.isExam == true -> scheme.danger
                 course?.isSystemCalendar == true -> SystemCalendarAccent
                 else -> courseColors.colorOf(slot.slotName)
             },
@@ -155,9 +155,9 @@ fun ScheduleGrid(
         val holiday = date?.let(holidayNames::get)
         WeekDay(day, holiday ?: date?.let { "${it.monthNumber}/${it.dayOfMonth}" }.orEmpty(), special = holiday != null)
     }
-    val spans = remember(weekDates, allDayEvents, scheme.error) {
+    val spans = remember(weekDates, allDayEvents, scheme.danger) {
         weekDates?.let { allDayBars(it, allDayEvents) }.orEmpty().map { bar ->
-            WeekSpan(bar.title, bar.start, bar.end, if (bar.title.startsWith(ExamSchedule.ALL_DAY_EXAM_PREFIX)) scheme.error else SystemCalendarAccent)
+            WeekSpan(bar.title, bar.start, bar.end, if (bar.title.startsWith(ExamSchedule.ALL_DAY_EXAM_PREFIX)) scheme.danger else SystemCalendarAccent)
         }
     }
     WeekGrid(

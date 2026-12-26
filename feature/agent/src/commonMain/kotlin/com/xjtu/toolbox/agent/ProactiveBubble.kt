@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -47,9 +50,6 @@ import kotlin.time.Instant
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.glass.GlassPanel
 import io.github.dzhz.ui.glass.GlassPageBackdrop
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxRules
@@ -577,7 +577,7 @@ fun ProactiveBubbleView(
         ) { shown ->
         val bubbleShape = RoundedCornerShape(18.dp)
         val isDark = LocalIsDarkTheme.current
-        val accent = MiuixTheme.colorScheme.primary
+        val accent = DzhzTheme.colors.accent
         // 玻璃之上还要叠一层够浓的主色，不然文字在模糊+高光背景上会花。深色模式下
         // 背景本身更暗，主色不用叠那么浓也能撑住对比度；浅色模式下背景更亮，要叠浓一点。
         val glassSurfaceTint = accent.copy(alpha = if (isDark) 0.72f else 0.85f)
@@ -609,9 +609,9 @@ fun ProactiveBubbleView(
             Text(
                 shown.text,
                 modifier = Modifier.wrapContentWidth(),
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onPrimary,
+                color = DzhzTheme.colors.onAccent,
                 maxLines = if (shown.fullReveal) 2 else 1,
                 overflow = if (shown.fullReveal) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
@@ -626,7 +626,7 @@ fun ProactiveBubbleView(
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "关闭提醒",
-                    tint = MiuixTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    tint = DzhzTheme.colors.onAccent.copy(alpha = 0.7f),
                     modifier = Modifier.size(13.dp),
                 )
             }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,7 +40,6 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 周视图常驻右栏按课表实际拿到的宽度定（#1040）。
@@ -93,7 +93,7 @@ class ScheduleSidePaneWidthTest {
                             LocalLifecycleOwner provides lifecycle,
                             LocalIsWideLayout provides true,
                         ) {
-                            Row(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                            Row(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
                                 Spacer(Modifier.width(80.dp).fillMaxHeight())
                                 Column(Modifier.weight(1f)) {
                                     header.value?.invoke()

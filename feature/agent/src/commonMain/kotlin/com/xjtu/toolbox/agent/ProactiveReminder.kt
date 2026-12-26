@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppRadio
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
@@ -30,8 +32,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 小岱主动提醒：定时用本地缓存算一条提醒塞进 [ProactiveBubbleHost]，不发请求。
@@ -74,7 +74,7 @@ fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Un
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "主动提醒",
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -110,8 +110,8 @@ private fun ProactiveLevelRow(
         AppRadio(selected, null)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            Text(summary, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(title, style = DzhzTheme.type.small, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+            Text(summary, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }

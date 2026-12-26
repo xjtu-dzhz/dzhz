@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -29,7 +30,6 @@ import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenSettingsURLString
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 日程页「系统日历与导入导出」里 iOS 自己的部分：把系统日历显示进来，以及日历文件的导入导出。 */
 @Composable
@@ -48,7 +48,7 @@ internal fun IosScheduleCalendarPanel(onIcs: (String) -> Unit, onExport: (() -> 
             ArrowPreference(
                 title = "导入日历文件 (ICS)",
                 summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
-                startAction = { SettingsIcon(Icons.Default.Upload, MiuixTheme.colorScheme.primary) },
+                startAction = { SettingsIcon(Icons.Default.Upload, DzhzTheme.colors.accent) },
                 onClick = pickIcs,
             )
             onExport?.let { ExportIcsPreference(it) }
@@ -61,7 +61,7 @@ internal fun IosScheduleCalendarPanel(onIcs: (String) -> Unit, onExport: (() -> 
 internal fun IosCalendarOverlayPreferences() {
     val preferences = IosCalendar.preferences
     val scope = rememberCoroutineScope()
-    val tint = MiuixTheme.colorScheme.primary
+    val tint = DzhzTheme.colors.accent
     var granted by remember { mutableStateOf(IosCalendar.hasPermission()) }
     var enabled by remember { mutableStateOf(preferences.enabled) }
     var widget by remember { mutableStateOf(preferences.showInWidget) }

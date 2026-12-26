@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
 import androidx.compose.foundation.background
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
@@ -59,11 +61,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.lists.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「主页设置」抽屉。
@@ -296,7 +296,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     "将恢复默认分组与排版，当前自定义布局会被清除且无法恢复。",
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -332,7 +332,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     "文件里有 ${imported.groups.size} 组 · " +
                         "${imported.groups.sumOf { group -> group.tiles.size }} 个组件。" +
                         "导入将覆盖当前首页排版，操作无法恢复。",
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -394,7 +394,7 @@ internal fun SettingsSliderRow(
         title = title,
         icon = { SettingsIcon(icon, color) },
         trailing = {
-            Text(valueText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantActions)
+            Text(valueText, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
         },
         below = {
             Column {

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.Image
@@ -17,8 +19,6 @@ import androidx.compose.material.icons.outlined.AttachFile
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
 import com.xjtu.toolbox.util.QrBitmap
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>, target: SportsDestination.Notices, vm: CampusSportsViewModel) {
     if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
@@ -57,7 +57,7 @@ internal fun SportsQrCode(value: String) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (bitmap != null) Image(bitmap, "体测二维码", Modifier.sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).fillMaxWidth().aspectRatio(1f))
             else Text("二维码生成失败，请刷新后重试。")
-            Text("学号：$value", style = MiuixTheme.textStyles.body2)
+            Text("学号：$value", style = DzhzTheme.type.small)
         }
     }
 }

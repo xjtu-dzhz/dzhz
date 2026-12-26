@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -17,8 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「正在恢复登录…」那颗胶囊：由壳画，因为它压在底栏上方（`bottomBarReserve` 那一格）。 */
 @Composable
@@ -34,8 +34,8 @@ fun ShellRestoreBanner(visible: Boolean, step: String, modifier: Modifier = Modi
                 Modifier.floatingSurface(ContinuousCapsule).padding(horizontal = 18.dp, vertical = 12.dp),
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
             ) {
-                LoadingArc(size = 16.dp, color = MiuixTheme.colorScheme.primary)
-                Text(step.ifEmpty { "正在恢复登录…" }, style = MiuixTheme.textStyles.body2)
+                LoadingArc(size = 16.dp, color = DzhzTheme.colors.accent)
+                Text(step.ifEmpty { "正在恢复登录…" }, style = DzhzTheme.type.small)
             }
         }
     }

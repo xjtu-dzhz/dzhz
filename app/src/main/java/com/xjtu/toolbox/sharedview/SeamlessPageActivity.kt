@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sharedview
 
+import io.github.dzhz.ui.nav.rememberPageStack
 import io.github.dzhz.ui.glass.glassBarSupported
 import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.nav.PageHost
@@ -57,7 +58,6 @@ import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 
 /**
  * 「一镜到底」的通用页面宿主：ROM 声明支持金标联盟 SharedViewKit 时，卡片点开后由
@@ -153,7 +153,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val exit by rememberUpdatedState(onExit)
     val handOffExit by rememberUpdatedState(onHandOff)
 
-    val backStack = rememberNavBackStack<AppRoute>(initialRoute)
+    val backStack = rememberPageStack<AppRoute>(initialRoute)
     val topRoute by remember(backStack) { derivedStateOf { backStack.lastOrNull() as? AppRoute ?: initialRoute } }
     LocalActivity.current?.window?.let { window ->
         val wallpaper = rememberSharedPageWallpaper().forRoute(topRoute)

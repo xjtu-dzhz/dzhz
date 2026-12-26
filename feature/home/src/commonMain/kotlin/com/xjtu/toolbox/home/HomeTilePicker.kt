@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -43,8 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val PICKER_COLUMNS = 3
 private val PickerShape = ContinuousRoundedShape(Corners.Card)
@@ -103,7 +103,7 @@ internal fun TilePickerPanel(
                             Text(
                                 "这一端没有可添加的功能",
                                 fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(12.dp),
                             )
                         }
@@ -112,7 +112,7 @@ internal fun TilePickerPanel(
                             Text(
                                 title,
                                 fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
                             )
                             services.chunked(PICKER_COLUMNS).forEach { row ->

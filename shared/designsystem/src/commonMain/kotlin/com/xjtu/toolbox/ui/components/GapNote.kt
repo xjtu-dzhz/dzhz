@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,8 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「这一端缺的那一块」的统一说明块。
@@ -36,7 +36,7 @@ fun GapNote(
         padding = PaddingValues(10.dp)) {
         Text(
             text = text,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            color = DzhzTheme.colors.muted,
             fontSize = 11.sp,
         )
     }

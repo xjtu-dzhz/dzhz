@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SectionDivider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -23,8 +25,6 @@ import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.ui.rememberCampusNow
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 
@@ -44,8 +44,8 @@ internal fun SportsRunDashboard(
     val counts = score.runCounts
     if (counts == null) {
         SportsCard {
-            Text("学校未返回完整的 A / B 类次数，暂无法计算达标进度。", style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text("学校未返回完整的 A / B 类次数，暂无法计算达标进度。", style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted)
         }
         return
     }
@@ -91,8 +91,8 @@ internal fun SportsRunDashboard(
                     else -> ""
                 }
                 SectionDivider(0.dp, 0.dp)
-                Text("$timing$thisWeek · 截止 ${forecast.deadline}", style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("$timing$thisWeek · 截止 ${forecast.deadline}", style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted)
             }
         }
         if (start != null && forecast != null && weeks != null) {
@@ -101,8 +101,8 @@ internal fun SportsRunDashboard(
                 SportsCard { RunRecordCheck(page, weeks, onRecords, onLoadMore, loading) }
         } else {
             SportsCard {
-                Text(page.calendarError ?: "日程尚未返回该学期起始时间，请刷新后重试。", style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(page.calendarError ?: "日程尚未返回该学期起始时间，请刷新后重试。", style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted)
             }
         }
     }
@@ -110,7 +110,7 @@ internal fun SportsRunDashboard(
 
 @Composable
 private fun SportsRunRing(counts: SportsRunCounts) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val secondary = SemanticColors.current.success.foreground
     val diameter = (144f * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)).dp
     Box(Modifier.size(diameter).semantics {
@@ -129,10 +129,10 @@ private fun SportsRunRing(counts: SportsRunCounts) {
             if (b > 0) drawArc(secondary, -90f + a, b, false, top, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("${sportsPoints(counts.points)} 分", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-            Text("A 类 ${counts.normal} 次", style = MiuixTheme.textStyles.footnote1, color = primary)
-            Text("B 类 ${counts.b} 次", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Text("目标 40 分", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text("${sportsPoints(counts.points)} 分", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
+            Text("A 类 ${counts.normal} 次", style = DzhzTheme.type.note, color = primary)
+            Text("B 类 ${counts.b} 次", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            Text("目标 40 分", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     }
 }
@@ -152,9 +152,9 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
             counts.points >= 40 -> SemanticColors.current.success.foreground
             forecast?.outlook == SportsRunOutlook.IMPOSSIBLE -> SemanticColors.current.danger.foreground
             forecast?.outlook == SportsRunOutlook.CHECK_THIS_WEEK -> SemanticColors.current.warning.foreground
-            else -> MiuixTheme.colorScheme.primary
+            else -> DzhzTheme.colors.accent
         }
-        Text(label, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold, color = tone)
+        Text(label, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold, color = tone)
         if (counts.points < 40) {
             RunStat("还差", "${sportsPoints(40 - counts.points)} 分")
             if (forecast != null) {
@@ -169,8 +169,8 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
 @Composable
 private fun RunStat(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Text(label, Modifier.weight(1f), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+        Text(value, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -192,18 +192,18 @@ private fun RunRecordCheck(
     // 「记录校对」对话框从这一行标题长出来，标题一路飞成对话框标题；关掉时缩回去
     val anchor = rememberElementAnchor()
     RunCardHeader("记录校对", "查看", anchor = anchor) { show = true }
-    Text(reason, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text(reason, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     RoundDialog(show = show, title = "记录校对", anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(reason, style = MiuixTheme.textStyles.body2)
-                Text("日程第 1 周：${page.start}", style = MiuixTheme.textStyles.body2)
+                Text(reason, style = DzhzTheme.type.small)
+                Text("日程第 1 周：${page.start}", style = DzhzTheme.type.small)
                 page.records?.items.orEmpty().filter { row ->
                     row.count == null || row.kind == null || page.start?.let { sportsRunDate(row.monthLabel, row.dayLabel, it) } == null
                 }.forEach { row ->
                     Text("${row.kind?.name.orEmpty()} 类 · ${row.monthLabel} ${row.dayLabel}\n" +
-                        row.fields.joinToString(" · ") { "${it.label}：${it.value}" }, style = MiuixTheme.textStyles.body2)
+                        row.fields.joinToString(" · ") { "${it.label}：${it.value}" }, style = DzhzTheme.type.small)
                 }
             }
             if (onLoadMore != null) PillButton("加载更多记录", { show = false; onLoadMore() },

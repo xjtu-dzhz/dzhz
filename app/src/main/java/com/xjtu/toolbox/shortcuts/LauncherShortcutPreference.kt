@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.shortcuts
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.layout.*
 import io.github.dzhz.ui.lists.ArrowPreference
@@ -24,10 +27,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LauncherShortcutPreference() {
@@ -55,7 +55,7 @@ internal fun LauncherShortcutPreference() {
     if (show) RoundSheet(show = true, title = "桌面快捷方式", onDismissRequest = { show = false }) {
         Column {
             Text("长按图标最多展示 $limit 项，按勾选顺序排列；图钉可将任意功能单独放到桌面。",
-                style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                style = DzhzTheme.type.note, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             if (pinDenied) {
                 ArrowPreference(
                     title = "未开启「桌面快捷方式」权限",
@@ -71,7 +71,7 @@ internal fun LauncherShortcutPreference() {
                             enabled = canSelect,
                             modifier = Modifier.weight(1f),
                             startAction = { Icon(HomeIcons.of(service.route), null, modifier = Modifier.size(22.dp),
-                                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (canSelect) 1f else .3f)) },
+                                tint = DzhzTheme.colors.ink.copy(alpha = if (canSelect) 1f else .3f)) },
                             onCheckedChange = { checked ->
                                 val next = if (checked) selected + service.route.id else selected - service.route.id
                                 selected = next
@@ -95,7 +95,7 @@ internal fun LauncherShortcutPreference() {
                                 }
                             }
                         }, modifier = Modifier.padding(end = 12.dp)) {
-                            Icon(Icons.Default.PushPin, "将${service.title}添加到桌面", tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.PushPin, "将${service.title}添加到桌面", tint = DzhzTheme.colors.accent, modifier = Modifier.size(20.dp))
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -59,8 +61,6 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.surface.ExpressiveIcon
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -108,14 +108,14 @@ internal fun QuickActionsGrid(
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (editing) "拖动排序，点 × 移除" else "常用功能",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     // 经典分类卡是白纸面：这四个字用纯黑，不再取 onSurfaceVariantSummary 的灰；
                     // 深色液体底上仍跟 contentColor / 主题色，避免纯黑没在深底上
                     color = contentColor?.copy(alpha = 0.78f)
-                        ?: if (LocalIsDarkTheme.current) MiuixTheme.colorScheme.onSurface else Color.Black,
+                        ?: if (LocalIsDarkTheme.current) DzhzTheme.colors.ink else Color.Black,
                     modifier = Modifier.weight(1f),
                 )
-                TextLink(if (editing) "完成" else "编辑", { if (editing) editing = false else startEditing() }, color = contentColor ?: MiuixTheme.colorScheme.primary)
+                TextLink(if (editing) "完成" else "编辑", { if (editing) editing = false else startEditing() }, color = contentColor ?: DzhzTheme.colors.accent)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -167,7 +167,7 @@ internal fun QuickActionsGrid(
             }
             if (editable && (editing || shown.isEmpty()) && shown.size < MAX_QUICK) {
                 HomeQuickAction(
-                    Icons.Default.Add, "添加", contentColor ?: MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    Icons.Default.Add, "添加", contentColor ?: DzhzTheme.colors.muted,
                     onClick = { picking = true },
                     iconSize = iconSize,
                     labelColor = contentColor,
@@ -263,8 +263,8 @@ private fun HomeQuickAction(
             ExpressiveIcon(icon = icon, color = color, size = iconSize)
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, sharedLabel.modifier, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, maxLines = 1,
-            color = labelColor ?: MiuixTheme.colorScheme.onSurface, onTextLayout = sharedLabel.onTextLayout)
+        Text(label, sharedLabel.modifier, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, maxLines = 1,
+            color = labelColor ?: DzhzTheme.colors.ink, onTextLayout = sharedLabel.onTextLayout)
     }
 }
 

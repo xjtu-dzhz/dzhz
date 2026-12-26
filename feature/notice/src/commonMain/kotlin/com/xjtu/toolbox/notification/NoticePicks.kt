@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -39,8 +41,6 @@ import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 通知页点小岱球出来的「通知盘点」：按身份（或用户自选的来源）和关注主题挑出跟这个人有关的几条。 */
 internal val NOTICE_PICKS = InsightSpec(
@@ -124,9 +124,9 @@ private fun LevelLegend() = Legend(
 
 @Composable
 private fun levelColor(level: Int) = when (level) {
-    3 -> MiuixTheme.colorScheme.error
-    2 -> MiuixTheme.colorScheme.primary
-    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
+    3 -> DzhzTheme.colors.danger
+    2 -> DzhzTheme.colors.accent
+    else -> DzhzTheme.colors.muted.copy(alpha = 0.5f)
 }
 
 /** `2026-11-30` → 「11月30日」；不是今年的带上年份，认不出的原样返回。 */
@@ -155,7 +155,7 @@ private fun dueLabel(raw: String, today: LocalDate): Pair<String, Boolean> {
 
 @Composable
 private fun FilterLabel(text: String) {
-    Text(text, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    Text(text, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
 }
 
 /** 来源多选：按分类分组；一个都不选 = 按身份自动。 */

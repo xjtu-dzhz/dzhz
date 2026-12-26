@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.ScreenPreview
 import androidx.compose.ui.unit.DpSize
 import io.github.dzhz.ui.controls.AppIconButton
@@ -58,9 +61,6 @@ import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 课表壁纸取景：按本机屏幕比例实时预览，上下拖动摆位置、双指缩放，叠一层锁屏时钟与指纹区的示意好避开。
@@ -81,7 +81,7 @@ fun ScheduleWallpaperEditor(
     val exportMeasurer = rememberTextMeasurer(cacheSize = 0)
     val colors = remember(courses, CourseColors.revision) { courseColorMap(termCourseColorNames(courses)) }
     val scope = rememberCoroutineScope()
-    val accent = MiuixTheme.colorScheme.primary.toArgb()
+    val accent = DzhzTheme.colors.accent.toArgb()
     var theme by rememberSaveable { mutableStateOf(WallpaperTheme.LIGHT) }
     var weekdaysOnly by rememberSaveable { mutableStateOf(courses.none { it.isInWeek(week) && it.dayOfWeek >= 6 }) }
     var daytimeOnly by rememberSaveable { mutableStateOf(false) }
@@ -136,17 +136,17 @@ fun ScheduleWallpaperEditor(
         }
     }
 
-    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = MiuixTheme.colorScheme.surface.luminance() > 0.5f) {
+    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = DzhzTheme.colors.page.luminance() > 0.5f) {
         Column(
             Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface)
+                .background(DzhzTheme.colors.page)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "关闭") }
-                Text("课表壁纸", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Medium)
+                Text("课表壁纸", style = DzhzTheme.type.title, fontWeight = FontWeight.Medium)
             }
 
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -166,8 +166,8 @@ fun ScheduleWallpaperEditor(
             }
             Text(
                 "拖动调位置，双指缩放；时钟和指纹仅作示意",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp),
             )
 
@@ -211,7 +211,7 @@ fun ScheduleWallpaperEditor(
 @Composable
 private fun OptionRow(label: String, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MiuixTheme.textStyles.body2, modifier = Modifier.width(48.dp))
+        Text(label, style = DzhzTheme.type.small, modifier = Modifier.width(48.dp))
         Box(Modifier.weight(1f)) { content() }
     }
 }

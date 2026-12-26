@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -18,9 +20,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 自选主题色弹窗：浅色、深色两档分开设，按钮只决定「现在在改哪一档」。
@@ -76,14 +76,14 @@ internal fun ThemeColorDialog(
             ) {
                 SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (editingDark) "深色预览" else "浅色预览", color = MiuixTheme.colorScheme.onSurface)
+                        Text(if (editingDark) "深色预览" else "浅色预览", color = DzhzTheme.colors.ink)
                         Box(
                             Modifier.fillMaxWidth().height(32.dp)
-                                .background(MiuixTheme.colorScheme.primary, RoundedCornerShape(8.dp)),
+                                .background(DzhzTheme.colors.accent, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             // 字色和真实主题同一道对比度门（见 readableOn），这一条就是最终效果
-                            Text("主题色上的文字", color = MiuixTheme.colorScheme.onPrimary)
+                            Text("主题色上的文字", color = DzhzTheme.colors.onAccent)
                         }
                     }
                 }

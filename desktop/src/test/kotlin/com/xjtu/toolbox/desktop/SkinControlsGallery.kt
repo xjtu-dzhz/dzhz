@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
@@ -33,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppFilterChip
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SettingsIcon
@@ -44,9 +46,7 @@ import io.github.dzhz.ui.skin.drawSkinScene
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 控件陈列页：各页共用的真控件摆在一起，看一套主题换得齐不齐；升级 MIUIX、COUI 以后也看它有没有变样。
@@ -56,10 +56,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun SkinControlsGallery() {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AppSearchBar("", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth())
-        Box(Modifier.padding(top = 6.dp).focusRequester(focus)) { AppSearchBar("高等", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth()) }
+        SearchField("", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth())
+        Box(Modifier.padding(top = 6.dp).focusRequester(focus)) { SearchField("高等", {}, label = "搜索课程", modifier = Modifier.fillMaxWidth()) }
         AppSegmentedTabs(listOf("日", "周", "月"), 1, {}, Modifier.fillMaxWidth())
         AppChipTabRow(listOf("全部", "2026 春", "2025 秋", "通核"), "全部", {}, { it }, bleed = 16.dp)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = AppCardColor)) {
@@ -67,20 +67,20 @@ internal fun SkinControlsGallery() {
                 for ((name, score) in listOf("高等数学II" to 92, "大学物理" to 86, "大学化学" to 58)) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(name, style = MiuixTheme.textStyles.body1)
-                            Text("4.0 学分 · 考试", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                            Text(name, style = DzhzTheme.type.body)
+                            Text("4.0 学分 · 考试", style = DzhzTheme.type.note, color = colors.muted)
                         }
                         Text(
-                            "$score", style = MiuixTheme.textStyles.title3,
-                            color = if (score < 60) colors.error else if (score >= 90) colors.primary else colors.primaryVariant,
+                            "$score", style = DzhzTheme.type.title,
+                            color = if (score < 60) colors.danger else if (score >= 90) colors.accent else colors.accent,
                         )
                     }
                 }
             }
         }
         SettingsCard {
-            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { SettingsIcon(Icons.Default.DarkMode, colors.primary) })
-            SwitchPreference("消息角标", false, {}, startAction = { SettingsIcon(Icons.Default.Notifications, colors.primary) })
+            SwitchPreference("上课勿扰", true, {}, summary = "上课时静音", startAction = { SettingsIcon(Icons.Default.DarkMode, colors.accent) })
+            SwitchPreference("消息角标", false, {}, startAction = { SettingsIcon(Icons.Default.Notifications, colors.accent) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PillButton("预约", {}, Modifier.weight(1f), primary = true)
@@ -134,7 +134,7 @@ internal fun SkinScenesGallery() {
                     style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
                 )
             },
-        ) { Text(titles[key] ?: "网站导航", Modifier.padding(9.dp), style = MiuixTheme.textStyles.footnote1) }
+        ) { Text(titles[key] ?: "网站导航", Modifier.padding(9.dp), style = DzhzTheme.type.note) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,8 +174,8 @@ internal fun SkinSamplesGallery(part: Int) {
                         },
                     ) {
                         Column(Modifier.padding(if (w * h == 1) 9.dp else 13.dp)) {
-                            Text(title, style = MiuixTheme.textStyles.footnote1, color = tone.summaryOnScene)
-                            if (h > 1) Text(titles[key]?.subtitle ?: "常用网站", style = MiuixTheme.textStyles.footnote1, maxLines = 2)
+                            Text(title, style = DzhzTheme.type.note, color = tone.summaryOnScene)
+                            if (h > 1) Text(titles[key]?.subtitle ?: "常用网站", style = DzhzTheme.type.note, maxLines = 2)
                         }
                     }
                 }

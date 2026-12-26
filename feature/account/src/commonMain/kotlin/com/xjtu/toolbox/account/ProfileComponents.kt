@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.account
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.PreferenceItem
 import io.github.dzhz.ui.controls.Avatar
 import io.github.dzhz.ui.theme.Corners
@@ -65,9 +68,6 @@ import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.motion.pressHighlight
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「我的」页各卡的圆角与间距，和首页同一档。 */
 val PROFILE_RADIUS = 24.dp
@@ -92,8 +92,8 @@ fun ProfileHeroCard(
     modifier: Modifier = Modifier,
     onAvatarClick: (() -> Unit)? = null,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = DzhzTheme.colors.accent
+    val muted = DzhzTheme.colors.muted
     SolidCard(
         modifier.fillMaxWidth().appCardShadow(shape = ContinuousRoundedShape(Corners.Card), strong = true),
         onClick = if (isLoggedIn) onClick else null,
@@ -158,7 +158,7 @@ fun ProfileHeroCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (isLoggedIn) name else "岱宗盒子",
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -166,7 +166,7 @@ fun ProfileHeroCard(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     if (isLoggedIn) subtitle else "登录以使用全部功能",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -184,7 +184,7 @@ fun ProfileHeroCard(
                             }
                         }
                     } else {
-                        Text("点这里管理账号", style = MiuixTheme.textStyles.footnote2, color = primary)
+                        Text("点这里管理账号", style = DzhzTheme.type.note, color = primary)
                     }
                 }
             }
@@ -231,7 +231,7 @@ fun ProfileMenuRow(
         },
         showChevron = trailingIcon == null,
         trailing = trailingIcon?.let {
-            { Icon(it, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f)) }
+            { Icon(it, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted.copy(alpha = 0.55f)) }
         },
         onClick = { if (route != null) seamless(origin, route, fallback = onClick) else onClick() },
     )

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.nav.pageStackOf
 import io.github.dzhz.ui.glass.glassBarSupported
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,7 +54,6 @@ import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 /** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
 private const val REOPEN_COOLDOWN_MS = 30_000L
@@ -74,7 +74,7 @@ internal fun IosMainShell(
         workspace
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
-    val backStack = remember(workspace) { navBackStackOf(AppRoute.Main) }
+    val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
     // 出栈前收起键盘：网页里的输入框还占着焦点时，页面没了键盘却留着
     val navigator = remember(backStack) { AppNavigator(backStack) { iosKeyWindow?.endEditing(true) } }
     val tabs = rememberMainTabs({ iosDefaultTab(type) }, { iosBarIds(type) }, demo)

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.SegmentedBar
@@ -62,10 +65,7 @@ import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.util.campusClockText
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // ══════ 主按钮的规则（纯函数，见 LibraryDockRulesTest） ══════
 
@@ -171,7 +171,7 @@ internal fun LibraryDock(
     onBookingAction: (label: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SolidCard(
             Modifier.fillMaxWidth().appCardShadow(strong = true),
@@ -199,8 +199,8 @@ internal fun LibraryDock(
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(location, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (freeText != null) Text(freeText, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
+                    Text(location, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (freeText != null) Text(freeText, style = DzhzTheme.type.note, color = muted, maxLines = 1)
                 }
                 TextLink("切换区域", onSwitchArea)
             }
@@ -255,7 +255,7 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
 @Composable
 private fun SuggestionRow(suggestions: List<DockSuggestion>) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Text("推荐", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { sug ->
@@ -275,7 +275,7 @@ private fun BookingRow(
     busy: Boolean,
     onBookingAction: (label: String, url: String) -> Unit,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     val matchingTimer = timer?.takeIf { active && it.seatId == booking.seatId }
     val deadline = matchingTimer?.deadlineEpochMs
     var nowMs by remember(deadline) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
@@ -288,13 +288,13 @@ private fun BookingRow(
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.EventSeat, null, tint = if (active) MiuixTheme.colorScheme.primary else muted, modifier = Modifier.size(18.dp))
+        Icon(Icons.Default.EventSeat, null, tint = if (active) DzhzTheme.colors.accent else muted, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("我的预约 ", style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1)
-        Text(booking.seatId ?: "", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text("我的预约 ", style = DzhzTheme.type.note, color = muted, maxLines = 1)
+        Text(booking.seatId ?: "", style = DzhzTheme.type.small, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(
             listOfNotNull(booking.area, booking.statusText).joinToString(" · ", prefix = "  "),
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             color = muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -310,11 +310,11 @@ private fun BookingRow(
             }
             Text(
                 badgeText,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 fontWeight = if (deadline != null) FontWeight.SemiBold else FontWeight.Normal,
                 color = when {
-                    overdue -> MiuixTheme.colorScheme.error
-                    deadline != null -> MiuixTheme.colorScheme.primary
+                    overdue -> DzhzTheme.colors.danger
+                    deadline != null -> DzhzTheme.colors.accent
                     else -> muted
                 },
                 maxLines = 1,
@@ -339,14 +339,14 @@ private fun BookingRow(
 /** 已选座位：座号、状态与设施，收藏和取消选中。 */
 @Composable
 private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, onClear: () -> Unit) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(seat.seatId, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(seat.seatId, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.width(10.dp))
         Text(
             seat.detail,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (seat.available) MiuixTheme.colorScheme.primary else muted,
+            style = DzhzTheme.type.note,
+            color = if (seat.available) DzhzTheme.colors.accent else muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -355,7 +355,7 @@ private fun SelectedSeatRow(seat: DockSeat, onToggleFavorite: (String) -> Unit, 
             Icon(
                 if (seat.favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = if (seat.favorite) "取消收藏" else "收藏座位",
-                tint = if (seat.favorite) MiuixTheme.colorScheme.primaryVariant else muted,
+                tint = if (seat.favorite) DzhzTheme.colors.accent else muted,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -414,8 +414,8 @@ private fun DockButton(
         is DockAction.Hint -> {
             Text(
                 action.text,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.fillMaxWidth().height(48.dp).padding(top = 14.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -483,7 +483,7 @@ internal fun AreaPickerSheet(
                         Icon(
                             if (showFloorPlan) Icons.AutoMirrored.Filled.ViewList else Icons.Default.Map,
                             contentDescription = if (showFloorPlan) "看区域列表" else "看整层图",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            tint = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -571,15 +571,15 @@ private val AREA_SHEET_BODY_HEIGHT = 360.dp
 @Composable
 private fun AreaSheetNote(text: String, action: String? = null, onAction: () -> Unit = {}) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(text, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
         if (action != null) TextLink(action, onAction, Modifier.padding(top = 8.dp))
     }
 }
 
 @Composable
 private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val primary = MiuixTheme.colorScheme.primary
+    val muted = DzhzTheme.colors.muted
+    val primary = DzhzTheme.colors.accent
     val stats = row.stats
     val full = stats != null && stats.available == 0
     Column(
@@ -588,9 +588,9 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 row.name,
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) primary else MiuixTheme.colorScheme.onSurface,
+                color = if (selected) primary else DzhzTheme.colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -601,7 +601,7 @@ private fun AreaPickerRow(row: AreaRow, selected: Boolean, onClick: () -> Unit) 
                     full -> "满"
                     else -> "空 ${stats.available} / ${stats.total}"
                 },
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = if (full) muted else primary,
                 fontWeight = FontWeight.Medium,
             )

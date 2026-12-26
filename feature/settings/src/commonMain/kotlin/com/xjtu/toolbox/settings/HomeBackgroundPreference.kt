@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
 import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.material.icons.Icons
@@ -23,7 +24,6 @@ import com.xjtu.toolbox.ui.components.rememberHeroImagePicker
 import io.github.dzhz.ui.background.ImageCropContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
-import top.yukonga.miuix.kmp.basic.Text
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.Dispatchers

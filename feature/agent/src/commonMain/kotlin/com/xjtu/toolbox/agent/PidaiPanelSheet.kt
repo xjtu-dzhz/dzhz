@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -8,7 +9,6 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import com.xjtu.toolbox.ui.components.PidaiPageContext
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -57,7 +57,7 @@ fun PidaiPanelSheet(
             trailing = { TextLink(text = "直接聊", onClick = { chat(null) }, chevron = true) },
         )
     }
-    val surface = MiuixTheme.colorScheme.surface
+    val surface = DzhzTheme.colors.page
     // 没有顶栏：面板把手那一截在滚动内容外面让出，正文不从把手底下滚过（见 LocalContainerTopInset）
     Column(Modifier.fillMaxSize().padding(top = LocalContainerTopInset.current)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {

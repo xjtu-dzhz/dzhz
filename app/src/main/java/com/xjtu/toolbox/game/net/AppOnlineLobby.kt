@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.net
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import android.Manifest
 import android.content.Context
@@ -42,8 +44,6 @@ import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 给 NavHost 用的便利函数：把当前 Context 装进 [AppOnlineLobby] 并记住它。 */
 @Composable
@@ -158,12 +158,12 @@ fun OnlineLobbyContent(
     ) {
         when (stage) {
             LobbyStage.CHOOSE -> {
-                Text("联机对战", style = MiuixTheme.textStyles.title3)
+                Text("联机对战", style = DzhzTheme.type.title)
                 Spacer12()
                 Text(
                     "跟朋友各拿一台手机，蓝牙直连对弈，不用联网，也不改你手机的网络设置。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
                 )
                 Spacer12()
@@ -187,8 +187,8 @@ fun OnlineLobbyContent(
                 Spacer(8.dp)
                 Text(
                     "规则由开房的一方决定，加入方自动跟随。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -198,13 +198,13 @@ fun OnlineLobbyContent(
                 Spacer12()
                 ProgressLine(progress = null, modifier = Modifier.width(120.dp))
                 Spacer(8.dp)
-                Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                Text(state.statusText, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
                 Spacer12()
                 io.github.dzhz.ui.controls.TextLink(text = "取消等待", onClick = cancel)
             }
 
             LobbyStage.JOIN_SCANNING -> {
-                Text("扫房主的二维码", style = MiuixTheme.textStyles.title3)
+                Text("扫房主的二维码", style = DzhzTheme.type.title)
                 Spacer12()
                 if (cameraGranted) {
                     Box(
@@ -216,7 +216,7 @@ fun OnlineLobbyContent(
                     LaunchedEffect(Unit) { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }
                     Text(
                         "需要相机权限才能扫码，请在弹出的授权里允许。",
-                        style = MiuixTheme.textStyles.body2,
+                        style = DzhzTheme.type.small,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -227,7 +227,7 @@ fun OnlineLobbyContent(
             LobbyStage.JOIN_CONNECTING -> {
                 ProgressLine(progress = null, modifier = Modifier.width(120.dp))
                 Spacer(8.dp)
-                Text(state.statusText, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                Text(state.statusText, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
                 Spacer12()
                 io.github.dzhz.ui.controls.TextLink(text = "取消", onClick = cancel)
             }
@@ -256,8 +256,8 @@ private fun HostQrCard(qrText: String?) {
     when {
         failed -> Text(
             "二维码生成失败，稍后再试。",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.error,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.danger,
             textAlign = TextAlign.Center,
         )
         bitmap != null -> Image(

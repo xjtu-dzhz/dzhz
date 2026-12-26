@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -31,9 +35,6 @@ import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.util.formatFixed
 import androidx.compose.material.icons.filled.Description
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.feedback.overScrollVertical
 
@@ -67,7 +68,7 @@ import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.surface.appCardShadow
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppMultiChipTabRow
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -367,7 +368,7 @@ fun JwappScoreScreen(
                         // 会盖住选中胶囊向下伸出的投影
                         Column(Modifier.enterOnce().zIndex(1f)) {
                             // 搜索独占一行；学期和分类合成下面一行横滑，同一种胶囊、同一个高度
-                            AppSearchBar(
+                            SearchField(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
                                 label = "搜索课程",
@@ -415,8 +416,8 @@ fun JwappScoreScreen(
                             if (vm.reportHint != null) {
                                 Text(
                                     vm.reportHint.orEmpty(),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                     modifier = Modifier.padding(top = 6.dp)
                                 )
                                 if (vm.reportError != null && !vm.reportLoading) io.github.dzhz.ui.controls.TextLink(
@@ -545,7 +546,7 @@ private fun GpaSelectionBar(
         exit = androidx.compose.animation.slideOutVertically { it } + fadeOut(),
     ) {
         val accent = gpaSelectAccent()
-        val textColor = MiuixTheme.colorScheme.onSurface
+        val textColor = DzhzTheme.colors.ink
         SolidCard(
             Modifier
                 .navigationBarsPadding()
@@ -554,16 +555,16 @@ private fun GpaSelectionBar(
                 .fillMaxWidth()
                 .appCardShadow(ContinuousRoundedShape(Corners.Card), strong = true),
             onClick = onPrecisionToggle,
-            color = androidx.compose.ui.graphics.lerp(MiuixTheme.colorScheme.surfaceVariant, accent, 0.18f),
+            color = androidx.compose.ui.graphics.lerp(DzhzTheme.colors.card, accent, 0.18f),
             padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("已选 $courses 门", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, color = textColor)
+                    Text("已选 $courses 门", style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold, color = textColor)
                     Text(
                         "${formatFixed(credits.toFloat(), 1)} 学分",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 GpaStatColumn(
@@ -610,7 +611,7 @@ fun GpaCard(
         animationSpec = tween(260),
         label = "gpaCardBg"
     )
-    val textColor = MiuixTheme.colorScheme.onSurface
+    val textColor = DzhzTheme.colors.ink
     val accentColor = textColor.copy(alpha = 0.12f)
 
     SolidCard(Modifier.fillMaxWidth(), color = containerColor) {
@@ -619,7 +620,7 @@ fun GpaCard(
         // 选课算均分时换成一种非主题色，表示「这是临时的计算结果」，但不褪成一片灰（#358）
         io.github.dzhz.ui.motion.HeroMesh(
             base = containerColor,
-            accent = if (isSelectMode) selectAccent else MiuixTheme.colorScheme.primary,
+            accent = if (isSelectMode) selectAccent else DzhzTheme.colors.accent,
             modifier = Modifier.matchParentSize(),
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -631,7 +632,7 @@ fun GpaCard(
                 ) {
                     Text(
                         "选课均分",
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.SemiBold,
                         color = textColor
                     )
@@ -702,10 +703,10 @@ private fun GpaStatColumn(
     // 字号按**最终值**的长度定，滚动过程中不跟着变，数字不会一跳一跳地换字号
     val finalText = value?.let { format(it.toFloat()) } ?: "—"
     val valueStyle = when {
-        finalText.length >= 7 -> MiuixTheme.textStyles.body2
-        finalText.length >= 6 -> MiuixTheme.textStyles.body1
-        finalText.length >= 5 -> MiuixTheme.textStyles.subtitle
-        else -> MiuixTheme.textStyles.title3
+        finalText.length >= 7 -> DzhzTheme.type.small
+        finalText.length >= 6 -> DzhzTheme.type.body
+        finalText.length >= 5 -> DzhzTheme.type.small.strong
+        else -> DzhzTheme.type.title
     }
     val rolled by io.github.dzhz.ui.motion.rememberRollingValue(value ?: 0.0)
     Column(
@@ -728,7 +729,7 @@ private fun GpaStatColumn(
         Spacer(Modifier.height(2.dp))
         Text(
             label,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             color = textColor.copy(alpha = 0.5f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -765,7 +766,7 @@ fun GpaMappingDialog(show: MutableState<Boolean>) {
                 modifier = Modifier.overScrollVertical().verticalScroll(rememberScrollState()).tabContentBottomPadding(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("4.3 绩点制", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+                Text("4.3 绩点制", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
                 val numericRules = listOf(
                     "95–100 → 4.3", "90–94 → 4.0", "85–89 → 3.7",
                     "81–84 → 3.3", "78–80 → 3.0", "75–77 → 2.7",
@@ -774,27 +775,27 @@ fun GpaMappingDialog(show: MutableState<Boolean>) {
                 )
                 numericRules.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(pair[0], style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
+                        Text(pair[0], style = DzhzTheme.type.note, modifier = Modifier.weight(1f))
                         if (pair.size > 1) {
-                            Text(pair[1], style = MiuixTheme.textStyles.footnote1, modifier = Modifier.weight(1f))
+                            Text(pair[1], style = DzhzTheme.type.note, modifier = Modifier.weight(1f))
                         }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "等级制按同样分数映射（A+/优+ = 4.3 … F/不及格 = 0）。通过/不通过不计入。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
                 Text(
                     "GPA = Σ(绩点 × 学分) / Σ学分",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
                 Text(
                     "页面数字仅供快速预览，不用于保研、奖学金等正式场景。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         Spacer(Modifier.height(16.dp))
@@ -853,15 +854,15 @@ fun GpaModeBreakdown(
             ) {
                 Text(
                     "分类别绩点",
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface
+                    color = DzhzTheme.colors.ink
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "${results.size} 种统计",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     ExpandArrow(expanded)
                 }
@@ -870,23 +871,23 @@ fun GpaModeBreakdown(
             ExpandBody(expanded) {
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text("统计范围", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("GPA", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("均分", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("学分", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp), textAlign = TextAlign.End, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text("门数", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp), textAlign = TextAlign.End, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("统计范围", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), color = DzhzTheme.colors.muted)
+                        Text("GPA", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text("均分", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text("学分", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
+                        Text("门数", style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp), textAlign = TextAlign.End, color = DzhzTheme.colors.muted)
                     }
                     results.forEach { (label, gpa, count) ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text(label, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             PrivateContent(PrivateThings.Amounts, "${label}GPA", Modifier.width(56.dp)) {
-                                Text(formatFixed(gpa.gpa, precision), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                                Text(formatFixed(gpa.gpa, precision), style = DzhzTheme.type.note, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
                             }
                             PrivateContent(PrivateThings.Amounts, "${label}均分", Modifier.width(56.dp)) {
-                                Text(if (gpa.averageScore > 0) formatFixed(gpa.averageScore, precision) else "—", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                                Text(if (gpa.averageScore > 0) formatFixed(gpa.averageScore, precision) else "—", style = DzhzTheme.type.note, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                             }
-                            Text(formatFixed(gpa.totalCredits, 1), style = MiuixTheme.textStyles.footnote1, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
-                            Text("$count", style = MiuixTheme.textStyles.footnote1, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
+                            Text(formatFixed(gpa.totalCredits, 1), style = DzhzTheme.type.note, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
+                            Text("$count", style = DzhzTheme.type.note, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
                         }
                     }
                 }
@@ -921,16 +922,16 @@ private fun ReportSheet(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     RoundSheet(show = show, title = "成绩报表", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 listOf(termName, "未评教的课这里也能看到成绩").filter { it.isNotBlank() }.joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1, color = summary, modifier = Modifier.padding(bottom = 10.dp),
+                style = DzhzTheme.type.note, color = summary, modifier = Modifier.padding(bottom = 10.dp),
             )
             // 手里还有上次的报表：照常列出来，只在上面说明这次没更新成
             if (error != null && !loading && !grades.isNullOrEmpty()) {
-                Text(error, style = MiuixTheme.textStyles.footnote1, color = summary)
+                Text(error, style = DzhzTheme.type.note, color = summary)
                 io.github.dzhz.ui.controls.TextLink("重试", onClick = onRetry, modifier = Modifier.offset(x = (-10).dp).padding(bottom = 6.dp))
             }
             when {
@@ -947,23 +948,23 @@ private fun ReportSheet(
                         SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(g.courseName, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                                    Text(g.courseName, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                                     Row {
-                                        Text("${g.coursePoint} 学分", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                        Text("${g.coursePoint} 学分", style = DzhzTheme.type.note, color = summary)
                                         g.gpa?.let {
-                                            Text("  ·  ", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                            Text("  ·  ", style = DzhzTheme.type.note, color = summary)
                                             PrivateContent(PrivateThings.Amounts, "GPA", color = summary) {
-                                                Text("GPA ${formatFixed(it, 1)}", style = MiuixTheme.textStyles.footnote2, color = summary)
+                                                Text("GPA ${formatFixed(it, 1)}", style = DzhzTheme.type.note, color = summary)
                                             }
                                         }
                                     }
                                 }
                                 if (used) {
-                                    Tag("已补全", color = MiuixTheme.colorScheme.primary)
+                                    Tag("已补全", color = DzhzTheme.colors.accent)
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 PrivateContent(PrivateThings.Amounts, "${g.courseName}成绩") {
-                                    Text(g.score, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                                    Text(g.score, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -989,4 +990,4 @@ internal fun gpaSelectAccentFor(primary: androidx.compose.ui.graphics.Color): an
 }
 
 @Composable
-internal fun gpaSelectAccent(): androidx.compose.ui.graphics.Color = gpaSelectAccentFor(MiuixTheme.colorScheme.primary)
+internal fun gpaSelectAccent(): androidx.compose.ui.graphics.Color = gpaSelectAccentFor(DzhzTheme.colors.accent)

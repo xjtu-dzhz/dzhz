@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.jwapp
 
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.motion.SkeletonBlock
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.lists.ListRow
@@ -56,9 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.formatFixed
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 分数的字色分档：不及格红、90 以上主题色、80 以上主题次色、其余正文色。 */
 @Composable
@@ -67,11 +67,11 @@ private fun scoreColor(scoreItem: ScoreItem): Color {
     // 跨模块取不到 smart cast（ScoreItem 在 :core，public API property 不能自动转非空）⇒ 落成本地 val
     val value = scoreItem.scoreValue
     return when {
-        !passed -> MiuixTheme.colorScheme.error
-        value != null && value >= 90 -> MiuixTheme.colorScheme.primary
-        value != null && value >= 80 -> MiuixTheme.colorScheme.primaryVariant
-        value == null -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurface
+        !passed -> DzhzTheme.colors.danger
+        value != null && value >= 90 -> DzhzTheme.colors.accent
+        value != null && value >= 80 -> DzhzTheme.colors.accent
+        value == null -> DzhzTheme.colors.accent
+        else -> DzhzTheme.colors.ink
     }
 }
 
@@ -115,7 +115,7 @@ internal fun TermPanel(
     }
     val termGpa = remember(scores, showGpa) { if (showGpa) ScoreCalculator.calculateGpaForCourses(scores) else null }
     val credits = remember(scores) { scores.sumOf { it.coursePoint } }
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 2.dp, bottom = 8.dp),
@@ -133,23 +133,23 @@ internal fun TermPanel(
             }
             Text(
                 termName,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 "${scores.size} 门 · ${formatFixed(credits.toFloat(), 1)} 学分",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = summary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             termGpa?.let {
-                Text("GPA ", style = MiuixTheme.textStyles.footnote1, color = summary)
+                Text("GPA ", style = DzhzTheme.type.note, color = summary)
                 PrivateContent(PrivateThings.Amounts, "${termName}GPA") {
-                    Text(formatFixed(it.gpa, precision), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                    Text(formatFixed(it.gpa, precision), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (reportEntry) {
@@ -192,7 +192,7 @@ internal fun ScoreRow(
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)?,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val color = scoreColor(scoreItem)
     val meta = scoreMeta(scoreItem)
     Column(
@@ -225,7 +225,7 @@ internal fun ScoreRow(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         scoreItem.courseName,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -233,15 +233,15 @@ internal fun ScoreRow(
                     )
                     if (isFromReport) Tag("报表补全", color = primary)
                     if (isUnevaluated) {
-                        Tag("看不到成绩", color = MiuixTheme.colorScheme.error)
+                        Tag("看不到成绩", color = DzhzTheme.colors.danger)
                     }
                 }
                 if (meta.isNotEmpty()) {
                     Spacer(Modifier.height(3.dp))
                     Text(
                         meta,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -253,7 +253,7 @@ internal fun ScoreRow(
                 Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         scoreItem.score,
-                        style = MiuixTheme.textStyles.title3,
+                        style = DzhzTheme.type.title,
                         fontWeight = FontWeight.SemiBold,
                         color = color,
                         maxLines = 1,
@@ -261,8 +261,8 @@ internal fun ScoreRow(
                     scoreSubline(scoreItem)?.let { sub ->
                         Text(
                             sub,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = if (ScoreCalculator.isPassed(scoreItem)) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
+                            style = DzhzTheme.type.note,
+                            color = if (ScoreCalculator.isPassed(scoreItem)) DzhzTheme.colors.muted else color,
                             maxLines = 1,
                         )
                     }
@@ -280,13 +280,13 @@ internal fun ScoreRow(
                 when {
                     isFromReport -> Text(
                         "教务暂不显示这门成绩（多为未评教），这里的分数取自成绩报表，没有分项。",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = primary,
                     )
                     detail != null && detail.itemList.isEmpty() -> Text(
                         "这门课没有分项成绩",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                     detail != null -> DetailBreakdown(detail.itemList)
                     isDetailLoading -> DetailSkeleton()
@@ -302,8 +302,8 @@ private val SegmentAlphas = listOf(1f, 0.62f, 0.38f, 0.22f, 0.12f)
 
 @Composable
 private fun DetailBreakdown(items: List<ScoreDetailItem>) {
-    val primary = MiuixTheme.colorScheme.primary
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = DzhzTheme.colors.accent
+    val summary = DzhzTheme.colors.muted
     Column {
         // 占比分段条：一眼看出平时、期末各占多少
         SegmentedBar(
@@ -316,15 +316,15 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Dot(primary.copy(alpha = SegmentAlphas[i % SegmentAlphas.size]), size = 8.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(item.itemName, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+                Text(item.itemName, style = DzhzTheme.type.small, modifier = Modifier.weight(1f))
                 Text(
                     formatFixed(item.itemPercent * 100, 0) + "%",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = summary,
                     modifier = Modifier.padding(end = 16.dp),
                 )
                 PrivateContent(PrivateThings.Amounts, "${item.itemName}成绩") {
-                    Text(item.itemScore, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                    Text(item.itemScore, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -340,7 +340,7 @@ private fun DetailBreakdown(items: List<ScoreDetailItem>) {
                 Text(
                     items.joinToString(" + ") { "${trimNumber(it.itemScoreValue!!)}×${formatFixed(it.itemPercent * 100, 0)}%" } +
                         " ≈ ${formatFixed(sum, 1)}",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = summary,
                 )
             }
@@ -374,7 +374,7 @@ private fun DetailSkeleton() {
 @Composable
 internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textColor: Color) {
     if (points.size < 2) return
-    val line = MiuixTheme.colorScheme.primary
+    val line = DzhzTheme.colors.accent
     val values = points.map { it.second }
     val lo = values.min()
     val hi = values.max()
@@ -398,12 +398,12 @@ internal fun GpaTrend(points: List<Pair<String, Double>>, precision: Int, textCo
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-            Text(points.first().first, style = MiuixTheme.textStyles.footnote2, color = textColor.copy(alpha = 0.5f))
+            Text(points.first().first, style = DzhzTheme.type.note, color = textColor.copy(alpha = 0.5f))
             Spacer(Modifier.weight(1f))
             val ink = textColor.copy(alpha = 0.7f)
-            Text("${points.last().first} · ", style = MiuixTheme.textStyles.footnote2, color = ink)
+            Text("${points.last().first} · ", style = DzhzTheme.type.note, color = ink)
             PrivateContent(PrivateThings.Amounts, "${points.last().first}GPA", color = ink) {
-                Text(formatFixed(points.last().second, precision), style = MiuixTheme.textStyles.footnote2, color = ink)
+                Text(formatFixed(points.last().second, precision), style = DzhzTheme.type.note, color = ink)
             }
         }
     }
@@ -420,7 +420,7 @@ internal fun TranscriptFooter(onClick: () -> Unit, textColor: Color) {
                 "电子成绩单",
                 note = "官方签章 PDF",
                 noteLines = 1,
-                leading = { Icon(Icons.Default.Description, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp)) },
+                leading = { Icon(Icons.Default.Description, contentDescription = null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp)) },
                 chevron = true,
                 contentPadding = PaddingValues(top = 8.dp),
                 onClick = onClick,

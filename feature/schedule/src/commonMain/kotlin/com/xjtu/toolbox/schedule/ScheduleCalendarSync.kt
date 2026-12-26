@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -45,9 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
@@ -835,7 +835,7 @@ internal fun ScheduleTermCalendarSyncDialog(sync: ScheduleCalendarSync) {
                             append("新增 ${plan.insertCount} 条，更新 ${plan.updateCount} 条，清理 ${plan.removeCount} 条，未变 ${plan.unchangedCount} 条")
                             if (plan.protectedCount > 0) append("，跳过手动修改 ${plan.protectedCount} 条")
                         },
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = DzhzTheme.colors.muted,
                         fontSize = TextSizes.Note,
                     )
                     Text(
@@ -974,10 +974,10 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
         Text(
             if (expanded) "收起明细" else "查看明细（${rows.distinctBy { it.first.title }.size} 门课）",
             fontSize = TextSizes.Note,
-            color = MiuixTheme.colorScheme.primary,
+            color = DzhzTheme.colors.accent,
             modifier = Modifier.padding(end = 4.dp),
         )
-        ExpandArrow(expanded, color = MiuixTheme.colorScheme.primary)
+        ExpandArrow(expanded, color = DzhzTheme.colors.accent)
     }
     ExpandBody(expanded) {
         rows.forEach { row ->
@@ -986,13 +986,13 @@ internal fun TermPlanDetails(plan: CalendarSyncBatchPlan, scroll: ScrollState) {
                     "${row.action} · ${row.first.title}" + if (row.count > 1) " ×${row.count}" else "",
                     fontSize = TextSizes.Small,
                     color = if (row.action == REMOVE_ACTION) SemanticColors.current.warning.foreground
-                        else MiuixTheme.colorScheme.onSurface,
+                        else DzhzTheme.colors.ink,
                 )
                 Text(
                     calendarSyncDateTime(row.first.startMs) + (if (row.count > 1) " 起" else "") +
                         row.first.location.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty(),
                     fontSize = TextSizes.Note,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }

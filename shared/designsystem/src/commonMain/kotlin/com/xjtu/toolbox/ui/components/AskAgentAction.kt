@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.runtime.Composable
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
 
 /**
  * 顶栏「问小岱」按钮：点了打开小岱新对话，问题填进输入框、这页的内容挂成「附带」标签，

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.telemetry
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppCheckbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,8 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 用户协议之后的匿名统计选择：
@@ -40,8 +40,8 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
             Text(
                 text = "允许后仅上报：随机安装标识、应用版本、平台，以及每个自然日的一次活跃记录。" +
                     "不会收集学号、账号、成绩、课表、聊天或公告正文，也不使用广告或设备硬件标识。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -51,15 +51,15 @@ internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) 
                 AppCheckbox(allow, { allow = it })
                 Text(
                     text = "允许匿名使用统计（默认勾选）",
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = DzhzTheme.type.body,
+                    color = DzhzTheme.colors.ink,
                 )
             }
             Text(
                 text = "暂不开启也会生成并上报一个随机安装标识及「暂不开启」状态，仅用于统计选择人数，不会上报活跃或版本数据。" +
                     "之后在设置中重新开启，会沿用同一标识并转入正常统计。可随时在「设置 → 数据与隐私 → 匿名使用统计」切换。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(4.dp))
             PillButton(

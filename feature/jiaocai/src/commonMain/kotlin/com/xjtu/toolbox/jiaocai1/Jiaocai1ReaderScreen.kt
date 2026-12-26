@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.jiaocai1
 
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -66,9 +69,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.toPaddingValues
 
@@ -259,7 +259,7 @@ private fun ReaderContent(
                                 Icon(
                                     Icons.Default.Edit,
                                     contentDescription = pen.tool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
-                                    tint = if (pen.tool == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
+                                    tint = if (pen.tool == null) DzhzTheme.colors.ink else DzhzTheme.colors.accent,
                                 )
                             },
                         ) {
@@ -321,7 +321,7 @@ private fun ReaderContent(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surfaceVariant)
+                .background(DzhzTheme.colors.card)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
@@ -428,7 +428,7 @@ private fun TextbookAnnotationBar(
     val widths = pen.widthsFor(tool)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         editor?.error?.let {
-            Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MiuixTheme.colorScheme.error)
+            Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = DzhzTheme.colors.danger)
         }
         // 笔色由插件给，多了一屏放不下，横着滑
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
@@ -521,7 +521,7 @@ private fun PageImage(
     Box(
         Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface),
+            .background(DzhzTheme.colors.page),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
@@ -563,15 +563,15 @@ private fun ReaderBottomBar(
             Column(Modifier.weight(1f)) {
                 Text(
                     label,
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     position,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }

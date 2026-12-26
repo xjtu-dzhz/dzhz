@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai1
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -55,9 +57,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class TextbookPenTool(val label: String) {
     Ink("手写笔"),
@@ -350,7 +350,7 @@ private fun TextbookAnnotationCanvas(
             }
         }
         error?.let {
-            Text(it, color = MiuixTheme.colorScheme.error, modifier = Modifier.align(Alignment.BottomCenter))
+            Text(it, color = DzhzTheme.colors.danger, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }

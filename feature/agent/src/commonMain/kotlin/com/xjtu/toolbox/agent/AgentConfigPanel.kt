@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -36,10 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 @Composable
@@ -203,8 +203,8 @@ internal fun ConfigPanel(
                         ) {
                             Text(
                                 "还没有 Key？",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                             )
                             TextLink("去 DeepSeek 开放平台创建", { uriHandler.openUri(AgentConfig.DEEPSEEK_KEYS_URL) })
                         }
@@ -246,16 +246,16 @@ internal fun ConfigPanel(
                                     Icon(
                                         Icons.Default.Refresh,
                                         contentDescription = "拉取模型列表",
-                                        tint = if (canFetch) MiuixTheme.colorScheme.primary
-                                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        tint = if (canFetch) DzhzTheme.colors.accent
+                                        else DzhzTheme.colors.muted,
                                     )
                                 }
                             }
                         },
                     )
                     fetchError?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(it, style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                     }
                     if (availableModels.isNotEmpty()) {
                         // 选中项必须和输入框一致：以前框里空着（用默认）或填了列表外的模型时，
@@ -313,8 +313,8 @@ internal fun ConfigPanel(
 
                         Text(
                             "填写 OpenAI 兼容中转地址；Claude 可通过 OpenRouter 等兼容服务接入。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
                         NoticeBar(
                             "建议使用官方 API；第三方中转能看到你的对话，风险自负。",
@@ -326,7 +326,7 @@ internal fun ConfigPanel(
                         })
                     }
                     if (provider == AgentConfig.PROVIDER_DEEPSEEK) {
-                        Text("思考", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+                        Text("思考", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                         SwitchPreference(
                             title = "思考模式", checked = thinkingEnabled,
                             summary = "提升复杂查询和多步工具调用的准确性",
@@ -454,8 +454,8 @@ internal fun ConfigPanel(
                                     else -> append("${uses}和聊天共用 DeepSeek Key。")
                                 }
                             },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                 }
@@ -465,8 +465,8 @@ internal fun ConfigPanel(
             item {
                 SolidCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("MCP 远程工具", style = MiuixTheme.textStyles.title3)
-                        Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = MiuixTheme.textStyles.footnote1)
+                        Text("MCP 远程工具", style = DzhzTheme.type.title)
+                        Text("支持 Streamable HTTP（可带 Bearer 令牌），每次调用前需你确认。",style = DzhzTheme.type.note)
                         io.github.dzhz.ui.lists.SwitchPreference(
                             title = "启用 MCP", checked = mcpEnabled,
                             onCheckedChange = { mcpEnabled = it; saveNow() },
@@ -491,7 +491,7 @@ internal fun ConfigPanel(
                                 finally { mcpTesting = false }
                             }
                         })
-                        mcpStatus?.let { Text(it, style = MiuixTheme.textStyles.footnote1) }
+                        mcpStatus?.let { Text(it, style = DzhzTheme.type.note) }
                     }
                 }
             }
@@ -518,11 +518,11 @@ private fun AgentMemorySection(host: AgentHost) {
     if (memories.isNotEmpty()) {
         SolidCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("记住的偏好", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+                Text("记住的偏好", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
                 Text(
                     "仅存本机，最多 ${AgentMemory.MAX_ITEMS} 条，新对话起生效。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
                 memories.forEach { (k, v) ->
                     ListRow(
@@ -543,8 +543,8 @@ private fun AgentMemorySection(host: AgentHost) {
                     ) {
                         Text(
                             "清空全部记忆？",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger,
                             modifier = Modifier.weight(1f),
                         )
                         io.github.dzhz.ui.controls.TextLink(
@@ -558,14 +558,14 @@ private fun AgentMemorySection(host: AgentHost) {
                                 memories = memory.all()
                                 confirmingClear = false
                             },
-                            color = MiuixTheme.colorScheme.error,
+                            color = DzhzTheme.colors.danger,
                         )
                     }
                 } else {
                     io.github.dzhz.ui.controls.TextLink(
                         text = "全部清空",
                         onClick = { confirmingClear = true },
-                        color = MiuixTheme.colorScheme.error,
+                        color = DzhzTheme.colors.danger,
                     )
                 }
             }

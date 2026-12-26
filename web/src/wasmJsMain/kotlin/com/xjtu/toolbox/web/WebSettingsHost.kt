@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,9 +37,7 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.settings.SettingsHost
 import com.xjtu.toolbox.settings.SettingsRow
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.lists.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 设置页宿主。 */
 internal class WebSettingsHost(
@@ -149,16 +149,16 @@ internal fun WebDataPrivacySection(
         visibleRefreshError?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.error,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.danger,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         archive.status?.let {
             Text(
                 it,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }

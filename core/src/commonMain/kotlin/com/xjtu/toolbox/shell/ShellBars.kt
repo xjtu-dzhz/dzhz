@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.page.DockState
 import com.xjtu.toolbox.agent.ProactiveBubbleHost
 import androidx.compose.ui.unit.IntOffset
@@ -40,9 +43,6 @@ import io.github.dzhz.ui.overlay.elementAnchor
 import io.github.dzhz.ui.page.dockBody
 import io.github.dzhz.ui.page.dockItem
 import io.github.dzhz.ui.skin.LocalSkinTone
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
  * 经典底栏、玻璃底栏、竖向胶囊；「屁岱那一格」的画法走 [ShellTabArt] 这条缝。
@@ -59,7 +59,7 @@ internal fun ShellGlassBar(nav: ShellNavState, selectedColor: Color, unselectedC
                     current = nav.selected,
                     tab = tab,
                     selected = selected,
-                    variant = ShellTabVariant(diameter = 40.dp, paper = MiuixTheme.colorScheme.surfaceContainerHigh, onClick = { nav.onSelect(tab) }),
+                    variant = ShellTabVariant(diameter = 40.dp, paper = DzhzTheme.colors.fill, onClick = { nav.onSelect(tab) }),
                 ) else {
                     Icon(tab.shownIcon, contentDescription = tab.label, tint = if (selected) selectedColor else unselectedColor, modifier = Modifier.size(tab.iconSize))
                     TabBadge(nav, tab)
@@ -87,10 +87,10 @@ internal fun ShellSideBar(nav: ShellNavState, backdrop: GlassPageBackdrop?, tabA
                     current = nav.selected,
                     tab = tab,
                     selected = selected,
-                    variant = ShellTabVariant(diameter = 40.dp, paper = MiuixTheme.colorScheme.surfaceContainerHigh, vertical = true, onClick = { nav.onSelect(tab) }),
+                    variant = ShellTabVariant(diameter = 40.dp, paper = DzhzTheme.colors.fill, vertical = true, onClick = { nav.onSelect(tab) }),
                 ) else {
                     // 和底栏同一套颜色：主题把选中块铺成实色时字跟着换
-                    val ink = if (selected) LocalSkinTone.current?.onAccent ?: MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceContainer
+                    val ink = if (selected) LocalSkinTone.current?.onAccent ?: DzhzTheme.colors.accent else DzhzTheme.colors.ink
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Box {
                             Icon(tab.shownIcon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))

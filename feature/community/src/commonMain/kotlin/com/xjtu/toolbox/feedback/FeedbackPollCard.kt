@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import io.github.dzhz.ui.lists.ExpandBody
@@ -38,9 +40,7 @@ import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.lists.SmallTitle
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -98,20 +98,20 @@ private fun OpenPollCard(
     now: Instant,
     onVote: (selected: List<String>, onDone: (Boolean) -> Unit) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     var changing by remember(myVote) { mutableStateOf(false) }
     val voting = myVote == null || changing
     PollCardShell {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Pill(if (myVote == null) "投票中" else "已投票", colors.primary)
+            Pill(if (myVote == null) "投票中" else "已投票", colors.accent)
             Spacer(Modifier.weight(1f))
             poll.remainingText(now)?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                Text(it, style = DzhzTheme.type.note, color = colors.muted)
             }
         }
-        Text(poll.title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
+        Text(poll.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
         if (poll.body.isNotBlank()) {
-            GithubMarkdown(poll.body, color = colors.onSurfaceVariantSummary, textStyle = MiuixTheme.textStyles.body2)
+            GithubMarkdown(poll.body, color = colors.muted, textStyle = DzhzTheme.type.small)
         }
         if (voting) {
             PollChoices(poll, myVote.orEmpty(), onCancel = if (changing) ({ changing = false }) else null) { selected, onDone ->
@@ -122,11 +122,11 @@ private fun OpenPollCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     footer(poll, "结果每 4 天统计一次"),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = colors.muted,
                     modifier = Modifier.weight(1f),
                 )
-                TextLink("改投", { changing = true }, color = colors.primary)
+                TextLink("改投", { changing = true }, color = colors.accent)
             }
         }
     }
@@ -139,19 +139,19 @@ private fun PollChoices(
     onCancel: (() -> Unit)?,
     onVote: (List<String>, (Boolean) -> Unit) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val choice = rememberChoiceState(poll.id, poll.options, poll.allowMultiple, previous)
     var sending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     Text(
         if (poll.allowMultiple) "可多选" else "单选",
-        style = MiuixTheme.textStyles.footnote2,
-        color = colors.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = colors.muted,
     )
     ChoiceList(choice, poll.options, poll.allowOther)
     val selected = choice.answers
     if (failed) {
-        Text("没投上，检查下网络再试", style = MiuixTheme.textStyles.footnote1, color = colors.error)
+        Text("没投上，检查下网络再试", style = DzhzTheme.type.note, color = colors.danger)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (onCancel != null) {
@@ -181,13 +181,13 @@ private fun PollChoices(
 /** 结果条：底色是选项轨道，票数比例从左往右铺主色，自己投的那项更深并打勾。还没统计过就只列选项。 */
 @Composable
 private fun PollResults(poll: Bulletin, mine: List<String>) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     if (poll.results.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             poll.options.forEach { ResultBar(it, null, 0f, it in mine, leading = false) }
             mine.filter { it !in poll.options }.forEach { ResultBar("其他：${it.removePrefix("其他：")}", null, 0f, mine = true, leading = false) }
         }
-        Text("首轮统计后显示票数", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary)
+        Text("首轮统计后显示票数", style = DzhzTheme.type.note, color = colors.muted)
         return
     }
     val total = poll.results.sumOf { it.votes }.coerceAtLeast(1)
@@ -223,7 +223,7 @@ private fun PastPolls(polls: List<Bulletin>, votes: Map<String, List<String>?>) 
 
 @Composable
 private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, onToggle: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -231,7 +231,7 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 poll.title,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Medium,
                 maxLines = if (expanded) Int.MAX_VALUE else 1,
                 modifier = Modifier.weight(1f),
@@ -239,21 +239,21 @@ private fun PastPollRow(poll: Bulletin, mine: List<String>, expanded: Boolean, o
             Spacer(Modifier.width(8.dp))
             ExpandArrow(expanded, Modifier.semantics { contentDescription = if (expanded) "收起" else "展开" })
         }
-        Text(verdict(poll), style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+        Text(verdict(poll), style = DzhzTheme.type.note, color = colors.muted)
         ExpandBody(expanded) {
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (poll.body.isNotBlank()) {
                     GithubMarkdown(
                         poll.body,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textStyle = MiuixTheme.textStyles.body2,
+                        color = DzhzTheme.colors.muted,
+                        textStyle = DzhzTheme.type.small,
                     )
                 }
                 PollResults(poll, mine)
                 Text(
                     footer(poll, if (mine.isEmpty()) "你没有参与" else "你投了 ${mine.joinToString("、")}"),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = colors.muted,
                 )
             }
         }

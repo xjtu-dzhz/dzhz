@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.ChoiceTile
 import androidx.compose.foundation.selection.selectableGroup
 import io.github.dzhz.ui.feedback.ProgressLine
@@ -38,9 +41,6 @@ import io.github.dzhz.ui.motion.rememberLoopPhase
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.theme.SemanticColors
@@ -188,13 +188,13 @@ private fun TranscriptWorkflowGapCard() {
                 "暂不支持申请成绩单",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "请使用 App 或桌面版申请。",
                 fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -242,13 +242,13 @@ private fun WorkflowProgressCard(
                             Icons.Default.HourglassTop,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp).graphicsLayer { alpha = breath(phase.value, low = 0.4f) },
-                            tint = MiuixTheme.colorScheme.primary
+                            tint = DzhzTheme.colors.accent
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             progress,
                             fontSize = 14.sp,
-                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                            color = DzhzTheme.colors.ink.copy(alpha = 0.8f)
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -268,13 +268,13 @@ private fun WorkflowProgressCard(
                         Icons.Default.Error,
                         contentDescription = null,
                         modifier = Modifier.size(48.dp),
-                        tint = MiuixTheme.colorScheme.error
+                        tint = DzhzTheme.colors.danger
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         progress,
                         fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.error,
+                        color = DzhzTheme.colors.danger,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(12.dp))
@@ -309,12 +309,12 @@ private fun StepsPreview() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(56.dp)
             ) {
-                IconTile(icon, MiuixTheme.colorScheme.primary, size = 36.dp)
+                IconTile(icon, DzhzTheme.colors.accent, size = 36.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     label,
                     fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = DzhzTheme.colors.ink.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
                     maxLines = 1
                 )
@@ -353,7 +353,7 @@ private fun DownloadSuccessCard(
                         info.filename,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 2
                     )
                     // 目标位置与本端存法都是宿主告诉屏的；本端没有保存路径就不画这一行。
@@ -362,7 +362,7 @@ private fun DownloadSuccessCard(
                         Text(
                             "${info.filesize} · 将保存到 ${saver.locationLabel}",
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            color = DzhzTheme.colors.ink.copy(alpha = 0.5f)
                         )
                     }
                 }
@@ -387,8 +387,8 @@ private fun DownloadSuccessCard(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     saver.hint,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
             }
         }

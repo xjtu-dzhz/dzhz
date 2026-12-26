@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -17,7 +18,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -35,7 +35,7 @@ class SportsReviewUiTest {
         val journal = SportsWriteJournal().apply { write("synthetic damaged journal") }
         val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(vm, vm.destination, {})
                 }
@@ -61,7 +61,7 @@ class SportsReviewUiTest {
         val second = CampusSportsViewModel(CampusSportsViewModelTest.FakeSource(), secondStore)
         var current by mutableStateOf(first)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(io.github.dzhz.ui.motion.LocalReducedEffects provides true) {
                     SportsPageScaffold(current, current.destination, {})
                 }
@@ -88,7 +88,7 @@ class SportsReviewUiTest {
         }
         var detail by mutableStateOf(false)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 val saved = rememberSaveableStateHolder()
                 if (detail) TextButton("返回成绩", { detail = false })
                 else saved.SaveableStateProvider("fitness") {
@@ -119,7 +119,7 @@ class SportsReviewUiTest {
             }
         }
         var opened = 0
-        compose.setContent { MiuixTheme { FitnessScreen(source, {}, onItemClick = { _, _ -> opened++ }) } }
+        compose.setContent { DzhzTheme { FitnessScreen(source, {}, onItemClick = { _, _ -> opened++ }) } }
         compose.onNodeWithText("2025 成绩").assertExists()
         compose.onNodeWithContentDescription("切换学年").performClick()
         compose.onNodeWithText(older.name).performClick()

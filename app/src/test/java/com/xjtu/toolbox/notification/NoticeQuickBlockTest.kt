@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
@@ -20,7 +21,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -40,7 +40,7 @@ class NoticeQuickBlockTest {
                 MergedNotificationPage(emptyList(), emptySet(), false)
         }
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     NotificationScreen(source = api, onBack = {})
                 }

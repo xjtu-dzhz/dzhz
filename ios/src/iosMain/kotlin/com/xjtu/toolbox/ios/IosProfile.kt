@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,9 +40,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.main.PageFrame
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 
@@ -73,7 +73,7 @@ internal fun IosProfileScreen(context: IosPageContext, frame: PageFrame) {
                     .profilePressOverlay { confirming = true },
                 contentAlignment = Alignment.Center,
             ) {
-                val tint = MiuixTheme.colorScheme.error
+                val tint = DzhzTheme.colors.danger
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Filled.Logout, null, Modifier.size(PreferenceSpec.iconSize), tint = tint)
                     Spacer(Modifier.width(PreferenceSpec.iconSpacing))

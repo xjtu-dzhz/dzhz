@@ -3,6 +3,9 @@
 package com.xjtu.toolbox.browser
 
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -18,9 +21,6 @@ import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
 import com.xjtu.toolbox.util.WebViewAccountStorage
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -718,7 +718,7 @@ fun BrowserScreen(
     AppPageScaffold(
         topBar = {
             // 微信内置浏览器那样：关闭 · 标题和域名 · 更多。不提供地址栏：要打开网址走全局搜索
-            Box(Modifier.background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
+            Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
                 Column(Modifier.statusBarsPadding()) {
                     Row(
                         Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
@@ -735,7 +735,7 @@ fun BrowserScreen(
                             ) {
                                 Text(
                                     pageTitle,
-                                    style = MiuixTheme.textStyles.body1,
+                                    style = DzhzTheme.type.body,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -744,15 +744,15 @@ fun BrowserScreen(
                                     if (currentUrl.startsWith("https://", ignoreCase = true)) {
                                         Icon(
                                             Icons.Default.Lock, contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            tint = DzhzTheme.colors.muted,
                                             modifier = Modifier.size(11.dp),
                                         )
                                         Spacer(Modifier.width(3.dp))
                                     }
                                     Text(
                                         host,
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted,
                                         maxLines = 1,
                                     )
                                     if (WebVpnUtil.isWebVpnUrl(currentUrl)) {
@@ -1244,7 +1244,7 @@ fun BrowserScreen(
             // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
             // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
             loadError?.let { message ->
-                Box(Modifier.fillMaxSize().padding(padding).background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
+                Box(Modifier.fillMaxSize().padding(padding).background(DzhzTheme.colors.page), propagateMinConstraints = true) {
                     io.github.dzhz.ui.feedback.ErrorState(
                         message = message,
                         retrying = retryPending,
@@ -1307,7 +1307,7 @@ fun BrowserScreen(
                                 else Icon(
                                     Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = null,
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    tint = DzhzTheme.colors.muted,
                                     modifier = Modifier.size(32.dp),
                                 )
                             },

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.inbox
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.MessageRow
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.SoftIcon
@@ -78,10 +81,7 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.PageScaffold
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -350,8 +350,8 @@ fun InboxScreen(
                         item(key = "error") {
                             Text(
                                 msg,
-                                color = MiuixTheme.colorScheme.error,
-                                style = MiuixTheme.textStyles.footnote1,
+                                color = DzhzTheme.colors.danger,
+                                style = DzhzTheme.type.note,
                                 modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                             )
                         }
@@ -666,7 +666,7 @@ fun InboxBell(
                 Icon(
                     Icons.Default.Notifications,
                     contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
-                    tint = MiuixTheme.colorScheme.onSurface,
+                    tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
             }
@@ -675,7 +675,7 @@ fun InboxBell(
                 Icon(
                     Icons.Default.Notifications,
                     contentDescription = if (count > 0) "消息，$count 条未处理" else "消息",
-                    tint = MiuixTheme.colorScheme.onSurface,
+                    tint = DzhzTheme.colors.ink,
                     modifier = Modifier.size(iconSize),
                 )
             }
@@ -760,7 +760,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     val anchor = rememberElementAnchor()
     val preview = rememberPreviewMenu()
     e.menu?.let { menu ->
-        val danger = MiuixTheme.colorScheme.error
+        val danger = DzhzTheme.colors.danger
         PreviewMenu(preview, containerColor = container, header = menu.header) {
             menu.actions.forEach { action ->
                 option(action.label, icon = action.icon, iconTint = danger.takeIf { action.danger }) {
@@ -827,15 +827,15 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
             if (school.isNotEmpty()) SettingsGroup("学校消息", school, data)
             Text(
                 "关掉的类别不进列表、不计数，小岱也不再提。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp),
             )
             SwipeSettingsGroup(data.swipe)
             Text(
                 "滑过一小段松手就执行，几秒内可以撤销；长按条目也能做同样的操作。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
             Spacer(Modifier.height(navBottom))
@@ -848,9 +848,9 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
 private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
     Text(
         "左右滑动",
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
     io.github.dzhz.ui.controls.AppOptionGroup {
@@ -873,9 +873,9 @@ private fun SwipeSettingsGroup(swipe: InboxSwipeSettings) {
 private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: InboxData) {
     Text(
         title,
-        style = MiuixTheme.textStyles.footnote1,
+        style = DzhzTheme.type.note,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
     )
     io.github.dzhz.ui.controls.AppOptionGroup {
@@ -917,11 +917,11 @@ private fun InboxDetailDialog(
                 Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
             ) {
                 if (item.category == InboxCategories.BULLETIN && item.body.isNotBlank()) {
-                    GithubMarkdown(item.body, textStyle = MiuixTheme.textStyles.body2)
+                    GithubMarkdown(item.body, textStyle = DzhzTheme.type.small)
                 } else {
                     Text(
                         item.body.ifBlank { item.title },
-                        style = MiuixTheme.textStyles.body2,
+                        style = DzhzTheme.type.small,
                     )
                 }
             }

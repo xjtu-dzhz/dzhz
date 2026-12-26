@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
 import coil3.compose.AsyncImagePainter
@@ -102,10 +105,7 @@ import com.xjtu.toolbox.plugin.api.UiTextNode
 import com.xjtu.toolbox.plugin.api.UiTextStyle
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.LoadingState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 把插件返回的界面树画出来。
@@ -246,7 +246,7 @@ internal fun PluginUiTree(
         // 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
         is UiCardNode -> SolidCard(
             modifier = modifier.fillMaxWidth(),
-            color = MiuixTheme.colorScheme.surfaceVariant,
+            color = DzhzTheme.colors.card,
             onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
             padding = PaddingValues(),
         ) {
@@ -300,18 +300,18 @@ internal fun PluginUiTree(
         ) {
             Text(
                 text = node.label,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(12.dp))
             Text(
                 text = node.value,
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = if (node.secondary) {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    DzhzTheme.colors.muted
                 } else {
-                    MiuixTheme.colorScheme.onSurface
+                    DzhzTheme.colors.ink
                 },
             )
         }
@@ -328,8 +328,8 @@ internal fun PluginUiTree(
                 if (node.label.isNotEmpty()) {
                     Text(
                         text = node.label,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
@@ -358,7 +358,7 @@ internal fun PluginUiTree(
 
         is UiBadgeNode -> {
             val foreground = when (node.tone) {
-                UiBadgeTone.Accent -> MiuixTheme.colorScheme.primary
+                UiBadgeTone.Accent -> DzhzTheme.colors.accent
                 UiBadgeTone.Warning -> WarningColor
                 UiBadgeTone.Neutral -> Color.Unspecified
             }
@@ -374,8 +374,8 @@ internal fun PluginUiTree(
                 trailing = if (node.trailing.isEmpty()) null else ({
                     Text(
                         text = node.trailing,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }),
                 contentPadding = PaddingValues(vertical = 10.dp),
@@ -400,9 +400,9 @@ internal fun PluginUiTree(
                 contentDescription = null,
                 modifier = modifier.size(node.sizeDp.dp),
                 tint = if (known != null) {
-                    MiuixTheme.colorScheme.onSurface
+                    DzhzTheme.colors.ink
                 } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    DzhzTheme.colors.muted
                 },
             )
         }
@@ -415,9 +415,9 @@ internal fun PluginUiTree(
                     contentDescription = node.description.ifBlank { null },
                     modifier = Modifier.size(node.sizeDp.dp),
                     tint = when {
-                        !node.enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        known == null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        else -> MiuixTheme.colorScheme.primary
+                        !node.enabled -> DzhzTheme.colors.muted
+                        known == null -> DzhzTheme.colors.muted
+                        else -> DzhzTheme.colors.accent
                     },
                 )
             }
@@ -544,18 +544,18 @@ private fun resolveTextColor(
     fallbackPrimary: Boolean = false,
 ): Color {
     if (argb != null) return Color(argb)
-    if (color == null && fallbackPrimary) return MiuixTheme.colorScheme.primary
+    if (color == null && fallbackPrimary) return DzhzTheme.colors.accent
     return when (color) {
-        UiTextColor.Default -> MiuixTheme.colorScheme.onSurface
-        UiTextColor.Secondary -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        UiTextColor.Primary -> MiuixTheme.colorScheme.primary
+        UiTextColor.Default -> DzhzTheme.colors.ink
+        UiTextColor.Secondary -> DzhzTheme.colors.muted
+        UiTextColor.Primary -> DzhzTheme.colors.accent
         UiTextColor.Success -> SuccessColor
         UiTextColor.Warning -> WarningColor
-        UiTextColor.Error -> MiuixTheme.colorScheme.error
+        UiTextColor.Error -> DzhzTheme.colors.danger
         null -> if (secondary) {
-            MiuixTheme.colorScheme.onSurfaceVariantSummary
+            DzhzTheme.colors.muted
         } else {
-            MiuixTheme.colorScheme.onSurface
+            DzhzTheme.colors.ink
         }
     }
 }
@@ -571,11 +571,11 @@ private fun textDecorationOf(underline: Boolean, strikeThrough: Boolean): TextDe
 
 @Composable
 private fun UiTextStyle.toMiuixStyle(): TextStyle = when (this) {
-    UiTextStyle.Display -> MiuixTheme.textStyles.title1
-    UiTextStyle.Title -> MiuixTheme.textStyles.title2
-    UiTextStyle.Section -> MiuixTheme.textStyles.title3
-    UiTextStyle.Body -> MiuixTheme.textStyles.body2
-    UiTextStyle.Caption -> MiuixTheme.textStyles.footnote2
+    UiTextStyle.Display -> DzhzTheme.type.large
+    UiTextStyle.Title -> DzhzTheme.type.large
+    UiTextStyle.Section -> DzhzTheme.type.title
+    UiTextStyle.Body -> DzhzTheme.type.small
+    UiTextStyle.Caption -> DzhzTheme.type.note
 }
 
 /** 插件给的网络图：没来时是一块呼吸的底色，没拿到是一颗断图标。 */

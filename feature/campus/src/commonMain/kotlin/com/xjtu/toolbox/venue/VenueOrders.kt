@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -39,10 +41,8 @@ import io.github.dzhz.ui.feedback.FullPageState
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 「我的订单」页。
@@ -139,8 +139,8 @@ fun VenueOrdersContent(
                         Text(
                             "已显示全部订单",
                             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -167,7 +167,7 @@ private fun OrderCard(
         1 -> colors.success
         else -> null
     }
-    val statusColor = statusColors?.foreground ?: MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val statusColor = statusColors?.foreground ?: DzhzTheme.colors.muted
     val statusContainer = statusColors?.container ?: statusColor.copy(alpha = 0.12f)
 
     SolidCard(
@@ -185,7 +185,7 @@ private fun OrderCard(
                 Text(
                     order.venueName.ifBlank { "体育场馆订单" },
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -207,8 +207,8 @@ private fun OrderCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 summary.ifBlank { "暂无场地明细" },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -222,14 +222,14 @@ private fun OrderCard(
                 Text(
                     order.createdAt,
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                 )
                 Text(
                     "¥${money2(order.price)}",
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.body,
+                    color = DzhzTheme.colors.accent,
                     fontWeight = FontWeight.Bold
                 )
             }

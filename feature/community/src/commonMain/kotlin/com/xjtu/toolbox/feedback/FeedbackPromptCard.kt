@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.Alignment
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLinkDefaults
@@ -27,10 +29,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 主动询问：冷启动后问一次「最近用着怎么样」。
@@ -123,8 +123,8 @@ fun FeedbackPromptSheet(
             if (sent) {
                 Text(
                     "收到，谢谢。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                 )
                 Spacer(Modifier.height(16.dp))
                 PillButton(
@@ -140,8 +140,8 @@ fun FeedbackPromptSheet(
             // 备注框和评价按钮一开始就都在，点评价按钮直接带上当前备注一并提交。
             Text(
                 "反馈会公开展示，请勿留个人信息。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(16.dp))
             TextField(
@@ -158,8 +158,8 @@ fun FeedbackPromptSheet(
             if (warn != null) {
                 Text(
                     warn,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }

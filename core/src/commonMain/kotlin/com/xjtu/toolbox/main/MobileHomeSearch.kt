@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,6 @@ import io.github.dzhz.ui.glass.live.rememberGlassTopAppBarSearchState
 import io.github.dzhz.ui.overlay.anchorCompanion
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 首页搜索：顶栏是 COUI 搜索组件这一层，下面是搜索结果内容层，两者分开。 */
 internal class HomeSearch(

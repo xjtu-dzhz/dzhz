@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.bulletin
 
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.controls.TextLink
@@ -18,10 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import io.github.dzhz.ui.overlay.ElementSheet
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +65,7 @@ fun BulletinNoticePanel(
 ) {
     if (bulletins.isEmpty()) return
     var expandedId by remember { mutableStateOf<String?>(bulletins.first().id) }
-    val mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val mutedColor = DzhzTheme.colors.muted
     LaunchedEffect(bulletins.map { it.id }) {
         if (expandedId != null && bulletins.none { it.id == expandedId }) {
             expandedId = bulletins.first().id
@@ -115,7 +115,7 @@ fun BulletinNoticePanel(
                             GithubMarkdown(
                                 bulletin.body,
                                 color = mutedColor,
-                                textStyle = MiuixTheme.textStyles.footnote1,
+                                textStyle = DzhzTheme.type.note,
                             )
                             Spacer(Modifier.height(12.dp))
                         }
@@ -163,15 +163,15 @@ private fun RowScope.NoticeHead(bulletin: Bulletin) {
     Column(Modifier.weight(1f)) {
         Text(
             if (bulletin.isPoll) "调查" else bulletinLevelLabel(bulletin.level),
-            style = MiuixTheme.textStyles.footnote2,
+            style = DzhzTheme.type.note,
             color = accent,
             fontWeight = FontWeight.Bold,
         )
         Text(
             bulletin.title,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -181,12 +181,12 @@ private fun RowScope.NoticeHead(bulletin: Bulletin) {
 /** 投票标题下的一行：单选 / 可多选，以及截止倒计时。 */
 @Composable
 private fun PollMeta(bulletin: Bulletin) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Tag(if (bulletin.allowMultiple) "可多选" else "单选")
         bulletin.remainingText(Clock.System.now())?.let {
             Spacer(Modifier.width(8.dp))
-            Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+            Text(it, style = DzhzTheme.type.note, color = colors.muted)
         }
     }
 }
@@ -234,7 +234,7 @@ fun BulletinLaunchDialog(
         Column(Modifier.fillMaxWidth()) {
             Text(
                 bulletin.title,
-                style = MiuixTheme.textStyles.title4,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold,
             )
             if (bulletin.isPoll) {
@@ -245,8 +245,8 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(10.dp))
                 GithubMarkdown(
                     bulletin.body,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textStyle = MiuixTheme.textStyles.body2,
+                    color = DzhzTheme.colors.muted,
+                    textStyle = DzhzTheme.type.small,
                 )
             }
             Spacer(Modifier.height(16.dp))

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.legal
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,8 +13,6 @@ import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,8 +73,8 @@ fun EulaScreen(onAccept: () -> Unit) {
             Spacer(Modifier.height(8.dp + page.top))
             Text(
                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted
             )
             Spacer(Modifier.height(16.dp))
 
@@ -85,8 +85,8 @@ fun EulaScreen(onAccept: () -> Unit) {
             if (!canAccept) {
                 Text(
                     "↓ 请阅读至底部后同意",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center
                 )

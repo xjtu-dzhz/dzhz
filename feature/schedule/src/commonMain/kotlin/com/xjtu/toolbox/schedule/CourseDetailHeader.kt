@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.ui.semantics.onClick
 import io.github.dzhz.ui.controls.IconTile
@@ -52,9 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.theme.readableOn
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
  * 课程详情顶上的色块：课格点开后自己长成的那一块（见 MorphSheet）。
@@ -151,7 +151,7 @@ internal fun DetailHeader(
         Text(
             title,
             modifier = sharedName.modifier,
-            style = MiuixTheme.textStyles.headline2,
+            style = DzhzTheme.type.body,
             fontWeight = FontWeight.Bold,
             color = ink,
             maxLines = 2,
@@ -162,7 +162,7 @@ internal fun DetailHeader(
             Spacer(Modifier.height(3.dp))
             Text(
                 subtitle,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = ink.copy(alpha = 0.82f),
             )
         }

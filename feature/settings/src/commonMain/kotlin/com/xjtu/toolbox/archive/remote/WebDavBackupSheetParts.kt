@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.archive.remote
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -28,10 +31,7 @@ import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.sensitive
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class WebDavScreenMode { UNCONFIGURED, CONFIGURED, EDITING }
 
@@ -98,7 +98,7 @@ internal fun WebDavFormFields(
                 if (serverUrlError != null) {
                     Text(
                         text = serverUrlError,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = dangerColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
@@ -117,7 +117,7 @@ internal fun WebDavFormFields(
                 if (remoteDirError != null) {
                     Text(
                         text = remoteDirError,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = dangerColor,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
@@ -176,21 +176,21 @@ internal fun WebDavConfigSummaryCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = extractHostName(record.serverUrl),
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = DzhzTheme.colors.ink,
                     )
                     Text(
                         text = statusLine,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 AppIconButton(onClick = onEdit, enabled = !isBusy) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "编辑配置",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = DzhzTheme.colors.muted,
                     )
                 }
             }
@@ -286,21 +286,21 @@ internal fun WebDavBottomCaptions(
     ) {
         Text(
             text = "默认不包含校园账号密码、Cookie、会话令牌与 AI API Key",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         if (!persistCredentialsSupported) {
             Text(
                 text = "当前平台密码仅本次会话有效，刷新后需重新输入",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = SemanticColors.current.warning.foreground,
             )
         }
         if (!platformNotice.isNullOrBlank()) {
             Text(
                 text = platformNotice,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -349,8 +349,8 @@ internal fun WebDavStatusRow(
             LoadingArc(size = 16.dp, strokeWidth = 2.dp)
             Text(
                 text = busyLabel.ifBlank { "正在处理…" },
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.weight(1f),
             )
             if (onCancel != null) {

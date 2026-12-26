@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.pay
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.CodePlate
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -8,9 +11,7 @@ import androidx.compose.foundation.layout.Box
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.feedback.ErrorState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.controls.TextLink
 
 import io.github.dzhz.ui.glass.tabContentBottomPadding
@@ -188,7 +189,7 @@ fun PaymentCodeScreen(
         ) {
             Text(
                 "付款码",
-                style = MiuixTheme.textStyles.title3,
+                style = DzhzTheme.type.title,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(12.dp))
@@ -321,13 +322,13 @@ private fun VoucherSelectorCard(
     onToggle: (PaymentVoucher) -> Unit,
     onRetry: () -> Unit
 ) {
-    SolidCard(Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.surface) {
+    SolidCard(Modifier.fillMaxWidth(), color = DzhzTheme.colors.page) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             // 一行标题，状态用右边一个词说：暂无可用 / 未使用 / 已选 N 张（只读那一档见 [canSelect]）
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "加餐券抵扣",
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
@@ -335,10 +336,10 @@ private fun VoucherSelectorCard(
                 when {
                     isLoading || isSyncing -> LoadingArc(size = 18.dp, strokeWidth = 2.dp)
                     error != null -> Unit
-                    vouchers.isEmpty() -> Text("暂无可用", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    !canSelect -> Text("共 ${vouchers.size} 张 · 仅供查看", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    selected > 0 -> Text("已选 $selected 张", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
-                    else -> Text("未使用", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    vouchers.isEmpty() -> Text("暂无可用", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    !canSelect -> Text("共 ${vouchers.size} 张 · 仅供查看", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    selected > 0 -> Text("已选 $selected 张", style = DzhzTheme.type.note, color = DzhzTheme.colors.accent)
+                    else -> Text("未使用", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
             }
             when {
@@ -350,8 +351,8 @@ private fun VoucherSelectorCard(
                     Text(
                         error,
                         modifier = Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.error,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.danger,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -369,8 +370,8 @@ private fun VoucherSelectorCard(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                            }).clip(RoundedCornerShape(14.dp)).background(if (checked) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                            else MiuixTheme.colorScheme.surfaceVariant), propagateMinConstraints = true) {
+                            }).clip(RoundedCornerShape(14.dp)).background(if (checked) DzhzTheme.colors.accent.copy(alpha = 0.10f)
+                            else DzhzTheme.colors.card), propagateMinConstraints = true) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -382,15 +383,15 @@ private fun VoucherSelectorCard(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         voucher.voucherName,
-                                        style = MiuixTheme.textStyles.body2,
+                                        style = DzhzTheme.type.small,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         "${formatYuan(voucher.amountFen)} · 至 ${voucher.endDate.ifBlank { "—" }}",
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = DzhzTheme.type.note,
+                                        color = DzhzTheme.colors.muted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -401,8 +402,8 @@ private fun VoucherSelectorCard(
                     if (vouchers.size > 4) {
                         Text(
                             "还有 ${vouchers.size - 4} 张",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                 }
@@ -412,8 +413,8 @@ private fun VoucherSelectorCard(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     statusMessage,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.danger,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

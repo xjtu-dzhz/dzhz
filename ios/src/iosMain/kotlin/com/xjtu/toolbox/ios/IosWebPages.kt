@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -37,7 +38,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
-import top.yukonga.miuix.kmp.basic.Icon
 
 /** 官方服务目录的缓存，按账号分。 */
 internal const val IOS_OFFICIAL_SERVICES_STORE = "official_services_cache"

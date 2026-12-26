@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.blocks
 
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.AppIconButton
@@ -88,8 +90,6 @@ import com.xjtu.toolbox.game.ui.leaveIcon
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 最高分按玩法分开记：`best_blocks_marathon` 这样。 */
 fun blocksRecordId(mode: BlocksMode) = "${GameIds.BLOCKS}_${mode.id}"

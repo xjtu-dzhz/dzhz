@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.page.tabSwipeZone
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.background
 import io.github.dzhz.ui.background.PageWallpaperHost
 import io.github.dzhz.ui.background.PageWallpaper
@@ -73,7 +73,7 @@ internal fun ShellBarPage(
     val couiPageBackdrop = if (glass && bar != null) rememberGlassPageBackdrop(wallpaperBackdrop) else null
     // 没有壁纸时页面底色画在采样层外面（见下面的 PageWallpaperHost 与 ShellTabHost），
     // 「我的」这类正文不透底的页录到的是透明像素：采样前补上底色（#980）
-    val sampleBase = if (wallpaper == null) MiuixTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent
+    val sampleBase = if (wallpaper == null) DzhzTheme.colors.page else androidx.compose.ui.graphics.Color.Transparent
     androidx.compose.runtime.SideEffect { couiPageBackdrop?.setBase(sampleBase) }
     io.github.dzhz.ui.glass.SampleForGlassBar(couiPageBackdrop, io.github.dzhz.ui.page.LocalPageVisible.current.value)
     val statusTopPx = with(density) { statusTop.roundToPx() }
@@ -88,7 +88,7 @@ internal fun ShellBarPage(
             {
                 PageWallpaperHost(
                     wallpaper,
-                    if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
+                    if (solidBehindPage && wallpaper == null) pageModifier.background(DzhzTheme.colors.page) else pageModifier,
                     frostCards = frostCards,
                     backdrop = wallpaperBackdrop,
                 ) {

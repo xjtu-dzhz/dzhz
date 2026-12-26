@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ReorderRows
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -30,9 +33,6 @@ import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ROW_HEIGHT = 48.dp
 
@@ -65,8 +65,8 @@ internal fun BottomBarDialog(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 (listOf("首页") + chosen.map(BottomBarTabs::label) + "我的").joinToString(" · "),
-                color = MiuixTheme.colorScheme.primary,
-                style = MiuixTheme.textStyles.body2,
+                color = DzhzTheme.colors.accent,
+                style = DzhzTheme.type.small,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             // 列表单独滚；weight 让平板横屏弹窗被限高时先压列表，按钮不被裁掉
@@ -91,10 +91,10 @@ internal fun BottomBarDialog(
                         AppCheckbox(checked, null)
                         Spacer(Modifier.width(12.dp))
                         icon?.let {
-                            Icon(it(route), contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))
+                            Icon(it(route), contentDescription = null, tint = DzhzTheme.colors.muted, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                         }
-                        Text(BottomBarTabs.label(route), color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        Text(BottomBarTabs.label(route), color = DzhzTheme.colors.ink, modifier = Modifier.weight(1f))
                     }
                 }
             }

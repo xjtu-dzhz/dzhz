@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,7 +42,6 @@ import io.github.dzhz.ui.page.SinkingDock
 import io.github.dzhz.ui.page.rememberDockState
 import io.github.dzhz.ui.page.sideDockInsets
 import io.github.dzhz.ui.skin.LocalSkinTone
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 主界面有没有被压栈打开的页盖着：导航栏据此退场、回来。桌面和网页没有压栈导航，用默认值。 */
 class ShellCover(
@@ -89,7 +89,7 @@ fun AppShell(
     val systemHome = remember(HomeLayoutRevision.current, systemAvailable) { systemAvailable && settings.homeBackground == "system" }
     // 搜索、编辑首页时整条收起
     val chromeHidden = remember { mutableStateOf(false) }
-    val surface = MiuixTheme.colorScheme.surface
+    val surface = DzhzTheme.colors.page
     val glass = if (glassStyle) rememberGlassBarBackdrop() else null
     // 和 ShellTabHost 铺的底色一致
     glass?.setBase(if (systemHome) Color.Transparent else surface)
@@ -175,8 +175,8 @@ fun AppShell(
                             ShellGlassBar(
                                 nav,
                                 // 主题把选中块铺成实色，上面的字跟着换
-                                selectedColor = LocalSkinTone.current?.onAccent ?: MiuixTheme.colorScheme.primary,
-                                unselectedColor = MiuixTheme.colorScheme.onSurfaceContainer,
+                                selectedColor = LocalSkinTone.current?.onAccent ?: DzhzTheme.colors.accent,
+                                unselectedColor = DzhzTheme.colors.ink,
                                 tabArt, barAnchor,
                             )
                         }

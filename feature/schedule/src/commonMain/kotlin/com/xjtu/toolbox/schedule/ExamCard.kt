@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
@@ -21,8 +23,6 @@ import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
 import com.xjtu.toolbox.ui.components.ExpiredStyle
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDateTime
 
 /** 这场考试离现在多久：「今天 08:30」「明天」「还有 3 天」「12 天后」「已结束」「日期待定」。卡片角标和详情色块共用。 */
@@ -58,19 +58,19 @@ internal fun ExamCard(
     inGroup: Boolean = false,
 ) {
     val phase = ExamCountdown.phaseOf(exam, now)
-    val scheme = MiuixTheme.colorScheme
+    val scheme = DzhzTheme.colors
     val ended = phase == ExamPhase.ENDED
 
     val cardColor = when (phase) {
-        ExamPhase.TODAY -> scheme.error.copy(alpha = 0.16f)
-        ExamPhase.SOON -> scheme.error.copy(alpha = 0.08f)
-        ExamPhase.LATER, ExamPhase.ENDED, ExamPhase.UNDATED -> scheme.surfaceVariant
+        ExamPhase.TODAY -> scheme.danger.copy(alpha = 0.16f)
+        ExamPhase.SOON -> scheme.danger.copy(alpha = 0.08f)
+        ExamPhase.LATER, ExamPhase.ENDED, ExamPhase.UNDATED -> scheme.card
     }
     val accent = when (phase) {
-        ExamPhase.TODAY, ExamPhase.SOON -> scheme.error
-        ExamPhase.LATER -> scheme.primary
-        ExamPhase.ENDED -> scheme.onSurfaceVariantSummary
-        ExamPhase.UNDATED -> scheme.onSurfaceVariantSummary
+        ExamPhase.TODAY, ExamPhase.SOON -> scheme.danger
+        ExamPhase.LATER -> scheme.accent
+        ExamPhase.ENDED -> scheme.muted
+        ExamPhase.UNDATED -> scheme.muted
     }
     val label = examCountdownLabel(exam, now)
 
@@ -84,9 +84,9 @@ internal fun ExamCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         exam.courseName.ifEmpty { "未知课程" },
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
+                        color = scheme.ink,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(6.dp))
@@ -100,14 +100,14 @@ internal fun ExamCard(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         detail,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = scheme.muted,
                     )
                 }
                 if (exam.location.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
-                    Text("考场 · ${exam.location}", style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurface, softWrap = true)
+                    Text("考场 · ${exam.location}", style = DzhzTheme.type.note,
+                        color = scheme.ink, softWrap = true)
                 }
             }
             // 已结束的场次不用再找座位了，隐藏角标。
@@ -115,10 +115,10 @@ internal fun ExamCard(
                 Spacer(Modifier.width(10.dp))
                 SolidCard(color = accent.copy(alpha = 0.16f), corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("座位", style = MiuixTheme.textStyles.footnote2, color = scheme.onSurfaceVariantSummary)
+                        Text("座位", style = DzhzTheme.type.note, color = scheme.muted)
                         Text(
                             exam.seatNumber,
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Bold,
                             color = accent,
                         )

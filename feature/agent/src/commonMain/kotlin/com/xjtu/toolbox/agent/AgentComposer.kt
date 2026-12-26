@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
@@ -47,9 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 对话输入栏：输入区和发送键同处一个圆角胶囊，发送键是容器内的实心圆。
@@ -175,14 +175,14 @@ internal fun AgentComposer(
                     }
                 },
                 leading = {
-                    val quiet = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    val quiet = DzhzTheme.colors.muted
                     onOpenShared?.takeIf { !bare }?.let { open -> AppIconButton(open) { Icon(Icons.Default.Inbox, "分享材料", Modifier.size(20.dp), tint = quiet) } }
                     if (visionEnabled) AppIconButton(onPickImage, enabled = !contextExhausted && attachments.size + keptImages < AgentVision.MAX_IMAGES_PER_MESSAGE) {
                         Icon(Icons.Default.Image, "添加图片", Modifier.size(20.dp), tint = quiet)
                     } else Spacer(Modifier.width(10.dp))
                 },
                 trailing = {
-                    if (isLoading && canSend) AppIconButton(onStop) { Icon(Icons.Default.Stop, "停止生成", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
+                    if (isLoading && canSend) AppIconButton(onStop) { Icon(Icons.Default.Stop, "停止生成", Modifier.size(20.dp), tint = DzhzTheme.colors.muted) }
                     // 没打字时发送键就是麦克风，一打字变回发送：不多占一个按钮，也不会误触
                     if (voicePhase != null && (voicePhase != VoicePhase.IDLE || input.isBlank() && attachments.isEmpty() && !isLoading && !contextExhausted)) HoldKey(
                         when (voicePhase) {
@@ -206,7 +206,7 @@ internal fun AgentComposer(
         }
         if (panelled) field() else GlassPanel(
             pageBackdrop = pageBackdrop, modifier = Modifier.fillMaxWidth(), cornerRadius = 27.dp,
-            tint = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            tint = DzhzTheme.colors.card.copy(alpha = 0.55f),
             // 默认 10 太浅，压在聊天气泡上字都透出来；输入框要能看清自己的字
             blurRadius = 32f,
         ) { field() }

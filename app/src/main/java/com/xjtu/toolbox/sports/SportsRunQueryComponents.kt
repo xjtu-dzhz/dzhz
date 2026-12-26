@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -28,9 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -50,9 +50,9 @@ internal fun RunCardHeader(
         .fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .then(if (onAction != null) Modifier.clickable(role = Role.Button, onClick = onAction) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).then(sharedTitle.modifier), style = MiuixTheme.textStyles.body1,
+        Text(title, Modifier.weight(1f).then(sharedTitle.modifier), style = DzhzTheme.type.body,
             fontWeight = FontWeight.SemiBold, onTextLayout = sharedTitle.onTextLayout)
-        if (action != null) Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (action != null) Text(action, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         if (onAction != null) ExpandArrow(false)
     }
 }
@@ -60,17 +60,17 @@ internal fun RunCardHeader(
 /** 一个月的记录收在一张卡里：标题带 A/B 次数，下面逐条。 */
 @Composable
 internal fun RunMonthCard(label: String, rows: List<SportsRunRecord>, onDetail: (SportsRunRecord) -> Unit) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+                Text(label, Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 val a = rows.filter { it.kind == SportsRunKind.A }.sumOf { it.count ?: 0 }
                 val b = rows.filter { it.kind == SportsRunKind.B }.sumOf { it.count ?: 0 }
                 if (a > 0) RunCountBadge(SportsRunKind.A, a)
                 if (b > 0) RunCountBadge(SportsRunKind.B, b)
-                if (a == 0 && b == 0) Text("${rows.size} 条", style = MiuixTheme.textStyles.footnote1, color = summary)
+                if (a == 0 && b == 0) Text("${rows.size} 条", style = DzhzTheme.type.note, color = summary)
             }
             rows.forEach { record -> RunRecordItem(record) { onDetail(record) } }
         }
@@ -85,9 +85,9 @@ private fun RunCountBadge(kind: SportsRunKind, count: Int) {
 
 @Composable
 private fun runKindColor(kind: SportsRunKind?) = when (kind) {
-    SportsRunKind.A -> MiuixTheme.colorScheme.primary
+    SportsRunKind.A -> DzhzTheme.colors.accent
     SportsRunKind.B -> SemanticColors.current.success.foreground
-    null -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    null -> DzhzTheme.colors.muted
 }
 
 @Composable
@@ -103,10 +103,10 @@ internal fun RunOptionPicker(
         .padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (leadingCalendar) Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(20.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            tint = DzhzTheme.colors.muted)
         Text(label, if (leadingCalendar) Modifier.weight(1f) else Modifier,
-            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
+        Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = DzhzTheme.colors.muted)
     }
     RoundDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
@@ -128,7 +128,7 @@ internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit)
 internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) {
     val color = runKindColor(kind)
     IconTile(color, modifier, size = 36.dp) {
-        Text(kind?.name ?: "—", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = color)
+        Text(kind?.name ?: "—", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
@@ -170,33 +170,33 @@ internal fun RunInformationFields(fields: List<SportsField>, title: String = "")
     }
     Column(Modifier.fillMaxWidth()) {
         if (title.isNotBlank()) Text(title, Modifier.padding(top = 12.dp, bottom = 8.dp),
-            style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+            style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
         rows.forEachIndexed { index, row ->
             if (index > 0) SectionDivider(0.dp, 0.dp)
             val field = row.first()
             if (row.size == 2 || short(field)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     row.forEach { cell -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(cell.label, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text(cell.value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                        Text(cell.label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                        Text(cell.value, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             } else if (stacked || field.value.length > 24 || '\n' in field.value) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(field.label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(field.value, style = MiuixTheme.textStyles.body2)
+                    Text(field.label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+                    Text(field.value, style = DzhzTheme.type.small)
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(field.label, Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(field.value, Modifier.weight(1f), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Text(field.label, Modifier.weight(1f), style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted)
+                    Text(field.value, Modifier.weight(1f), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                 }
             }
         }
         if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(vertical = 16.dp),
-            style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
     }
 }
 
@@ -208,8 +208,8 @@ internal fun RunInformation(information: SportsInformation, rules: Boolean) {
         RunInformationFields(data, if (rules) "计次与进度" else "本次运动")
         notes.forEach { field ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(field.label, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-                Text(field.value, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(field.label, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
+                Text(field.value, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
             }
         }
     }

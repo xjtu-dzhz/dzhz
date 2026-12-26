@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,9 +25,7 @@ import io.github.dzhz.ui.controls.TextLinkDefaults
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.lists.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 申请通知权限并把结果交回来；null = 这一端发不了提醒，不出现提醒选项。 */
 typealias SeatReminderRequest = (onResult: (granted: Boolean) -> Unit) -> Unit
@@ -88,19 +88,19 @@ internal fun MySeatCard(ui: StudySeatUi, seat: StudySeat) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         "我坐在 ${seat.room}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(3.dp))
-                    Text(seat.stay.text, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+                    Text(seat.stay.text, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
                     if (seat.scheduleKnown) {
                         Spacer(Modifier.height(3.dp))
                         Text(
                             "按课表算的，考试、活动这类临时借用看不到",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                         )
                     }
                 }
@@ -131,8 +131,8 @@ internal fun SeatRow(ui: StudySeatUi, room: String, status: List<Int>?) {
                 is RoomStay.Until -> "按课表${stay.text}"
                 else -> "按课表，${stay.text}"
             },
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.weight(1f),
         )
         if (mine) {

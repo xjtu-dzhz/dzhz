@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.GroupRowShape
@@ -64,9 +67,6 @@ import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 校历屏。
@@ -256,9 +256,9 @@ private fun TermContent(
             // 分组小标题：和设置页各组同一种（小号、次要色），不再用一行粗体大字压在列表上
             Text(
                 "日程安排 · ${currentTerm.events.size} 项",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.enterOnce().padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
             )
         }
@@ -327,8 +327,8 @@ private fun HeroCard(
     isBeforeTerm: Boolean,
     isAfterTerm: Boolean
 ) {
-    val primaryColor = MiuixTheme.colorScheme.primary
-    val surfaceVariant = MiuixTheme.colorScheme.surfaceVariant
+    val primaryColor = DzhzTheme.colors.accent
+    val surfaceVariant = DzhzTheme.colors.card
 
     SolidCard(modifier = Modifier
             .fillMaxWidth()
@@ -353,15 +353,15 @@ private fun HeroCard(
 
                 Text(
                     statusTitle,
-                    style = MiuixTheme.textStyles.headline1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface
+                    color = DzhzTheme.colors.ink
                 )
 
                 Text(
                     fullDateCn(today),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(top = 2.dp)
                 )
 
@@ -370,8 +370,8 @@ private fun HeroCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         todayEvent.remark,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.accent,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -387,12 +387,12 @@ private fun HeroCard(
                         Text(
                             monthDaySlash(currentTerm.startDate),
                             fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = DzhzTheme.colors.muted
                         )
                         RollingNumberText(
                             value = progress * 100.0,
                             format = ::percent0,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium,
                             color = primaryColor,
                             durationMillis = 700,
@@ -400,7 +400,7 @@ private fun HeroCard(
                         Text(
                             monthDaySlash(currentTerm.endDate),
                             fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = DzhzTheme.colors.muted
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -450,11 +450,11 @@ private fun EventTimelineItem(
     isLast: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val fallbackColor = MiuixTheme.colorScheme.primary  // 用主题色兜底，深色主题下也有对比度
+    val fallbackColor = DzhzTheme.colors.accent  // 用主题色兜底，深色主题下也有对比度
     val accentColor = remember(event.colorHex) {
         CourseColors.parseHex(event.colorHex) ?: fallbackColor
     }
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
 
     Column(
         modifier
@@ -463,7 +463,7 @@ private fun EventTimelineItem(
             .clip(GroupRowShape(isFirst, isLast))
             .background(AppCardColor)
     ) {
-        val ink = if (isPast) muted else MiuixTheme.colorScheme.onSurface
+        val ink = if (isPast) muted else DzhzTheme.colors.ink
         Row(
             Modifier
                 .fillMaxWidth()
@@ -476,7 +476,7 @@ private fun EventTimelineItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         event.name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                         color = ink,
                         maxLines = 1,
@@ -492,14 +492,14 @@ private fun EventTimelineItem(
                 else "${event.days}天 · 至 ${monthDayCn(event.endDate)}"
                 Text(
                     span,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 if (event.remark.isNotEmpty() && isCurrent) {
                     Text(
                         event.remark,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         color = muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -511,13 +511,13 @@ private fun EventTimelineItem(
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     monthDayCn(event.startDate),
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     color = if (isCurrent) accentColor else ink,
                 )
                 Text(
                     weekdayXingqiZh(event.startDate.dayOfWeek.ordinal + 1),
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp),
                 )

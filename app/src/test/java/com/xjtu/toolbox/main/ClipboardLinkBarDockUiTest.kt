@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.overlay.DockDetent
 import android.app.Application
 import android.content.ClipData
@@ -68,8 +70,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * #1131 行内评论回归（离屏渲染 + 真实触摸）：
@@ -155,7 +155,7 @@ class ClipboardLinkBarDockUiTest {
     @Test fun onPidaiTab_barLiftsAboveTheConversationComposerAndBothStayClickable() {
         var windowToken: Any? = null
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     val windowInfo = LocalWindowInfo.current
                     SideEffect { windowToken = windowInfo }
@@ -199,7 +199,7 @@ class ClipboardLinkBarDockUiTest {
         val chatted = mutableListOf<String?>()
         val panel = PidaiPanel(title = "通知盘点", ask = "帮我看看这些") { _ -> Text("通知盘点正文") }
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     Box(Modifier.fillMaxSize()) {
                         PidaiInputPanel(
@@ -248,7 +248,7 @@ class ClipboardLinkBarDockUiTest {
     @Test fun draggingTheBarMovesItsPlateWithTheGesture() {
         val pageColor = Color(0xFF00AA00)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     Box(Modifier.fillMaxSize().background(pageColor)) {
                         ClipboardLinkWatcher(bubbleSlotReady = { false })
@@ -299,7 +299,7 @@ class ClipboardLinkBarDockUiTest {
         val topPx = with(compose.density) { 420.dp.roundToPx() }
         val offset = mutableStateOf(0)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     val windowInfo = LocalWindowInfo.current
                     SideEffect { windowToken = windowInfo }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.ui.markdown
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.lists.ExpandRow
@@ -70,9 +73,6 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.GithubRefKind
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * GitHub 风格 Markdown（GFM）渲染：社区帖子、公告、投票、反馈回复、更新说明共用。
@@ -85,42 +85,42 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun GithubMarkdown(
     markdown: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
-    color: Color = MiuixTheme.colorScheme.onSurface,
-    textStyle: TextStyle = MiuixTheme.textStyles.body1.copy(lineHeight = 24.sp),
+    color: Color = DzhzTheme.colors.ink,
+    textStyle: TextStyle = DzhzTheme.type.body.copy(lineHeight = 24.sp),
 ) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
-    val dark = colors.surface.luminance() < 0.5f
+    val colors = DzhzTheme.colors
+    val styles = DzhzTheme.type
+    val dark = colors.page.luminance() < 0.5f
     val text = textStyle.copy(color = color)
-    val markdownColors = remember(color, colors.dividerLine, dark) {
+    val markdownColors = remember(color, colors.outline, dark) {
         DefaultMarkdownColors(
             text = color,
-            codeBackground = colors.onSurface.copy(alpha = 0.07f),
-            inlineCodeBackground = colors.onSurface.copy(alpha = 0.07f),
-            dividerColor = colors.dividerLine,
-            tableBackground = colors.onSurface.copy(alpha = 0.03f),
+            codeBackground = colors.ink.copy(alpha = 0.07f),
+            inlineCodeBackground = colors.ink.copy(alpha = 0.07f),
+            dividerColor = colors.outline,
+            tableBackground = colors.ink.copy(alpha = 0.03f),
             alert = markdownAlertColors(dark),
         )
     }
-    val compact = textStyle.fontSize < styles.body1.fontSize
+    val compact = textStyle.fontSize < styles.body.fontSize
     fun heading(style: TextStyle, weight: FontWeight) =
         if (compact) text.copy(fontWeight = FontWeight.Bold) else style.copy(color = color, fontWeight = weight)
     val typography = DefaultMarkdownTypography(
-        h1 = heading(styles.title2, FontWeight.Bold),
-        h2 = heading(styles.title3, FontWeight.Bold),
-        h3 = heading(styles.title4, FontWeight.SemiBold),
-        h4 = heading(styles.headline1, FontWeight.SemiBold),
-        h5 = heading(styles.headline2, FontWeight.SemiBold),
-        h6 = heading(styles.headline2, FontWeight.Medium),
+        h1 = heading(styles.large, FontWeight.Bold),
+        h2 = heading(styles.title, FontWeight.Bold),
+        h3 = heading(styles.title, FontWeight.SemiBold),
+        h4 = heading(styles.body, FontWeight.SemiBold),
+        h5 = heading(styles.body, FontWeight.SemiBold),
+        h6 = heading(styles.body, FontWeight.Medium),
         text = text,
-        code = styles.body2.copy(color = color, fontFamily = FontFamily.Monospace),
+        code = styles.small.copy(color = color, fontFamily = FontFamily.Monospace),
         inlineCode = text.copy(fontFamily = FontFamily.Monospace, fontSize = TextUnit.Unspecified),
-        quote = styles.body2.copy(color = colors.onSurfaceVariantSummary, lineHeight = 22.sp),
+        quote = styles.small.copy(color = colors.muted, lineHeight = 22.sp),
         paragraph = text,
         ordered = text,
         bullet = text,
         list = text,
-        textLink = TextLinkStyles(style = SpanStyle(color = colors.primary, fontWeight = FontWeight.Medium)),
+        textLink = TextLinkStyles(style = SpanStyle(color = colors.accent, fontWeight = FontWeight.Medium)),
         table = text,
         alertTitle = text.copy(fontWeight = FontWeight.Bold),
     )
@@ -131,7 +131,7 @@ fun GithubMarkdown(
     LaunchedEffect(refs, refNumbers) { refs?.request(refNumbers) }
     val knownRefs = refs?.kinds?.filterKeys { it in refNumbers }.orEmpty()
     // 引用垫一层浅底圆角，和正文分得开；内容仍是标准的「> 」引用，只是这边画得像卡片
-    val quoteBackground = colors.onSurface.copy(alpha = 0.05f)
+    val quoteBackground = colors.ink.copy(alpha = 0.05f)
     val components = markdownComponents(
         blockQuote = { model ->
             Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(quoteBackground)) {
@@ -139,7 +139,7 @@ fun GithubMarkdown(
             }
         },
         // 围栏代码块换成自己的染色实现（#739）：语言认得出的染 GitHub 同款配色，认不出的照常
-        codeFence = { model -> HighlightedCodeFence(model, colors.onSurface.copy(alpha = 0.07f)) },
+        codeFence = { model -> HighlightedCodeFence(model, colors.ink.copy(alpha = 0.07f)) },
     )
     @Composable
     fun TextPart(text: String, textModifier: Modifier) {
@@ -526,18 +526,18 @@ private fun Modifier.postImageFrame(width: Int?, ratio: Float?, extra: Modifier)
         .then(sized)
         .then(extra)
         .clip(RoundedCornerShape(12.dp))
-        .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+        .background(DzhzTheme.colors.ink.copy(alpha = 0.05f))
 }
 
 @Composable
 private fun PostImageFailed(supported: Boolean, url: String) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     val uriHandler = LocalUriHandler.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
         Text(
             if (supported) "图片加载失败，点按重试" else "暂不支持在应用内加载此来源的图片",
-            style = MiuixTheme.textStyles.footnote1, color = summary,
+            style = DzhzTheme.type.note, color = summary,
         )
         TextLink("在浏览器中打开", { runCatching { uriHandler.openUri(url) } })
     }

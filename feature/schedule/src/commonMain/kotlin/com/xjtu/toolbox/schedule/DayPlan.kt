@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,8 +58,6 @@ import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「一句话排今天」：照今天的课、考试、截止和用户一句话，排出从现在到睡前的安排和路线。 */
 private val DAY_PLAN = InsightSpec(
@@ -263,14 +263,14 @@ private fun planBlocks(json: JsonObject): List<JsonObject> =
 private fun PlanRow(block: JsonObject, first: Boolean, last: Boolean, todo: Boolean, added: Boolean, onAdd: (() -> Unit)?) {
     val kind = block["kind"].safeStringOrNull().orEmpty()
     val fixed = kind == "class" || kind == "exam"
-    val primary = MiuixTheme.colorScheme.primary
-    val rail = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.25f)
+    val primary = DzhzTheme.colors.accent
+    val rail = DzhzTheme.colors.muted.copy(alpha = 0.25f)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(44.dp)) {
-            Text(block["start"].safeStringOrNull().orEmpty(), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold,
-                color = if (fixed) primary else MiuixTheme.colorScheme.onSurface)
+            Text(block["start"].safeStringOrNull().orEmpty(), style = DzhzTheme.type.small, fontWeight = FontWeight.Bold,
+                color = if (fixed) primary else DzhzTheme.colors.ink)
             block["end"].safeStringOrNull()?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
         }
         Box(
@@ -286,10 +286,10 @@ private fun PlanRow(block: JsonObject, first: Boolean, last: Boolean, todo: Bool
             },
         )
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 9.dp, bottom = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(block["title"].safeStringOrNull().orEmpty(), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+            Text(block["title"].safeStringOrNull().orEmpty(), style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
             val sub = listOfNotNull(block["place"].safeStringOrNull(), block["note"].safeStringOrNull()).filter { it.isNotBlank() }
             if (sub.isNotEmpty()) {
-                Text(sub.joinToString(" · "), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(sub.joinToString(" · "), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
         }
         // 课和考试本来就在课表里；其余安排按小岱标的类型进日程或待办
@@ -326,8 +326,8 @@ private fun DayPlanMap(blocks: List<JsonObject>) {
     if (missing.isNotEmpty()) {
         Text(
             "地图上暂时没有：${missing.joinToString("、")}",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }

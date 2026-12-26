@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.webvpn
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.glass.rememberPageGlass
 import io.github.dzhz.ui.glass.rememberReportedScrollState
@@ -25,10 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** Android / 桌面那条路：本端有同步实现（`:data` 的 `WebVpnUtil`，纯字符串运算）⇒包一层 [asAsyncCodec] 交给下面那个实现。 */
@@ -118,21 +119,21 @@ fun WebVpnConverterScreen(
                         Icon(
                             Icons.Default.VpnKey,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "什么是 WebVPN",
-                            style = MiuixTheme.textStyles.subtitle,
+                            style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "WebVPN 用于在非校园网下访问校园内网。使用前需申请权限。",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted
                     )
                     if (onOpenApply != null) {
                         Spacer(Modifier.height(12.dp))
@@ -164,13 +165,13 @@ fun WebVpnConverterScreen(
                         Icon(
                             Icons.Default.Cached,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "网址转换",
-                            style = MiuixTheme.textStyles.subtitle,
+                            style = DzhzTheme.type.small.strong,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -201,8 +202,8 @@ fun WebVpnConverterScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             it,
-                            color = MiuixTheme.colorScheme.error,
-                            style = MiuixTheme.textStyles.footnote1
+                            color = DzhzTheme.colors.danger,
+                            style = DzhzTheme.type.note
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -215,13 +216,13 @@ fun WebVpnConverterScreen(
 
                     if (convertedUrl.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
-                        Text("转换结果", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("转换结果", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
                                 convertedUrl,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.primary
+                                style = DzhzTheme.type.small,
+                                color = DzhzTheme.colors.accent
                             )
                         }
                         // 仅在「原始→WebVPN」方向显示访问按钮（结果是 webvpn URL，可以直接在浏览器打开）
@@ -262,9 +263,9 @@ fun WebVpnConverterScreen(
 private fun SitesCard(onOpen: (WebVpnSite) -> Unit) {
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("常用站点", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+            Text("常用站点", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
             listOf("校内" to WebVpnSites.campus, "学术数据库" to WebVpnSites.academic).forEach { (title, sites) ->
-                Text(title, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(title, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     sites.forEach { site -> PillButton(onClick = { onOpen(site) }, text = site.name, small = true) }
                 }

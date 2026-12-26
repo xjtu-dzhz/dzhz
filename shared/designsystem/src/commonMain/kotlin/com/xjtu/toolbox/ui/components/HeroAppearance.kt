@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.ScreenPreview
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.layout.heightIn
@@ -72,8 +74,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /** 首页头卡的外观，落盘在 [SettingsStore] 的 `hero_*` 几项；默认值就是随时间和主题变化的自动外观。 */
@@ -83,7 +83,7 @@ data class HeroAppearance(
      * 纯色模式的底色（`#RRGGBB`）；**空串 = 跟随主题色**。
      *
      * 2026-11 维护者要求纯色默认就是主题色：以前这里写死 `#2F7CFF`，选了「纯色」却拿到一个
-     * 跟主题毫无关系的蓝。现在没挑过色就跟着 `MiuixTheme.colorScheme.primary` 走，
+     * 跟主题毫无关系的蓝。现在没挑过色就跟着 `DzhzTheme.colors.accent` 走，
      * 挑过（取色器拖动或填 Hex）才用它；「跟随主题色」按钮把它清回空串。
      */
     val colorHex: String = "",
@@ -223,7 +223,7 @@ fun HeroAppearanceDialog(
         if (source != null) {
             // 裁的过程中框不能变，否则手上的位置会跳
             val frame = remember(source) { HeroFrames.current }
-            val page = MiuixTheme.colorScheme.surface
+            val page = DzhzTheme.colors.page
             ImageCropContent(
                 image = source,
                 busy = imageBusy,
@@ -263,7 +263,7 @@ fun HeroAppearanceDialog(
                     Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("样式", style = MiuixTheme.textStyles.body2)
+                    Text("样式", style = DzhzTheme.type.small)
                     val styles = listOfNotNull(("skin" to "主题").takeIf { skinHero != null }, "liquid" to "液体", "pixel" to "像素", "forest" to "森林", "solid" to "纯色", "custom" to "自定义", "none" to "无")
                     AppSegmentedTabs(
                         tabs = styles.map { it.second },
@@ -274,11 +274,11 @@ fun HeroAppearanceDialog(
                     HeroPreview(draft, image)
                     if (draft.style == "custom") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("自定义图片", style = MiuixTheme.textStyles.body2)
+                            Text("自定义图片", style = DzhzTheme.type.small)
                             Text(
                                 imageError.orEmpty(),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.error,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.danger,
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                             )
                             TextLink(
@@ -288,7 +288,7 @@ fun HeroAppearanceDialog(
                             )
                         }
                         if (draft.imageData.isNotEmpty()) {
-                            Text("模糊程度", style = MiuixTheme.textStyles.body2)
+                            Text("模糊程度", style = DzhzTheme.type.small)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 AppSlider(
                                     value = draft.imageBlur.toFloat(),
@@ -298,11 +298,11 @@ fun HeroAppearanceDialog(
                                 )
                                 Text(
                                     if (draft.imageBlur == 0) "无" else "${draft.imageBlur} dp",
-                                    style = MiuixTheme.textStyles.footnote2,
+                                    style = DzhzTheme.type.note,
                                     modifier = Modifier.padding(start = 8.dp).width(48.dp),
                                 )
                             }
-                            Text("亮度", style = MiuixTheme.textStyles.body2)
+                            Text("亮度", style = DzhzTheme.type.small)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 AppSlider(
                                     value = draft.imageBrightness.toFloat(),
@@ -312,7 +312,7 @@ fun HeroAppearanceDialog(
                                 )
                                 Text(
                                     "${draft.imageBrightness}%",
-                                    style = MiuixTheme.textStyles.footnote2,
+                                    style = DzhzTheme.type.note,
                                     modifier = Modifier.padding(start = 8.dp).width(48.dp),
                                 )
                             }
@@ -321,7 +321,7 @@ fun HeroAppearanceDialog(
                     if (draft.style == "liquid" || draft.style == "solid") {
                         Text(
                             if (dark) "颜色 · 深色模式" else "颜色 · 浅色模式",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                         )
                     }
                     if (draft.style == "liquid") {
@@ -340,12 +340,12 @@ fun HeroAppearanceDialog(
                             label = "跟随主题色",
                         )
                         AppColorPicker(
-                            color = draft.solidColorOn(MiuixTheme.colorScheme.primary),
+                            color = draft.solidColorOn(DzhzTheme.colors.accent),
                             onColorChanged = { draft = draft.copy(colorHex = CourseColors.toHex(it)) },
                         )
                         HeroHexField(
                             hex = draft.colorHex,
-                            fallback = MiuixTheme.colorScheme.primary,
+                            fallback = DzhzTheme.colors.accent,
                             onHex = { draft = draft.copy(colorHex = it) },
                         )
                     }
@@ -356,7 +356,7 @@ fun HeroAppearanceDialog(
                         )
                     }
                     if (draft.style == "liquid") {
-                        Text("流动方式", style = MiuixTheme.textStyles.body2)
+                        Text("流动方式", style = DzhzTheme.type.small)
                         val motions = listOf("auto" to "自动", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃", "still" to "静止")
                         AppSegmentedTabs(
                             tabs = motions.map { it.second },
@@ -364,7 +364,7 @@ fun HeroAppearanceDialog(
                             onTabSelected = { draft = draft.copy(motion = motions[it].first) },
                             compact = true,
                         )
-                        Text("纹理形状", style = MiuixTheme.textStyles.body2)
+                        Text("纹理形状", style = DzhzTheme.type.small)
                         AppSegmentedTabs(
                             tabs = listOf("每天自动换", "随机并固定"),
                             selectedTabIndex = if (draft.seed < 0) 0 else 1,
@@ -432,7 +432,7 @@ private fun HeroPreview(draft: HeroAppearance, image: HeadImage) {
                 draft.style == "custom" && draft.imageData.isEmpty() -> "还没选图片"
                 else -> null
             }
-            if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = MiuixTheme.textStyles.footnote1)
+            if (note != null) Text(note, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), color = ink, style = DzhzTheme.type.note)
             }
         }
     }
@@ -481,6 +481,6 @@ private fun HeroHexField(
         modifier = Modifier.fillMaxWidth(),
     )
     if (!valid) {
-        Text("这个 Hex 认不出来，格式是 #RRGGBB", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+        Text("这个 Hex 认不出来，格式是 #RRGGBB", style = DzhzTheme.type.note, color = DzhzTheme.colors.danger)
     }
 }

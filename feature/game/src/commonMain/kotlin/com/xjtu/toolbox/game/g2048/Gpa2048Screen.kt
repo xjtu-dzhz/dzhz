@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game.g2048
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import androidx.compose.runtime.withFrameNanos
@@ -80,9 +83,6 @@ import com.xjtu.toolbox.util.formatFixed
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.random.Random
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
@@ -289,19 +289,19 @@ fun Gpa2048Screen(onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     Gpa2048Texts.HOWTO,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 AppIconButton(onClick = { undo() }, enabled = undoLeft > 0 && history.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销",
-                            tint = if (undoLeft > 0 && history.isNotEmpty()) MiuixTheme.colorScheme.onSurface
-                            else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                            tint = if (undoLeft > 0 && history.isNotEmpty()) DzhzTheme.colors.ink
+                            else DzhzTheme.colors.muted.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp),
                         )
-                        Text(" $undoLeft", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(" $undoLeft", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                     }
                 }
                 AppIconButton(onClick = { if (inProgress) confirmRestart = true else restart() }) {
@@ -373,7 +373,7 @@ private fun ScoreRow(score: Int, best: Int, boardGpa: String, lastGain: Int, gai
                     "+$lastGain",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = DzhzTheme.colors.accent,
                     modifier = Modifier
                         .padding(end = 12.dp, top = 6.dp)
                         .graphicsLayer {
@@ -533,9 +533,9 @@ private fun LevelLadder(highest: Int) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             Gpa2048Texts.LADDER,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

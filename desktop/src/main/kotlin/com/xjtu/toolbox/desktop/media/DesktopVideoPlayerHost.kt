@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop.media
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,8 +23,6 @@ import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
 import io.github.dzhz.ui.controls.PillButton
 import java.io.Closeable
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 视频播放在 桌面侧的填法 —— `:feature:lms` 的 [VideoPlayerHost] 实现。 */
 object DesktopVideoPlayerHost : VideoPlayerHost {
@@ -47,25 +47,25 @@ object DesktopVideoPlayerHost : VideoPlayerHost {
         }
 
         Column(
-            Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(24.dp),
+            Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(request.title, color = MiuixTheme.colorScheme.onSurface, fontSize = 18.sp)
+            Text(request.title, color = DzhzTheme.colors.ink, fontSize = 18.sp)
             Text(
                 if (handedOver) "已在系统播放器中打开。"
                 else "没有找到可以打开视频的播放器。",
-                color = if (handedOver) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error,
+                color = if (handedOver) DzhzTheme.colors.accent else DzhzTheme.colors.danger,
                 fontSize = 13.sp,
             )
             request.instructorUrl?.let {
-                Text("教师直播：$it", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+                Text("教师直播：$it", color = DzhzTheme.colors.muted, fontSize = 12.sp)
             }
             request.encoderUrl?.let {
-                Text("电脑屏幕：$it", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+                Text("电脑屏幕：$it", color = DzhzTheme.colors.muted, fontSize = 12.sp)
             }
             // 要登录态的流靠本机回环代理补请求头；代理没起来时按原地址交出去，可能 403
             if (!viaProxy && request.headers.isNotEmpty() && handedOver) {
-                Text("视频可能无法播放，请稍后重试。", color = MiuixTheme.colorScheme.error, fontSize = 12.sp)
+                Text("视频可能无法播放，请稍后重试。", color = DzhzTheme.colors.danger, fontSize = 12.sp)
             }
             Spacer(Modifier.height(4.dp))
             PillButton("返回", onClick = onClose, primary = true)

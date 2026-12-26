@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppFilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,10 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun NoticeBlockWordSheet(
@@ -39,7 +39,7 @@ internal fun NoticeBlockWordSheet(
         if (show) choices = suggestions(notice.title)
     }
     val words = selected.toList() + noticeRuleWords(custom)
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     RoundSheet(
         halfFirst = false,
         show = show,
@@ -47,12 +47,12 @@ internal fun NoticeBlockWordSheet(
         onDismissRequest = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("仅屏蔽${notice.source.displayName}中标题含这些词的通知。", color = colors.onSurfaceVariantSummary)
+            Text("仅屏蔽${notice.source.displayName}中标题含这些词的通知。", color = colors.muted)
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(notice.title, style = MiuixTheme.textStyles.body2)
+                Text(notice.title, style = DzhzTheme.type.small)
                 if (choices.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

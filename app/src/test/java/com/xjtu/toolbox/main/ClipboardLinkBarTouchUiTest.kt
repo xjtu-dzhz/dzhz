@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -39,8 +41,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 剪贴板消息条在**真实层级**下的触摸验收（用真实触摸注入，不只是语义点按）：
@@ -111,12 +111,12 @@ class ClipboardLinkBarTouchUiTest {
         // 开关先关着（setContent 之前不能打开，否则剪贴板读取可能在抽屉打开前就冒了气泡）
         ClipboardSchoolLink.setEnabled(app, false)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     OverlayHost {
                         // AppRoot：壳里是页面，最后才是消息条的宿主
                         Box(Modifier.fillMaxSize()) {
-                            Scaffold(containerColor = MiuixTheme.colorScheme.surface) {
+                            Scaffold(containerColor = DzhzTheme.colors.page) {
                                 Box(Modifier.fillMaxSize()) {
                                     Box(Modifier.fillMaxSize().clickable { pageTaps++ }) { Text("页面") }
                                     // 主页设置这类抽屉：在页面里声明，画在根部覆盖层
@@ -173,11 +173,11 @@ class ClipboardLinkBarTouchUiTest {
         var rootOpen by mutableStateOf(false)
         ClipboardSchoolLink.setEnabled(app, false)
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 CompositionLocalProvider(LocalReducedEffects provides true) {
                     OverlayHost {
                         Box(Modifier.fillMaxSize()) {
-                            Scaffold(containerColor = MiuixTheme.colorScheme.surface) {
+                            Scaffold(containerColor = DzhzTheme.colors.page) {
                                 Box(Modifier.fillMaxSize()) { Text("页面") }
                             }
                             ClipboardLinkWatcher(bubbleSlotReady = { true })

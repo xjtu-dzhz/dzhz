@@ -1,4 +1,6 @@
 package com.xjtu.toolbox.web
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.home.AppServices
 
 import androidx.compose.foundation.background
@@ -32,16 +34,14 @@ import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.controls.TextLink
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
 
 @Composable
 internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Box(
-        modifier = Modifier.fillMaxSize().background(colors.surface).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(colors.page).padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -53,8 +53,8 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             Text(
                 if (failed) "连不上服务器" else "正在连接服务器…",
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = colors.onSurface,
-                style = MiuixTheme.textStyles.title3,
+                color = colors.ink,
+                style = DzhzTheme.type.title,
                 textAlign = TextAlign.Center,
             )
             PillButton(text = "设置", onClick = onOpenSettings)
@@ -62,8 +62,8 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSet
             if (failed) {
                 Text(
                     "请检查网络，或确认服务器已经启动。",
-                    color = colors.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body2,
+                    color = colors.muted,
+                    style = DzhzTheme.type.small,
                     textAlign = TextAlign.Center,
                 )
                 PillButton("重试", onClick = onRetry, primary = true)
@@ -79,7 +79,7 @@ internal fun WebUnavailableScreen(
     why: String,
     actions: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,8 +87,8 @@ internal fun WebUnavailableScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(why, color = cs.onBackgroundVariant, fontSize = 13.sp)
+        Text(title, color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(why, color = cs.muted, fontSize = 13.sp)
         actions()
     }
 }
@@ -118,19 +118,19 @@ internal fun WebServicesScreen(
     onNavigate: (WebTarget) -> Unit,
     visibleRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode),
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("学辅", color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("学辅", color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
 
         ServiceCategory.entries.forEach { category ->
             val rows = WebSupport.openableCatalog.filter { it.route.id in visibleRouteIds && it.category == category }
             if (rows.isEmpty()) return@forEach
-            Text(category.title, color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(category.title, color = cs.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             rows.forEach { service -> ServiceEntryRow(service, onNavigate) }
             Spacer(Modifier.height(6.dp))
         }
@@ -139,13 +139,13 @@ internal fun WebServicesScreen(
         if (unusable.isNotEmpty()) {
             Text(
                 if (serveMode) "网页版暂不支持" else "当前服务器暂不支持",
-                color = cs.primary,
+                color = cs.accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
             Text(
                 unusable.joinToString(" · ") { it.title },
-                color = cs.onBackgroundVariant,
+                color = cs.muted,
                 fontSize = 12.sp,
             )
             Spacer(Modifier.height(6.dp))
@@ -162,23 +162,23 @@ internal fun WebServicesScreen(
 /** 可点目录里的一行：标题 + 副标题，整行点进那一屏（标题与分类都来自 `:core` 的服务目录）。 */
 @Composable
 private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(
         onClick = { onNavigate(WebTarget.App(service.route)) },
         modifier = Modifier.fillMaxWidth(),
         padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Text(service.title, color = cs.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(service.subtitle, color = cs.onBackgroundVariant, fontSize = 11.sp)
+        Text(service.title, color = cs.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(service.subtitle, color = cs.muted, fontSize = 11.sp)
     }
 }
 
 /** 一屏顶部的缺口说明。 */
 @Composable
 internal fun WebGapNote(text: String) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), padding = PaddingValues(10.dp)) {
-        Text(text, color = cs.onBackgroundVariant, fontSize = 11.sp)
+        Text(text, color = cs.muted, fontSize = 11.sp)
     }
 }
 

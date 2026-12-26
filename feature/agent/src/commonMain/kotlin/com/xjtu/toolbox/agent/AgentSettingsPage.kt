@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.glass.PageScaffold
 
 import androidx.compose.foundation.background
@@ -20,7 +21,6 @@ import io.github.dzhz.ui.glass.glassSource
 import io.github.dzhz.ui.glass.glassTop
 import io.github.dzhz.ui.glass.withoutTop
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 

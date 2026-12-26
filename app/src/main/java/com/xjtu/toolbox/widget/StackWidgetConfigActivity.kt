@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.widget
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.size
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -9,7 +12,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import android.appwidget.AppWidgetManager
@@ -37,8 +39,6 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.main.AppWindowActivity
 import io.github.dzhz.ui.platform.BackHandler
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class StackWidgetConfigActivity : AppWindowActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,13 +61,13 @@ class StackWidgetConfigActivity : AppWindowActivity() {
             BackHandler(enabled = saving) {}
             Column(
                 Modifier.fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(DzhzTheme.colors.page)
                     .safeDrawingPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.stack_widget_name), style = MiuixTheme.textStyles.title2)
+                Text(stringResource(R.string.stack_widget_name), style = DzhzTheme.type.large)
                 Text("选择至少一张卡片。桌面上的翻页顺序与下方一致。")
                 cards.forEachIndexed { index, card ->
                     Row(
@@ -96,7 +96,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                         contentPadding = TextLinkDefaults.TouchPadding,
                     )
                 }
-                if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)
+                if (saveFailed) Text("保存失败，请重试", color = DzhzTheme.colors.danger)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton(
                         text = "取消", enabled = !saving, onClick = { finish() }, modifier = Modifier.weight(1f),
@@ -143,7 +143,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
 @Composable
 private fun CardAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     AppIconButton(onClick = onClick, modifier = Modifier.size(66.dp, 48.dp), enabled = enabled) {
-        val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        val tint = DzhzTheme.colors.muted
         Icon(icon, contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
     }
 }

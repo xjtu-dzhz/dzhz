@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.ListRow
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 通知页「屁岱精选」和对话结果共用一条通知，来源信息始终从原始通知取得。 */
 @Composable
@@ -19,9 +19,9 @@ fun NoticePickItem(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val color = when (level) {
-        3 -> MiuixTheme.colorScheme.error
-        2 -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        3 -> DzhzTheme.colors.danger
+        2 -> DzhzTheme.colors.accent
+        else -> DzhzTheme.colors.muted
     }
     SolidCard(modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block) {
         ListRow(

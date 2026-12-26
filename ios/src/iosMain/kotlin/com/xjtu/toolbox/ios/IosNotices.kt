@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -46,8 +48,6 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import kotlinx.coroutines.launch
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIApplicationOpenSettingsURLString
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设置页「通知与提醒」和「系统日历」两组。开关与其他端存在同一处，默认值也一样。 */
 @Composable
@@ -179,8 +179,8 @@ private fun NoticeSwitches(usable: Boolean) {
 @Composable
 private fun Footnote(text: String) = Text(
     text,
-    style = MiuixTheme.textStyles.footnote1,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    style = DzhzTheme.type.note,
+    color = DzhzTheme.colors.muted,
     modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
 )
 

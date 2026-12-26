@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.surface.SolidCard
@@ -16,9 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class SportsService(
     val title: String,
@@ -64,15 +64,15 @@ internal fun SportsStartRunButton(onStartRun: () -> Unit, busy: () -> Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "开跑后，看到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限，可从通知中停止后台定位。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
         // 学校菜单读取期间不响应（读完的导航会换掉实时乐跑页的内容键，网页重载），但不置灰：读取很短，置灰只会闪一下
         PillButton(onClick = { if (!busy()) onStartRun() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             primary = true) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                Text("开始实时乐跑", color = MiuixTheme.colorScheme.onPrimary)
+                Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(20.dp), tint = DzhzTheme.colors.onAccent)
+                Text("开始实时乐跑", color = DzhzTheme.colors.onAccent)
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.AppTile
 import androidx.compose.ui.semantics.stateDescription
@@ -73,7 +76,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.FullPageState
@@ -87,10 +90,7 @@ import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -281,7 +281,7 @@ private fun LazyListScope.officialServiceItems(
     onDetail: (OfficialService) -> Unit,
 ) {
     item(key = "search") {
-        AppSearchBar(
+        SearchField(
             query = query,
             onQueryChange = onQueryChange,
             label = "搜索 $serviceCount 项服务",
@@ -319,8 +319,8 @@ private fun LazyListScope.officialServiceItems(
     item(key = "note-login") {
         Text(
             "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
         )
     }
@@ -367,9 +367,9 @@ private fun ServiceInfoSheet(
 private fun SectionCard(title: String, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     SolidCard(modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+            Text(title, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(6.dp))
-            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text("$count", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
         Spacer(Modifier.height(6.dp))
         content()
@@ -525,29 +525,29 @@ private fun ServiceDetail(
                 ServiceIcon(s, 56.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    if (s.department.isNotBlank()) Text(s.department, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    if (s.department.isNotBlank()) Text(s.department, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     val meta = listOfNotNull(
                         "校内服务".takeIf { s.campusOnly },
                         "${s.children.size} 项服务".takeIf { s.isZone },
                         "${formatUses(s.clicks)} 次使用".takeIf { s.clicks > 0 },
                     ).joinToString(" · ")
-                    if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    if (meta.isNotEmpty()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 AppIconButton(onClick = onToggleFavorite) {
-                    top.yukonga.miuix.kmp.basic.Icon(
+                    io.github.dzhz.ui.controls.Icon(
                         if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
                         contentDescription = if (favored) "取消收藏" else "收藏",
-                        tint = if (favored) Color(0xFFF5B400) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = if (favored) Color(0xFFF5B400) else DzhzTheme.colors.muted,
                     )
                 }
             }
             s.openIssue?.let { issue ->
                 Spacer(Modifier.height(14.dp))
-                Text(issue, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+                Text(issue, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
-                Text(s.description, style = MiuixTheme.textStyles.body2)
+                Text(s.description, style = DzhzTheme.type.small)
             }
             if (s.contact.isNotBlank()) {
                 val shown = s.contact.withXianAreaCode()
@@ -558,7 +558,7 @@ private fun ServiceDetail(
                     "联系电话", shown,
                     if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
                     trailing = if (first == null) null else ({
-                        Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
+                        Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
                     }),
                 )
             }

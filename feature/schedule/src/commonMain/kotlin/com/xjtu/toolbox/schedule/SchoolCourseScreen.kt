@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.schedule
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.motion.SegmentedBar
@@ -55,11 +59,8 @@ import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -203,11 +204,11 @@ fun SchoolCourseScreen(
                             Icon(
                                 Icons.Default.Search,
                                 contentDescription = null,
-                                tint = MiuixTheme.colorScheme.primary,
+                                tint = DzhzTheme.colors.accent,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("搜索条件", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
+                            Text("搜索条件", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(12.dp))
 
@@ -235,14 +236,14 @@ fun SchoolCourseScreen(
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     if (filterCount > 0) "已选 $filterCount 项筛选" else "未设置筛选",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (filterCount > 0) {
-                                    TextLink("清空筛选", { clearFilters() }, style = MiuixTheme.textStyles.footnote1)
+                                    TextLink("清空筛选", { clearFilters() }, style = DzhzTheme.type.note)
                                 }
                             }
                             Row(
@@ -257,10 +258,10 @@ fun SchoolCourseScreen(
                             ) {
                                 Text(
                                     if (showAdvancedFilter) "收起高级筛选" else "展开高级筛选",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.primary
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.accent
                                 )
-                                ExpandArrow(showAdvancedFilter, color = MiuixTheme.colorScheme.primary)
+                                ExpandArrow(showAdvancedFilter, color = DzhzTheme.colors.accent)
                             }
                         }
 
@@ -312,7 +313,7 @@ fun SchoolCourseScreen(
                                 if (source.supportsDepartmentFilter) Spacer(Modifier.height(12.dp))
 
                                 // 校区筛选
-                                Text("校区", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                Text("校区", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 val campusNames = vm.campusList.associate { it.code to it.name }
                                 AppChipTabRow(
                                     options = listOf("") + campusNames.keys,
@@ -326,7 +327,7 @@ fun SchoolCourseScreen(
                                 Spacer(Modifier.height(6.dp))
 
                                 // 星期筛选
-                                Text("星期", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                Text("星期", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 AppSegmentedTabs(
                                     tabs = listOf("不限", "一", "二", "三", "四", "五", "六", "日"),
@@ -338,7 +339,7 @@ fun SchoolCourseScreen(
                                 Spacer(Modifier.height(12.dp))
 
                                 // 节次筛选
-                                Text("节次范围", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                Text("节次范围", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val sectionEntries = buildList {
@@ -357,7 +358,7 @@ fun SchoolCourseScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
-                                    Text(" ~ ", Modifier.padding(horizontal = 8.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text(" ~ ", Modifier.padding(horizontal = 8.dp), color = DzhzTheme.colors.muted)
                                     SolidCard(Modifier.weight(1f), corner = Corners.Block) {
                                         io.github.dzhz.ui.overlay.AppDropdownPreference(
                                             items = sectionEntries,
@@ -377,7 +378,7 @@ fun SchoolCourseScreen(
                                 // 校公选课筛选。**这一端筛不了就整块不出现**
                                 // （campus-api 不放行这两个条件，见 SchoolCourseSource 的能力开关）
                                 if (source.supportsElectiveFilter) {
-                                Text("课程类型", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                Text("课程类型", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 val electiveChoices = listOf(null, true, false)
                                 AppSegmentedTabs(
@@ -394,7 +395,7 @@ fun SchoolCourseScreen(
                                 AnimatedVisibility(isPublicElectiveFilter == true) {
                                     Column {
                                         Spacer(Modifier.height(12.dp))
-                                        Text("公选课类别", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium)
+                                        Text("公选课类别", style = DzhzTheme.type.note, fontWeight = FontWeight.Medium)
                                         val categoryNames = vm.electiveCategories.associate { it.code to it.name }
                                         AppChipTabRow(
                                             options = listOf("") + categoryNames.keys,
@@ -439,13 +440,13 @@ fun SchoolCourseScreen(
                         ) {
                             Text(
                                 "共 ${r.totalSize} 条结果",
-                                style = MiuixTheme.textStyles.body2,
+                                style = DzhzTheme.type.small,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 "第 ${r.pageNumber}/${r.totalPages} 页",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted
                             )
                         }
                     }
@@ -525,7 +526,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         course.courseName,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -533,8 +534,8 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         "${course.courseCode} · 课序号 ${course.sectionNumber}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -546,23 +547,23 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
 
             // 教师 + 单位
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Person, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Icon(Icons.Default.Person, null, Modifier.size(14.dp), tint = DzhzTheme.colors.muted)
                 Spacer(Modifier.width(4.dp))
                 Text(
                     course.teacher.ifBlank { "未知" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(Modifier.width(12.dp))
-                Icon(Icons.Default.Business, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Icon(Icons.Default.Business, null, Modifier.size(14.dp), tint = DzhzTheme.colors.muted)
                 Spacer(Modifier.width(4.dp))
                 Text(
                     course.department.ifBlank { "-" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -572,12 +573,12 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
             if (course.scheduleLocation.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Default.Schedule, null, Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Icon(Icons.Default.Schedule, null, Modifier.size(14.dp), tint = DzhzTheme.colors.muted)
                     Spacer(Modifier.width(4.dp))
                     Text(
                         course.scheduleLocation,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.ink,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -615,7 +616,7 @@ private fun CourseCard(course: SchoolCourse, onClick: () -> Unit) {
                         }
                         Text(
                             "${course.enrollCount}/${course.capacity}",
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium,
                             color = fillColor
                         )
@@ -708,19 +709,19 @@ private fun CourseDetailSheet(
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         course.courseName,
-                        style = MiuixTheme.textStyles.title4,
+                        style = DzhzTheme.type.title,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "${course.courseCode} · 课序号 ${course.sectionNumber}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Text(
                         listOf(course.teacher.ifBlank { "教师未知" }, course.department).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.ink,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                     Spacer(Modifier.height(4.dp))
@@ -751,12 +752,12 @@ private fun CourseDetailSheet(
             Spacer(Modifier.height(12.dp))
             DetailCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("时间地点", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(course.campus.ifBlank { "校区未知" }, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text("时间地点", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(course.campus.ifBlank { "校区未知" }, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 Spacer(Modifier.height(4.dp))
                 if (course.scheduleLocation.isBlank()) {
-                    Text("没有排课信息", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(vertical = 5.dp))
+                    Text("没有排课信息", style = DzhzTheme.type.small, color = DzhzTheme.colors.muted, modifier = Modifier.padding(vertical = 5.dp))
                 }
                 course.scheduleLocation.split(",")
                         .map { it.trim() }
@@ -766,9 +767,9 @@ private fun CourseDetailSheet(
                                 Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Dot(MiuixTheme.colorScheme.primary, Modifier.padding(top = 6.dp), size = 6.dp)
+                                Dot(DzhzTheme.colors.accent, Modifier.padding(top = 6.dp), size = 6.dp)
                                 Spacer(Modifier.width(10.dp))
-                                Text(slot, style = MiuixTheme.textStyles.body2)
+                                Text(slot, style = DzhzTheme.type.small)
                             }
                         }
             }
@@ -788,8 +789,8 @@ private fun CourseDetailSheet(
             if (course.teachingClassId.isNotBlank()) {
                 Text(
                     "教学班 ID ${course.teachingClassId}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(start = 4.dp, top = 10.dp),
                 )
             }
@@ -802,11 +803,11 @@ private fun CourseDetailSheet(
 /** 一条分段横条 + 下面一行图例：选课人数（男/女占容量）、学时构成都用它。 */
 @Composable
 private fun SegmentBar(title: String, trailing: String, segments: List<Triple<String, Float, Color>>, total: Float) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Column(Modifier.padding(top = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.onSurface, modifier = Modifier.weight(1f))
-            Text(trailing, style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+            Text(title, style = DzhzTheme.type.note, fontWeight = FontWeight.Medium, color = cs.ink, modifier = Modifier.weight(1f))
+            Text(trailing, style = DzhzTheme.type.note, color = cs.muted)
         }
         Spacer(Modifier.height(6.dp))
         SegmentedBar(
@@ -830,7 +831,7 @@ private fun CapacityBar(course: SchoolCourse) {
     val tight = when {
         ratio >= 0.95f -> Color(0xFFD32F2F)
         ratio >= 0.8f -> Color(0xFFE65100)
-        else -> MiuixTheme.colorScheme.primary
+        else -> DzhzTheme.colors.accent
     }
     val male = course.maleEnrollCount
     val female = course.femaleEnrollCount
@@ -848,7 +849,7 @@ private fun CapacityBar(course: SchoolCourse) {
 /** 学时构成：授课 / 实验 / 实践占总学时多少。只有一种时不画条，头部的总学时已经说清了。 */
 @Composable
 private fun HoursBar(course: SchoolCourse) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val parts = listOf(
         Triple("授课", (course.lectureHours ?: 0.0).toFloat(), primary),
         Triple("实验", (course.labHours ?: 0.0).toFloat(), Color(0xFF26A69A)),

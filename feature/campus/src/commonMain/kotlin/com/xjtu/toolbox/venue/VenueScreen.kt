@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SlotPicker
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.theme.Corners
@@ -59,9 +62,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「功能说明」里支付那一句的默认值（`:app` 的内置浏览器写法）。 */
 const val VENUE_PAY_HINT = "支付在内置浏览器里完成，登录一般自动通过"
 
@@ -357,8 +357,8 @@ fun VenueScreen(
                             vm.captchaNotice?.let { notice ->
                                 Text(
                                     notice,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.footnote1
+                                    color = DzhzTheme.colors.muted,
+                                    style = DzhzTheme.type.note
                                 )
                                 Spacer(Modifier.height(8.dp))
                             }
@@ -388,19 +388,19 @@ fun VenueScreen(
                 ) {
                     if (result.success) {
                         io.github.dzhz.ui.motion.DrawCheckmark(size = 56.dp)
-                        Text(result.message, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
+                        Text(result.message, style = DzhzTheme.type.small, textAlign = TextAlign.Center)
                         if (result.orderId != null) {
-                            Text("订单号: ${result.orderId}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text("订单号: ${result.orderId}", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                         }
                         if (result.price > 0) {
-                            Text("金额: ¥${money1(result.price)}", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary)
+                            Text("金额: ¥${money1(result.price)}", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             if (result.price > 0) "订单需要支付，可在订单页继续操作" else "订单已提交",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (result.price > 0) MiuixTheme.colorScheme.error
-                                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = if (result.price > 0) DzhzTheme.colors.danger
+                                    else DzhzTheme.colors.muted,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center
                         )
@@ -409,9 +409,9 @@ fun VenueScreen(
                             Icons.Default.Warning,
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
-                            tint = MiuixTheme.colorScheme.error
+                            tint = DzhzTheme.colors.danger
                         )
-                        Text(result.message, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center, color = MiuixTheme.colorScheme.error)
+                        Text(result.message, style = DzhzTheme.type.small, textAlign = TextAlign.Center, color = DzhzTheme.colors.danger)
                     }
                     Spacer(Modifier.height(8.dp))
                     if (canBook && result.success && result.orderId != null && result.price > 0) {
@@ -464,21 +464,21 @@ fun VenueScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val cs = MiuixTheme.colorScheme
+                    val cs = DzhzTheme.colors
                     // 场馆 + 状态
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             order.venueName.ifBlank { "体育场馆订单" },
                             modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.body1,
+                            style = DzhzTheme.type.body,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         Text(
                             order.statusText,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = cs.primary,
+                            style = DzhzTheme.type.note,
+                            color = cs.accent,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -486,37 +486,37 @@ fun VenueScreen(
                     SolidCard(Modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (order.details.isEmpty()) {
-                            Text("暂无场地明细", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                            Text("暂无场地明细", style = DzhzTheme.type.note, color = cs.muted)
                         } else {
                             order.details.forEach { detail ->
                                 val line = listOf(detail.date, detail.timeSlot, detail.areaName)
                                     .filter { it.isNotBlank() }.joinToString("  ")
                                 Row(Modifier.fillMaxWidth()) {
-                                    Text(line.ifBlank { "场地明细" }, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-                                    Text("¥${money2(detail.price)}", style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
+                                    Text(line.ifBlank { "场地明细" }, modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
+                                    Text("¥${money2(detail.price)}", style = DzhzTheme.type.small, color = cs.muted)
                                 }
                             }
                         }
                         SectionDivider(startInset = 0.dp, endInset = 0.dp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("合计", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary)
-                            Text("¥${money2(order.price)}", style = MiuixTheme.textStyles.body1, color = cs.primary, fontWeight = FontWeight.Bold)
+                            Text("合计", modifier = Modifier.weight(1f), style = DzhzTheme.type.small, color = cs.muted)
+                            Text("¥${money2(order.price)}", style = DzhzTheme.type.body, color = cs.accent, fontWeight = FontWeight.Bold)
                         }
     }
 }
                     // 订单号、下单时间是备查信息，放小字
                     Text(
                         "订单号 ${order.orderId}" + if (order.createdAt.isNotBlank()) "\n下单时间 ${order.createdAt}" else "",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = cs.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = cs.muted,
                     )
                     Spacer(Modifier.height(4.dp))
                     var confirmCancelInDetail by remember(order.orderId) { mutableStateOf(false) }
                     if (confirmCancelInDetail) {
                         Text(
                             "确定取消订单 ${order.orderId}？已支付金额将在 3 个工作日内按规则退回。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.error,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.danger,
                         )
                     }
                     Row(Modifier.fillMaxWidth()) {
@@ -586,12 +586,12 @@ fun VenueScreen(
                 ) {
                     Text(
                         "确定要取消订单 ${order.orderId} 吗？",
-                        style = MiuixTheme.textStyles.body2
+                        style = DzhzTheme.type.small
                     )
                     Text(
                         "已支付金额将按系统规则原路退回，一般需要 3 个工作日。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Row(Modifier.fillMaxWidth()) {
                         PillButton(
@@ -733,13 +733,13 @@ private fun VenueCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val primary = MiuixTheme.colorScheme.primary
+            val primary = DzhzTheme.colors.accent
             IconTile(Icons.Default.Place, primary, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     venue.name,
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -748,8 +748,8 @@ private fun VenueCard(
                 if (!address.isNullOrBlank()) {
                     Text(
                         address,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
@@ -852,14 +852,14 @@ private fun SlotSelectionContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "已选 ${selectedSlots.size} 个时段",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium
                         )
                         val totalPrice = selectedSlots.sumOf { it.price }
                         Text(
                             "合计 ¥${money1(totalPrice)}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -923,17 +923,17 @@ private fun TimeSlotGroup(
             ) {
                 Text(
                     timeSlot,
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface
+                    color = DzhzTheme.colors.ink
                 )
                 Spacer(Modifier.width(8.dp))
                 val ended = slots.firstOrNull()?.hasEnded(com.xjtu.toolbox.ui.rememberCampusNow()) == true
                 val free = slots.count { it.isAvailable }
                 Text(
                     if (ended) "已结束" else if (free > 0) "余 $free" else "已满",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 val price = slots.firstOrNull()?.price ?: 0.0

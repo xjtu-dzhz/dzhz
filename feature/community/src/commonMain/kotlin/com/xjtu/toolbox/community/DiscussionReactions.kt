@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.community
 
-import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.ReactionChip
 import io.github.dzhz.ui.controls.LikeButton
 import io.github.dzhz.ui.controls.EmojiRow
@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** GitHub 支持的 8 种表情回应，顺序同网页。 */
 val REACTION_EMOJI = linkedMapOf(

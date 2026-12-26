@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -110,9 +114,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 private const val FEEDBACK_GITHUB_ISSUE_URL = "https://github.com/xjtu-dzhz/dzhz/issues/new"
@@ -548,7 +549,7 @@ private fun AskForm(
         if (diagnostics != null) {
             Text(
                 "每次都会发送应用版本、厂商、机型和系统版本。详细诊断还包括系统构建号、可用的冷启动统计和近期崩溃日志。",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
             )
         }
         ComposerCard(
@@ -569,7 +570,7 @@ private fun AskForm(
             submission.sentTicket?.let { shownTicket = it }
             SentReceipt(shownTicket, onOpenMine = onOpenMine)
         }
-        error?.let { Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
+        error?.let { Text(it, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger, modifier = Modifier.padding(horizontal = 4.dp)) }
         // 边写边查重：已经有回答的，提交前就看到；还没开始写就给几条常问的。两处用的都是「大家在问」的那张卡
         val similar = remember(submission.content, publicQa) { searchQa(submission.content, publicQa, drafting = true) }
         val (title, shown) = when {
@@ -608,7 +609,7 @@ private fun AskForm(
         BackHandler { previewDiagnostics = null }
         RoundSheet(show = true, title = "会附上的诊断信息", onDismissRequest = { previewDiagnostics = null }, halfFirst = false) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(text, style = MiuixTheme.textStyles.footnote1, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
+                Text(text, style = DzhzTheme.type.note, fontFamily = FontFamily.Monospace, maxLines = 18, overflow = TextOverflow.Ellipsis)
                 PillButton(text = "知道了", onClick = { previewDiagnostics = null }, primary = true, modifier = Modifier.fillMaxWidth())
             }
         }
@@ -636,7 +637,7 @@ private fun ComposerCard(
 ) {
     val style = styleOf(category)
     val tint = style.color
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 12.dp).animateContentSize(tween(200)),
@@ -644,7 +645,7 @@ private fun ComposerCard(
         ) {
             // 四类一条等宽分段：每段都有图标和名字，选中的那段整块填上它的颜色
             AppSegmentedTabs(CATEGORIES.toList(), CATEGORIES.indexOf(category).coerceAtLeast(0), { onCategory(CATEGORIES[it]) }, Modifier.fillMaxWidth(), embedded = true)
-            Text(style.prompt, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(start = 4.dp))
+            Text(style.prompt, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(start = 4.dp))
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)) {
             Box(Modifier.fillMaxWidth().padding(end = 4.dp)) {
@@ -652,13 +653,13 @@ private fun ComposerCard(
                 BasicTextField(
                     value = content,
                     onValueChange = onEdit,
-                    textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary),
+                    textStyle = DzhzTheme.type.body.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.accent),
                     minLines = 6,
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = style.prompt },
                 )
                 if (content.isEmpty()) {
-                    Text(style.template, style = MiuixTheme.textStyles.body1, color = colors.onSurfaceVariantSummary.copy(alpha = 0.5f))
+                    Text(style.template, style = DzhzTheme.type.body, color = colors.muted.copy(alpha = 0.5f))
                 }
             }
             SectionDivider(0.dp, 0.dp, Modifier.padding(top = 12.dp, end = 4.dp))
@@ -668,7 +669,7 @@ private fun ComposerCard(
                 }
                 Spacer(Modifier.weight(1f))
                 if (content.isNotEmpty()) {
-                    Text("${content.length} 字", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, modifier = Modifier.padding(end = 10.dp))
+                    Text("${content.length} 字", style = DzhzTheme.type.note, color = colors.muted, modifier = Modifier.padding(end = 10.dp))
                 }
                 SendButton(submitting = submitting, justSent = justSent, enabled = !submitting && content.isNotBlank(), onClick = onSubmit)
             }
@@ -679,11 +680,11 @@ private fun ComposerCard(
 /** 诊断信息胶囊：开着是浅主色底加勾，关着是灰底加回形针；开着时后面跟「预览」。 */
 @Composable
 private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPreview: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         AppFilterChip(on, { onChange(!on) }, "附加详细诊断", multi = true, leadingIcon = { Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp)) })
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
-            TextLink("预览", onPreview, Modifier.padding(start = 2.dp), color = colors.onSurfaceVariantSummary)
+            TextLink("预览", onPreview, Modifier.padding(start = 2.dp), color = colors.muted)
         }
     }
 }
@@ -712,11 +713,11 @@ private fun SentReceipt(ticket: String, onOpenMine: () -> Unit) {
 /** 页底一行灰字入口：盒子做什么、社区、GitHub。 */
 @Composable
 private fun FooterLinks(vararg links: Pair<String, () -> Unit>) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         links.forEachIndexed { i, (label, onClick) ->
-            if (i > 0) Text("·", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-            TextLink(label, onClick, color = colors.onSurfaceVariantSummary)
+            if (i > 0) Text("·", style = DzhzTheme.type.note, color = colors.muted)
+            TextLink(label, onClick, color = colors.muted)
         }
     }
 }
@@ -725,23 +726,23 @@ private fun FooterLinks(vararg links: Pair<String, () -> Unit>) {
 @Composable
 private fun AboutDialog(onDismiss: () -> Unit) {
     BackHandler { onDismiss() }
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     RoundSheet(show = true, title = "盒子做什么", onDismissRequest = onDismiss, halfFirst = false) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "盒子不替代移动交大，只把这几类做得更好用：入口难找的、信息分散的、缺少汇总和图表的、手机上不好用的。" +
                     "缴费、选课这类学校一步就能办好的，就不用反馈啦。",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = summary,
             )
-            Text("怎么写更容易被修好", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            Text("怎么写更容易被修好", style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             listOf(
                 "先搜「大家在问」，已有回答的问题不用再提；",
                 "一条反馈只说一件事，问题附上复现步骤（可附加详细诊断）；",
                 "开发者是本校学生志愿者，用课余时间维护，把信息写全比催促更管用；",
                 "回复会出现在「我的反馈」，可能隔几天；",
                 "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",
-            ).forEach { Text("· $it", style = MiuixTheme.textStyles.footnote1, color = summary) }
+            ).forEach { Text("· $it", style = DzhzTheme.type.note, color = summary) }
             PillButton(text = "知道了", onClick = onDismiss, primary = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
     }
@@ -792,8 +793,8 @@ private fun QaFilters(items: List<FeedbackPublicQa>, picked: String?, onPick: (S
             onSelect = { onPick(CATEGORIES.getOrNull(it)) },
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 页面级搜索用 AppSearchBar：自带胶囊底色，直接放在页面背景上也看得清
-            io.github.dzhz.ui.fields.AppSearchBar(
+            // 页面级搜索用 SearchField：自带胶囊底色，直接放在页面背景上也看得清
+            io.github.dzhz.ui.fields.SearchField(
                 query = query,
                 onQueryChange = onQuery,
                 label = picked?.let { lexicon.labels.searchCategory.replace("{category}", it) } ?: lexicon.labels.search,
@@ -841,9 +842,9 @@ private fun MineSummary(total: Int, answered: Int, fresh: Int) = NoticeBar(
 @Composable
 private fun TicketRow(ticket: FeedbackStore.Ticket, reply: FeedbackReply?, isNew: Boolean, onClick: () -> Unit) {
     val semantic = SemanticColors.current
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val (label, tint) = when {
-        isNew -> "新回复" to colors.primary
+        isNew -> "新回复" to colors.accent
         reply != null -> "已回复" to semantic.success.foreground
         else -> "等回复" to semantic.warning.foreground
     }
@@ -855,7 +856,7 @@ private fun TicketRow(ticket: FeedbackStore.Ticket, reply: FeedbackReply?, isNew
         highlighted = isNew,
         header = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(ticket.createdAt.takeIf { it > 0L }?.let(::dateCn) ?: "", style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
+                Text(ticket.createdAt.takeIf { it > 0L }?.let(::dateCn) ?: "", style = DzhzTheme.type.note, color = colors.muted, modifier = Modifier.weight(1f))
                 Tag(label, color = tint)
             }
         },
@@ -888,7 +889,7 @@ private fun DetailSheet(
 private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackReply>, publicQa: List<FeedbackPublicQa>) {
     @Suppress("DEPRECATION")
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val category: String
     val text: String
     val date: String?
@@ -920,14 +921,14 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                 Column(Modifier.fillMaxWidth().background(tint.copy(alpha = 0.10f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CategoryIcon(category, size = 28.dp)
-                        Text(FeedbackStore.normalizeCategory(category), style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.weight(1f))
-                        date?.let { Text(it, style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary) }
+                        Text(FeedbackStore.normalizeCategory(category), style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.weight(1f))
+                        date?.let { Text(it, style = DzhzTheme.type.note, color = colors.muted) }
                     }
                     SelectionContainer {
                         if (detail is FeedbackDetail.Qa) {
-                            Text(text, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold)
+                            Text(text, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text(text, style = MiuixTheme.textStyles.body1)
+                            Text(text, style = DzhzTheme.type.body)
                         }
                     }
                 }
@@ -939,21 +940,21 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                     if (reply == null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Outlined.Schedule, contentDescription = null, tint = SemanticColors.current.warning.foreground, modifier = Modifier.size(20.dp))
-                            Text("还在等开发者回复，一般要几天，回复了会出现在这里。", style = MiuixTheme.textStyles.body2, color = colors.onSurfaceVariantSummary)
+                            Text("还在等开发者回复，一般要几天，回复了会出现在这里。", style = DzhzTheme.type.small, color = colors.muted)
                         }
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AnswerBadge(size = 30.dp)
                             Column {
-                                Text(reply.by.ifBlank { "开发者" }, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                                Text(reply.by.ifBlank { "开发者" }, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     listOfNotNull("开发者回复", reply.time.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = colors.onSurfaceVariantSummary,
+                                    style = DzhzTheme.type.note,
+                                    color = colors.muted,
                                 )
                             }
                         }
-                        GithubMarkdown(reply.text, textStyle = MiuixTheme.textStyles.body1)
+                        GithubMarkdown(reply.text, textStyle = DzhzTheme.type.body)
                     }
                 }
             }
@@ -963,9 +964,9 @@ private fun DetailBody(detail: FeedbackDetail, replies: Map<String, FeedbackRepl
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "工单号 ${detail.ticket.id}",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         fontFamily = FontFamily.Monospace,
-                        color = colors.onSurfaceVariantSummary,
+                        color = colors.muted,
                         modifier = Modifier.weight(1f),
                     )
                     AppIconButton({ clipboard.setText(AnnotatedString(detail.ticket.id)); showBriefMessage("已复制") }) {
@@ -994,10 +995,10 @@ private fun QuestionRow(
     header: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     val shape = RoundedCornerShape(CARD_RADIUS)
     SolidCard(
-        modifier = Modifier.fillMaxWidth().then(if (highlighted) Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.55f), shape) else Modifier),
+        modifier = Modifier.fillMaxWidth().then(if (highlighted) Modifier.border(1.5.dp, colors.accent.copy(alpha = 0.55f), shape) else Modifier),
         corner = CARD_RADIUS,
         padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         color = AppCardColor,
@@ -1009,7 +1010,7 @@ private fun QuestionRow(
                 header?.invoke()
                 Text(
                     highlight(question.lineSequence().joinToString(" ").trim(), terms, pinyin = true),
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1019,8 +1020,8 @@ private fun QuestionRow(
                         AnswerBadge(size = 17.dp, modifier = Modifier.padding(top = 1.dp))
                         Text(
                             highlight(plainText(answer), terms),
-                            style = MiuixTheme.textStyles.body2,
-                            color = colors.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.small,
+                            color = colors.muted,
                             maxLines = answerLines,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1042,22 +1043,22 @@ private fun CategoryIcon(category: String, size: Dp) {
 
 /** 开发者回复的标记：主色圆底上一个「答」。 */
 @Composable
-private fun AnswerBadge(size: Dp, modifier: Modifier = Modifier) = IconTile(MiuixTheme.colorScheme.primary, modifier, size = size) {
+private fun AnswerBadge(size: Dp, modifier: Modifier = Modifier) = IconTile(DzhzTheme.colors.accent, modifier, size = size) {
     Text(
         "答",
-        style = MiuixTheme.textStyles.footnote2.copy(fontSize = (size.value * 0.56f).sp, lineHeight = (size.value * 0.7f).sp),
+        style = DzhzTheme.type.note.copy(fontSize = (size.value * 0.56f).sp, lineHeight = (size.value * 0.7f).sp),
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.primary,
+        color = DzhzTheme.colors.accent,
     )
 }
 
 @Composable
 private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(title, style = DzhzTheme.type.small, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         if (action != null) {
-            TextLink(action, onAction, chevron = true, color = colors.onSurfaceVariantSummary)
+            TextLink(action, onAction, chevron = true, color = colors.muted)
         }
     }
 }
@@ -1065,7 +1066,7 @@ private fun SectionHeader(title: String, action: String? = null, onAction: () ->
 /** 搜索词标主色。 */
 @Composable
 private fun highlight(text: String, terms: List<String>, pinyin: Boolean = false): AnnotatedString {
-    val color = MiuixTheme.colorScheme.primary
+    val color = DzhzTheme.colors.accent
     return remember(text, terms, color, pinyin) {
         buildAnnotatedString {
             append(text)
@@ -1092,10 +1093,10 @@ private fun UnconfiguredPage(onOpenCommunity: () -> Unit, onOpenUrl: (String) ->
         SolidCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    Text("这个安装包没有应用内反馈", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(22.dp))
+                    Text("这个安装包没有应用内反馈", style = DzhzTheme.type.small.strong, fontWeight = FontWeight.SemiBold)
                 }
-                Text("此版本不能直接发送，请去社区或 GitHub 提。", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("此版本不能直接发送，请去社区或 GitHub 提。", style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
             }
         }
         FooterLinks(

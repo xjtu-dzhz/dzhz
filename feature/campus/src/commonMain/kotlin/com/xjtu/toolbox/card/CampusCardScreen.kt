@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.card
 
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.media.RingPart
 import io.github.dzhz.ui.media.RingChart
@@ -87,9 +91,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.SavedStateHandle
@@ -405,7 +406,7 @@ fun CampusCardScreen(
 @Composable
 private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
     val zoom = io.github.dzhz.ui.nav.rememberZoomOrigin(20.dp, round = true)
-    val tint = MiuixTheme.colorScheme.onSurface
+    val tint = DzhzTheme.colors.ink
     // 不再额外留 4dp：多钮间距统一由外层 Row(2dp) + 每颗钮 4dp 内边距给出 10dp（对齐小布记忆）
     val seamless = com.xjtu.toolbox.nav.rememberSeamlessOpen()
     Box {
@@ -436,7 +437,7 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                     .anchorCompanion(zoom.anchor)
                     .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(MiuixTheme.colorScheme.error)
+                    .background(DzhzTheme.colors.danger)
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
@@ -462,8 +463,8 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () 
     ) {
         Text(
             text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.error,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.danger,
             maxLines = 2,
             modifier = Modifier.weight(1f),
         )
@@ -535,7 +536,7 @@ private fun OverviewCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? =
 @Composable
 private fun OverviewHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(title, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -559,8 +560,8 @@ private fun rememberBalanceMeshVertices(accent: Color): Pair<List<List<Color>>, 
 @Composable
 private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today: TodaySpendSummary?) {
     // 浅色卡：余额和图标用主题色，其余文字用常规的正文 / 次要文字颜色
-    val accent = MiuixTheme.colorScheme.primary
-    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val accent = DzhzTheme.colors.accent
+    val secondary = DzhzTheme.colors.muted
     val (lightVertices, darkVertices) = rememberBalanceMeshVertices(accent)
     SolidCard(modifier = Modifier
             .fillMaxWidth()
@@ -578,12 +579,12 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("校园卡余额", style = MiuixTheme.textStyles.body2,
+                        Text("校园卡余额", style = DzhzTheme.type.small,
                             color = secondary)
                         Spacer(Modifier.height(6.dp))
                         PrivateContent(PrivateThings.Amounts, "校园卡余额", color = accent) {
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text("¥", style = MiuixTheme.textStyles.title4,
+                                Text("¥", style = DzhzTheme.type.title,
                                     fontWeight = FontWeight.Medium,
                                     color = accent,
                                     modifier = Modifier.padding(bottom = 4.dp))
@@ -592,7 +593,7 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                                 io.github.dzhz.ui.motion.RollingNumberText(
                                     value = info.balance,
                                     format = { money2(it) },
-                                    style = MiuixTheme.textStyles.title1,
+                                    style = DzhzTheme.type.large,
                                     fontWeight = FontWeight.Bold,
                                     color = accent,
                                 )
@@ -607,12 +608,12 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 listOfNotNull(pending, identity.ifBlank { null }).joinToString("　").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(4.dp))
                     PrivateContent(PrivateThings.Identity, "姓名与一卡通号", color = secondary) {
-                        Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary,
+                        Text(it, style = DzhzTheme.type.note, color = secondary,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (info.lostFlag || info.frozenFlag) {
-                    val error = MiuixTheme.colorScheme.error
+                    val error = DzhzTheme.colors.danger
                     Spacer(Modifier.height(12.dp))
                     NoticeBar(
                     listOfNotNull("已挂失".takeIf { info.lostFlag }, "已冻结".takeIf { info.frozenFlag }).joinToString("、") + "，消费和付款码可能暂不可用",
@@ -622,15 +623,15 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
                 if (runway != null && dailyRate != null) {
                     // 油表：满格按 30 天算，三天以内变红
                     val low = runway <= 3
-                    val gauge = if (low) MiuixTheme.colorScheme.error else accent
+                    val gauge = if (low) DzhzTheme.colors.danger else accent
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.HourglassBottom, null, tint = gauge, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(runwayText(runway), style = MiuixTheme.textStyles.body2,
+                        Text(runwayText(runway), style = DzhzTheme.type.small,
                             fontWeight = FontWeight.Medium, color = gauge, modifier = Modifier.weight(1f))
                         Text("近 30 天日均 ¥" + money1(dailyRate),
-                            style = MiuixTheme.textStyles.footnote2, color = secondary)
+                            style = DzhzTheme.type.note, color = secondary)
                     }
                     Spacer(Modifier.height(6.dp))
                     io.github.dzhz.ui.motion.AnimatedBar(
@@ -655,10 +656,10 @@ private fun BalanceCard(info: CardInfo, runway: Int?, dailyRate: Double?, today:
 private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
     val hour = Clock.System.now().toLocalDateTime(CampusTimeZone).hour
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("今天", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+        Text("今天", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f))
         Text(if (today.total > 0) "共 ¥" + money2(today.total) else "还没刷卡",
-            style = MiuixTheme.textStyles.footnote1, color = secondary)
+            style = DzhzTheme.type.note, color = secondary)
     }
     Spacer(Modifier.height(8.dp))
     run {
@@ -688,20 +689,20 @@ private fun TodayMealsStrip(today: TodaySpendSummary, secondary: Color) {
 /** 这段时间的总账；明细在分析栏，整卡点进去。 */
 @Composable
 private fun RangeSpendCard(summary: RangeSpendSummary, activeDays: Int, onOpen: () -> Unit) {
-    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val secondary = DzhzTheme.colors.muted
     OverviewCard(onClick = onOpen) {
         Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 18.dp)) {
             OverviewHeader(summary.title) {
-                summary.subtitle?.let { Text(it, style = MiuixTheme.textStyles.footnote1, color = secondary) }
+                summary.subtitle?.let { Text(it, style = DzhzTheme.type.note, color = secondary) }
                 Icon(Icons.Default.ChevronRight, null, tint = secondary, modifier = Modifier.size(20.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("¥" + money0(summary.totalSpend), style = MiuixTheme.textStyles.title2,
+                Text("¥" + money0(summary.totalSpend), style = DzhzTheme.type.large,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (summary.changePercent != null && summary.changeCaption != null) {
                     val change = summary.changePercent
                     val isUp = change > 0
-                    Tag("${summary.changeCaption} " + (if (isUp) "多 " else "少 ") + percent0(abs(change)), color = if (isUp) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary)
+                    Tag("${summary.changeCaption} " + (if (isUp) "多 " else "少 ") + percent0(abs(change)), color = if (isUp) DzhzTheme.colors.danger else DzhzTheme.colors.accent)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -721,8 +722,8 @@ Row {
 @Composable
 private fun RowScope.StatColumn(label: String, value: String) {
     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(value, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }
 
@@ -771,7 +772,7 @@ private fun TransactionTab(
         item {
             SolidCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    io.github.dzhz.ui.fields.AppSearchBar(
+                    io.github.dzhz.ui.fields.SearchField(
                         query = searchQuery,
                         onQueryChange = onSearchChange,
                         label = "搜索商户或交易类型",
@@ -785,13 +786,13 @@ private fun TransactionTab(
                             if (searchQuery.isNotBlank()) "搜索结果: ${filtered.size} 笔"
                             else if (rangeLabel.isNotEmpty()) "$rangeLabel · 共 $total 笔"
                             else "共 $total 笔交易",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                         val totalSpend = filtered.filter { it.amount < 0 }.sumOf { -it.amount }
                         val totalIncome = filtered.filter { it.amount > 0 }.sumOf { it.amount }
                         Text("支出¥" + money0(totalSpend) + " | 收入¥" + money0(totalIncome),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                     }
                 }
             }
@@ -806,13 +807,13 @@ private fun TransactionTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(formatDateHeader(date),
-                                style = MiuixTheme.textStyles.body2,
+                                style = DzhzTheme.type.small,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary)
+                                color = DzhzTheme.colors.accent)
                             if (dayTotal > 0) {
                                 Text("−¥" + money2(dayTotal),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.error.copy(alpha = 0.7f))
+                                    style = DzhzTheme.type.note,
+                                    color = DzhzTheme.colors.danger.copy(alpha = 0.7f))
                             }
                         }
                         TransactionRows(txList)
@@ -849,28 +850,28 @@ private fun TransactionRows(list: List<Transaction>) {
 private fun TransactionItem(tx: Transaction) {
     val isExpense = tx.amount < 0
     val icon = getTransactionIcon(tx)
-    val iconBg = if (isExpense) MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-    else MiuixTheme.colorScheme.secondaryContainer
+    val iconBg = if (isExpense) DzhzTheme.colors.errorContainer.copy(alpha = 0.5f)
+    else DzhzTheme.colors.fill
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, if (isExpense) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary, size = 40.dp)
+            IconTile(icon, if (isExpense) DzhzTheme.colors.danger else DzhzTheme.colors.accent, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(tx.displayMerchant.ifBlank { tx.type.ifBlank { tx.description.ifBlank { "未知交易" } } },
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(tx.time.substringAfter(" ").substringBeforeLast(":"),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text((if (isExpense) "-" else "+") + "¥" + money2(abs(tx.amount)),
-                    style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold,
-                    color = if (isExpense) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.primary)
-                val faint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
+                    style = DzhzTheme.type.small, fontWeight = FontWeight.Bold,
+                    color = if (isExpense) DzhzTheme.colors.danger
+                    else DzhzTheme.colors.accent)
+                val faint = DzhzTheme.colors.muted.copy(alpha = 0.6f)
                 PrivateContent(PrivateThings.Amounts, "交易后余额", color = faint) {
-                    Text("余额 ¥" + money2(tx.balance), style = MiuixTheme.textStyles.footnote1, color = faint)
+                    Text("余额 ¥" + money2(tx.balance), style = DzhzTheme.type.note, color = faint)
                 }
             }
         }
@@ -980,8 +981,8 @@ private fun CustomRangeDialog(
         if (draftStart > draftEnd) {
             Text(
                 "开始日晚于结束日时，确定后会自动对调。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted
             )
         }
         Row(Modifier.fillMaxWidth()) {
@@ -1029,13 +1030,13 @@ private fun CategoryCard(categories: Map<String, Double>) {
             Spacer(Modifier.height(16.dp))
             categories.entries.forEach { (category, amount) ->
                 val percent = if (total > 0) amount / total else 0.0
-                val color = categoryColors[category] ?: MiuixTheme.colorScheme.outline
+                val color = categoryColors[category] ?: DzhzTheme.colors.outline
                 val icon = categoryIcons[category] ?: Icons.Default.MoreHoriz
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, modifier = Modifier.size(20.dp), tint = color)
                     Spacer(Modifier.width(8.dp))
-                    Text(category, style = MiuixTheme.textStyles.body2,
+                    Text(category, style = DzhzTheme.type.small,
                         modifier = Modifier.width(48.dp))
                     io.github.dzhz.ui.motion.AnimatedBar(
                             progress = percent.toFloat().coerceIn(0f, 1f),
@@ -1046,10 +1047,10 @@ private fun CategoryCard(categories: Map<String, Double>) {
                         )
                     Spacer(Modifier.width(8.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("¥" + money0(amount), style = MiuixTheme.textStyles.footnote1,
+                        Text("¥" + money0(amount), style = DzhzTheme.type.note,
                             fontWeight = FontWeight.Medium)
-                        Text(percent0(percent * 100), style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(percent0(percent * 100), style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted)
                     }
                 }
             }
@@ -1071,7 +1072,7 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     val entries = breakdown.entries.toList()
     val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap()
 
-    val trackColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f)
+    val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
@@ -1110,8 +1111,8 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
     val inSchool = months.filter { it.spendDays >= 5 }
     val avg = if (inSchool.isEmpty()) null else inSchool.sumOf { it.totalSpend } / inSchool.size
     val peak = months.maxBy { it.totalSpend }
-    val accent = MiuixTheme.colorScheme.primary
-    val guide = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
+    val accent = DzhzTheme.colors.accent
+    val guide = DzhzTheme.colors.muted.copy(alpha = 0.5f)
     val grow = io.github.dzhz.ui.motion.rememberRevealProgress(
         months, spec = tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
     )
@@ -1153,8 +1154,8 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         if (i % labelEvery == 0) {
                             Text(
-                                label(m), style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                label(m), style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                                 maxLines = 1, softWrap = false,
                                 modifier = Modifier.wrapContentWidth(unbounded = true),
                             )
@@ -1167,8 +1168,8 @@ private fun MonthlyTrendCard(stats: List<MonthlyStats>, rangeStart: LocalDate, r
                 "最高 ${label(peak)} ¥${money0(peak.totalSpend)}" +
                     (if (avg != null) " · 虚线为在校月均" else "") +
                     (if (inSchool.size < months.size) " · 浅色为假期月" else ""),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
         }
     }
@@ -1203,8 +1204,8 @@ private fun SpendingInsightsCard(
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconTile(icon, tint, size = 28.dp)
                         Spacer(Modifier.width(12.dp))
-                        if (text.startsWith("余额")) PrivateContent(PrivateThings.Amounts, "余额") { Text(text, style = MiuixTheme.textStyles.body2) }
-                        else Text(text, style = MiuixTheme.textStyles.body2)
+                        if (text.startsWith("余额")) PrivateContent(PrivateThings.Amounts, "余额") { Text(text, style = DzhzTheme.type.small) }
+                        else Text(text, style = DzhzTheme.type.small)
                     }
                 }
             }

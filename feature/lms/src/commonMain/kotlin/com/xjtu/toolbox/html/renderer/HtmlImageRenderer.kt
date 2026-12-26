@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
@@ -36,8 +38,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.dzhz.ui.media.ZoomableBox
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 取一张图的字节；取不到返回 null。带不带登录态由调用方决定（dev 上是 Coil 的 `callFactory`）。 */
 typealias HtmlImageLoader = suspend (url: String) -> ByteArray?
@@ -107,11 +107,11 @@ fun HtmlImage(
             ImageState.Failed -> Text(
                 text = "🖼 " + (alt ?: "图片加载失败"),
                 fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().clip(ContinuousRoundedShape(cornerRadius))
-                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f))
+                    .background(DzhzTheme.colors.ink.copy(alpha = 0.04f))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
             else -> {

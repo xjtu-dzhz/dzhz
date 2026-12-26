@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.controls.Icon
 import com.xjtu.toolbox.platform.showUndo
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -11,7 +12,6 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
 
 /** 清掉最高分，几秒内能撤销；没恢复成就再给一次「重试」。 */
 private fun clearBestScore(record: LocalGameRecord, onScoreChanged: () -> Unit) {

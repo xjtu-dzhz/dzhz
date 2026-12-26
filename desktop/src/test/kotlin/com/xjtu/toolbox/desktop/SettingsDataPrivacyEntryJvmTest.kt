@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -36,7 +37,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import top.yukonga.miuix.kmp.basic.Text
 
 /** 验证一级「数据与隐私」组、未登录态透传与演示态隔离（#1236）。 */
 @OptIn(ExperimentalComposeUiApi::class)

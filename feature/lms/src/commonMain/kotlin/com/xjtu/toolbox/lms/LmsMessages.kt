@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.lists.EntryCard
@@ -35,8 +37,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val TAG = "LmsMessages"
 
@@ -412,7 +412,7 @@ private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: ()
         onLoad,
         Modifier.fillMaxWidth(),
         enabled = !loading,
-        color = if (error != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
+        color = if (error != null) DzhzTheme.colors.danger else DzhzTheme.colors.accent,
         contentPadding = TextLinkDefaults.TouchPadding,
     )
 }
@@ -422,7 +422,7 @@ private fun EmptyLine(text: String) {
     Text(
         text,
         fontSize = 14.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = DzhzTheme.colors.muted,
         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
@@ -440,7 +440,7 @@ private fun MessageRow(
     sharedKey: String?,
     onClick: () -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(
         // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
         Modifier.fillMaxWidth().let { if (sharedKey != null) it.lmsShared(sharedKey, RoundedCornerShape(Corners.Card)) else it },
@@ -455,14 +455,14 @@ private fun MessageRow(
                     Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
                     if (unread) {
                         Spacer(Modifier.width(6.dp))
-                        Dot(cs.error, size = 7.dp)
+                        Dot(cs.danger, size = 7.dp)
                     }
                 }
                 if (title.isNotBlank()) {
                     Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                        color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        color = cs.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(meta, fontSize = 12.sp, color = cs.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, fontSize = 12.sp, color = cs.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -490,7 +490,7 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
     ).joinToString(" · ")
     MessageRow(
         icon = if (org) Icons.Default.Campaign else Icons.Default.Announcement,
-        tint = if (org) Color(0xFFE65100) else MiuixTheme.colorScheme.primary,
+        tint = if (org) Color(0xFFE65100) else DzhzTheme.colors.accent,
         headline = if (org) "全校公告" else "课程公告",
         title = b.title,
         meta = meta,
@@ -534,11 +534,11 @@ private fun notificationHeadline(type: String): String = when (type) {
 /** 图标与颜色按新站分组（[LmsNotificationGroups]）给，不按类型名猜。 */
 @Composable
 private fun notificationVisual(type: String): Pair<ImageVector, Color> = when (LmsNotificationGroups.of(type)) {
-    LmsNotificationGroups.BULLETIN -> Icons.Default.Campaign to MiuixTheme.colorScheme.primary
+    LmsNotificationGroups.BULLETIN -> Icons.Default.Campaign to DzhzTheme.colors.accent
     LmsNotificationGroups.HOMEWORK -> Icons.AutoMirrored.Filled.Assignment to Color(0xFF1E88E5)
     LmsNotificationGroups.EXAM -> Icons.Default.Quiz to Color(0xFF8E24AA)
     LmsNotificationGroups.FORUM -> Icons.Default.Forum to Color(0xFF00897B)
     LmsNotificationGroups.LIVE -> Icons.Default.LiveTv to Color(0xFFC62828)
     LmsNotificationGroups.ALERT -> Icons.Default.NotificationImportant to Color(0xFFF4511E)
-    else -> Icons.Default.Notifications to MiuixTheme.colorScheme.onSurfaceVariantSummary
+    else -> Icons.Default.Notifications to DzhzTheme.colors.muted
 }

@@ -1,6 +1,12 @@
 package com.xjtu.toolbox.nav
 
-import io.github.dzhz.ui.nav.TabPageTransition
+import io.github.dzhz.ui.nav.rememberPageScene
+import io.github.dzhz.ui.nav.SinglePage
+import io.github.dzhz.ui.nav.barePage
+import io.github.dzhz.ui.nav.PageTransition
+import io.github.dzhz.ui.nav.PageEntries
+import io.github.dzhz.ui.nav.PageStack
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.nav.swipeBack
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -28,15 +34,7 @@ import io.github.dzhz.ui.background.PageWallpaperHost
 import io.github.dzhz.ui.glass.LocalTabRoot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
-import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
-import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
-import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.nav.PageFrame
 import io.github.dzhz.ui.nav.PageHost
 import io.github.dzhz.ui.nav.PageRoute
@@ -70,17 +68,17 @@ private val noSwipeBack: Set<KClass<out AppRoute>> = setOf(
 )
 
 /** 返回栈此刻的顶页能不能在页内右滑返回（见 [swipeBack]）。 */
-fun NavBackStack.allowsSwipeBack(): Boolean = size > 1 && lastOrNull()?.let { it::class !in noSwipeBack } == true
+fun PageStack.allowsSwipeBack(): Boolean = size > 1 && lastOrNull()?.let { it::class !in noSwipeBack } == true
 
 /**
  * 登记一种子页。各端只写页面本身的内容；登录门禁、壁纸、转场期间不播入场不接触摸都由这里统一带上。
  * 没登记的路由这一端就打不开。
  */
-inline fun <reified T : AppRoute> NavEntryBuilder.mobilePage(
+inline fun <reified T : AppRoute> PageEntries.mobilePage(
     host: MobilePageHost,
-    transition: NavTransition,
+    transition: PageTransition,
     noinline content: @Composable (T) -> Unit,
-) = entry<T>(transition = transition, swipeDismiss = NavSwipeDirection.None) { key ->
+) = barePage<T>(transition) { key ->
     MobilePageFrame(host, T::class, key) { content(key) }
 }
 
@@ -108,13 +106,13 @@ fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRo
     val wallpaper = if (tabRoot || !key.usesSharedPageWallpaper()) null else rememberSharedPageWallpaper().forRoute(key)
     if (tabRoot || wallpaper == null) {
         // 底栏上的那几格由壳统一铺底、统一退
-        PageFrame(type, if (tabRoot) Color.Unspecified else MiuixTheme.colorScheme.surface, content = body)
+        PageFrame(type, if (tabRoot) Color.Unspecified else DzhzTheme.colors.page, content = body)
         return
     }
-    val scope = LocalNavTransitionScope.current
+    val scene = rememberPageScene()
     PageWallpaperHost(
         wallpaper,
-        Modifier.fillMaxSize().graphicsLayer { if (wallpaper.system) alpha = 1f - scope.relativeDepth.coerceIn(0f, 1f) },
+        Modifier.fillMaxSize().graphicsLayer { if (wallpaper.system) alpha = 1f - scene.depth.coerceIn(0f, 1f) },
         frostCards = key == AppRoute.Schedule,
     ) { PageFrame(type, Color.Unspecified, content = body) }
 }
@@ -128,11 +126,11 @@ fun MobilePageFrame(host: MobilePageHost, type: KClass<out AppRoute>, key: AppRo
  */
 @Composable
 fun MobileNavHost(
-    backStack: NavBackStack,
+    backStack: PageStack,
     onBack: () -> Unit,
     screenCornerPx: Float,
     onReturnHome: (AppRoute) -> Unit,
-    pages: NavEntryBuilder.(expand: (KClass<out PageRoute>) -> NavTransition) -> Unit,
+    pages: PageEntries.(expand: (KClass<out PageRoute>) -> PageTransition) -> Unit,
     mainContent: @Composable () -> Unit,
 ) {
     val seeThrough = rememberSharedPageWallpaper()?.system == true
@@ -150,28 +148,24 @@ fun MobileNavHost(
  * [onBack]（页面里的返回、会话丢了的退回）改为回首页；返回键本身由 `LocalTabRoot` 藏掉。
  */
 @Composable
-fun PageAsTab(route: AppRoute, onBack: () -> Unit, pages: NavEntryBuilder.(expand: (KClass<out PageRoute>) -> NavTransition) -> Unit) {
-    // 只有一页的返回栈：miuix 不公开单独取条目的接口
-    val stack = remember(route) { navBackStackOf(route) }
-    CompositionLocalProvider(LocalAppNavBack provides onBack) {
-        NavDisplay(backStack = stack, onBack = onBack) { pages { TabPageTransition } }
-    }
+fun PageAsTab(route: AppRoute, onBack: () -> Unit, pages: PageEntries.(expand: (KClass<out PageRoute>) -> PageTransition) -> Unit) {
+    CompositionLocalProvider(LocalAppNavBack provides onBack) { SinglePage(route, onBack, pages) }
 }
 
 /** 把主界面被盖住的深度交给导航栏和小岱球：导航栏据此退场、回来，子页上的悬浮球按它在底栏那颗球和停靠点之间走。 */
 @Composable
-private fun MainCover(backStack: NavBackStack, content: @Composable () -> Unit) {
-    val scope = LocalNavTransitionScope.current
+private fun MainCover(backStack: PageStack, content: @Composable () -> Unit) {
+    val scene = rememberPageScene()
     val stage = LocalPidaiStage.current
-    DisposableEffect(scope, stage) {
-        stage.mainDepth = { scope.relativeDepth.coerceIn(0f, 1f) }
+    DisposableEffect(scene, stage) {
+        stage.mainDepth = { scene.depth.coerceIn(0f, 1f) }
         // 栈深了主界面会退出组合（导航只留栈顶附近的页面）：这时它是被完全盖住的，不是没被盖
         onDispose { stage.mainDepth = { if (backStack.size > 1) 1f else 0f } }
     }
-    val cover = remember(scope, backStack) {
+    val cover = remember(scene, backStack) {
         ShellCover(
             covered = { backStack.size > 1 },
-            peek = { if (backStack.size == 2 && scope.gesture != null) 1f - scope.relativeDepth.coerceIn(0f, 1f) else 0f },
+            peek = { if (backStack.size == 2 && scene.swiping) 1f - scene.depth.coerceIn(0f, 1f) else 0f },
         )
     }
     CompositionLocalProvider(LocalShellCover provides cover, content = content)

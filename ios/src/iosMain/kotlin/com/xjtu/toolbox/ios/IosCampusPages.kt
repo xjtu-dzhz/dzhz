@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ios
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -82,7 +83,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import platform.UIKit.UIScreen
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.main.AppRouter
@@ -290,7 +290,7 @@ private fun IosFacultyPhoto(member: FacultyMember, modifier: Modifier) {
     Image(
         bitmap = photo,
         contentDescription = null,
-        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
+        modifier = modifier.background(DzhzTheme.colors.card),
         contentScale = ContentScale.Crop,
         // 证件照的脸在上半，裁剪时对齐顶部
         alignment = Alignment.TopCenter,

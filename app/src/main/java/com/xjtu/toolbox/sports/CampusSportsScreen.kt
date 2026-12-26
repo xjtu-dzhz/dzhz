@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.IconTile
@@ -54,10 +57,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.*
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.morphSource
@@ -228,7 +228,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         Text(
                             if (vm.unknownWrite) "未能获取办理状态，学校可能仍在处理中，请以学校平台记录为准，勿重复提交。"
                             else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
-                            style = MiuixTheme.textStyles.body2,
+                            style = DzhzTheme.type.small,
                         )
                         if (vm.writeReleaseCandidate != null) TextLink(
                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
@@ -280,12 +280,12 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AppCheckbox(schoolRecordsChecked, { schoolRecordsChecked = it })
                     Text("我已在学校平台核对相关记录，或联系学校核实",
-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+                        modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     AppCheckbox(releaseRiskAccepted, { releaseRiskAccepted = it })
                     Text("我理解学校仍可能处理中，再次办理可能重复",
-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+                        modifier = Modifier.weight(1f), style = DzhzTheme.type.small)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
@@ -314,7 +314,7 @@ internal fun SportsChoice(title: String, summary: String = "", onClick: () -> Un
     SolidCard(Modifier.fillMaxWidth(), onClick = onClick.takeIf { enabled }) {
         ListRow(
             title, note = summary, chevron = enabled, titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE,
-            leading = if (icon == null) null else ({ IconTile(icon, MiuixTheme.colorScheme.primary, size = 40.dp) }),
+            leading = if (icon == null) null else ({ IconTile(icon, DzhzTheme.colors.accent, size = 40.dp) }),
         )
     }
 }
@@ -325,7 +325,7 @@ internal fun SportsFields(fields: List<SportsField>, title: String = "") {
         if (title.isNotBlank()) SportsSectionTitle(title)
         SolidCard(Modifier.fillMaxWidth()) {
             Column {
-                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = MiuixTheme.textStyles.body2)
+                if (fields.isEmpty()) Text("学校暂未返回可展示的信息", Modifier.padding(16.dp), style = DzhzTheme.type.small)
                 fields.forEach { FieldRow(it.label, it.value, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), stacked = true) }
             }
         }
@@ -345,13 +345,13 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(selected.detail.course.name)
                 if (!favorite) {
-                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = MiuixTheme.textStyles.body2)
+                    Text(selected.detail.buttonDescription.ifBlank { "确认办理该课程？" }, style = DzhzTheme.type.small)
                     if (selected.detail.requiresPassCode) TextField(
                         value = passCode, onValueChange = { passCode = it }, label = "课程口令",
                         singleLine = true, enabled = !vm.busy, modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                vm.confirmError?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2) }
+                vm.confirmError?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.small) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillButton("取消", vm::dismissConfirmation, enabled = !vm.busy, modifier = Modifier.weight(1f))

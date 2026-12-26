@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.glass.glassBarSupported
 import com.xjtu.toolbox.ui.show
 import com.xjtu.toolbox.settings.SettingsStore
@@ -171,8 +173,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.platform.BriefMessages
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 桌面外壳（窗口模式）。 */
 @Composable
@@ -1098,7 +1098,7 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
         failure?.let { msg ->
             Text(
                 msg,
-                color = MiuixTheme.colorScheme.error,
+                color = DzhzTheme.colors.danger,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
@@ -1310,7 +1310,7 @@ private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp
             navIcon?.invoke()
             Text(
                 title,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = DzhzTheme.colors.ink,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 12.dp),
@@ -1348,15 +1348,15 @@ private fun HostUnavailableScreen(
     lines: List<String>,
     onNavigate: (DesktopTarget) -> Unit,
 ) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     Column(
         // 自己画底：离屏渲染没有窗口底色，深色下会变成浅字透明底
-        modifier = Modifier.fillMaxSize().background(cs.background).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = cs.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         lines.forEach { line ->
-            Text(line, color = cs.onBackgroundVariant, fontSize = 13.sp)
+            Text(line, color = cs.muted, fontSize = 13.sp)
         }
         PillButton(
             text = "返回",

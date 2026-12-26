@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.account
 
-import top.yukonga.miuix.kmp.theme.LocalContentColor
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalContentColor
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.ChoiceTile
@@ -62,9 +66,7 @@ import kotlin.time.Clock
 import com.xjtu.toolbox.auth.AccountType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import androidx.compose.material.icons.filled.Add
@@ -74,7 +76,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.SwapHoriz
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -371,15 +372,15 @@ private fun ActiveAccountPanel(
                 Column(Modifier.weight(1f)) {
                     Text(
                         "当前账号",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.accent,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         account?.let(::accountTitle) ?: "未登录",
-                        style = MiuixTheme.textStyles.title1,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = DzhzTheme.type.large,
+                        color = DzhzTheme.colors.ink,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -387,8 +388,8 @@ private fun ActiveAccountPanel(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         account?.let(::displayAccountId) ?: "添加账号后可在这里快速切换",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -399,7 +400,7 @@ private fun ActiveAccountPanel(
                     AccountIconAction(
                         icon = Icons.Default.Add,
                         contentDescription = "新增账号",
-                        tint = MiuixTheme.colorScheme.primary,
+                        tint = DzhzTheme.colors.accent,
                         enabled = true,
                         onClick = onAdd
                     )
@@ -439,15 +440,15 @@ private fun EmptyAccountsPanel(
             Spacer(Modifier.height(12.dp))
             Text(
                 "还没有保存账号",
-                style = MiuixTheme.textStyles.subtitle,
-                color = MiuixTheme.colorScheme.onSurface,
+                style = DzhzTheme.type.small.strong,
+                color = DzhzTheme.colors.ink,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "登录统一身份认证，课表、成绩、校园卡自动同步",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted
             )
             Spacer(Modifier.height(14.dp))
             PillButton("添加账号", onClick = onAdd, enabled = enabled, primary = true)
@@ -523,9 +524,9 @@ private fun AccountRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     accountTitle(account),
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -536,22 +537,22 @@ private fun AccountRow(
                 }
                 if (isActive) {
                     Spacer(Modifier.width(8.dp))
-                    Tag("当前", color = MiuixTheme.colorScheme.primary)
+                    Tag("当前", color = DzhzTheme.colors.accent)
                 }
             }
             Spacer(Modifier.height(2.dp))
             Text(
                 displayAccountId(account),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(3.dp))
             Text(
                 "${account.accountType.displayName} · ${lastUsedText(account.lastUsedAt)}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -568,7 +569,7 @@ private fun AccountRow(
                     AccountIconAction(
                         icon = Icons.Default.SwapHoriz,
                         contentDescription = "切换账号",
-                        tint = MiuixTheme.colorScheme.primary,
+                        tint = DzhzTheme.colors.accent,
                         enabled = rowEnabled,
                         onClick = onSwitch
                     )
@@ -603,7 +604,7 @@ private fun AccountAvatar(
     Avatar(
         name = account?.let(::accountTitle).orEmpty(),
         size = size.dp,
-        color = account?.let { accountAccent(it, isActive) } ?: MiuixTheme.colorScheme.primary,
+        color = account?.let { accountAccent(it, isActive) } ?: DzhzTheme.colors.accent,
         loaded = account == null || photo != null,
     ) {
         if (account == null) Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size((size * 0.46f).dp))
@@ -685,7 +686,7 @@ private fun AddAccountDialog(
                 }
             )
             error?.let {
-                Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+                Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note)
             }
             Row(Modifier.fillMaxWidth()) {
                 PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
@@ -764,7 +765,7 @@ private fun EditPasswordDialog(
                     }
                 }
             )
-            error?.let { Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1) }
+            error?.let { Text(it, color = DzhzTheme.colors.danger, style = DzhzTheme.type.note) }
             Row(Modifier.fillMaxWidth()) {
                 PillButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(20.dp))
@@ -822,7 +823,7 @@ private fun accountTitle(account: Account): String =
 @Composable
 private fun accountAccent(account: Account, isActive: Boolean): Color {
     // 当前账号跟主题色；其余账号按账号号轮一个固定色，好区分
-    if (isActive) return MiuixTheme.colorScheme.primary
+    if (isActive) return DzhzTheme.colors.accent
     val palette = listOf(
         Color(0xFF0A84FF),
         Color(0xFF34C759),

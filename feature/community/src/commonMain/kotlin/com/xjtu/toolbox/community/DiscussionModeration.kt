@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.community
 
-import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.graphics.Color
@@ -27,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 关闭原因（DiscussionCloseReason）。 */
 val CLOSE_REASONS = listOf("RESOLVED" to "已解决", "OUTDATED" to "已过时", "DUPLICATE" to "重复")
@@ -91,7 +91,7 @@ fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
             io.github.dzhz.ui.overlay.AppDropdownSubMenu(title = action.label) {
                 action.options.forEach { (value, label) ->
                     AppDropdownMenuItem(
-                        text = { Text(label, color = MiuixTheme.colorScheme.onSurface) },
+                        text = { Text(label, color = DzhzTheme.colors.ink) },
                         onClick = { close(); action.onPick(value) },
                     )
                 }
@@ -100,7 +100,7 @@ fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
             text = {
                 Text(
                     action.label,
-                    color = if (action.danger) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
+                    color = if (action.danger) DzhzTheme.colors.danger else DzhzTheme.colors.ink,
                 )
             },
             onClick = { close(); action.onClick() },
@@ -181,8 +181,8 @@ fun MinimizedNotice(reason: String, onExpand: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "这条回复已被折叠（${minimizeReasonLabel(reason)}）",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.weight(1f),
         )
         TextLink("显示", onExpand)

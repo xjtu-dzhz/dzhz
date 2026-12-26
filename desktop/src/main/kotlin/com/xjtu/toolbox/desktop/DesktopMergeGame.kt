@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.page.AppPageScaffold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +30,6 @@ import com.xjtu.toolbox.game.merge.MergeGameTopBar
 import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
 private val TOP_LIGHT = Color(0xFFEAF1FF)
@@ -69,14 +69,14 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
         ) {
             Text(
                 if (window?.dedicated == false) "游戏已在默认浏览器打开" else "游戏已在独立窗口打开",
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.title3,
+                color = DzhzTheme.colors.ink,
+                style = DzhzTheme.type.title,
             )
             val (score, _) = session.progress
             val best = remember(GameStore.version) { session.bestScore() }
             Text(
                 "最高分 ${maxOf(best, score)}" + if (session.inProgress) " · 本局 $score" else "",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = DzhzTheme.colors.muted,
             )
             PillButton("重新打开", onClick = ::openWindow, primary = true)
             if (Leaderboard.enabled) {

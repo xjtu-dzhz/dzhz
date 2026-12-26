@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLinkDefaults
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.foundation.layout.*
@@ -7,8 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
@@ -29,8 +29,8 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
         }
         Text(
             "数值和单位按学堂原样显示，— 表示未提供。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }
@@ -39,7 +39,7 @@ internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
 private fun StatsLine(name: String, value: String?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(name, Modifier.weight(1f))
-        Text(value ?: "—", color = MiuixTheme.colorScheme.primary)
+        Text(value ?: "—", color = DzhzTheme.colors.accent)
     }
 }
 
@@ -59,7 +59,7 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
     }
     val current = result
     when {
-        current == null -> RecordLine("正在加载$label…", MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        current == null -> RecordLine("正在加载$label…", DzhzTheme.colors.muted)
         current.isSuccess -> content(current.getOrThrow())
         else -> {
             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.VoicePill
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.HoldPhase
@@ -54,7 +55,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -159,7 +159,7 @@ fun PidaiOrb(
         ) {
             // 声波纹画在小岱后面，滑到取消区变红
             if (phase != VoicePhase.IDLE) {
-                val hue = if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+                val hue = if (armed) DzhzTheme.colors.danger else DzhzTheme.colors.accent
                 VoiceRipples(phase, level = { voice?.level ?: 0f }, color = hue, modifier = Modifier.size(FIGURE_WIDTH + 8.dp))
             }
             PidaiNavButton(
@@ -170,7 +170,7 @@ fun PidaiOrb(
                 excited = excited,
                 thinking = thinking,
                 diameter = figure.diameter,
-                paper = MiuixTheme.colorScheme.surface,
+                paper = DzhzTheme.colors.page,
                 ink = style.ink,
                 cast = style.cast,
                 shape = style.shape,
@@ -178,7 +178,7 @@ fun PidaiOrb(
                 stance = motion.stance,
                 aim = { motion.aim },
                 gait = { motion.gait },
-                outline = MiuixTheme.colorScheme.surface,
+                outline = DzhzTheme.colors.page,
                 voicePhase = phase,
                 voiceLevel = { voice?.level ?: 0f },
                 onHoldStart = if (voice == null) null else {
@@ -269,7 +269,7 @@ private const val STROLL_GAP_MAX_MS = 40_000L
 @Composable
 private fun PanelMark(modifier: Modifier) = CornerMark(
     true, modifier.semantics { contentDescription = "这一页有小岱面板" }, size = 16.dp,
-    mark = { top.yukonga.miuix.kmp.basic.Icon(SoftIcons.Spark.solid, null, Modifier.size(10.dp)) },
+    mark = { io.github.dzhz.ui.controls.Icon(SoftIcons.Spark.solid, null, Modifier.size(10.dp)) },
 ) { Spacer(Modifier.size(8.dp)) }
 
 /** 语音胶囊四周给投影留的余量。 */

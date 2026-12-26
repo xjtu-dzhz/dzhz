@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.PillButton
@@ -31,9 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** The browser chrome stays in Compose. The host handles renderer and system operations. */
 @Composable
@@ -58,7 +58,7 @@ fun MobileBrowserToolbar(
 ) {
     val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
-    Box(Modifier.background(MiuixTheme.colorScheme.surface), propagateMinConstraints = true) {
+    Box(Modifier.background(DzhzTheme.colors.page), propagateMinConstraints = true) {
         Column(Modifier.statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
@@ -73,7 +73,7 @@ fun MobileBrowserToolbar(
                 ) {
                     Text(
                         title,
-                        style = MiuixTheme.textStyles.body1,
+                        style = DzhzTheme.type.body,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -82,15 +82,15 @@ fun MobileBrowserToolbar(
                         if (currentUrl.startsWith("https://")) {
                             Icon(
                                 Icons.Default.Lock, contentDescription = null,
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                tint = DzhzTheme.colors.muted,
                                 modifier = Modifier.size(11.dp),
                             )
                             Spacer(Modifier.width(3.dp))
                         }
                         Text(
                             host,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                         )
                         if (isWebVpn) {

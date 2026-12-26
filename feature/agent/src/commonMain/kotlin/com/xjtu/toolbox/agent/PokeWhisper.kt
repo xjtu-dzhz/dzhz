@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.BubbleTail
 import io.github.dzhz.ui.feedback.BubbleHost
@@ -10,8 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「戳一下底栏小岱」的回应气泡，由宿主交给 [AgentScreen] 的 `pokeWhisper`。 */
 @Composable
@@ -46,8 +46,8 @@ fun PokeWhisper(modifier: Modifier = Modifier) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text.orEmpty(),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = DzhzTheme.type.small,
+                    color = DzhzTheme.colors.ink,
                     maxLines = 2,
                 )
             }

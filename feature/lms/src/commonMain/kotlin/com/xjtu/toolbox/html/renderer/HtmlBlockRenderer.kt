@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
@@ -19,8 +21,6 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.model.HtmlBlock
 import com.xjtu.toolbox.html.model.HtmlStyle
 import com.xjtu.toolbox.html.model.ParagraphPart
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun HtmlBlockRenderer(
@@ -103,12 +103,12 @@ private fun HeadingRenderer(
     style: HtmlStyle,
     modifier: Modifier = Modifier,
 ) {
-    val textStyles = MiuixTheme.textStyles
+    val textStyles = DzhzTheme.type
     val headingStyle = when (heading.level) {
-        1 -> textStyles.title1.copy(fontWeight = FontWeight.Bold, fontSize = 24.sp)
-        2 -> textStyles.title2.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        3 -> textStyles.title3.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        4 -> textStyles.title4.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        1 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = 24.sp)
+        2 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        3 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        4 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         else -> style.bodyStyle.copy(fontWeight = FontWeight.Bold)
     }
 

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.social
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -36,8 +38,6 @@ import com.xjtu.toolbox.util.QrBitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 匹配交友在 Android 上的装配：给 `:feature:community` 的 [MatchScreen] 交三件端上的东西。 */
 @Composable
@@ -143,7 +143,7 @@ private fun ScannerOverlay(onResult: (String) -> Unit, onClose: () -> Unit) {
         ) {
             Text(
                 if (granted) "对准对方屏幕上的二维码" else "得先允许用一下相机",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )

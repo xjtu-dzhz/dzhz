@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.MiniBars
 import io.github.dzhz.ui.media.MiniBar
 import io.github.dzhz.ui.lists.LegendItem
@@ -22,20 +24,18 @@ import com.xjtu.toolbox.fitness.*
 import com.xjtu.toolbox.schedule.TermWeeks
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWeek: Int) {
     var selected by rememberSaveable(start.toString(), currentWeek) { mutableIntStateOf(currentWeek.coerceIn(1, 14)) }
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val bColor = SemanticColors.current.success.foreground
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     val fontScale = LocalDensity.current.fontScale
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("每周计次", Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
-            Text("14 周 · 每周 4 次", style = MiuixTheme.textStyles.footnote1, color = summary)
+            Text("每周计次", Modifier.weight(1f), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+            Text("14 周 · 每周 4 次", style = DzhzTheme.type.note, color = summary)
         }
         Legend(listOf(LegendItem("A 类 · 1 分 / 次", primary), LegendItem("B 类 · 0.5 分 / 次", bColor)))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -54,10 +54,10 @@ internal fun RunWeekCalendar(value: SportsRunWeeks, start: LocalDate, currentWee
         }
         SectionDivider(0.dp, 0.dp, Modifier.padding(top = 2.dp))
         val week = value.weeks[selected - 1]
-        Text("第 $selected 周 · ${TermWeeks.dateOf(start, selected, 1)} 至 ${TermWeeks.dateOf(start, selected, 7)}", style = MiuixTheme.textStyles.body2)
+        Text("第 $selected 周 · ${TermWeeks.dateOf(start, selected, 1)} 至 ${TermWeeks.dateOf(start, selected, 7)}", style = DzhzTheme.type.small)
         Text(if (value.complete || selected in value.observedWeeks) {
             "${if (value.complete) "" else "已读取 "}A 类 ${week.a} 次 · B 类 ${week.b} 次 · ${sportsPoints(week.a + week.b * .5)} 分"
-        } else "该周记录待同步", style = MiuixTheme.textStyles.footnote1, color = summary)
+        } else "该周记录待同步", style = DzhzTheme.type.note, color = summary)
     }
 }
 

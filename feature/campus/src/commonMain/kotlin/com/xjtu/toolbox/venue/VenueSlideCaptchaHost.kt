@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.venue
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.SlideTrack
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -35,8 +37,6 @@ import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 场馆滑块验证码（Android、桌面、网页三端共用一份）。
@@ -77,7 +77,7 @@ private fun SliderCaptchaPanel(
     val sliderBitmap = remember(sliderImageBase64) { decodeBase64Image(sliderImageBase64) }
 
     if (bgBitmap == null || sliderBitmap == null) {
-        Text("验证码加载失败", color = MiuixTheme.colorScheme.error)
+        Text("验证码加载失败", color = DzhzTheme.colors.danger)
         return
     }
 
@@ -89,7 +89,7 @@ private fun SliderCaptchaPanel(
     val slW = sliderOriginalWidth.takeIf { it > 0 } ?: sliderBitmap.width
     val slH = sliderOriginalHeight.takeIf { it > 0 } ?: sliderBitmap.height
     if (bgW <= 0 || bgH <= 0) {
-        Text("验证码尺寸异常", color = MiuixTheme.colorScheme.error)
+        Text("验证码尺寸异常", color = DzhzTheme.colors.danger)
         return
     }
 

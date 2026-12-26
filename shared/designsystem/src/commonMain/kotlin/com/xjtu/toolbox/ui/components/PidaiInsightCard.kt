@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.lists.InsightHint
 import io.github.dzhz.ui.lists.InsightPanel
@@ -30,8 +32,6 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 一块小岱卡的状态：先画缓存，再按需调模型；跑的时候 [progress] 报小岱在做什么。 */
 @Stable
@@ -211,15 +211,15 @@ private fun PidaiSetupHint() {
                 LinkAnnotation.Clickable(
                     tag = "pidai_settings",
                     styles = TextLinkStyles(
-                        SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Medium),
+                        SpanStyle(color = DzhzTheme.colors.accent, fontWeight = FontWeight.Medium),
                     ),
                     linkInteractionListener = { open() },
                 ),
             ) { append("这里由小岱帮你挑重点") }
             append("。")
         },
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
     )
 }
 

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.iclassface
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.StripDay
 import io.github.dzhz.ui.controls.DayStrip
 import io.github.dzhz.ui.controls.IconTile
@@ -55,9 +58,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -211,8 +211,8 @@ fun IclassfaceScreen(
                     item(key = "checkin_count") {
                         Text(
                             "共 ${shownRecords.size} 条记录",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted
                         )
                     }
                     itemsIndexed(shownRecords, key = { index, _ -> recordKeys[index] }) { _, record ->
@@ -254,7 +254,7 @@ private fun DateSwitchRow(
                 Icon(
                     Icons.Default.CalendarMonth,
                     contentDescription = "选择更早的日期",
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                 )
             }
         }
@@ -269,9 +269,9 @@ private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?
             verticalAlignment = Alignment.CenterVertically
         ) {
             val (icon, tint) = if (checkedIn) {
-                Icons.Default.CheckCircle to MiuixTheme.colorScheme.primary
+                Icons.Default.CheckCircle to DzhzTheme.colors.accent
             } else {
-                Icons.Default.Warning to MiuixTheme.colorScheme.error
+                Icons.Default.Warning to DzhzTheme.colors.danger
             }
             IconTile(icon, tint, size = 44.dp)
             Spacer(Modifier.width(14.dp))
@@ -282,14 +282,14 @@ private fun StatusHero(checkedIn: Boolean, isToday: Boolean, latestTime: String?
                     } else {
                         if (isToday) "今天还没刷卡/签到" else "当天没有刷卡/签到"
                     },
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                     fontWeight = FontWeight.Bold
                 )
                 if (latestTime != null) {
                     Text(
                         "最近一次：$latestTime",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
             }
@@ -305,17 +305,17 @@ private fun RecordCard(record: CheckinRecord) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text(record.time, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
+                Text(record.time, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         record.location,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Text(
                         record.type,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.primary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.accent
                     )
                 }
             }

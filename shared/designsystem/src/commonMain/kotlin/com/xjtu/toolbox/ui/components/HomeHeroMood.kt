@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +18,6 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.useplanes.LiquidColors
 import io.github.dzhz.ui.useplanes.LiquidPalettes
 import kotlinx.datetime.LocalDateTime
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 首页量到的 [HeroFrame]；设置页里的弹窗拿不到首页，从这里读。 */
 object HeroFrames {
@@ -27,7 +27,7 @@ object HeroFrames {
 /** 设置里选的头图换成组件库认的那种；[skin] 有值时用主题自带的那张。 */
 @Composable
 fun rememberHeadImage(appearance: HeroAppearance, skin: SkinHero?, nextStartAt: LocalDateTime?, examSoon: Boolean): HeadImage {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val dark = LocalIsDarkTheme.current
     return remember(appearance, skin, nextStartAt, examSoon, primary, dark) {
         when {

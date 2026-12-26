@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.browser
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
 import androidx.compose.ui.semantics.stateDescription
@@ -52,11 +56,8 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.theme.SemanticColors
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.fields.TextField
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
@@ -186,30 +187,30 @@ private fun DefaultOpenCard(
     var stepsOpen by remember { mutableStateOf(false) }
     var vendorsOpen by remember { mutableStateOf(false) }
     var troubleOpen by remember { mutableStateOf(false) }
-    val divider = MiuixTheme.colorScheme.dividerLine
+    val divider = DzhzTheme.colors.outline
     SolidCard(Modifier.fillMaxWidth(), corner = Corners.Block) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.Language,
                     contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "默认打开校园链接",
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                 )
             }
             Spacer(Modifier.height(6.dp))
             // 只讲默认打开这一件事；剪贴板识别在下一张卡里，两者互不依赖
             Text(
                 SCHOOL_LINKS_EFFECT,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,16 +223,16 @@ private fun DefaultOpenCard(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     copy.title,
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
                 copy.detail,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
             PillButton(
@@ -247,8 +248,8 @@ private fun DefaultOpenCard(
                 StepLine("4", "返回本页，状态会自动刷新。")
                 Text(
                     "找不到入口：设置 → 应用 → 岱宗盒子 → 默认打开。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
             SectionDivider(0.dp, 0.dp)
@@ -260,8 +261,8 @@ private fun DefaultOpenCard(
                 VendorRow("vivo / iQOO", "应用信息 → 默认打开 → 打开支持的链接；部分 OriginOS 叫「关联启动」或只给总开关。")
                 Text(
                     "多数系统要在列表里逐条选中 xjtu.edu.cn 和 *.xjtu.edu.cn，只开总开关不生效；只有总开关、没有域名列表的系统，打开它即可。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
             SectionDivider(0.dp, 0.dp)
@@ -272,8 +273,8 @@ private fun DefaultOpenCard(
             ) {
                 Text(
                     SCHOOL_LINKS_TROUBLESHOOT_BODY,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                 )
             }
         }
@@ -295,15 +296,15 @@ private fun ClipboardCard(
                 Icon(
                     Icons.Default.ContentPaste,
                     contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "自动识别剪贴板",
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -316,17 +317,17 @@ private fun ClipboardCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 CLIPBOARD_LINK_EFFECT,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 if (enabled) CLIPBOARD_LINK_EFFECT_ON else CLIPBOARD_LINK_EFFECT_OFF,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = if (enabled) {
                     SemanticColors.current.success.foreground
                 } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    DzhzTheme.colors.muted
                 },
             )
         }
@@ -348,22 +349,22 @@ private fun OpenLinkCard(
                 Icon(
                     Icons.Default.Language,
                     contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary,
+                    tint = DzhzTheme.colors.accent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "粘贴链接，直接打开",
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 "粘贴或输入 xjtu.edu.cn 的校园链接，直接用内置浏览器打开。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
             )
             Spacer(Modifier.height(12.dp))
             TextField(
@@ -386,8 +387,8 @@ private fun OpenLinkCard(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     error,
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.footnote1,
+                    color = DzhzTheme.colors.danger,
+                    style = DzhzTheme.type.note,
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -416,7 +417,7 @@ private fun CollapsedSection(
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.ink, modifier = Modifier.weight(1f))
         ExpandArrow(expanded)
     }
     ExpandBody(expanded) { Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
@@ -427,14 +428,14 @@ private fun StepLine(index: String, text: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             index,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.primary,
+            color = DzhzTheme.colors.accent,
         )
         Text(
             text,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.small,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.weight(1f),
         )
     }
@@ -445,14 +446,14 @@ private fun VendorRow(name: String, detail: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             name,
-            style = MiuixTheme.textStyles.footnote1,
+            style = DzhzTheme.type.note,
             fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
         )
         Text(
             detail,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }

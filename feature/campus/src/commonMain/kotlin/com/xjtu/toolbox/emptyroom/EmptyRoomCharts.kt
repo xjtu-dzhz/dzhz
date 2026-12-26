@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.motion.SegmentedBar
 import io.github.dzhz.ui.media.MiniBars
 import io.github.dzhz.ui.media.MiniBar
@@ -32,8 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 其它使用（没排课但有人）：琥珀色，和空闲的主色、上课中的错误色都分得开。 */
 /** 「其它使用」（不是上课、但有人）：语义上的提醒色，跟随深浅主题。小岱的空闲教室卡同用这一个。 */
@@ -52,7 +52,7 @@ internal fun PeriodFreeBars(
     onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     MiniBars(
         counts.mapIndexed { i, n -> MiniBar(listOf(n.toFloat() to primary), label = "$n", note = "第 ${i + 1} 节${if (i == current) "，现在" else ""}，空 $n 间") },
         max = (counts.maxOrNull() ?: 0).coerceAtLeast(1).toFloat(),
@@ -96,12 +96,12 @@ internal fun LiveStatusBar(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     val segments = listOf(
-        Triple("空闲", free, MiuixTheme.colorScheme.primary),
+        Triple("空闲", free, DzhzTheme.colors.accent),
         Triple("其它使用", inUse, IN_USE_COLOR),
-        Triple("上课中", inClass, MiuixTheme.colorScheme.error),
-        Triple(null, (total - free - inUse - inClass).coerceAtLeast(0), MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        Triple("上课中", inClass, DzhzTheme.colors.danger),
+        Triple(null, (total - free - inUse - inClass).coerceAtLeast(0), DzhzTheme.colors.outline.copy(alpha = 0.35f)),
     ).filter { it.second > 0 }
     if (segments.isEmpty()) return
     // 太窄的段也要点得到、写得下数字
@@ -122,7 +122,7 @@ internal fun LiveStatusBar(
                 ) {
                     Text(
                         if (label != null && weights[i] / weightSum >= 0.24f) "$label $n" else "$n",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = DzhzTheme.type.note,
                         fontWeight = FontWeight.Bold,
                         color = if (label != null) Color.White else muted,
                         maxLines = 1,
@@ -133,7 +133,7 @@ internal fun LiveStatusBar(
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (selected == "全部") "共 $total 间，点一段只看这一类" else "只看「$selected」· 共 $total 间",
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = muted,
                 modifier = Modifier.weight(1f),
             )
@@ -149,12 +149,12 @@ internal fun LiveStatusBar(
 internal fun LiveMiniBar(rooms: List<LiveRoom>, modifier: Modifier = Modifier) {
     if (rooms.isEmpty()) return
     val parts = listOf(
-        rooms.count { it.isFree } to MiuixTheme.colorScheme.primary,
+        rooms.count { it.isFree } to DzhzTheme.colors.accent,
         rooms.count { it.isInUse } to IN_USE_COLOR,
-        rooms.count { it.isInClass } to MiuixTheme.colorScheme.error,
+        rooms.count { it.isInClass } to DzhzTheme.colors.danger,
     )
     val rest = rooms.size - parts.sumOf { it.first }
-    SegmentedBar((parts + (rest to MiuixTheme.colorScheme.outline.copy(alpha = 0.3f))).filter { it.first > 0 }.map { (n, color) -> n.toFloat() to color }, modifier.width(48.dp), height = 5.dp)
+    SegmentedBar((parts + (rest to DzhzTheme.colors.outline.copy(alpha = 0.3f))).filter { it.first > 0 }.map { (n, color) -> n.toFloat() to color }, modifier.width(48.dp), height = 5.dp)
 }
 
 /** 一天 11 节的分段处：第 4、8 节之后（上午 / 下午 / 晚上）。 */

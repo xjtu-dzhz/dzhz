@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.tips
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.AppIconButton
@@ -37,9 +40,6 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 首页「接下来」弹层里的小贴士：和公告条同一副卡面，标签用中性色。默认收起只露标题，点开看正文和「去试试」。
@@ -58,23 +58,23 @@ fun HomeTipPanel(onRoute: (AppRoute) -> Unit, bottomGap: Dp, openableRouteIds: S
 @Composable
 private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
     var expanded by remember(tip.id) { mutableStateOf(false) }
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = DzhzTheme.colors.muted
     ExpandRow(
         expanded, { expanded = !expanded },
         header = {
-            Text("💡", style = MiuixTheme.textStyles.body2)
+            Text("💡", style = DzhzTheme.type.small)
             Column(Modifier.weight(1f)) {
                 Text(
                     "小贴士 · ${tip.kind.label}",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = muted,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     tip.title,
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = DzhzTheme.colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -85,7 +85,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
         },
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 16.dp, bottom = 14.dp)) {
-            Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = muted)
+            Text(tip.body, style = DzhzTheme.type.note, color = muted)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 tip.route?.let { route -> TipAction("去试试 →") { tip.open(route, onRoute) } }
@@ -98,7 +98,7 @@ private fun TipRows(tip: Tip, onRoute: (AppRoute) -> Unit) {
 
 @Composable
 private fun TipAction(text: String, primary: Boolean = true, tone: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
-    TextLink(text, onClick, color = tone ?: if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    TextLink(text, onClick, color = tone ?: if (primary) DzhzTheme.colors.accent else DzhzTheme.colors.muted)
 }
 
 /** 「小贴士与常见问题」：全部小贴士按类分组，顶上是首页开关。 */
@@ -153,9 +153,9 @@ fun TipsScreen(
                 SettingsCard {
                     items.forEach { tip ->
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text(tip.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold)
+                            Text(tip.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(4.dp))
-                            Text(tip.body, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text(tip.body, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                             tip.route?.let { route ->
                                 Spacer(Modifier.height(8.dp))
                                 TipAction("去试试 →") { tip.open(route, onRoute) }

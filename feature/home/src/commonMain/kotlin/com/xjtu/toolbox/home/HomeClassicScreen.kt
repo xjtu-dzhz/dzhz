@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -61,8 +63,6 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
 import kotlin.math.abs
 import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -278,7 +278,7 @@ private val IndexSectionMinWidth = 300.dp
 private fun ServiceSection(section: IndexCategorySection) {
     val dark = LocalIsDarkTheme.current
     val accent = if (dark) lerp(section.accent, Color.White, 0.3f) else section.accent
-    val ink = MiuixTheme.colorScheme.onSurface
+    val ink = DzhzTheme.colors.ink
     Column(
         Modifier.fillMaxWidth().editorialPaper()
             .drawBehind {
@@ -311,8 +311,8 @@ private fun ServiceSection(section: IndexCategorySection) {
 @Composable
 private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
     val dark = LocalIsDarkTheme.current
-    val ink = MiuixTheme.colorScheme.onSurface
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val ink = DzhzTheme.colors.ink
+    val muted = DzhzTheme.colors.muted
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
     // 原卡与转场快照画同一张卡面
@@ -356,7 +356,7 @@ private fun IndexEntryBody(
             fontWeight = if (row.stat != null) FontWeight.Medium else FontWeight.Normal,
             color = when {
                 row.stat == null || row.tone == HomeTone.MUTED -> muted
-                row.tone == HomeTone.ALERT -> MiuixTheme.colorScheme.error
+                row.tone == HomeTone.ALERT -> DzhzTheme.colors.danger
                 row.tone == HomeTone.ACCENT -> iconColor
                 else -> lerp(row.color, ink, if (dark) 0.55f else 0.25f)
             },

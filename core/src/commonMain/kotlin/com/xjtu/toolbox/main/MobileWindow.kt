@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.nav.PageStack
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,7 +21,6 @@ import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.glass.LocalGlassStyle
-import top.yukonga.miuix.kmp.nav.core.NavBackStack
 
 /** 底栏选中的那一格，跟着会话存盘恢复。演示账号每次从头来，默认的那格演示里没有就回首页。 */
 @Composable
@@ -44,7 +44,7 @@ fun MainTabState.pidaiTabTitle(): String? =
 
 /** 栈顶子页；主界面露着时为 null。 */
 @Composable
-fun rememberTopSubRoute(backStack: NavBackStack): State<AppRoute?> = remember(backStack) {
+fun rememberTopSubRoute(backStack: PageStack): State<AppRoute?> = remember(backStack) {
     derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
 }
 

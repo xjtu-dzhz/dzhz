@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.input.appSinkFeedback
@@ -29,9 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.MenuMorph
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val StatusGreen = Color(0xFF2E7D32)
 private val StatusBlue = Color(0xFF1E88E5)
@@ -52,11 +52,11 @@ internal fun HeroStatusLine(
     busy: Boolean = false,
     touchable: Boolean = true,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val muted = colors.onSurfaceVariantSummary
+    val colors = DzhzTheme.colors
+    val muted = colors.muted
     val tint = when (status.tone) {
         HomeTone.ACCENT -> if (bright) StatusBlueBright else StatusBlue
-        HomeTone.ALERT -> if (bright) StatusRedBright else colors.error
+        HomeTone.ALERT -> if (bright) StatusRedBright else colors.danger
         HomeTone.NORMAL -> if (bright) StatusGreenBright else StatusGreen
         HomeTone.MUTED -> ink
     }
@@ -97,9 +97,9 @@ internal fun HeroStatusLine(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text(subsystem.label, style = MiuixTheme.textStyles.body2, color = colors.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(subsystem.label, style = DzhzTheme.type.small, color = colors.ink, maxLines = 1, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(16.dp))
-                    Text(if (subsystem.ready) "已连接" else "未登录", style = MiuixTheme.textStyles.footnote1, color = rowTint, maxLines = 1)
+                    Text(if (subsystem.ready) "已连接" else "未登录", style = DzhzTheme.type.note, color = rowTint, maxLines = 1)
                 }
             }
         }

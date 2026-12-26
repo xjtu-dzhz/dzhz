@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.coupon
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.media.PictureState
 import io.github.dzhz.ui.media.PictureBox
 import io.github.dzhz.ui.controls.Tag
@@ -54,8 +57,6 @@ import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.platform.decodeImageFull
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
@@ -247,8 +248,8 @@ private fun CouponList(
                 ) {
                     Text(
                         loadMoreError,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                     Spacer(Modifier.height(8.dp))
                     PillButton("重试", onClick = onLoadMore, enabled = !isLoadingMore, primary = true)
@@ -278,33 +279,33 @@ private fun CouponSummaryCard(
                 .padding(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconTile(Icons.Default.Restaurant, MiuixTheme.colorScheme.primary, size = 52.dp)
+            IconTile(Icons.Default.Restaurant, DzhzTheme.colors.accent, size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(stateLabel, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(stateLabel, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "$total 张",
-                    style = MiuixTheme.textStyles.title3,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold
                 )
                 if (!statusMessage.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         statusMessage,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("剩余面额", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("剩余面额", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 Text(
                     formatYuan(leftAmountFen),
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.small.strong,
+                    color = DzhzTheme.colors.accent,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -335,7 +336,7 @@ private fun CouponRecordCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         coupon.voucherName,
-                        style = MiuixTheme.textStyles.subtitle,
+                        style = DzhzTheme.type.small.strong,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -347,29 +348,29 @@ private fun CouponRecordCard(
                 Spacer(Modifier.height(5.dp))
                 Text(
                     coupon.typeName,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         formatYuan(coupon.leftAmountFen),
-                        style = MiuixTheme.textStyles.title4,
-                        color = MiuixTheme.colorScheme.primary,
+                        style = DzhzTheme.type.title,
+                        color = DzhzTheme.colors.accent,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "剩余 / 面额 ${formatYuan(coupon.amountFen)}",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
                     "${coupon.startDate} 至 ${coupon.endDate}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -384,7 +385,7 @@ private fun CouponRecordCard(
                         if (isReceiving) {
                             LoadingArc(size = 16.dp, strokeWidth = 2.dp)
                         } else {
-                            Text("领取", color = MiuixTheme.colorScheme.onPrimary)
+                            Text("领取", color = DzhzTheme.colors.onAccent)
                         }
                     }
                 }
@@ -420,8 +421,8 @@ internal fun formatYuan(fen: Long): String {
 private fun CouponStatusPill(coupon: CouponRecord, filter: CouponFilter) {
     val gray = Color(0xFF7A7F87)
     val (text, color) = when (filter) {
-        CouponFilter.AVAILABLE -> "可领取" to MiuixTheme.colorScheme.primary
-        CouponFilter.USABLE -> "可使用" to MiuixTheme.colorScheme.primary
+        CouponFilter.AVAILABLE -> "可领取" to DzhzTheme.colors.accent
+        CouponFilter.USABLE -> "可使用" to DzhzTheme.colors.accent
         CouponFilter.USED_UP -> "已用完" to gray
         CouponFilter.EXPIRED -> "已过期" to gray
     }

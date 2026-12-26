@@ -3,6 +3,8 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.Corners
@@ -20,8 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.CoroutineScope
 
 /** 一楼的楼中楼：默认露出预览那几条，展开后换成完整列表。归 ViewModel 所有，见 [DiscussionDetailViewModel.replies]。 */
@@ -73,7 +73,7 @@ fun DiscussionReplies(
     val total = comment.replyCount.coerceAtLeast(shown.size)
     if (shown.isEmpty() && !full && total == 0) return
 
-    val colors = MiuixTheme.colorScheme
+    val colors = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().animateContentSize().padding(bottom = 12.dp), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(start = 2.dp, top = 5.dp, bottom = 3.dp)) {
         shown.forEach { reply ->
             key(reply.id) {
@@ -87,7 +87,7 @@ fun DiscussionReplies(
                     onReact = { onReact(reply, it) },
                     actions = menu(reply),
                     contentPadding = PaddingValues(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                    surface = colors.surfaceContainer,
+                    surface = colors.card,
                     corner = 12.dp,
                 )
             }
@@ -114,8 +114,8 @@ private fun ReplyExpansionAction(
     collapse: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val tint = if (retry) colors.error else colors.primary
+    val colors = DzhzTheme.colors
+    val tint = if (retry) colors.danger else colors.accent
     Row(Modifier.padding(start = 38.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         TextLink(text, onClick, enabled = !loading, color = tint)
         when {

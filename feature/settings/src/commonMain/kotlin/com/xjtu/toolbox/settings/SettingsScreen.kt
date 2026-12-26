@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.Dot
 import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
@@ -96,12 +99,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.HapticsSettingItem
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.lists.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.l10n.AppLanguage
 import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -951,8 +951,8 @@ private fun ChangelogBody(entries: List<ChangelogEntry>) {
                 entry.items.forEach { item ->
                     Text(
                         text = "· $item",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted,
                         modifier = Modifier.padding(vertical = 2.dp)
                     )
                 }
@@ -988,8 +988,8 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
         }
         Text(
             text = "已获得交小西制作组授权使用该形象。本应用为开源项目，不由交小西制作组出品。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp)
         )
         SmallTitle("贡献者")

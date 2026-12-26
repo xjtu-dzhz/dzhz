@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.AppFontFamily
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -30,8 +32,6 @@ import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.campusmap.CampusPlace
 import com.xjtu.toolbox.campusmap.PlaceKind
 import com.xjtu.toolbox.campusmap.decodePolyline
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -60,8 +60,8 @@ fun CampusMapView(
         )
     }
     val (boundary, paths, outlines) = decoded
-    val colors = MiuixTheme.colorScheme
-    val accent = colors.primary
+    val colors = DzhzTheme.colors
+    val accent = colors.accent
     val measurer = rememberTextMeasurer()
     val kindColor = { k: PlaceKind ->
         when (k) {
@@ -96,8 +96,8 @@ fun CampusMapView(
                 line.forEachIndexed { i, (la, lo) -> at(la, lo).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
                 if (close) close()
             }
-            drawRect(colors.surfaceContainer)
-            boundary.forEach { drawPath(pathOf(it, true), colors.surfaceVariant) }
+            drawRect(colors.card)
+            boundary.forEach { drawPath(pathOf(it, true), colors.card) }
             paths.forEach { drawPath(pathOf(it, false), colors.outline.copy(alpha = 0.5f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round)) }
             outlines.forEach { (p, line) -> drawPath(pathOf(line, true), kindColor(p.kind).copy(alpha = 0.55f)) }
             if (route && marks.size >= 2) {
@@ -113,15 +113,15 @@ fun CampusMapView(
                     val t = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
                     drawText(t, topLeft = Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
                 }
-                val label = measurer.measure(m.label, TextStyle(fontFamily = AppFontFamily, color = colors.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                val label = measurer.measure(m.label, TextStyle(fontFamily = AppFontFamily, color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.Medium))
                 val lx = (c.x + 11.dp.toPx()).coerceAtMost(size.width - label.size.width - 2f)
                 drawText(label, topLeft = Offset(lx, c.y - label.size.height / 2f))
             }
         }
         Text(
             CampusMaps.ATTRIBUTION,
-            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 9.sp),
-            color = colors.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note.copy(fontSize = 9.sp),
+            color = colors.muted,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
         )
     }

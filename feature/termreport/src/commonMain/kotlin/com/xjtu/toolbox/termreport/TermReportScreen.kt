@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.overlay.MenuMorph
 import io.github.dzhz.ui.overlay.AppDropdownMenuItem
@@ -94,11 +97,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import top.yukonga.miuix.kmp.basic.Icon
 import com.xjtu.toolbox.ui.components.ReportPrivacyNotice
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
 private data class Viewing(
@@ -772,7 +772,7 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
             Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.forEach { s ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val colors = MiuixTheme.colorScheme
+                    val colors = DzhzTheme.colors
                     Icon(
                         when (s.state) {
                             FillState.DONE -> Icons.Default.Check
@@ -788,15 +788,15 @@ fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () -> Unit, on
                             else -> "已跳过"
                         },
                         tint = when (s.state) {
-                            FillState.DONE, FillState.RUNNING -> colors.primary
-                            FillState.FAILED -> colors.error
-                            else -> colors.onSurfaceVariantSummary
+                            FillState.DONE, FillState.RUNNING -> colors.accent
+                            FillState.FAILED -> colors.danger
+                            else -> colors.muted
                         },
                         modifier = Modifier.size(20.dp),
                     )
                     Column(Modifier.weight(1f)) {
                         Text(s.label, fontSize = 15.sp)
-                        if (s.note.isNotBlank()) Text(s.note, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                        if (s.note.isNotBlank()) Text(s.note, color = colors.muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -1006,8 +1006,8 @@ private fun ReportViewer(
 private fun PopupRow(text: String, sub: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) = AppDropdownMenuItem(
     text = {
         Column {
-            Text(text, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface)
-            if (sub != null) Text(sub, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(text, style = DzhzTheme.type.body, color = DzhzTheme.colors.ink)
+            if (sub != null) Text(sub, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
         }
     },
     onClick = onClick,
@@ -1029,7 +1029,7 @@ private fun ShareMenu(
     PopupRow("分享这一页", onClick = onShareCurrent)
     PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
     PopupRow("隐藏 GPA 和消费额", sub = if (modern) "分享、导出的图里打码" else "旧版总结不支持，刷新一下就能用", trailing = {
-        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp)
+        Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) DzhzTheme.colors.accent else DzhzTheme.colors.muted, fontSize = 13.sp)
     }, onClick = onToggleHide)
 }
 
@@ -1044,7 +1044,7 @@ private fun MissingMenu(
 ) = AppDropdownMenu(expanded, onDismiss, morph = MenuMorph.FromTab) {
     Text(
         "还没读到${missing.joinToString("、") { it.first }}。可能没登录，或学校系统暂时连不上。打开对应页面加载一次，回来会自动补上。",
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 13.sp,
+        color = DzhzTheme.colors.muted, fontSize = 13.sp,
         modifier = Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 10.dp),
     )
     missing.forEach { (name, route) -> PopupRow("去加载$name", onClick = { if (!busy) onLoad(route) }) }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.PillButton
@@ -70,9 +73,6 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.util.nowOnCampus
 
 /**
@@ -235,8 +235,8 @@ private val CHAINS = listOf(
  */
 @Composable
 private fun ChainShowcase(honored: Set<AgentCapability>, onAsk: (String) -> Unit) {
-    val ink = MiuixTheme.colorScheme.onSurface
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val ink = DzhzTheme.colors.ink
+    val muted = DzhzTheme.colors.muted
     val chains = CHAINS.filter { it.needs == null || it.needs in honored }
     Row(
         Modifier
@@ -363,7 +363,7 @@ private fun BriefCard(lines: List<BriefLine>, onAsk: (String) -> Unit) {
                 leading = {
                     Icon(
                         line.icon, contentDescription = null, modifier = Modifier.size(20.dp),
-                        tint = if (line.warn) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
+                        tint = if (line.warn) DzhzTheme.colors.danger else DzhzTheme.colors.accent,
                     )
                 },
                 titleLines = 1,
@@ -436,7 +436,7 @@ private val ABILITIES = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> Unit) {
-    val ink = MiuixTheme.colorScheme.onSurface
+    val ink = DzhzTheme.colors.ink
     val enter = rememberEnter(3)
     var showAll by remember { mutableStateOf(false) }
     val groups = ABILITIES.map { g -> g to g.items.filter { it.needs == null || it.needs in honored } }
@@ -490,19 +490,19 @@ private fun CapabilityIndex(honored: Set<AgentCapability>, onFill: (String) -> U
 /** 没有屁岱形象的端（桌面 / Web）的问候头：同一个标题 + 同一句闲话，只是没有那颗可以戳的形象。 */
 @Composable
 fun agentWelcomePlainHero(title: String, facts: WelcomeFacts, now: LocalDateTime) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = DzhzTheme.colors.accent
     val line = remember(facts) { plainHeroLine(facts, now) }
     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(
             title,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = DzhzTheme.colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        Text(line, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(line, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
     }
 }
 
@@ -517,7 +517,7 @@ private fun plainHeroLine(facts: WelcomeFacts, now: LocalDateTime): String =
 /** 板块标题：次要色小字，只作分隔，不和卡片里的内容抢。 */
 @Composable
 private fun SectionTitle(text: String) {
-    val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val ink = DzhzTheme.colors.muted
     Text(
         text,
         fontSize = 13.sp,
@@ -535,8 +535,8 @@ fun rememberEnter(index: Int) = io.github.dzhz.ui.motion.rememberEnterProgress(i
 /** 没配模型：一张主色引导卡 + 一小段示范对话，先让人知道配好之后能干什么。 */
 @Composable
 private fun SetupCard(onOpenConfig: () -> Unit) {
-    val primary = MiuixTheme.colorScheme.primary
-    val onPrimary = MiuixTheme.colorScheme.onPrimary
+    val primary = DzhzTheme.colors.accent
+    val onPrimary = DzhzTheme.colors.onAccent
     val enter = rememberEnter(2)
     SolidCard(
         Modifier.fillMaxWidth().graphicsLayer {
@@ -549,7 +549,7 @@ private fun SetupCard(onOpenConfig: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(
             "填好 API Key 就能开聊，推荐 DeepSeek",
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             color = onPrimary.copy(alpha = 0.88f),
         )
         Spacer(Modifier.height(14.dp))
@@ -569,8 +569,8 @@ private fun SetupCard(onOpenConfig: () -> Unit) {
 @Composable
 private fun DemoBubble(text: String, mine: Boolean, onPrimary: Color) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        Bubble(tail = if (mine) BubbleTail.TopEnd else BubbleTail.TopStart, color = lerp(MiuixTheme.colorScheme.primary, onPrimary, if (mine) 0.26f else 0.16f), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(text, style = MiuixTheme.textStyles.footnote1, color = onPrimary)
+        Bubble(tail = if (mine) BubbleTail.TopEnd else BubbleTail.TopStart, color = lerp(DzhzTheme.colors.accent, onPrimary, if (mine) 0.26f else 0.16f), padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(text, style = DzhzTheme.type.note, color = onPrimary)
         }
     }
 }

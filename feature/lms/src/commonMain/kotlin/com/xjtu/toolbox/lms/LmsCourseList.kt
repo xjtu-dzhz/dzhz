@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.lists.Dot
@@ -39,9 +42,6 @@ import io.github.dzhz.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -210,9 +210,9 @@ internal fun CourseListPage(
                         fullLineItem(key = "courses_header") {
                             Text(
                                 "${semester.ifEmpty { "全部学期" }} · ${filtered.size} 门课",
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = DzhzTheme.type.note,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(start = 8.dp, top = 4.dp),
                             )
                         }
@@ -246,37 +246,37 @@ private fun DueOverviewCard(
     onOpenCourse: (LmsCourseSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     val urgent = pending.any { it.second.deadlineInstant()?.isWithinDay() == true }
-    val accent = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+    val accent = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.accent
     SolidCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     pending.isEmpty() && state != HomeworkState.READY -> Text(
                         if (state == HomeworkState.PARTIAL) "部分作业未能查到" else "正在查询待交作业…",
-                        style = MiuixTheme.textStyles.body2, color = summary,
+                        style = DzhzTheme.type.small, color = summary,
                     )
                     pending.isEmpty() -> {
-                        Icon(Icons.Default.CheckCircle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CheckCircle, null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("本学期的作业都交了", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
+                        Text("本学期的作业都交了", style = DzhzTheme.type.body, fontWeight = FontWeight.Medium)
                     }
                     else -> {
-                        Text("${pending.size}", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = accent)
+                        Text("${pending.size}", style = DzhzTheme.type.large, fontWeight = FontWeight.Bold, color = accent)
                         Spacer(Modifier.width(6.dp))
                         val label = when (state) {
                             HomeworkState.READY -> "项作业待交"
                             HomeworkState.PARTIAL -> "项作业待交 · 部分未查到"
                             else -> "项作业待交 · 更新中…"
                         }
-                        Text(label, style = MiuixTheme.textStyles.body2, color = summary)
+                        Text(label, style = DzhzTheme.type.small, color = summary)
                     }
                 }
             }
             pending.take(3).forEach { (course, activity) -> DueRow(course, activity, onOpenCourse) }
             if (pending.size > 3) {
-                Text("还有 ${pending.size - 3} 项，见下面各门课", style = MiuixTheme.textStyles.footnote2, color = summary)
+                Text("还有 ${pending.size - 3} 项，见下面各门课", style = DzhzTheme.type.note, color = summary)
             }
         }
     }
@@ -295,17 +295,17 @@ private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(lmsAccent(course), size = 8.dp)
             Column(Modifier.padding(start = 10.dp, end = 8.dp).weight(1f)) {
-                Text(activity.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                Text(activity.title, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(course.name, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                Text(course.name, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             due?.let {
                 Text(
                     dueLabel(it),
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = DzhzTheme.type.note,
                     fontWeight = if (soon) FontWeight.Bold else FontWeight.Normal,
-                    color = if (soon) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = if (soon) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                 )
             }
         }
@@ -325,7 +325,7 @@ private fun LmsCourseTile(
     onClick: () -> Unit,
 ) {
     val accent = lmsAccent(course)
-    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val summary = DzhzTheme.colors.muted
     SolidCard(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
@@ -341,7 +341,7 @@ private fun LmsCourseTile(
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
                 course.name,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 fontWeight = FontWeight.Medium,
                 minLines = 2,
                 maxLines = 2,
@@ -352,7 +352,7 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(4.dp))
             Text(
                 course.instructorNames,
-                style = MiuixTheme.textStyles.footnote1,
+                style = DzhzTheme.type.note,
                 color = summary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -360,7 +360,7 @@ private fun LmsCourseTile(
             Spacer(Modifier.height(10.dp))
             if (pending.isNotEmpty()) {
                 val due = pending.first().deadlineInstant()
-                val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
+                val tint = if (due?.isWithinDay() == true) DzhzTheme.colors.danger else accent
                 Tag("${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""), color = tint)
             } else {
                 Text(
@@ -368,7 +368,7 @@ private fun LmsCourseTile(
                         course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
                         course.semesterLabel.takeIf { showSemester },
                     ).joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = DzhzTheme.type.note,
                     color = summary,
                     maxLines = 1,
                     modifier = Modifier.padding(vertical = 3.dp),

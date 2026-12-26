@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.game.ui
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
@@ -40,9 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.glass.LocalTabRoot
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 分数类小游戏共用的零件：2048 的分数卡，以及三个游戏共用的暂停 / 结算面板。
@@ -90,8 +90,8 @@ fun GameMenu(
             Text(big, fontSize = 48.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.muted,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
         }

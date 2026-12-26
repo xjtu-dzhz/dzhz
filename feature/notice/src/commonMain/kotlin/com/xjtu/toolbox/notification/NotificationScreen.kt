@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
@@ -21,9 +24,6 @@ import io.github.dzhz.ui.feedback.DropRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.dzhz.ui.motion.enterOnce
 import io.github.dzhz.ui.adaptive.fullLineItem
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Icon
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import androidx.compose.animation.AnimatedVisibility
@@ -251,7 +251,7 @@ private fun NoticeBlockWordHost(
 // 输入框换了位置就会丢焦点，打字打到一半键盘收起来。
 @Composable
 private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
-    io.github.dzhz.ui.fields.AppSearchBar(
+    io.github.dzhz.ui.fields.SearchField(
         query = vm.searchQuery,
         onQueryChange = { vm.searchQuery = it },
         label = "搜索已选来源的通知",
@@ -450,8 +450,8 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
                         "站内搜到 ${shown.size} 条 · 按时间排列".takeIf { searchCount },
                         "规则隐藏了 $hiddenByRules 条".takeIf { hiddenByRules > 0 },
                     ).joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.weight(1f),
                 )
                 if (hiddenByRules > 0) {
@@ -543,7 +543,7 @@ private fun NotificationCardBody(
             .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
         onClick = onClick,
         onLongPress = onLongPress,
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        color = DzhzTheme.colors.card,
         padding = PaddingValues(),
     ) {
         Column(
@@ -552,10 +552,10 @@ private fun NotificationCardBody(
         ) {
             Text(
                 text = notification.title,
-                style = MiuixTheme.textStyles.body1,
+                style = DzhzTheme.type.body,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = MiuixTheme.colorScheme.onSurface
+                color = DzhzTheme.colors.ink
             )
 
             Row(
@@ -578,8 +578,8 @@ private fun NotificationCardBody(
                     notification.tags.forEach { tag ->
                         Text(
                             tag,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             maxLines = 1,
                         )
                     }
@@ -591,8 +591,8 @@ private fun NotificationCardBody(
                 ) {
                     Text(
                         text = if (notification.dated) formatRelativeDate(notification.date) else notification.dateText,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted
                     )
                 }
             }

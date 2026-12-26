@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.judge
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.ProgressLine
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.ButtonPhase
@@ -34,8 +36,6 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 评教列表的共享壳：两个 Tab（未评/已评）+ 课程卡。 */
@@ -185,9 +185,9 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
             verticalAlignment = Alignment.Top
         ) {
             Column(Modifier.weight(1f)) {
-                Text(card.course, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(card.course, style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
-                Text("教师: ${card.teacher}", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("教师: ${card.teacher}", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 card.deadline?.let { deadline ->
                     val days = com.xjtu.toolbox.util.todayOnCampus().daysUntil(deadline)
                     // 没评且一周内截止的标红提醒
@@ -199,8 +199,8 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                                 days == 0 -> "今天截止"
                                 else -> "已截止"
                             },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (urgent) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = if (urgent) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
                         fontWeight = if (urgent) FontWeight.Medium else FontWeight.Normal,
                     )
                 }
@@ -210,7 +210,7 @@ private fun QuestionnaireCard(card: JudgeCard, finished: Boolean, undoing: Boole
                         Tag(card.tag)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Tag(if (finished) "已评" else "待评", color = if (finished) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Tag(if (finished) "已评" else "待评", color = if (finished) DzhzTheme.colors.accent else DzhzTheme.colors.muted)
                 }
             }
             if (finished && onUndo != null) {

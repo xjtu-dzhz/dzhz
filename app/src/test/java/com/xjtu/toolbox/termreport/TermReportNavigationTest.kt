@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.termreport
 
+import io.github.dzhz.ui.nav.pageStackOf
+import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -35,9 +37,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -62,11 +62,11 @@ class TermReportNavigationTest {
         val originalHtml = "<html>旧报告中的校园卡流水</html>"
         val originalMeta = TermReportMeta("旧报告", "¥200")
         TermReportStore.save(env, term.code, originalHtml, originalMeta)
-        val stack = navBackStackOf(AppRoute.TermReport)
+        val stack = pageStackOf(AppRoute.TermReport)
         val goBack = { stack.removeAt(stack.lastIndex); Unit }
 
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
                     entry<AppRoute.TermReport> {
                         TermReportScreen(rememberAndroidReportHost(), onBack = {}, onNavigate = { stack.add(it) })
@@ -112,7 +112,7 @@ class TermReportNavigationTest {
         val skipping = mutableStateOf(false)
         var cancelled = false
         compose.setContent {
-            MiuixTheme {
+            DzhzTheme {
                 FillOverlay(
                     steps = listOf(FillStep("grades", "成绩", FillState.DONE), FillStep("fitness", "体测", FillState.RUNNING)),
                     skipping = skipping.value,

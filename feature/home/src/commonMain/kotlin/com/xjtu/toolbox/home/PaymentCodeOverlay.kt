@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import com.xjtu.toolbox.ui.rememberCampusNow
 import io.github.dzhz.ui.theme.CompactTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.getValue
 
 /**

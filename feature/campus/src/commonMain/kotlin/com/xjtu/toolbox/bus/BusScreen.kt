@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.bus
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.StationLine
 import io.github.dzhz.ui.lists.Station
 import io.github.dzhz.ui.lists.ExpandBody
@@ -51,7 +53,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import io.github.dzhz.ui.adaptive.AdaptiveCardGrid
 import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.feedback.DropRefresh
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
@@ -64,8 +66,6 @@ import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /** 宽度够、又是横着的（手机横屏、平板）：筛选放左栏，时刻表占右边。 */
@@ -200,8 +200,8 @@ private fun runKey(run: BusRun) = "${run.time}_${run.lineName}_${run.plate}"
 
 @Composable
 private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSearch: Boolean) {
-    val cs = MiuixTheme.colorScheme
-    AppSearchBar(
+    val cs = DzhzTheme.colors
+    SearchField(
         query = vm.query,
         onQueryChange = { vm.query = it },
         label = if (narrowSearch) "搜线路或站点" else "搜线路或站点，如：创新港到思源",
@@ -225,8 +225,8 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
                 RollingNumberText(
                     value = count.toDouble(),
                     format = { "${it.toInt()} 班" },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     durationMillis = 300,
                 )
             }
@@ -238,13 +238,13 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, count: Int, narrowSea
 /** 一个时段一张卡，标题在卡片里，一行一班。 */
 @Composable
 private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth()) {
         // 不套 animateContentSize：行内展开自己会长高，外层再追一层动画，下面的卡就会慢半拍才挪
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(period, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-                Text("${runs.size} 班", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                Text(period, style = DzhzTheme.type.note, fontWeight = FontWeight.Bold, color = cs.muted, modifier = Modifier.weight(1f))
+                Text("${runs.size} 班", style = DzhzTheme.type.note, color = cs.muted)
             }
             Rows(runs, nextKey, expanded, departed = false, onToggle)
         }
@@ -253,7 +253,7 @@ private fun RunGroup(period: String, runs: List<BusRun>, nextKey: String?, expan
 
 @Composable
 private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     runs.forEachIndexed { i, run ->
         if (i > 0) SectionDivider(startInset = 76.dp, endInset = 0.dp)
         val key = runKey(run)
@@ -264,7 +264,7 @@ private fun Rows(runs: List<BusRun>, nextKey: String?, expanded: String?, depart
 /** 今天已发车的收在一张卡里，默认折叠。 */
 @Composable
 private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () -> Unit, expanded: String?, onToggle: (String) -> Unit) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val source = remember { MutableInteractionSource() }
     SolidCard(Modifier.fillMaxWidth()) {
         Column {
@@ -272,7 +272,7 @@ private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () ->
                 Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onToggleOpen).padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("今天已发车 ${runs.size} 班", style = MiuixTheme.textStyles.body2, color = cs.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
+                Text("今天已发车 ${runs.size} 班", style = DzhzTheme.type.small, color = cs.muted, modifier = Modifier.weight(1f))
                 ExpandArrow(open)
             }
             ExpandBody(open) {
@@ -284,27 +284,27 @@ private fun DepartedGroup(runs: List<BusRun>, open: Boolean, onToggleOpen: () ->
 
 @Composable
 private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: Boolean, onClick: () -> Unit) {
-    val cs = MiuixTheme.colorScheme
-    val faded = if (departed) cs.onSurfaceVariantSummary else cs.onSurface
+    val cs = DzhzTheme.colors
+    val faded = if (departed) cs.muted else cs.ink
     val source = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth().pressHighlight(source).clickable(source, null, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(60.dp)) {
-                Text(run.time, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold, color = if (isNext) cs.primary else faded)
-                if (isNext) Text("下一班", style = MiuixTheme.textStyles.footnote1, color = cs.primary)
+                Text(run.time, style = DzhzTheme.type.title, fontWeight = FontWeight.Bold, color = if (isNext) cs.accent else faded)
+                if (isNext) Text("下一班", style = DzhzTheme.type.note, color = cs.accent)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(BusRules.shortLineName(run.lineName), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(BusRules.shortLineName(run.lineName), style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, color = faded, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (BusRules.isDirect(run)) {
                         Spacer(Modifier.width(6.dp))
-                        Text("直达", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                        Text("直达", style = DzhzTheme.type.note, color = cs.muted)
                     }
                 }
                 Text(
                     "${run.from} → ${run.to}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     maxLines = if (isExpanded) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -317,8 +317,8 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
                 StationLine(run.stops.map { Station(it.name, it.time.orEmpty(), it.remark) })
                 Text(
                     listOfNotNull(run.plate.takeIf { it.isNotEmpty() }, "共 ${run.seats} 座").joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = cs.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
@@ -329,30 +329,30 @@ private fun RunRow(run: BusRun, isNext: Boolean, departed: Boolean, isExpanded: 
 /** 右侧只放一个数字：这页最该看的就是还剩几个座。 */
 @Composable
 private fun SeatBadge(run: BusRun, departed: Boolean) {
-    val cs = MiuixTheme.colorScheme
+    val cs = DzhzTheme.colors
     val color = when {
-        departed -> cs.onSurfaceVariantSummary
-        run.isFull || run.isTight -> cs.error
-        else -> cs.onSurface
+        departed -> cs.muted
+        run.isFull || run.isTight -> cs.danger
+        else -> cs.ink
     }
     Column(horizontalAlignment = Alignment.End) {
         when {
-            departed -> Text("已发车", style = MiuixTheme.textStyles.footnote1, color = color)
+            departed -> Text("已发车", style = DzhzTheme.type.note, color = color)
             // 上次存的班次，座位数还没查到：不显示旧的
             run.seats == 0 -> {
-                Text("—", style = MiuixTheme.textStyles.title4, color = cs.onSurfaceVariantSummary)
-                Text("余座", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
+                Text("—", style = DzhzTheme.type.title, color = cs.muted)
+                Text("余座", style = DzhzTheme.type.note, color = cs.muted)
             }
-            run.isFull -> Text("已满", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = color)
+            run.isFull -> Text("已满", style = DzhzTheme.type.body, fontWeight = FontWeight.Bold, color = color)
             else -> {
                 RollingNumberText(
                     value = run.seatsLeft.toDouble(),
                     format = { it.toInt().toString() },
-                    style = MiuixTheme.textStyles.title4,
+                    style = DzhzTheme.type.title,
                     fontWeight = FontWeight.Bold,
                     color = color,
                 )
-                Text(if (run.isTight) "快满了" else "余座", style = MiuixTheme.textStyles.footnote1, color = if (run.isTight) cs.error else cs.onSurfaceVariantSummary)
+                Text(if (run.isTight) "快满了" else "余座", style = DzhzTheme.type.note, color = if (run.isTight) cs.danger else cs.muted)
             }
         }
     }

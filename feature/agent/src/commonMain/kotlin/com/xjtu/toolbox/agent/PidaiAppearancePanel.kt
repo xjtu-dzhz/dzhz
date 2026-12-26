@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.AppInsetColor
 import io.github.dzhz.ui.surface.AppCardColor
@@ -37,8 +39,6 @@ import com.xjtu.toolbox.agent.bot.cast.RIG_CAST
 import com.xjtu.toolbox.agent.bot.cast.RigCast
 import com.xjtu.toolbox.agent.bot.cast.castById
 import io.github.dzhz.ui.controls.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 小岱形象选择：角色，以及经典小岱的颜色。
@@ -67,16 +67,16 @@ fun PidaiAppearancePanel(
 
     SolidCard(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("小岱形象", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+            Text("小岱形象", style = DzhzTheme.type.title, fontWeight = FontWeight.Bold)
 
             // 朴素图标：不砍功能，角色选择照样保留在存档里，只是暂时不画。颜色选择不受影响。
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("朴素图标", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+                    Text("朴素图标", style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     Text(
                         "不播动画、没有装饰，只显示一个静态图标",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.note,
+                        color = DzhzTheme.colors.muted,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -85,9 +85,9 @@ fun PidaiAppearancePanel(
 
             Text(
                 if (plain) "角色（朴素图标开启时不生效）" else "角色",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
-                color = if (plain) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+                color = if (plain) DzhzTheme.colors.muted else DzhzTheme.colors.ink,
             )
             // 3 列网格：经典小岱打头，后面是全部角色。缩略图直接画角色采出的一帧
             val choices = listOf<Pair<String, CastCharacter?>>(CLASSIC_ID to null) + (CAST + RIG_CAST).map { it.id to it }
@@ -97,7 +97,7 @@ fun PidaiAppearancePanel(
             ) { CharacterPicture(ink, choices[it].second, shape) }
 
             (castById(characterId) as? RigCast)?.takeIf { it.credit.isNotEmpty() }?.let {
-                Text(it.credit, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(it.credit, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
             }
 
             if (persona) PersonaRow(characterId)
@@ -106,7 +106,7 @@ fun PidaiAppearancePanel(
             if (characterId == CLASSIC_ID && !plain) {
                 Text(
                     "形状",
-                    style = MiuixTheme.textStyles.body2,
+                    style = DzhzTheme.type.small,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -120,7 +120,7 @@ fun PidaiAppearancePanel(
             if (characterId == CLASSIC_ID || plain) {
             Text(
                 "颜色",
-                style = MiuixTheme.textStyles.body2,
+                style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -205,4 +205,4 @@ private fun CharacterPicture(ink: Color, cast: CastCharacter?, shape: DoubleArra
 /** 形象墨色：跟随主题时取底栏前景色，否则取所选色。 */
 @Composable
 private fun pidaiInk(colorId: String): Color =
-    botColorById(colorId)?.argb?.let { Color(it) } ?: MiuixTheme.colorScheme.onSurface
+    botColorById(colorId)?.argb?.let { Color(it) } ?: DzhzTheme.colors.ink

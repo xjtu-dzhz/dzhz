@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.game.xiangqi
 
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.controls.PillButton
@@ -85,10 +87,8 @@ import io.github.dzhz.ui.adaptive.isWideLayout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.glass.toPaddingValues
 
 /**
@@ -232,7 +232,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
         }
         val hint: @Composable () -> Unit = {
             when {
-                snapshot.inCheck && playing -> GameHint("将军！", color = MiuixTheme.colorScheme.error)
+                snapshot.inCheck && playing -> GameHint("将军！", color = DzhzTheme.colors.danger)
                 status is XiangqiStatus.Over -> GameHint(describeResult(status))
                 selected != null -> GameHint("点亮点走子，点其它己方棋子换选")
                 else -> GameHint("点己方棋子选中，再点落点")
@@ -305,7 +305,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     (status as? XiangqiStatus.Over)?.let { describeResult(it) }.orEmpty(),
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton(
@@ -335,7 +335,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "${sideName(snapshot.sideToMove)}提出和棋，对方同意吗？",
-                    style = MiuixTheme.textStyles.body1,
+                    style = DzhzTheme.type.body,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton(
@@ -691,7 +691,7 @@ private fun XiangqiOnlineSection(
             game.sideToMove == mySide -> "轮到你走子"
             else -> "等待对方走子…"
         }
-        GameHint(statusText, color = if (disconnectedReason != null) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        GameHint(statusText, color = if (disconnectedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted)
         NoticeBar(
             "对方提议和棋",
             Modifier.padding(bottom = 8.dp),

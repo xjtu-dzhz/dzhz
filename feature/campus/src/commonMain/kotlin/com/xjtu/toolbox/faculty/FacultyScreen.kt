@@ -3,6 +3,10 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.AppFilterChip
@@ -88,16 +92,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.fields.AppSearchBar
+import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import io.github.dzhz.ui.overlay.RoundSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 /**
@@ -194,7 +195,7 @@ fun FacultyScreen(
             // 挂进横跨两栏的顶栏不合适）。加载中 / 出错 / 没结果也是这个列表里的一项：
             // 每改一个字都会重新检索，要是那几种状态把列表换掉，搜索框跟着换位置就会丢焦点。
             val searchBar: @Composable () -> Unit = {
-            AppSearchBar(
+            SearchField(
                 query = vm.nameQuery,
                 onQueryChange = vm::changeName,
                 label = "搜索教师姓名",
@@ -258,8 +259,8 @@ fun FacultyScreen(
                         Text(
                             if (vm.nameQuery.isBlank()) "共 ${vm.total} 位教师"
                             else "约 ${vm.total} 位相关教师，精确匹配排在前面",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = DzhzTheme.type.note,
+                            color = DzhzTheme.colors.muted,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                         )
                     }
@@ -416,7 +417,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
         // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        color = DzhzTheme.colors.card,
         padding = PaddingValues(),
     ) {
         // 证件照飞成详情页头的圆头像；平时圆角为 0，上沿的圆角仍由名片裁出
@@ -431,7 +432,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 member.name,
-                style = MiuixTheme.textStyles.subtitle,
+                style = DzhzTheme.type.small.strong,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -444,16 +445,16 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
             // 三行信息位置固定（缺的留空），同一排的卡片才一样高
             Text(
                 meta.joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 member.researchDirections.take(2).joinToString("、").ifBlank { member.collegeName },
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -471,7 +472,7 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
     SolidCard(
         modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        color = DzhzTheme.colors.card,
         padding = PaddingValues(),
     ) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -487,7 +488,7 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
             Column(Modifier.weight(1f)) {
                 Text(
                     member.name,
-                    style = MiuixTheme.textStyles.subtitle,
+                    style = DzhzTheme.type.small.strong,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -500,16 +501,16 @@ private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember,
                 }
                 if (meta.isNotEmpty()) Text(
                     meta.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val directions = member.researchDirections.take(3).joinToString("、")
                 if (directions.isNotBlank()) Text(
                     directions,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -595,7 +596,7 @@ private fun FacultyDetailPane(
         Spacer(Modifier.height(topPadding + 12.dp))
         Text(
             member.name,
-            style = MiuixTheme.textStyles.title2,
+            style = DzhzTheme.type.large,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 12.dp),
         )
@@ -649,15 +650,15 @@ private fun FacultyDetailBody(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 shown.collegeName,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                             )
                         }
                         if (shown.englishName.isNotBlank()) {
                             Text(
                                 shown.englishName,
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -740,7 +741,7 @@ private fun FacultyDetailBody(
                 Box(Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onOpenUrl(openUrl) }.background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)), propagateMinConstraints = true) {
+                        .clickable { onOpenUrl(openUrl) }.background(DzhzTheme.colors.accent.copy(alpha = 0.10f)), propagateMinConstraints = true) {
                     Row(
                         Modifier.fillMaxWidth().padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -749,14 +750,14 @@ private fun FacultyDetailBody(
                         Icon(
                             Icons.AutoMirrored.Outlined.OpenInNew,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.primary,
+                            tint = DzhzTheme.colors.accent,
                             modifier = Modifier.width(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "查看主页原网页",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.accent,
                         )
                     }
                 }
@@ -801,12 +802,12 @@ private fun OptionPickerSheet(
             if (hint.isNotBlank()) {
                 Text(
                     hint,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            AppSearchBar(
+            SearchField(
                 query = keyword,
                 onQueryChange = { keyword = it },
                 label = "筛选",
@@ -837,12 +838,12 @@ private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui
     ) {
         Text(
             text,
-            style = MiuixTheme.textStyles.body2,
+            style = DzhzTheme.type.small,
             fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
-            color = if (chosen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            color = if (chosen) DzhzTheme.colors.accent else DzhzTheme.colors.ink,
             modifier = Modifier.weight(1f),
         )
-        if (chosen) Icon(Icons.Default.Check, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        if (chosen) Icon(Icons.Default.Check, null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -863,14 +864,14 @@ private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    val ink = MiuixTheme.colorScheme.onSurface
+    val ink = DzhzTheme.colors.ink
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text,
-            style = MiuixTheme.textStyles.subtitle,
+            style = DzhzTheme.type.small.strong,
             fontWeight = FontWeight.Bold,
             color = ink,
             maxLines = 1,
@@ -926,8 +927,8 @@ private fun ContentSection(
                 visible.forEachIndexed { i, p ->
                     Text(
                         p,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.ink,
                         lineHeight = 22.sp,
                         maxLines = if (!expanded && i == visible.lastIndex) 5 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
@@ -977,8 +978,8 @@ private fun HintText(text: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(
             text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
         )
     }
 }
