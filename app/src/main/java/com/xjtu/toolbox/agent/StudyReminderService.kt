@@ -5,7 +5,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents.Event
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -23,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
@@ -106,31 +110,54 @@ class StudyReminderService : Service(), SavedStateRegistryOwner {
 
     private suspend fun monitor(reminder: StudyReminder) {
         val usage = getSystemService(UsageStatsManager::class.java) ?: return
-        var since = System.currentTimeMillis()
-        while (studyAccess() == StudyAccess.READY) {
-            val now = System.currentTimeMillis()
-            // 锁屏期间不查，不补放休眠期间的事件。校时或长时间挂起时也丢弃过期状态。
-            if (!unlocked() || now - since !in 0L..30_000L) {
+        // 两次查询之间也可能锁屏再解锁。收到广播立即移走气泡，并从解锁时刻重新计时。
+        var since: Long? = if (unlocked()) System.currentTimeMillis() else null
+        val screen = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                since = if (intent.action != Intent.ACTION_SCREEN_OFF && unlocked()) System.currentTimeMillis() else null
                 reminder.clearForeground()
-            } else if (now > since) {
-                val events = withContext(Dispatchers.IO) { usage.queryEvents(since, now) }
-                if (events == null) reminder.clearForeground()
-                val event = Event()
-                while (events?.hasNextEvent() == true && events.getNextEvent(event)) {
-                    when (event.eventType) {
-                        Event.ACTIVITY_RESUMED -> reminder.resumed(event.packageName)
-                        Event.ACTIVITY_PAUSED -> reminder.paused(event.packageName)
-                        Event.SCREEN_NON_INTERACTIVE, Event.KEYGUARD_SHOWN -> reminder.clearForeground()
+                hideBubble()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            while (studyAccess() == StudyAccess.READY) {
+                val now = System.currentTimeMillis()
+                val from = since
+                if (!unlocked()) {
+                    since = null
+                    reminder.clearForeground()
+                } else if (from == null || now - from !in 0L..30_000L) {
+                    // 首次解锁、校时或长时间挂起都不补查。
+                    since = now
+                    reminder.clearForeground()
+                } else if (now > from) {
+                    val events = withContext(Dispatchers.IO) { usage.queryEvents(from, now) }
+                    // 等待系统返回时发生了锁屏，丢弃整批并保留广播更新的起点。
+                    if (from != since || !unlocked()) continue
+                    since = now
+                    if (events == null) reminder.clearForeground()
+                    val event = Event()
+                    while (events?.hasNextEvent() == true && events.getNextEvent(event)) {
+                        when (event.eventType) {
+                            Event.ACTIVITY_RESUMED -> reminder.resumed(event.packageName)
+                            Event.ACTIVITY_PAUSED -> reminder.paused(event.packageName)
+                            Event.SCREEN_NON_INTERACTIVE, Event.KEYGUARD_SHOWN -> reminder.clearForeground()
+                        }
                     }
                 }
-                if (!unlocked()) reminder.clearForeground()
+                val message = reminder.message(SystemClock.elapsedRealtime())
+                if (message == null) hideBubble()
+                else if (bubble == null) showBubble(message, reminder)
+                // 平时每十秒查一次，气泡在场时加快，以便离开应用就收起。
+                delay(if (bubble == null) 10_000L else 1_000L)
             }
-            since = now
-            val message = reminder.message(SystemClock.elapsedRealtime())
-            if (message == null) hideBubble()
-            else if (bubble == null) showBubble(message, reminder)
-            // 平时每十秒查一次，气泡在场时加快，以便离开应用就收起。
-            delay(if (bubble == null) 10_000L else 1_000L)
+        } finally {
+            unregisterReceiver(screen)
         }
     }
 
