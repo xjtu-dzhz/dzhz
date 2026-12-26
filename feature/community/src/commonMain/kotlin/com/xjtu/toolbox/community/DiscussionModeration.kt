@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.community
 
+import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.TextLink
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.controls.PillButton
@@ -75,7 +77,7 @@ fun MoreMenu(actions: List<MenuAction>) {
     if (actions.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        CommunityAction(Icons.Outlined.MoreHoriz, "", onClick = { open = true })
+        AppIconButton({ open = true }) { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多") }
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MenuActionItems(actions) { open = false }
         }

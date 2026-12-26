@@ -10,7 +10,6 @@ import androidx.compose.ui.text.AnnotatedString
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.glass.tabContentBottomPadding
 import io.github.dzhz.ui.platform.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -167,12 +166,7 @@ fun GithubLoginScreen(
                 }
             }
             message?.let { Text(it, color = colors.error, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center) }
-            Text(
-                text = "没有 GitHub 账号？免费注册一个",
-                style = MiuixTheme.textStyles.body2,
-                color = colors.primary,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable { uriHandler.openUri("https://github.com/signup") },)
+            TextLink("没有 GitHub 账号？免费注册一个", { uriHandler.openUri("https://github.com/signup") })
 
             // 仅手机端：设备码 / token 两种方式互切，Web 端不显示
             if (!auth.supportsManualToken && pending == null) {

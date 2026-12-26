@@ -4,11 +4,14 @@ package com.xjtu.toolbox.community
 // DiscussionCommentActions.kt。界面改用 MIUIX，按论坛楼层重排：主帖卡片、N 楼、楼主标记、楼中楼预览、
 // 表情回应、投票、引用、分享、关闭 / 锁定 / 折叠、底部回帖栏、全屏编辑页（编辑 / 预览）。
 
+import io.github.dzhz.ui.lists.GroupRowShape
+import io.github.dzhz.ui.fields.SendKey
+import io.github.dzhz.ui.fields.MessageField
+import io.github.dzhz.ui.controls.ClosableChip
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.SolidCard
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
@@ -24,10 +27,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.dzhz.ui.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -36,10 +37,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.dzhz.ui.overlay.RoundDialog
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,8 +48,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.ThumbDown
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -59,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.togetherWith
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
@@ -321,7 +316,7 @@ fun DiscussionDetailScreen(
                 }
                 // 评论区是一整块面板：「评论 N + 排序」在顶上，楼层之间细线隔开，底下是加载 / 到底了
                 item(key = "section") {
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(AppCardColor)) {
+                    Box(Modifier.fillMaxWidth().clip(GroupRowShape(first = true, last = false)).background(AppCardColor)) {
                         CommentsHeader(discussion.comments, sort, onSort = { sort = it }, message = vm.message)
                     }
                 }
@@ -344,7 +339,7 @@ fun DiscussionDetailScreen(
                 }
                 item(key = "footer") {
                     Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                        Modifier.fillMaxWidth().clip(GroupRowShape(first = false, last = true))
                             .background(AppCardColor).padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -424,7 +419,7 @@ private fun OriginalPost(
                 }
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                    CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+                    CommunityTag(discussion.category.name, tagColor)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -491,28 +486,6 @@ fun DiscussionStateTags(discussion: GithubDiscussion, modifier: Modifier = Modif
         discussion.closedReason?.let { CommunityTag("已关闭 · ${closeReasonLabel(it)}", COMMUNITY_PURPLE) }
         if (discussion.locked) CommunityTag("已锁定", MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
-}
-
-/** 👍 或 👎（[content]）：数量为 0 时显示 [empty]。 */
-@Composable
-fun LikeAction(
-    reactions: List<GithubReaction>,
-    canReact: Boolean,
-    empty: String,
-    content: String = LIKE,
-    onClick: () -> Unit,
-) {
-    val liked = reactions.mine(content)
-    val count = reactions.count(content)
-    val down = content == DISLIKE
-    CommunityAction(
-        if (down) Icons.Outlined.ThumbDown else Icons.Outlined.ThumbUp,
-        if (count > 0) "$count" else empty,
-        active = liked,
-        activeIcon = if (down) Icons.Filled.ThumbDown else Icons.Filled.ThumbUp,
-        enabled = canReact || liked,
-        onClick = onClick,
-    )
 }
 
 @Composable
@@ -637,11 +610,6 @@ private fun ReplyComposer(
     } else {
         Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
     }
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        if (focused) colors.primary.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
-        androidx.compose.animation.core.tween(180),
-        label = "replyBorder",
-    )
 
     Column(
         Modifier
@@ -659,24 +627,13 @@ private fun ReplyComposer(
             else -> null
         }
         if (targetLabel != null) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(targetLabel, style = MiuixTheme.textStyles.footnote1, color = colors.primary, modifier = Modifier.weight(1f))
-                Box(Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onClearTarget), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Close, "不回复这一楼了", Modifier.size(15.dp), tint = colors.onSurfaceVariantSummary)
-                }
-            }
+            ClosableChip(targetLabel, onClearTarget)
         }
         error?.let { Text(it, color = colors.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 12.dp)) }
         if (preview && text.isNotBlank()) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 240.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AppCardColor)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-            ) { GithubMarkdown(text) }
+            SolidCard(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                Box(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) { GithubMarkdown(text) }
+            }
         }
         if (query != null) {
             MentionSuggestions(mentionCandidates, query) { user ->
@@ -689,120 +646,51 @@ private fun ReplyComposer(
         var panel by remember { mutableStateOf(false) }
         var panelUsed by remember { mutableStateOf(false) }
         val writing = focused || text.isNotEmpty()
-        Row(verticalAlignment = Alignment.Bottom) {
-            // 输入胶囊：浅底、无边框，聚焦时描一圈主色；左边插图，右边写了字才出现预览
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .border(1.dp, borderColor, RoundedCornerShape(22.dp))
-                    .padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                CommunityImageActions(enabled = canReply && !sending) { markdown ->
-                    val start = field.selection.min
-                    val inserted = text.replaceRange(start, field.selection.max, markdown)
-                    require(inserted.length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
-                    field = TextFieldValue(inserted, TextRange(start + markdown.length))
-                }
-                Box(
-                    Modifier.weight(1f).defaultMinSize(minHeight = 40.dp).padding(end = 4.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = field,
-                        onValueChange = { if (it.text.length <= 65536) { field = it; onEdit() } },
-                        enabled = canReply && !sending,
-                        textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary),
-                        maxLines = 6,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 9.dp)
-                            .focusRequester(focus)
-                            .onFocusChanged { focused = it.isFocused },
-                    )
-                    if (text.isEmpty()) {
-                        Text(
-                            if (canReply) "说点什么…" else "帖子已锁定，暂不能回复",
-                            style = MiuixTheme.textStyles.body1,
-                            color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = text.isNotBlank(),
-                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
-                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
-                ) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).clickable { preview = !preview },
-                        contentAlignment = Alignment.Center,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // 左边插图，写了字才出现预览和发送；没在写时右边是赞（和主帖同一个胶囊，长按出全部表情）
+            MessageField(
+                field, { if (it.text.length <= 65536) { field = it; onEdit() } }, if (canReply) "说点什么…" else "帖子已锁定，暂不能回复",
+                Modifier.weight(1f).onFocusChanged { focused = it.hasFocus }, enabled = canReply && !sending, focusRequester = focus,
+                leading = {
+                    CommunityImageActions(enabled = canReply && !sending) { markdown ->
+                            val start = field.selection.min
+                            val inserted = text.replaceRange(start, field.selection.max, markdown)
+                            require(inserted.length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
+                            field = TextFieldValue(inserted, TextRange(start + markdown.length))
+                        }
+                },
+                trailing = {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = text.isNotBlank(),
+                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
+                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
                     ) {
-                        Icon(
-                            Icons.Outlined.Visibility,
-                            if (preview) "收起预览" else "预览 Markdown",
-                            Modifier.size(20.dp),
-                            tint = if (preview) colors.primary else colors.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            // 右边：没在写时是赞（和主帖互动栏同一个胶囊，长按出全部表情），一写字就换成发送键
-            Box(Modifier.defaultMinSize(minHeight = 44.dp), contentAlignment = Alignment.Center) {
-                androidx.compose.animation.AnimatedContent(
-                    targetState = writing,
-                    transitionSpec = {
-                        // + 比中缀的 togetherWith 结合得紧，两边不用再加括号
-                        fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.5f) togetherWith
-                            fadeOut(tween(120)) + scaleOut(targetScale = 0.5f)
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "composerTrailing",
-                ) { isWriting ->
-                    if (isWriting) {
-                        val sendBg by androidx.compose.animation.animateColorAsState(
-                            if (canSend) colors.primary else colors.onSurface.copy(alpha = 0.10f), label = "sendBg",
-                        )
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(sendBg)
-                                .clickable(enabled = canSend, onClick = send),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (sending) {
-                                LoadingArc(size = 18.dp, strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    Icons.Filled.ArrowUpward,
-                                    "发送",
-                                    Modifier.size(22.dp),
-                                    tint = if (canSend) colors.onPrimary else colors.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
-                    } else {
-                        Box {
-                            LikePill(
-                                discussion.reactions,
-                                discussion.canReact,
-                                onToggle = { onReact(LIKE) },
-                                onLongPress = { panelUsed = true; panel = true },
-                            )
-                            if (panelUsed) ReactionMenu(
-                                expanded = panel,
-                                onDismiss = { panel = false },
-                                reactions = discussion.reactions,
-                                canReact = discussion.canReact,
-                                onReact = onReact,
+                        AppIconButton({ preview = !preview }) {
+                            Icon(
+                                Icons.Outlined.Visibility, if (preview) "收起预览" else "预览 Markdown", Modifier.size(20.dp),
+                                tint = if (preview) colors.primary else colors.onSurfaceVariantSummary,
                             )
                         }
                     }
+                    if (sending) Box(Modifier.size(42.dp), Alignment.Center) { LoadingArc(size = 18.dp, strokeWidth = 2.dp) }
+                    else if (writing) SendKey(send, enabled = canSend)
+                },
+            )
+            androidx.compose.animation.AnimatedVisibility(!writing) {
+                Box(Modifier.padding(start = 8.dp)) {
+                    LikePill(
+                        discussion.reactions,
+                        discussion.canReact,
+                        onToggle = { onReact(LIKE) },
+                        onLongPress = { panelUsed = true; panel = true },
+                    )
+                    if (panelUsed) ReactionMenu(
+                        expanded = panel,
+                        onDismiss = { panel = false },
+                        reactions = discussion.reactions,
+                        canReact = discussion.canReact,
+                        onReact = onReact,
+                    )
                 }
             }
         }

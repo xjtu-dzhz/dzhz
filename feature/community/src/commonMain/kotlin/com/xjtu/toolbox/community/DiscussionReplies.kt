@@ -3,32 +3,23 @@ package com.xjtu.toolbox.community
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionReplies.kt。
 // 改成论坛的「楼中楼」：默认露出前两条，点「查看全部」再拉完整列表；回复框统一走详情页的编辑页。
 
+import io.github.dzhz.ui.lists.ExpandArrow
+import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.surface.AppInsetColor
 import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.feedback.LoadingArc
-import io.github.dzhz.ui.input.appSinkFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.CoroutineScope
@@ -125,32 +116,12 @@ private fun ReplyExpansionAction(
 ) {
     val colors = MiuixTheme.colorScheme
     val tint = if (retry) colors.error else colors.primary
-    val flip by animateFloatAsState(if (collapse) 180f else 0f, label = "replyChevron")
-    Row(
-        Modifier.padding(start = 40.dp, top = 3.dp, bottom = 3.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = appSinkFeedback(),
-                enabled = !loading,
-                onClick = onClick,
-            )
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(18.dp).height(1.dp).background(colors.onSurfaceVariantSummary.copy(alpha = 0.35f)))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = tint)
-        Spacer(Modifier.width(2.dp))
+    Row(Modifier.padding(start = 38.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextLink(text, onClick, enabled = !loading, color = tint)
         when {
-            loading -> LoadingArc(size = 12.dp, strokeWidth = 1.5.dp)
+            loading -> LoadingArc(size = 12.dp, strokeWidth = 1.5.dp, color = tint)
             retry -> Icon(Icons.Default.Refresh, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
-            else -> Icon(
-                Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = flip },
-            )
+            else -> ExpandArrow(collapse, color = tint)
         }
     }
 }
