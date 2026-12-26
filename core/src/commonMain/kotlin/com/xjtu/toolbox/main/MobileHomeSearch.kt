@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.home.AppService
@@ -160,7 +160,7 @@ internal fun MainHomeSearchBar(
             Text(
                 "取消",
                 color = LocalGlassContentColor.current,
-                fontSize = 15.sp,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.Medium,
             )
         },

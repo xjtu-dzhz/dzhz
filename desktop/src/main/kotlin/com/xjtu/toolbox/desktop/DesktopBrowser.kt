@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.browser.shareableUrl
 import io.github.dzhz.ui.controls.PillButton
 import com.xjtu.toolbox.webvpn.WebVpnCodec
@@ -44,13 +44,13 @@ internal fun DesktopBrowserScreen(
         modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("在浏览器中打开", color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("在浏览器中打开", color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
 
         if (url.isBlank()) {
-            Text("链接为空", color = cs.muted, fontSize = 13.sp)
+            Text("链接为空", color = cs.muted, fontSize = TextSizes.Note)
         } else {
             // WebVPN 网关地址交给系统浏览器没有会话，给的是还原后的原始地址
-            Text(external, color = cs.muted, fontSize = 13.sp)
+            Text(external, color = cs.muted, fontSize = TextSizes.Note)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PillButton(
@@ -69,7 +69,7 @@ internal fun DesktopBrowserScreen(
             }
             // then 要内置浏览器走完登录后自动跳转，桌面做不到
             if (then.isNotBlank()) {
-                Text("在浏览器里登录后，再前往目标页面。", color = cs.muted, fontSize = 12.sp)
+                Text("在浏览器里登录后，再前往目标页面。", color = cs.muted, fontSize = TextSizes.Note)
             }
         }
 

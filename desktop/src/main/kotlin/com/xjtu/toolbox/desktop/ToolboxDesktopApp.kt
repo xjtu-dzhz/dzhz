@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.glass.glassBarSupported
@@ -36,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentConfig
@@ -1099,7 +1099,7 @@ private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (D
             Text(
                 msg,
                 color = DzhzTheme.colors.danger,
-                fontSize = 12.sp,
+                fontSize = TextSizes.Note,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -1311,7 +1311,7 @@ private fun DesktopAgentScreen(host: AgentHost, demo: Boolean, bottomPadding: Dp
             Text(
                 title,
                 color = DzhzTheme.colors.ink,
-                fontSize = 17.sp,
+                fontSize = TextSizes.Body,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 12.dp),
             )
@@ -1354,9 +1354,9 @@ private fun HostUnavailableScreen(
         modifier = Modifier.fillMaxSize().background(cs.card).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         lines.forEach { line ->
-            Text(line, color = cs.muted, fontSize = 13.sp)
+            Text(line, color = cs.muted, fontSize = TextSizes.Note)
         }
         PillButton(
             text = "返回",

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.AppFontFamily
@@ -26,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.campusmap.CampusMapData
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.campusmap.CampusPlace
@@ -113,7 +114,7 @@ fun CampusMapView(
                     val t = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
                     drawText(t, topLeft = Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
                 }
-                val label = measurer.measure(m.label, TextStyle(fontFamily = AppFontFamily, color = colors.ink, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                val label = measurer.measure(m.label, TextStyle(fontFamily = AppFontFamily, color = colors.ink, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium))
                 val lx = (c.x + 11.dp.toPx()).coerceAtMost(size.width - label.size.width - 2f)
                 drawText(label, topLeft = Offset(lx, c.y - label.size.height / 2f))
             }

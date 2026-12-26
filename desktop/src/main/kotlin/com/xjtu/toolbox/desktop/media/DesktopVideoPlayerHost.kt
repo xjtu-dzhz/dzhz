@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.media
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
@@ -18,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
 import io.github.dzhz.ui.controls.PillButton
@@ -50,22 +50,22 @@ object DesktopVideoPlayerHost : VideoPlayerHost {
             Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(request.title, color = DzhzTheme.colors.ink, fontSize = 18.sp)
+            Text(request.title, color = DzhzTheme.colors.ink, fontSize = TextSizes.Title)
             Text(
                 if (handedOver) "已在系统播放器中打开。"
                 else "没有找到可以打开视频的播放器。",
                 color = if (handedOver) DzhzTheme.colors.accent else DzhzTheme.colors.danger,
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
             )
             request.instructorUrl?.let {
-                Text("教师直播：$it", color = DzhzTheme.colors.muted, fontSize = 12.sp)
+                Text("教师直播：$it", color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
             }
             request.encoderUrl?.let {
-                Text("电脑屏幕：$it", color = DzhzTheme.colors.muted, fontSize = 12.sp)
+                Text("电脑屏幕：$it", color = DzhzTheme.colors.muted, fontSize = TextSizes.Note)
             }
             // 要登录态的流靠本机回环代理补请求头；代理没起来时按原地址交出去，可能 403
             if (!viaProxy && request.headers.isNotEmpty() && handedOver) {
-                Text("视频可能无法播放，请稍后重试。", color = DzhzTheme.colors.danger, fontSize = 12.sp)
+                Text("视频可能无法播放，请稍后重试。", color = DzhzTheme.colors.danger, fontSize = TextSizes.Note)
             }
             Spacer(Modifier.height(4.dp))
             PillButton("返回", onClick = onClose, primary = true)

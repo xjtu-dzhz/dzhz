@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -291,7 +292,7 @@ private fun ServiceSection(section: IndexCategorySection) {
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 // 分类卡只留标题：原来那行小字（如「支付场馆与校园服务」）按需求去掉
-                Text(section.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ink)
+                Text(section.title, fontSize = TextSizes.Body, fontWeight = FontWeight.Bold, color = ink)
             }
         }
         section.rows.chunked(2).forEachIndexed { lineIndex, line ->
@@ -345,11 +346,11 @@ private fun IndexEntryBody(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        Text(row.title, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = ink,
+        Text(row.title, fontSize = TextSizes.Small, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = ink,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Text(row.stat ?: row.subtitle,
-            fontSize = 11.sp, lineHeight = 15.sp,
+            fontSize = TextSizes.Note, lineHeight = 15.sp,
             fontWeight = if (row.stat != null) FontWeight.Medium else FontWeight.Normal,
             color = when {
                 row.stat == null || row.tone == HomeTone.MUTED -> muted
@@ -360,7 +361,7 @@ private fun IndexEntryBody(
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         row.statDetail?.takeIf { it.isNotBlank() }?.let {
             Spacer(Modifier.height(2.dp))
-            Text(it, fontSize = 10.5.sp, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, fontSize = TextSizes.Note, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

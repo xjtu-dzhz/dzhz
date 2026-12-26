@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -31,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.html.HtmlContent
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -77,7 +77,7 @@ internal fun LmsBulletinCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = bulletin.title.ifBlank { "未命名公告" },
-                    fontSize = 15.sp,
+                    fontSize = TextSizes.Small,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -89,14 +89,14 @@ internal fun LmsBulletinCard(
                 ) {
                     Text(
                         text = "公告",
-                        fontSize = 12.sp,
+                        fontSize = TextSizes.Note,
                         color = LmsBulletinColor,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (bulletin.createdBy.name.isNotBlank()) {
                         Text(
                             text = bulletin.createdBy.name,
-                            fontSize = 12.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -105,14 +105,14 @@ internal fun LmsBulletinCard(
                     if (bulletin.createdAt.isNotBlank()) {
                         Text(
                             text = formatLmsTime(bulletin.createdAt),
-                            fontSize = 12.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.muted
                         )
                     }
                     if (bulletin.uploads.isNotEmpty()) {
                         Text(
                             text = "📎 ${bulletin.uploads.size} 个附件",
-                            fontSize = 12.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.accent
                         )
                     }
@@ -219,7 +219,7 @@ internal fun BulletinDetailPage(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         text = upload.name,
-                                        fontSize = 14.sp,
+                                        fontSize = TextSizes.Small,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -227,7 +227,7 @@ internal fun BulletinDetailPage(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = upload.readableSize,
-                                        fontSize = 12.sp,
+                                        fontSize = TextSizes.Note,
                                         color = DzhzTheme.colors.muted
                                     )
                                 }

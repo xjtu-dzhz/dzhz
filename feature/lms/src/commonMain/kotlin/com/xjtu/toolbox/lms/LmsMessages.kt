@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -26,7 +27,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.platform.Log
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.glass.PageScaffold
@@ -421,7 +421,7 @@ private fun MoreFooter(cursor: Int, loading: Boolean, error: String?, onLoad: ()
 private fun EmptyLine(text: String) {
     Text(
         text,
-        fontSize = 14.sp,
+        fontSize = TextSizes.Small,
         color = DzhzTheme.colors.muted,
         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -452,17 +452,17 @@ private fun MessageRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(headline, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
+                    Text(headline, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = tint, modifier = Modifier.weight(1f, fill = false))
                     if (unread) {
                         Spacer(Modifier.width(6.dp))
                         Dot(cs.danger, size = 7.dp)
                     }
                 }
                 if (title.isNotBlank()) {
-                    Text(title, fontSize = 15.sp, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(title, fontSize = TextSizes.Small, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                         color = cs.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(meta, fontSize = 12.sp, color = cs.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, fontSize = TextSizes.Note, color = cs.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

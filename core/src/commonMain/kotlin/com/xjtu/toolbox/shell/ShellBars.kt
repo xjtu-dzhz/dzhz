@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -33,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.glass.GlassBottomTabs
 import io.github.dzhz.ui.glass.GlassPageBackdrop
 import io.github.dzhz.ui.glass.GlassSideBar
@@ -96,7 +96,7 @@ internal fun ShellSideBar(nav: ShellNavState, backdrop: GlassPageBackdrop?, tabA
                             Icon(tab.shownIcon, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
                             TabBadge(nav, tab)
                         }
-                        Text(tab.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tab.label, color = ink, fontSize = TextSizes.Note, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

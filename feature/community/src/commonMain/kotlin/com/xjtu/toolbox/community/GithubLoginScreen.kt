@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.community
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -144,7 +145,7 @@ fun GithubLoginScreen(
                             pending.userCode,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 30.sp,
+                            fontSize = TextSizes.Large,
                             letterSpacing = 3.sp,
                         )
                         PillButton(

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -51,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.lists.AppSelectionBarHost
 import io.github.dzhz.ui.lists.SelectionAction
 import io.github.dzhz.ui.lists.rememberRetainedLazyStaggeredGridState
@@ -373,7 +373,7 @@ internal fun ActivityListPage(
                             }
                             Text(
                                 countLabel,
-                                fontSize = 12.sp,
+                                fontSize = TextSizes.Note,
                                 color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                             )
@@ -605,7 +605,7 @@ private fun LazyStaggeredGridScope.activityGroups(
         fullLineItem(key = "group_$label") {
             Text(
                 "$label · ${list.size} 项",
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.muted,
                 modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
@@ -634,7 +634,7 @@ private fun CourseHero(course: LmsCourseSummary) {
         if (facts.isNotEmpty()) {
             Text(
                 facts,
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Medium,
                 color = DzhzTheme.colors.ink.copy(alpha = 0.78f),
                 maxLines = 2,
@@ -724,7 +724,7 @@ private fun LmsActivityCardBody(
             IconTile(icon, color, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.ink,
+                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, color = cs.ink,
                     modifier = Modifier.sharedText(activityTitleKey(activity.id)),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
@@ -737,8 +737,8 @@ private fun LmsActivityCardBody(
                     ?.let { if (titleHasRange) it.substringBefore(' ') else it }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text(activity.type.displayName(), fontSize = 12.sp, color = color)
-                    time?.let { Text(it, fontSize = 12.sp, color = cs.muted) }
+                    Text(activity.type.displayName(), fontSize = TextSizes.Note, color = color)
+                    time?.let { Text(it, fontSize = TextSizes.Note, color = cs.muted) }
                     if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Tag("${activity.topicCount} 帖")
                     when {
                         submitted -> Tag("已提交", color = Color(0xFF16A34A))

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.dzpz
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -31,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.motion.DrawCheckmark
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
@@ -186,14 +186,14 @@ private fun TranscriptWorkflowGapCard() {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
                 "暂不支持申请成绩单",
-                fontSize = 15.sp,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.SemiBold,
                 color = DzhzTheme.colors.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "请使用 App 或桌面版申请。",
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 color = DzhzTheme.colors.muted,
             )
         }
@@ -247,7 +247,7 @@ private fun WorkflowProgressCard(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             progress,
-                            fontSize = 14.sp,
+                            fontSize = TextSizes.Small,
                             color = DzhzTheme.colors.ink.copy(alpha = 0.8f)
                         )
                     }
@@ -258,7 +258,7 @@ private fun WorkflowProgressCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         progress,
-                        fontSize = 16.sp,
+                        fontSize = TextSizes.Body,
                         fontWeight = FontWeight.Medium,
                         color = SuccessGreen
                     )
@@ -273,7 +273,7 @@ private fun WorkflowProgressCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         progress,
-                        fontSize = 14.sp,
+                        fontSize = TextSizes.Small,
                         color = DzhzTheme.colors.danger,
                         textAlign = TextAlign.Center
                     )
@@ -313,7 +313,7 @@ private fun StepsPreview() {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     label,
-                    fontSize = 11.sp,
+                    fontSize = TextSizes.Note,
                     color = DzhzTheme.colors.ink.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
                     maxLines = 1
@@ -351,7 +351,7 @@ private fun DownloadSuccessCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         info.filename,
-                        fontSize = 14.sp,
+                        fontSize = TextSizes.Small,
                         fontWeight = FontWeight.Medium,
                         color = DzhzTheme.colors.ink,
                         maxLines = 2
@@ -361,7 +361,7 @@ private fun DownloadSuccessCard(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "${info.filesize} · 将保存到 ${saver.locationLabel}",
-                            fontSize = 12.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.ink.copy(alpha = 0.5f)
                         )
                     }

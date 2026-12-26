@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -33,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.surface.AppCardColor
 import io.github.dzhz.ui.motion.HeroMesh
 import io.github.dzhz.ui.motion.RollingNumberText
@@ -123,7 +123,7 @@ private fun PersonaChip(emoji: String, text: String, index: Int, tint: Color) {
             scaleX = 0.6f + 0.4f * v
             scaleY = 0.6f + 0.4f * v
         },
-        color = tint, leading = { Text(emoji, fontSize = 15.sp) },
+        color = tint, leading = { Text(emoji, fontSize = TextSizes.Small) },
     )
 }
 

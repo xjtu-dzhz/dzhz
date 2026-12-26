@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.update
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -196,7 +197,7 @@ private fun ChangelogLine(emoji: String, text: String) {
     val cs = DzhzTheme.colors
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
         IconTile(cs.accent, size = 32.dp) {
-            Text(emoji, fontSize = 15.sp)
+            Text(emoji, fontSize = TextSizes.Small)
         }
         Spacer(Modifier.width(12.dp))
         Text(

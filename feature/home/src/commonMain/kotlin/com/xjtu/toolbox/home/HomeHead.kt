@@ -2,6 +2,7 @@
 // 头图、大卡怎么画在组件库里；显示什么由 HomeHeadline.kt 的规则定，这里把两边接起来。
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -145,7 +146,7 @@ internal fun HomeGreeting(
                     weatherLabel,
                     SolarTerms.today(),
                 ).joinToString(" · "),
-                fontSize = 13.sp,
+                fontSize = TextSizes.Note,
                 color = head.head.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -162,7 +163,7 @@ internal fun HomeGreeting(
             }
         }
         val hello = if (name.isBlank()) greeting else "$greeting，$name"
-        val style = Editorial.masthead.copy(fontSize = 30.sp, lineHeight = 38.sp)
+        val style = Editorial.masthead.copy(fontSize = TextSizes.Large, lineHeight = 38.sp)
         if (drawn) BlurRevealText(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         else Text(hello, style = style, color = head.head.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

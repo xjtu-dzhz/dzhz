@@ -1,4 +1,5 @@
 package com.xjtu.toolbox.web
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import com.xjtu.toolbox.home.AppServices
@@ -26,7 +27,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.ServiceCategory
@@ -87,8 +87,8 @@ internal fun WebUnavailableScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(why, color = cs.muted, fontSize = 13.sp)
+        Text(title, color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
+        Text(why, color = cs.muted, fontSize = TextSizes.Note)
         actions()
     }
 }
@@ -124,13 +124,13 @@ internal fun WebServicesScreen(
             .padding(horizontal = 16.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("学辅", color = cs.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("学辅", color = cs.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
 
         ServiceCategory.entries.forEach { category ->
             val rows = WebSupport.openableCatalog.filter { it.route.id in visibleRouteIds && it.category == category }
             if (rows.isEmpty()) return@forEach
-            Text(category.title, color = cs.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(category.title, color = cs.accent, fontSize = TextSizes.Note, fontWeight = FontWeight.Bold)
             rows.forEach { service -> ServiceEntryRow(service, onNavigate) }
             Spacer(Modifier.height(6.dp))
         }
@@ -140,13 +140,13 @@ internal fun WebServicesScreen(
             Text(
                 if (serveMode) "网页版暂不支持" else "当前服务器暂不支持",
                 color = cs.accent,
-                fontSize = 12.sp,
+                fontSize = TextSizes.Note,
                 fontWeight = FontWeight.Bold,
             )
             Text(
                 unusable.joinToString(" · ") { it.title },
                 color = cs.muted,
-                fontSize = 12.sp,
+                fontSize = TextSizes.Note,
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -168,8 +168,8 @@ private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit
         modifier = Modifier.fillMaxWidth(),
         padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Text(service.title, color = cs.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        Text(service.subtitle, color = cs.muted, fontSize = 11.sp)
+        Text(service.title, color = cs.ink, fontSize = TextSizes.Small, fontWeight = FontWeight.Bold)
+        Text(service.subtitle, color = cs.muted, fontSize = TextSizes.Note)
     }
 }
 
@@ -178,7 +178,7 @@ private fun ServiceEntryRow(service: AppService, onNavigate: (WebTarget) -> Unit
 internal fun WebGapNote(text: String) {
     val cs = DzhzTheme.colors
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), padding = PaddingValues(10.dp)) {
-        Text(text, color = cs.muted, fontSize = 11.sp)
+        Text(text, color = cs.muted, fontSize = TextSizes.Note)
     }
 }
 

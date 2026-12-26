@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
@@ -56,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -1048,7 +1048,7 @@ private fun SmartRoomCard(
                             Text(
                                 text = "${index + 1}",
                                 modifier = Modifier.padding(vertical = 7.dp),
-                                fontSize = 10.sp,
+                                fontSize = TextSizes.Note,
                                 color = if (isCurrent) DzhzTheme.colors.onAccent else txtColor,
                                 textAlign = TextAlign.Center,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal

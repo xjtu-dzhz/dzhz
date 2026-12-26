@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.components
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * 「这一端缺的那一块」的统一说明块。
@@ -37,7 +37,7 @@ fun GapNote(
         Text(
             text = text,
             color = DzhzTheme.colors.muted,
-            fontSize = 11.sp,
+            fontSize = TextSizes.Note,
         )
     }
 }

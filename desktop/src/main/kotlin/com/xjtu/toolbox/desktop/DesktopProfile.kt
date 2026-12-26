@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -8,9 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.controls.PillButton
@@ -62,7 +61,7 @@ internal fun DesktopProfileScreen(
                 Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = PreferenceSpec.rowMinHeight)
-                    .profilePressOverlay { confirmingLogout = true },
+                    .clickable(role = Role.Button) { confirmingLogout = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

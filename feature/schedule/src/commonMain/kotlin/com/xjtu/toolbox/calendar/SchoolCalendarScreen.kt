@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -46,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.schedule.CourseColors
@@ -386,7 +386,7 @@ private fun HeroCard(
                     ) {
                         Text(
                             monthDaySlash(currentTerm.startDate),
-                            fontSize = 11.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.muted
                         )
                         RollingNumberText(
@@ -399,7 +399,7 @@ private fun HeroCard(
                         )
                         Text(
                             monthDaySlash(currentTerm.endDate),
-                            fontSize = 11.sp,
+                            fontSize = TextSizes.Note,
                             color = DzhzTheme.colors.muted
                         )
                     }

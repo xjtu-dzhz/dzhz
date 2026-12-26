@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -53,7 +54,6 @@ import kotlin.time.Clock
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
 import io.github.dzhz.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -553,7 +553,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             Text(
                 if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
                 else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
-                fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.ink,
+                fontSize = TextSizes.Title, fontWeight = FontWeight.Bold, color = cs.ink,
                 // 活动卡上的标题飞到这里（一镜到底）
                 modifier = Modifier.sharedText(activityTitleKey(activity.id)),
             )
@@ -562,7 +562,7 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.muted)
                     Spacer(Modifier.width(6.dp))
-                    Text(timeLine, fontSize = 13.sp, color = cs.muted)
+                    Text(timeLine, fontSize = TextSizes.Note, color = cs.muted)
                 }
             }
             val facts = buildList {
@@ -706,12 +706,12 @@ internal fun UploadCard(
             Icon(fileTypeIcon(upload.type), null, tint = DzhzTheme.colors.accent, modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(upload.name, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(upload.name, fontSize = TextSizes.Small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 下过的那份写一句「已下载」，比只换个图标更明白：点它是打开，不是再下一份
                 if (saved != null) {
-                    Text("已下载", fontSize = 12.sp, color = Color(0xFF22C55E))
+                    Text("已下载", fontSize = TextSizes.Note, color = Color(0xFF22C55E))
                 } else if (upload.readableSize.isNotEmpty()) {
-                    Text(upload.readableSize, fontSize = 12.sp, color = DzhzTheme.colors.muted)
+                    Text(upload.readableSize, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                 }
             }
             if (isDownloading) {
@@ -782,17 +782,17 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
                 Text(
                     if (deadline.isNullOrBlank()) "未设置截止时间"
                     else "截止 " + formatLmsTime(deadline),
-                    fontSize = 14.sp,
+                    fontSize = TextSizes.Small,
                     fontWeight = FontWeight.Medium,
                 )
                 Spacer(Modifier.width(8.dp))
                 val remain = deadline?.let { remainingLabel(it) }
                 if (activity.isClosed) {
-                    Text("已关闭", fontSize = 12.sp, color = DzhzTheme.colors.danger)
+                    Text("已关闭", fontSize = TextSizes.Note, color = DzhzTheme.colors.danger)
                 } else if (remain != null) {
                     Text(
                         remain,
-                        fontSize = 12.sp,
+                        fontSize = TextSizes.Note,
                         color = if (remain == "已过期") DzhzTheme.colors.danger
                         else DzhzTheme.colors.accent,
                     )
@@ -814,7 +814,7 @@ internal fun HomeworkMetaCard(activity: LmsActivity) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     extras.joinToString(" · "),
-                    fontSize = 12.sp,
+                    fontSize = TextSizes.Note,
                     color = DzhzTheme.colors.muted,
                 )
             }
@@ -838,7 +838,7 @@ private fun NoSubmissionCard(closed: Boolean) {
             Spacer(Modifier.height(8.dp))
             Text(
                 if (closed) "这次作业你没有提交记录" else "还没有提交记录",
-                fontSize = 14.sp,
+                fontSize = TextSizes.Small,
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -938,24 +938,24 @@ private fun SubmissionCard(
                         sub.status == "returned" -> Color(0xFFFF9800)
                         else -> DzhzTheme.colors.muted
                     }
-                    Text(sub.statusLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = statusColor)
+                    Text(sub.statusLabel, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, color = statusColor)
                     if (sub.isResubmitted) {
                         Spacer(Modifier.width(8.dp))
-                        Text("(重新提交)", fontSize = 12.sp, color = DzhzTheme.colors.muted)
+                        Text("(重新提交)", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
                     }
                 }
-                Text(sub.scoreDisplay, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
+                Text(sub.scoreDisplay, fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = DzhzTheme.colors.accent)
             }
 
             val submittedAt = sub.submittedAt
             if (submittedAt != null) {
                 Spacer(Modifier.height(4.dp))
-                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = 12.sp, color = DzhzTheme.colors.muted)
+                Text("提交于 ${formatLmsTime(submittedAt)}", fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
             }
 
             if (sub.content.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(sub.content, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Text(sub.content, fontSize = TextSizes.Note, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
 
             if (sub.instructorComment.isNotBlank()) {
@@ -963,7 +963,7 @@ private fun SubmissionCard(
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(Icons.AutoMirrored.Filled.Comment, null, Modifier.size(14.dp), tint = Color(0xFFFF9800))
                     Spacer(Modifier.width(4.dp))
-                    Text("教师评语: ${sub.instructorComment}", fontSize = 13.sp, color = Color(0xFFFF9800))
+                    Text("教师评语: ${sub.instructorComment}", fontSize = TextSizes.Note, color = Color(0xFFFF9800))
                 }
             }
 
@@ -971,7 +971,7 @@ private fun SubmissionCard(
             val correctUploads = sub.submissionCorrect.uploads
             if (correctUploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("批改附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
+                Text("批改附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 correctUploads.forEach { upload ->
                     UploadCard(upload, source, activityClosed = activityClosed, files = files)
                 }
@@ -980,7 +980,7 @@ private fun SubmissionCard(
             // 提交附件
             if (sub.uploads.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("提交附件", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
+                Text("提交附件", fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, color = DzhzTheme.colors.muted)
                 sub.uploads.forEach { upload ->
                     UploadCard(upload, source, activityClosed = activityClosed, files = files)
                     // 「下载批改版」要真能把文件落下来（`attachmentUrl` 只有 `:data` 那条链给得出）：
@@ -1041,7 +1041,7 @@ private fun LazyListScope.replayItems(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("$heading · ${videos.size} 路", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.ink,
+                Text("$heading · ${videos.size} 路", fontSize = TextSizes.Small, fontWeight = FontWeight.Bold, color = cs.ink,
                     modifier = Modifier.weight(1f))
                 if (dual != null) {
                     PillButton("多机位播放", { onPlayVideo(dual) }, primary = true, small = true, icon = Icons.Default.PlayArrow)
@@ -1086,7 +1086,7 @@ private fun ReplayVideoRow(
         },
         // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
         // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
-        below = if (video.isBestAudio) ({ Text("主音源", fontSize = 12.sp, color = cs.accent) }) else null,
+        below = if (video.isBestAudio) ({ Text("主音源", fontSize = TextSizes.Note, color = cs.accent) }) else null,
         trailing = {
             // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
             when {
@@ -1122,12 +1122,12 @@ private fun LiveStreamCard(stream: LmsLiveStream, onPlay: () -> Unit) {
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stream.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(stream.readableLabel, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("HLS 直播", fontSize = 12.sp, color = Color(0xFFC62828))
+                    Text("HLS 直播", fontSize = TextSizes.Note, color = Color(0xFFC62828))
                     // 同上：直播流的 mute 也是多路同放时的静音提示
                     if (!stream.mute) {
-                        Text("含音频", fontSize = 12.sp, color = DzhzTheme.colors.accent)
+                        Text("含音频", fontSize = TextSizes.Note, color = DzhzTheme.colors.accent)
                     }
                 }
             }
@@ -1169,8 +1169,8 @@ private fun LessonReplayCard(lesson: LmsActivity, onClick: () -> Unit) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(28.dp), tint = DzhzTheme.colors.accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("看这节课的录播", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(lesson.title, fontSize = 13.sp, color = DzhzTheme.colors.muted)
+                Text("看这节课的录播", fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
+                Text(lesson.title, fontSize = TextSizes.Note, color = DzhzTheme.colors.muted)
             }
         }
     }

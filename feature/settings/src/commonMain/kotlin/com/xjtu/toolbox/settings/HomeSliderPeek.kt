@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.settings
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.AppSliderHeight
 import io.github.dzhz.ui.theme.AppFontFamily
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -128,7 +128,7 @@ internal fun Modifier.peekSheetModifier(peek: HomeSliderPeek): Modifier {
     }
     val dim = DzhzTheme.colors.scrim
     val labelBg = DzhzTheme.colors.page.copy(alpha = 0.86f)
-    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = 12.sp, color = DzhzTheme.colors.ink)
+    val labelStyle = TextStyle(fontFamily = AppFontFamily, fontSize = TextSizes.Note, color = DzhzTheme.colors.ink)
     val measurer = rememberTextMeasurer()
     return onGloballyPositioned { peek.sheet = it }.drawWithContent {
         val f = peek.fade

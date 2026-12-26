@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -35,7 +36,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.HtmlContent
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.lists.rememberRetainedLazyListState
@@ -97,7 +97,7 @@ internal fun LmsForumTopicCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             topic.createdBy.name.ifEmpty { "匿名用户" },
-                            fontSize = 14.sp,
+                            fontSize = TextSizes.Small,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -110,7 +110,7 @@ internal fun LmsForumTopicCard(
                     }
                     Text(
                         formatLmsTime(topic.createdAt),
-                        fontSize = 12.sp,
+                        fontSize = TextSizes.Note,
                         color = colors.muted
                     )
                 }
@@ -160,7 +160,7 @@ internal fun LmsForumTopicCard(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "${topic.uploads.size} 个附件",
-                        fontSize = 12.sp,
+                        fontSize = TextSizes.Note,
                         color = colors.accent
                     )
                 }
@@ -209,7 +209,7 @@ internal fun LmsForumReplyCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             reply.createdBy.name.ifEmpty { "用户" },
-                            fontSize = 13.sp,
+                            fontSize = TextSizes.Note,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -222,7 +222,7 @@ internal fun LmsForumReplyCard(
                     }
                     Text(
                         formatLmsTime(reply.createdAt),
-                        fontSize = 11.sp,
+                        fontSize = TextSizes.Note,
                         color = colors.muted
                     )
                 }
@@ -256,13 +256,13 @@ internal fun LmsForumReplyCard(
                             Row(verticalAlignment = Alignment.Top) {
                                 Text(
                                     "${comment.createdBy.name}: ",
-                                    fontSize = 12.sp,
+                                    fontSize = TextSizes.Note,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.accent
                                 )
                                 Text(
                                     rememberLmsPlainText(source, comment.content),
-                                    fontSize = 12.sp,
+                                    fontSize = TextSizes.Note,
                                     color = colors.ink
                                 )
                             }
@@ -345,7 +345,7 @@ internal fun LmsForumTopicDetailPage(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             topic.createdBy.name.ifEmpty { "匿名用户" },
-                                            fontSize = 15.sp,
+                                            fontSize = TextSizes.Small,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         val role = topic.createdBy.roleLabel
@@ -356,7 +356,7 @@ internal fun LmsForumTopicDetailPage(
                                     }
                                     Text(
                                         "${formatLmsTime(topic.createdAt)} · ${topic.userVisitsNumber} 次浏览",
-                                        fontSize = 12.sp,
+                                        fontSize = TextSizes.Note,
                                         color = DzhzTheme.colors.muted
                                     )
                                 }

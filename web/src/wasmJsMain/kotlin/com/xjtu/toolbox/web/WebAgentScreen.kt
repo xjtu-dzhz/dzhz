@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.web
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.SolidCard
@@ -25,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentHost
 import com.xjtu.toolbox.agent.AgentMemory
@@ -102,7 +102,7 @@ internal fun WebAgentScreen(
             Text(
                 title,
                 color = DzhzTheme.colors.ink,
-                fontSize = 18.sp,
+                fontSize = TextSizes.Title,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )

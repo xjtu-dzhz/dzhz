@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.pay
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.lists.ListRow
@@ -201,7 +202,7 @@ fun PaymentCodeScreen(
                         CodePlate(barCodeNumber, Modifier.fillMaxWidth(), onRefresh = { refreshTrigger++ }) {
                         Text(
                             "点击二维码刷新",
-                            fontSize = 12.sp
+                            fontSize = TextSizes.Note
                         )
 
                         Spacer(Modifier.height(16.dp))
@@ -210,7 +211,7 @@ fun PaymentCodeScreen(
                         if (qrMatrix == null && barMatrix == null) {
                             Text(
                                 "付款码图片暂不可用，下方为数字付款码。",
-                                fontSize = 12.sp,
+                                fontSize = TextSizes.Note,
                                 textAlign = TextAlign.Center,
                             )
                         } else {
@@ -238,7 +239,7 @@ fun PaymentCodeScreen(
                         Text(
                             barCodeNumber,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            fontSize = TextSizes.Note,
                             letterSpacing = 1.5.sp
                         )
                         }
@@ -247,7 +248,7 @@ fun PaymentCodeScreen(
 
                         Text(
                             "${countdown}s",
-                            fontSize = 11.sp
+                            fontSize = TextSizes.Note
                         )
 
                         Spacer(Modifier.height(14.dp))

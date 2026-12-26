@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -17,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.html.model.HtmlBlock
 import com.xjtu.toolbox.html.model.HtmlStyle
 import com.xjtu.toolbox.html.model.ParagraphPart
@@ -105,10 +105,10 @@ private fun HeadingRenderer(
 ) {
     val textStyles = DzhzTheme.type
     val headingStyle = when (heading.level) {
-        1 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = 24.sp)
-        2 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        3 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        4 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        1 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = TextSizes.Large)
+        2 -> textStyles.large.copy(fontWeight = FontWeight.Bold, fontSize = TextSizes.Title)
+        3 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Title)
+        4 -> textStyles.title.copy(fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Body)
         else -> style.bodyStyle.copy(fontWeight = FontWeight.Bold)
     }
 
@@ -129,7 +129,7 @@ private fun CodeBlockRenderer(
     SolidCard(modifier.fillMaxWidth(), color = AppInsetColor, corner = Corners.Block, padding = PaddingValues(12.dp)) {
         Text(
             text = codeBlock.code,
-            style = style.bodyStyle.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+            style = style.bodyStyle.copy(fontFamily = FontFamily.Monospace, fontSize = TextSizes.Note),
             color = style.codeTextColor,
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         )

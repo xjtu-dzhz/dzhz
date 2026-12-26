@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.LoadingArc
@@ -36,7 +37,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import io.github.dzhz.ui.platform.sensitive
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.fields.TextField
 import io.github.dzhz.ui.overlay.RoundDialog
 
@@ -77,7 +77,7 @@ fun LoginScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, color = cs.ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = cs.ink, fontSize = TextSizes.Large, fontWeight = FontWeight.Bold)
             Text(
                 subtitle,
                 color = cs.muted,

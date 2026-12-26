@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.PillButton
@@ -37,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -694,7 +694,7 @@ internal fun SectionHeader(title: String) {
     val ink = DzhzTheme.colors.ink
     Text(
         title,
-        fontSize = 14.sp,
+        fontSize = TextSizes.Small,
         fontWeight = FontWeight.SemiBold,
         color = ink,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
@@ -773,11 +773,11 @@ private fun LmsVideoUnavailable(request: VideoPlayRequest, onBack: () -> Unit) {
         Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(request.title, color = DzhzTheme.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(request.title, color = DzhzTheme.colors.ink, fontSize = TextSizes.Title, fontWeight = FontWeight.Bold)
         Text(
             "当前版本暂不支持播放，请在思源学堂观看。",
             color = DzhzTheme.colors.danger,
-            fontSize = 13.sp,
+            fontSize = TextSizes.Note,
         )
         PillButton("返回", onClick = onBack, primary = true)
     }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.SeatColors
 import io.github.dzhz.ui.theme.Corners
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -308,7 +308,7 @@ private fun DrawScope.drawPlanLabels(
             Rect(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
         }
         if (!view.overlaps(box)) return@forEachIndexed
-        val m = measurer.measure(label, labelStyle.copy(color = pal.muted, fontSize = 11.sp))
+        val m = measurer.measure(label, labelStyle.copy(color = pal.muted, fontSize = TextSizes.Note))
         // 写不进物件里（窄书架、小柱子）就不写，免得一排标签叠在一起
         if (m.size.width > box.width - 4f * density || m.size.height > box.height) return@forEachIndexed
         val c = box.center
@@ -452,7 +452,7 @@ private fun DrawScope.drawPin(tip: Offset, n: Int, pal: PlanPalette, measurer: T
     }
     drawPath(path, pal.primary)
     drawPath(path, Color.White, style = Stroke(2f * k))
-    val m = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+    val m = measurer.measure("$n", TextStyle(fontFamily = AppFontFamily, color = Color.White, fontSize = TextSizes.Note, fontWeight = FontWeight.Bold))
     drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
 }
 
@@ -470,7 +470,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         // 图外设施：箭头 + 图标的小胶囊贴在视口边上，跟着旋转换方向；标注里写了「开水间」的再带一个饮水图标
         val dir = turnDir(poi.dir, t.quarterTurns)
         val arrow = when (dir) { "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"; else -> "" }
-        val m = measurer.measure(arrow, TextStyle(fontFamily = AppFontFamily, color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+        val m = measurer.measure(arrow, TextStyle(fontFamily = AppFontFamily, color = pal.primary, fontSize = TextSizes.Note, fontWeight = FontWeight.SemiBold))
         val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true })
         val iconSize = 15f * k
         val gap = 3f * k

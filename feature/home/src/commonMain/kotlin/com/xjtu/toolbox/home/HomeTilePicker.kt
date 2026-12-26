@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.theme.Corners
@@ -41,7 +42,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -102,7 +102,7 @@ internal fun TilePickerPanel(
                         if (candidates.isEmpty()) {
                             Text(
                                 "这一端没有可添加的功能",
-                                fontSize = 13.sp,
+                                fontSize = TextSizes.Note,
                                 color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(12.dp),
                             )
@@ -111,7 +111,7 @@ internal fun TilePickerPanel(
                         pickerSections(candidates).forEachIndexed { index, (title, services) ->
                             Text(
                                 title,
-                                fontSize = 12.sp,
+                                fontSize = TextSizes.Note,
                                 color = DzhzTheme.colors.muted,
                                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = if (index == 0) 2.dp else 12.dp, bottom = 4.dp),
                             )

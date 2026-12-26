@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -29,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.MenuMorph
 
@@ -75,7 +75,7 @@ internal fun HeroStatusLine(
             Spacer(Modifier.width(5.dp))
             Text(
                 status.label,
-                fontSize = 12.sp,
+                fontSize = TextSizes.Note,
                 color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

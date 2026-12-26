@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.html.renderer
 
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -30,7 +31,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.platform.decodeImageForWidth
 import io.github.dzhz.ui.platform.imageMemoryCacheBudgetBytes
@@ -106,7 +106,7 @@ fun HtmlImage(
         when (val s = state) {
             ImageState.Failed -> Text(
                 text = "🖼 " + (alt ?: "图片加载失败"),
-                fontSize = 12.sp,
+                fontSize = TextSizes.Note,
                 color = DzhzTheme.colors.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
