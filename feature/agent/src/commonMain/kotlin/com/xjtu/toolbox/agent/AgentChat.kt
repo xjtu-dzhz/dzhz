@@ -90,6 +90,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.rememberFollowLatest
 
 @Composable
 internal fun ChatPanel(
@@ -117,8 +118,24 @@ internal fun ChatPanel(
     hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit =
         { title, f, n -> agentWelcomePlainHero(title, f, n) },
     pokeWhisper: @Composable (Modifier) -> Unit = {},
+    /** 在小岱的主页上，对话还在后面留着（见 [AgentScreen]）。 */
+    atHome: Boolean = false,
+    /** 从主页进了一段对话。 */
+    onLeaveHome: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // 只在「有没有内容」变化时重组：整页跟着每个新到的字重跑的话，键盘弹出这种动画就没有时间画了
+    val hasMessages by remember(vm) { derivedStateOf { vm.messages.isNotEmpty() } }
+    val home = atHome || !hasMessages
+    val loading = vm.isLoading && !home
+    val exhausted = vm.contextExhausted && !home
+
+    /** 从主页发出去的是新的一段，后面留着的那段先收好。 */
+    fun leaveHome() {
+        if (!home) return
+        if (hasMessages) vm.newSession()
+        onLeaveHome()
+    }
     var input by rememberSaveable { mutableStateOf("") }
     val panel = LocalAgentPanel.current
     val sharedMaterials = remember(host.accountId) { host.sharedMaterials() }
@@ -194,7 +211,7 @@ internal fun ChatPanel(
     val composerHint = remember { COMPOSER_HINTS.random() }
     val pageTitle = com.xjtu.toolbox.ui.components.PidaiPageContext.title()
     val suggestion: String? = when {
-        vm.messages.isNotEmpty() || vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
+        !home || !atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID -> null
         pageTitle != null -> pageAsk(com.xjtu.toolbox.ui.components.PidaiPageContext.current()?.hint)
         else -> composerHint
     }
@@ -205,7 +222,7 @@ internal fun ChatPanel(
         val images = vm.draftImages + attachments
         val bySuggestion = typed.isEmpty() && images.isEmpty() && suggestion != null
         val text = if (bySuggestion) suggestion!! else typed
-        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || vm.contextExhausted) return
+        if ((text.isBlank() && images.isEmpty() && keptImages == 0) || exhausted) return
         // 问这页：没带着页面内容的话，现在把这一页带上
         if (bySuggestion && pageTitle != null && vm.draftContext == null) {
             com.xjtu.toolbox.ui.components.PidaiPageContext.describe()?.let { (title, snapshot) ->
@@ -235,6 +252,7 @@ internal fun ChatPanel(
             vm.replaceLastUserAndSend(text, config, images)
         } else {
             val context = vm.draftContext
+            leaveHome()
             vm.draftContext = null
             vm.sendMessage(
                 text,
@@ -255,9 +273,10 @@ internal fun ChatPanel(
      * 都照常；这条消息也会像用户自己打的那样出现在对话里，不会凭空多出一段回复。
      */
     fun askFromWidget(text: String) {
-        if (text.isBlank() || vm.isLoading || vm.contextExhausted) return
+        if (text.isBlank() || loading || exhausted) return
         if (!config.isConfigured) { onOpenConfig(); return }
         keyboard?.hide()
+        leaveHome()
         vm.sendMessage(text, config)
     }
 
@@ -293,8 +312,9 @@ internal fun ChatPanel(
     // composer 输出会跟着 80% 不透——这是全应用玻璃件在系统壁纸下的既有观感，不是本页特例。
     // 没有壁纸时垫的仍是页面底色（surface），采样不透底，跟以前一样。
     val couiChatBackdrop = if (glass) rememberGlassPageBackdrop(LocalWallpaperBackdrop.current) else null
-    var composerHeightPx by remember { mutableIntStateOf(0) }
-    val composerHeight = with(LocalDensity.current) { composerHeightPx.toDp() }
+    val composerHeight = remember { mutableIntStateOf(0) }
+    val stick = remember { arrayOf({}) }
+    val density = LocalDensity.current.density
 
     Box(
         modifier
@@ -317,124 +337,33 @@ internal fun ChatPanel(
             Box(Modifier.fillMaxSize().clipToBounds()) {
             // 切会话（含首屏「接着聊」）：旧会话淡出、新会话略微上浮淡入
             AnimatedContent(
-                targetState = vm.currentSessionId,
+                targetState = ChatView(vm.currentSessionId.takeIf { !home }, home),
                 transitionSpec = {
                     (fadeIn(tween(280, delayMillis = 90)) +
                         slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 16 })
                         .togetherWith(fadeOut(tween(150)))
                 },
                 label = "agentSession",
-            ) { sessionId ->
-                // 退场那一屏停在自己的消息上，不跟着画新会话的内容
-                val live = sessionId == vm.currentSessionId
-                val frozen = remember { arrayOf<List<ChatMessage>>(emptyList()) }
-                val messages: List<ChatMessage> = if (live) vm.messages.toList().also { frozen[0] = it } else frozen[0]
-                val loading = live && vm.isLoading
-                val listState = rememberLazyListState()
-                val rowCache = remember(sessionId, config.showReasoning) { AgentRowCache(config.showReasoning) }
-                val chatRows = rowCache.group(messages, loading)
-                LaunchedEffect(chatRows.size, loading) {
-                    if (live && chatRows.isNotEmpty() && AgentPushFocus.highlight == null) listState.scrollToItem(chatRows.lastIndex)
-                }
-                // #194：滚到被定位的推送，闪完清掉标记
-                val flashAt = AgentPushFocus.highlight.takeIf { live }
-                val flashIndex by rememberUpdatedState(
-                    if (flashAt == null) -1 else chatRows.indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == flashAt }
+            ) { shown ->
+                if (shown.home) ChatHome(
+                    vm, host, hero, gapNote, configured = config.isConfigured, listTopPadding, composerHeight, scrollBehavior, live = home,
+                    onOpenRecent = { vm.switchSession(it); onLeaveHome() }, onAsk = ::askFromWidget, onFill = { input = it }, onOpenConfig = onOpenConfig,
                 )
-                LaunchedEffect(flashAt) {
-                    if (flashAt == null) return@LaunchedEffect
-                    try {
-                        val idx = withTimeoutOrNull(3000) {
-                            snapshotFlow { flashIndex }.first { it >= 0 }
-                        } ?: return@LaunchedEffect
-                        listState.animateScrollToItem(idx)
-                        delay(1800)
-                    } finally {
-                        AgentPushFocus.highlight = null
-                    }
-                }
-                val lastUser = messages.lastOrNull { it.role == "user" }
-                // 对话会自动滚到底、换会话（都不经过嵌套滚动）：顶栏的按钮轮廓和折叠按列表实际位置来。
-                // 只有当前会话报：换会话时退场那一屏还在组合里，它晚一步离场会把顶栏摆回「在顶部」
-                if (live) io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical()
-                        .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
-                    // 页边距照 Material 紧凑窗口 16dp；助手正文再内收 2dp，总约 18dp（原来 24 + 8 = 32dp，一行少四五个字）
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp + listTopPadding, bottom = 16.dp + composerHeight),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-            // 这一端的屁岱缺什么，放在对话最前面
-            if (gapNote != null) {
-                item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
-            }
-            if (messages.isEmpty()) {
-                item(key = "welcome", contentType = "welcome") {
-                    AgentWelcome(
-                        host = host,
-                        hero = hero,
-                        greetingName = host.greetingName,
-                        configured = config.isConfigured,
-                        recent = vm.sessions.firstOrNull { it.id != AgentPushFocus.SESSION_ID },
-                        onOpenRecent = vm::switchSession,
-                        onAsk = ::askFromWidget,
-                        onFill = { input = it },
-                        onOpenConfig = onOpenConfig,
-                    )
-                }
-            }
-            items(
-                chatRows,
-                key = { it.key },
-                contentType = {
-                    when (it) {
-                        is AgentRow.User -> "user"
-                        is AgentRow.Assistant -> "assistant"
-                    }
-                },
-            ) { row ->
-                when (row) {
-                    is AgentRow.User -> MessageBubble(
-                        msg = row.msg,
-                        host = host,
-                        showReasoning = config.showReasoning,
-                        onNavigate = onNavigate,
-                        canEdit = live && !loading && vm.draftImages.isEmpty() && row.msg === lastUser,
-                        onEdit = {
-                            input = row.msg.content
-                            editingLast = true
-                            editingIn = vm.currentSessionId
-                        },
-                    )
-                    is AgentRow.Assistant -> PushFlash(
-                        active = flashAt != null && row.msg.timestamp == flashAt,
-                        card = sessionId == AgentPushFocus.SESSION_ID,
-                    ) {
-                        MessageBubble(
-                            msg = row.msg,
-                            host = host,
-                            showReasoning = config.showReasoning,
-                            onNavigate = onNavigate,
-                            toolEvents = row.tools,
-                            streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
-                                messages.lastOrNull()?.role?.let(::isToolRole) != true,
-                            generating = loading && row === chatRows.last(),
-                            onAskFromWidget = ::askFromWidget,
-                            onWidgetTool = { name, args -> widgetTools.await().execute(name, args) },
-                            onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
-                        )
-                    }
-                }
-            }
-                }
+                else ChatMessages(
+                    vm, shown.id, config, host, gapNote, listTopPadding, composerHeight, scrollBehavior, onNavigate,
+                    live = !home && shown.id == vm.currentSessionId, stick = stick,
+                    onEdit = {
+                        input = it
+                        editingLast = true
+                        editingIn = vm.currentSessionId
+                    },
+                    onAsk = ::askFromWidget, onTool = { name, args -> widgetTools.await().execute(name, args) }, onPushPreferences = onPushPreferences,
+                )
             }
             // 聊天中戳底栏屁岱：首屏已经不在了，就在输入框正上方冒一句小话，几秒后自己收起。
             // 不走底栏气泡（会压住输入框），也不打断对话。
-            if (vm.messages.isNotEmpty()) {
-                pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(bottom = composerHeight + 10.dp))
+            if (!home) {
+                pokeWhisper(Modifier.align(Alignment.BottomCenter).padding(remember { AboveComposer(composerHeight, bottom = 10.dp) { density } }))
             }
             }
         }
@@ -450,7 +379,9 @@ internal fun ChatPanel(
                 // 卡片收到最小时高度就按这一块来，所以它自己不能反过来被卡片压矮
                 .then(if (panel != null) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
                 .onSizeChanged {
-                    composerHeightPx = it.height
+                    composerHeight.intValue = it.height
+                    // 键盘推着输入栏往上走时，停在底下的对话跟着让
+                    stick[0]()
                     panel?.composerHeight = it.height
                 }
                 .then(
@@ -468,7 +399,7 @@ internal fun ChatPanel(
         ) {
         // 未配置模型时的提示条。放在输入栏正上方而不是弹窗或整页表单，
         // 是因为它要解释「为什么现在发不出去」，紧挨着发送动作才说得通。
-        if (!config.isConfigured && vm.messages.isNotEmpty()) {
+        if (!config.isConfigured && !home) {
             NoticeBar(
                 // 文案槽位（默认就是原来那句）：Key 不在本机的端（浏览器）在自己的 host 里换掉。
                 host.configHint,
@@ -512,7 +443,7 @@ internal fun ChatPanel(
         // 识别走 DeepSeek，没有 Key 就不给麦克风
         val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.voiceKey.isNotBlank() }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
-        if (vm.currentSessionId == AgentPushFocus.SESSION_ID) {
+        if (!atHome && vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })
         } else AgentComposer(
             host = host,
@@ -522,8 +453,8 @@ internal fun ChatPanel(
             onInputChange = { input = it },
             onSend = { send() },
             onStop = { vm.stop() },
-            isLoading = vm.isLoading,
-            contextExhausted = vm.contextExhausted,
+            isLoading = loading,
+            contextExhausted = exhausted,
             bottomReserve = bottomReserve,
             attachments = vm.draftImages + attachments,
             keptImages = keptImages,
@@ -565,6 +496,168 @@ internal fun ChatPanel(
         }
     }
 }
+/** 此刻画的是哪一屏：小岱的主页，还是哪一段对话。 */
+private data class ChatView(val id: String?, val home: Boolean)
+
+/** 给输入栏让位。高度在布局时读：键盘推着输入栏走，只重排列表，不重组。 */
+private class AboveComposer(
+    private val composer: IntState, private val side: Dp = 0.dp, private val top: Dp = 0.dp, private val bottom: Dp = 0.dp, private val density: () -> Float,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
+    override fun calculateTopPadding() = top
+    override fun calculateBottomPadding() = bottom + (composer.intValue / density()).dp
+}
+
+/** 小岱的主页：问候、接着聊、能做什么。 */
+@Composable
+private fun ChatHome(
+    vm: AgentChatSession,
+    host: AgentHost,
+    hero: @Composable (title: String, facts: WelcomeFacts, now: kotlinx.datetime.LocalDateTime) -> Unit,
+    gapNote: String?,
+    configured: Boolean,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    live: Boolean,
+    onOpenRecent: (String) -> Unit,
+    onAsk: (String) -> Unit,
+    onFill: (String) -> Unit,
+    onOpenConfig: () -> Unit,
+) {
+    val list = rememberLazyListState()
+    if (live) io.github.dzhz.ui.glass.ReportScrollPosition(list, scrollBehavior)
+    ChatList(list, listTopPadding, composerHeight, scrollBehavior) {
+        // 这一端的屁岱缺什么，放在最前面
+        if (gapNote != null) item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
+        item(key = "welcome", contentType = "welcome") {
+            AgentWelcome(
+                host = host,
+                hero = hero,
+                greetingName = host.greetingName,
+                configured = configured,
+                recent = vm.sessions.firstOrNull { it.id != AgentPushFocus.SESSION_ID },
+                onOpenRecent = onOpenRecent,
+                onAsk = onAsk,
+                onFill = onFill,
+                onOpenConfig = onOpenConfig,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatList(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val density = LocalDensity.current.density
+    LazyColumn(
+        state = list,
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical()
+            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier),
+        // 页边距照 Material 紧凑窗口 16dp；助手正文再内收 2dp，总约 18dp（原来 24 + 8 = 32dp，一行少四五个字）
+        contentPadding = remember(listTopPadding, density) { AboveComposer(composerHeight, side = 16.dp, top = 16.dp + listTopPadding, bottom = 16.dp) { density } },
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+/** 一段对话的消息。流式回复每来一批字只重组这里，输入栏和顶栏不跟着。 */
+@Composable
+private fun ChatMessages(
+    vm: AgentChatSession,
+    sessionId: String?,
+    config: AgentConfig,
+    host: AgentHost,
+    gapNote: String?,
+    listTopPadding: Dp,
+    composerHeight: IntState,
+    scrollBehavior: io.github.dzhz.ui.glass.GlassTopBarScrollBehavior?,
+    onNavigate: (AppRoute) -> Unit,
+    /** 退场那一屏是 false：停在自己的消息上，不跟着画新会话的内容。 */
+    live: Boolean,
+    stick: Array<() -> Unit>,
+    onEdit: (String) -> Unit,
+    onAsk: (String) -> Unit,
+    onTool: suspend (String, String) -> String,
+    onPushPreferences: () -> Unit,
+) {
+    val frozen = remember { arrayOf<List<ChatMessage>>(emptyList()) }
+    val messages: List<ChatMessage> = if (live) vm.messages.toList().also { frozen[0] = it } else frozen[0]
+    val loading = live && vm.isLoading
+    val listState = rememberLazyListState()
+    val rowCache = remember(sessionId, config.showReasoning) { AgentRowCache(config.showReasoning) }
+    val chatRows = rowCache.group(messages, loading)
+    // 打开就在最新的那句；停在底下时跟着新出来的字走，往上翻就不动
+    val follow = rememberFollowLatest(listState)
+    if (live) SideEffect { stick[0] = follow::stick }
+    // 刚发出去的一句总要看得到
+    val lastUser = messages.lastOrNull { it.role == "user" }
+    LaunchedEffect(lastUser?.timestamp) { if (live && loading) { follow.following = true; follow.stick() } }
+    // #194：滚到被定位的推送，闪完清掉标记
+    val flashAt = AgentPushFocus.highlight.takeIf { live }
+    if (flashAt != null) follow.following = false
+    val flashIndex by rememberUpdatedState(
+        if (flashAt == null) -1 else chatRows.indexOfFirst { it is AgentRow.Assistant && it.msg.timestamp == flashAt }
+    )
+    LaunchedEffect(flashAt) {
+        if (flashAt == null) return@LaunchedEffect
+        try {
+            val idx = withTimeoutOrNull(3000) {
+                snapshotFlow { flashIndex }.first { it >= 0 }
+            } ?: return@LaunchedEffect
+            listState.animateScrollToItem(idx + if (gapNote != null) 1 else 0)
+            delay(1800)
+        } finally {
+            AgentPushFocus.highlight = null
+        }
+    }
+    // 对话会自动到底、换会话（都不经过嵌套滚动）：顶栏的按钮轮廓和折叠按列表实际位置来。
+    // 只有当前会话报：换会话时退场那一屏还在组合里，它晚一步离场会把顶栏摆回「在顶部」
+    if (live) io.github.dzhz.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+    ChatList(listState, listTopPadding, composerHeight, scrollBehavior) {
+        if (gapNote != null) item(key = "host-gap", contentType = "host-gap") { com.xjtu.toolbox.ui.components.GapNote(gapNote) }
+        items(chatRows, key = { it.key }, contentType = { if (it is AgentRow.User) "user" else "assistant" }) { row ->
+            when (row) {
+                is AgentRow.User -> MessageBubble(
+                    msg = row.msg,
+                    host = host,
+                    showReasoning = config.showReasoning,
+                    onNavigate = onNavigate,
+                    canEdit = live && !loading && vm.draftImages.isEmpty() && row.msg === lastUser,
+                    onEdit = { onEdit(row.msg.content) },
+                )
+                is AgentRow.Assistant -> PushFlash(
+                    active = flashAt != null && row.msg.timestamp == flashAt,
+                    card = sessionId == AgentPushFocus.SESSION_ID,
+                ) {
+                    MessageBubble(
+                        msg = row.msg,
+                        host = host,
+                        showReasoning = config.showReasoning,
+                        onNavigate = onNavigate,
+                        toolEvents = row.tools,
+                        streaming = loading && row === chatRows.last() && row.msg.content.isBlank() &&
+                            messages.lastOrNull()?.role?.let(::isToolRole) != true,
+                        generating = loading && row === chatRows.last(),
+                        onAskFromWidget = onAsk,
+                        onWidgetTool = onTool,
+                        onPushPreferences = onPushPreferences.takeIf { sessionId == AgentPushFocus.SESSION_ID },
+                    )
+                }
+            }
+        }
+    }
+    if (live) follow.Stick(chatRows.size + if (gapNote != null) 1 else 0)
+}
+
 /** 输入栏上方的一颗胶囊（附带的上下文、改上一条）：实底浮在聊天内容上，右边叉掉。 */
 @Composable
 private fun ContextChip(

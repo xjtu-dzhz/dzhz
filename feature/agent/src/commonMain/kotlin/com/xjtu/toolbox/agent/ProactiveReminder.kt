@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.agent
 
-import io.github.dzhz.ui.controls.StepSlider
+import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +59,7 @@ fun ProactiveLevelPicker(summary: (ProactiveLevel) -> String, onPicked: () -> Un
     // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
     val levels = listOf(ProactiveLevel.OFF to "关", ProactiveLevel.LOW to "少", ProactiveLevel.STANDARD to "标准")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StepSlider(levels.map { it.second }, levels.indexOfFirst { it.first == current }, { ProactiveRules.setProactiveLevel(levels[it].first); onPicked() }, title = "主动提醒")
+        AppSlider(levels.map { it.second }, levels.indexOfFirst { it.first == current }, { ProactiveRules.setProactiveLevel(levels[it].first); onPicked() }, title = "主动提醒")
         Text(summary(current), style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
 }

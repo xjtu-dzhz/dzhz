@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,10 +52,10 @@ import kotlin.math.roundToInt
 /** 这张卡片开着多少、在哪一档。每个窗口一份，挂在小岱的舞台上。卡片本身是组件库的 `DockSheet`，这里管小岱怎么踩在上面。 */
 @Stable
 class PidaiPanelState {
-    val agent = AgentPanelState()
-
     /** 卡片长到几成、哪一档、上沿在哪。 */
     val sheet = DockSheetState()
+
+    val agent = AgentPanelState { sheet.isBar }
 
     /** 小岱跳起来（或从边上掉下来）到踩出这张卡片，走了几成：0 还在原处，1 踩住了。 */
     val fly = Animatable(0f)
@@ -73,7 +72,6 @@ class PidaiPanelState {
         agent.keepDraft = false
         whisper = null
         tumble.snapTo(0f)
-        agent.collapsed = true
     }
 
     /** 翻到卡片后面，过一会儿自己蹦上来。 */
@@ -128,9 +126,7 @@ fun PidaiInputPanel(
         delay(WHISPER_MS)
         state.whisper = null
     }
-    val collapsed by remember(state) { derivedStateOf { sheet.isBar } }
     SideEffect {
-        state.agent.collapsed = collapsed
         state.agent.expand = { full ->
             val to = if (full) DockDetent.Full else DockDetent.Half
             // 展开是要看内容，键盘先让开

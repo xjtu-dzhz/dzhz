@@ -92,6 +92,11 @@ fun AgentScreen(
     var showPushPreferences by remember { mutableStateOf(false) }
     // 宿主侧 remember，key 固定即可（切 tab 不丢）。
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
+    // 主页是对话的上一级：从主页点进来的对话，返回先回主页，再返回才离开小岱。对话留在后面，正在生成的也不打断；
+    // 从通知、别的页面带着话进来的，返回就回那里
+    var atHome by rememberSaveable { mutableStateOf(false) }
+    var fromHome by rememberSaveable { mutableStateOf(false) }
+    val home = atHome || remember(vm) { derivedStateOf { vm.messages.isEmpty() } }.value
 
     vm.externalToolRequest?.let { request ->
         io.github.dzhz.ui.overlay.RoundDialog(
@@ -142,6 +147,8 @@ fun AgentScreen(
             return@LaunchedEffect
         }
         showConfig = false
+        atHome = false
+        fromHome = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
             AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage)
@@ -190,6 +197,8 @@ fun AgentScreen(
         if (!vm.reloadSession(AgentPushFocus.SESSION_ID) || at == null) return@LaunchedEffect
         AgentPushFocus.consume()
         showConfig = false
+        atHome = false
+        fromHome = false
         AgentPushFocus.highlight = at
     }
 
@@ -224,16 +233,22 @@ fun AgentScreen(
     // 小岱的列表于是只能下滑。
     val effectiveScrollBehavior = scrollBehavior
     // 历史对话菜单是弹窗，返回键它自己收
-    BackHandler(enabled = showConfig || showContextExhaustedDialog) {
+    BackHandler(enabled = showConfig || showContextExhaustedDialog || panel == null && fromHome && !home) {
         when {
             showContextExhaustedDialog -> showContextExhaustedDialog = false
-            else -> showConfig = false
+            showConfig -> showConfig = false
+            else -> atHome = true
         }
+    }
+    fun leaveHome() {
+        if (home) fromHome = true
+        atHome = false
     }
 
     // 当前对话是空的就不再开一个，免得连点出一串空会话。
     fun startNewChat() {
         if (vm.messages.isNotEmpty()) vm.newSession()
+        atHome = false
         drawerOpen = false
     }
 
@@ -257,7 +272,7 @@ fun AgentScreen(
                         sessions = vm.sessions,
                         currentId = vm.currentSessionId,
                         onDismiss = { drawerOpen = false },
-                        onSelect = { vm.switchSession(it); drawerOpen = false },
+                        onSelect = { vm.switchSession(it); leaveHome(); drawerOpen = false },
                         onLongPress = {
                             actionTarget = it
                             actionMode = 0
@@ -274,7 +289,7 @@ fun AgentScreen(
     }
 
     // 标题是当前对话的名字；新对话还没名字时不写（底栏那一格已经叫小岱，顶上再写一遍只是压在滚上去的内容上）
-    val hostTitle = vm.sessions.firstOrNull { it.id == vm.currentSessionId }?.title
+    val hostTitle = vm.sessions.firstOrNull { !home && it.id == vm.currentSessionId }?.title
         ?.takeIf { it.isNotBlank() }.orEmpty()
     LaunchedEffect(hostTitle) { onTitleChange(hostTitle) }
     // 交出去的是固定的转发，画的时候读最新那一版：直接交闭包，宿主拿着的永远是交出那一刻的
@@ -344,6 +359,8 @@ fun AgentScreen(
                 onOpenConfig = { showConfig = true },
                 onPushPreferences = { if (pushPreferences != null) showPushPreferences = true else showConfig = true },
                 bottomReserve = extraBottomPadding,
+                atHome = atHome,
+                onLeaveHome = ::leaveHome,
                 modifier = contentModifier,
             )
 
@@ -428,7 +445,7 @@ fun AgentScreen(
                 SessionListPane(
                     sessions = vm.sessions,
                     currentId = vm.currentSessionId,
-                    onSelect = { vm.switchSession(it) },
+                    onSelect = { vm.switchSession(it); leaveHome() },
                     onLongPress = { actionTarget = it },
                 )
             }

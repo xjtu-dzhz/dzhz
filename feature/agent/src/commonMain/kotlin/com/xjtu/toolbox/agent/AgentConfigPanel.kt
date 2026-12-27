@@ -3,7 +3,7 @@
 package com.xjtu.toolbox.agent
 
 import androidx.compose.foundation.layout.Box
-import io.github.dzhz.ui.controls.StepSlider
+import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -340,7 +340,7 @@ internal fun ConfigPanel(
                         )
                         if (thinkingEnabled) {
                             val efforts = AgentConfig.REASONING_EFFORTS
-                            StepSlider(
+                            AppSlider(
                                 // 档位名从 efforts 现推，不另写一份，免得两边错位
                                 efforts.map { AgentConfig.reasoningEffortLabel(it) }, efforts.indexOf(reasoningEffort).coerceAtLeast(0),
                                 { reasoningEffort = efforts[it]; saveNow() }, Modifier.fieldInCard(), title = "思考强度",
