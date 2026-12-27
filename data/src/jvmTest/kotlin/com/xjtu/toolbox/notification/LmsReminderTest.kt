@@ -67,14 +67,29 @@ class LmsReminderTest {
     @Test fun completedDueAffectsOnlyTheReminderAndNotTestsOrScheduleHistory() = runBlocking {
         state.filterCompletedLms = true
         val rows = listOf(homework, homework.copy(id = 2, title = "未交"), homework.copy(type = "exam"))
-        val done = reminder.completedTodos(rows, owner, { true }) { setOf(1) }
-        val batch = reminder.checkDue(rows, owner, completed = done).single()
+        val batch = reminder.checkFilteredDue(rows, owner, state.generation(due), { true }) { setOf(1) }.single()
         assertEquals("作业快截止了", batch.title)
         assertTrue("未交" in batch.lines.single())
         val ids = InboxStore.readForWidget(owner).todos.getValue(InboxCategories.LMS).map { it.id }
-        assertEquals(setOf("lms:2:2", "lms:exam:2:1"), ids.toSet())
+        assertEquals(setOf("lms:2:1", "lms:2:2", "lms:exam:2:1"), ids.toSet())
         assertEquals(3, LmsDeadlineCache.load(owner).size)
-        assertTrue(reminder.checkDue(rows, owner, completed = done + (2 to 2)).isEmpty())
+        assertTrue(reminder.checkFilteredDue(rows, owner, state.generation(due), { true }) { setOf(1, 2) }.isEmpty())
+    }
+
+    @Test fun messageToggleDoesNotCancelLocalDeadlineButBothRespectFilterChanges() {
+        val d = state.generation(due)
+        val m = state.generation(messages)
+        state.setEnabled(messages, false)
+        assertTrue(state.lmsCurrent(due, d, m))
+        state.setEnabled(messages, true)
+        assertTrue(!state.lmsCurrent(messages, d, m))
+        val next = state.generation(messages)
+        state.filterCompletedLms = true
+        assertTrue(!state.lmsCurrent(due, d, next))
+        assertTrue(!state.lmsCurrent(messages, d, next))
+        val current = state.generation(messages)
+        state.setEnabled(due, false)
+        assertTrue(!state.lmsCurrent(messages, state.generation(due) - 1, current))
     }
 
     @Test fun messagesCarryTheirRecipient() {

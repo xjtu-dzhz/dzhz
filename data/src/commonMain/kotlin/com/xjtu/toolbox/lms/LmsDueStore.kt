@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.notification.withoutCompletedHomework
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
@@ -47,9 +46,7 @@ object LmsDueStore {
     private fun store(account: String): KeyValueStore =
         keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
 
-    fun save(
-        items: List<LmsDue>, account: String, completed: Set<Pair<Int, Int>> = emptySet(),
-    ): List<LmsDue> = synchronized(writeLock) {
+    fun save(items: List<LmsDue>, account: String): List<LmsDue> = synchronized(writeLock) {
         if (items.isEmpty()) return@synchronized emptyList()
         runCatching {
             val kv = store(account)
@@ -58,7 +55,7 @@ object LmsDueStore {
             writeItems(kv, merged)
             InboxStore.setTodos(
                 InboxCategories.LMS,
-                OwnInbox.lmsTodos(merged.withoutCompletedHomework(completed)),
+                OwnInbox.lmsTodos(merged),
                 account.ifEmpty { null },
             )
             merged

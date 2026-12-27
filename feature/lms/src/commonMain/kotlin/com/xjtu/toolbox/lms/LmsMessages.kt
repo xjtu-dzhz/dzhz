@@ -125,10 +125,14 @@ internal class LmsMessagesState(private val filterCompletedLms: () -> Boolean = 
         if (!filtering) {
             notifications = merged
         } else {
+            // 重叠页中已在别处读过的消息不再占服务端未读数，也不应被加回本地角标。
+            for (row in rows) if (!row.unread) hiddenUnreadIds.remove(row.id)
             val before = hiddenUnreadIds.size
             val (hidden, visible) = merged.partition { it.isCompletedDeadline(done) }
             for (row in hidden) if (row.unread) hiddenUnreadIds.add(row.id)
-            for (row in rows) if (!row.isCompletedDeadline(done)) hiddenUnreadIds.remove(row.id)
+            for (row in rows) {
+                if (!row.unread || !row.isCompletedDeadline(done)) hiddenUnreadIds.remove(row.id)
+            }
             if (append) unreadNotifications = (unreadNotifications + before - hiddenUnreadIds.size).coerceAtLeast(0)
             notifications = visible
         }

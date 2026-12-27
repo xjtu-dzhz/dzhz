@@ -261,8 +261,8 @@ internal object IosRefreshRound {
             val reminders = LmsReminder(state)
             val dueGeneration = state.generation(ReminderKind.LMS)
             val messageGeneration = state.generation(ReminderKind.LMS_MESSAGE)
-            fun fresh(kind: ReminderKind) = current(kind) &&
-                state.generation(kind) == (if (kind == ReminderKind.LMS) dueGeneration else messageGeneration)
+            fun fresh(kind: ReminderKind) = !IosSystem.inDemo() && session.isCurrent() &&
+                state.lmsCurrent(kind, dueGeneration, messageGeneration)
             val wantDue = current(ReminderKind.LMS)
             val wantMessages = current(ReminderKind.LMS_MESSAGE)
             val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null
@@ -270,17 +270,25 @@ internal object IosRefreshRound {
                 val enabled = { fresh(ReminderKind.LMS_MESSAGE) }
                 reminders.recentNotifications(enabled) { offset -> reader.lmsNotifications(offset, enabled) }
             }
-            val completed = todos?.let {
-                reminders.completedTodos(it, owner, { fresh(ReminderKind.LMS) }, reader::completedHomework)
-            }.orEmpty()
             val visible = inbox?.let {
                 reminders.visibleMessages(it, wantDue, { fresh(ReminderKind.LMS_MESSAGE) }, reader::completedHomework)
             }
             val messages = buildList {
-                if (todos != null && fresh(ReminderKind.LMS)) addAll(reminders.checkDue(todos, owner, dueGeneration, completed))
+                if (todos != null && fresh(ReminderKind.LMS)) {
+                    addAll(reminders.checkFilteredDue(todos, owner, dueGeneration,
+                        { fresh(ReminderKind.LMS) }, reader::completedHomework))
+                }
                 if (visible != null && fresh(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(visible, owner, messageGeneration))
             }
-            messages.forEach { reminders.onDelivery(it, send(it)) }
+            for (message in messages) {
+                val kind = if (message.tag == ReminderMessage.LMS) ReminderKind.LMS else ReminderKind.LMS_MESSAGE
+                val delivered = IosNotify.post(message.toNotice()) { submit ->
+                    session.publishIfCurrent {
+                        if (!IosSystem.inDemo() && state.lmsCurrent(kind, dueGeneration, messageGeneration)) submit()
+                    }
+                }
+                reminders.onDelivery(message, delivered)
+            }
             check(todos != null || inbox != null) { "学堂没有响应" }
         }
 

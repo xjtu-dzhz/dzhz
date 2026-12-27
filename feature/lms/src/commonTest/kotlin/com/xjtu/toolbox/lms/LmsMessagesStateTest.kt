@@ -125,6 +125,33 @@ class LmsMessagesStateTest {
     }
 
     @Test
+    fun overlappingReadDeadlineDoesNotSuppressNewUnreadDeadline() = runTest {
+        val first = List(LMS_MESSAGE_PAGE_SIZE) { deadline.copy(id = "item-$it", unread = it == 0) }
+        val score = deadline.copy(id = "score", type = "homework_score_updated")
+        var serverUnread = 2
+        val source = object : LmsSource by GatedSource({ offset ->
+            if (offset == 0) first else listOf(first.first().copy(unread = false), score)
+        }) {
+            override suspend fun unreadNotificationCount() = serverUnread
+            override suspend fun completedHomework(courseId: Int) = setOf(7)
+            override suspend fun markNonDeadlineNotificationsRead(): Boolean {
+                // 旧提醒在别处已读，新作业的截止提醒仍未读。
+                serverUnread = 1
+                return true
+            }
+        }
+        val state = LmsMessagesState { true }
+        state.refresh(source)
+        assertEquals(1, state.unreadTotal)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(listOf(score), state.notifications)
+        assertEquals(1, state.unreadTotal)
+        state.acknowledgeList(source, fresh = true, fromReminder = false)
+        assertEquals(1, serverUnread)
+        assertEquals(1, state.unreadTotal)
+    }
+
+    @Test
     fun switchingFilterDuringLookupDiscardsOldResults() = runTest {
         val waiting = CompletableDeferred<Set<Int>>()
         val source = object : LmsSource by GatedSource({ listOf(deadline) }) {

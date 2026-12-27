@@ -77,23 +77,18 @@ class LmsReminder(
         items: List<LmsDue>,
         current: () -> Boolean,
         lookup: suspend (Int) -> Set<Int>,
-    ): Set<Pair<Int, Int>> {
+    ): Set<LmsDue> {
         if (!state.filterCompletedLms) return emptySet()
         val now = clock()
         val horizon = now + ReminderRules.LMS_AHEAD_HOURS.hours
-        val homework = items.mapNotNull { item ->
-            if (item.exam || item.submitted) return@mapNotNull null
-            val deadline = runCatching { Instant.parse(item.deadline) }.getOrNull() ?: return@mapNotNull null
-            if (deadline in now..horizon) item.courseId to item.activityId else null
+        val candidates = items.filter { item ->
+            if (item.exam || item.submitted) return@filter false
+            val deadline = runCatching { Instant.parse(item.deadline) }.getOrNull() ?: return@filter false
+            deadline in now..horizon
         }
-        return completedLmsHomework(emptyList(), homework, current, lookup)
-    }
-
-    suspend fun completedTodos(
-        todos: List<LmsTodo>, owner: String, current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
-    ): Set<Pair<Int, Int>> {
-        if (!state.filterCompletedLms) return emptySet()
-        return completedDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), current, lookup)
+        val keys = candidates.map { it.courseId to it.activityId }
+        val completed = completedLmsHomework(emptyList(), keys, current, lookup)
+        return candidates.filterTo(mutableSetOf()) { completed.contains(it.courseId to it.activityId) }
     }
 
     internal fun dueBatch(items: List<LmsDue>, seen: Set<String>): Batch? {
@@ -156,16 +151,27 @@ class LmsReminder(
     }
 
     /** 待办包含测试，截止提醒只报作业。 */
-    fun checkDue(
-        todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
-        completed: Set<Pair<Int, Int>> = emptySet(),
+    fun checkDue(todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null): List<ReminderMessage> =
+        publishDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), owner, expectedGeneration, emptySet())
+
+    suspend fun checkFilteredDue(
+        todos: List<LmsTodo>, owner: String, expectedGeneration: Int,
+        current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+    ): List<ReminderMessage> {
+        val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
+        val completed = completedDue(items, current, lookup)
+        if (!current()) return emptyList()
+        return publishDue(items, owner, expectedGeneration, completed)
+    }
+
+    private fun publishDue(
+        items: List<LmsDue>, owner: String, expectedGeneration: Int?, completed: Set<LmsDue>,
     ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->
-            val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
             val saved = LmsDeadlineCache.save(items, owner) ?: return@prepare emptyList()
-            val visible = saved.withoutCompletedHomework(completed)
-            setTodos(OwnInbox.lmsTodos(visible), owner)
-            listOfNotNull(dueBatch(visible, seen))
+            // 和首页、课表使用同一份待办，临时过滤不能触发完成、重开或清除忽略标记。
+            setTodos(OwnInbox.lmsTodos(saved), owner)
+            listOfNotNull(dueBatch(saved.filterNot { it in completed }, seen))
         }
 
     fun checkMessages(
@@ -197,6 +203,3 @@ class LmsReminder(
         private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
     }
 }
-
-internal fun List<LmsDue>.withoutCompletedHomework(completed: Set<Pair<Int, Int>>): List<LmsDue> =
-    if (completed.isEmpty()) this else filterNot { !it.exam && (it.courseId to it.activityId) in completed }

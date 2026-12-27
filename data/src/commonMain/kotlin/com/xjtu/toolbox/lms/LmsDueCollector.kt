@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.notification.withoutCompletedHomework
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
@@ -41,7 +40,7 @@ object LmsDueCollector {
         account: String,
         publish: (() -> Unit) -> Unit = { it() },
         notifications: List<LmsNotification> = emptyList(),
-        completedHomework: suspend (List<LmsDue>) -> Set<Pair<Int, Int>> = { emptySet() },
+        completedHomework: suspend (List<LmsDue>) -> Set<LmsDue> = { emptySet() },
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
@@ -59,12 +58,13 @@ object LmsDueCollector {
         items: List<LmsDue>,
         account: String,
         publish: (() -> Unit) -> Unit,
-        completed: Set<Pair<Int, Int>> = emptySet(),
+        completed: Set<LmsDue> = emptySet(),
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         var saved = emptyList<LmsDue>()
-        publish { if (isCurrent()) saved = LmsDueStore.save(items, account, completed) }
-        return saved.withoutCompletedHomework(completed).filter { !it.exam }
+        publish { if (isCurrent()) saved = LmsDueStore.save(items, account) }
+        // 只采信本轮核实的完整记录。并发刷新带回的更新待交记录（包括退回重交）优先。
+        return saved.filter { !it.exam && it !in completed }
     }
 
     private data class NotificationDeadline(val timestamp: Long, val deadline: Instant)

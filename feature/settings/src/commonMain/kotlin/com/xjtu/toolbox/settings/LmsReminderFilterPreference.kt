@@ -23,7 +23,7 @@ fun LmsReminderFilterPreference(
         summary = "隐藏思源学堂已提交作业的截止提醒，退回重交或状态未知时仍提醒",
         checked = checked,
         enabled = enabled,
-        startAction = if (showIcon) ({ SettingsIcon(Icons.Outlined.FilterList, SettingsColors.Indigo) }) else null,
+        startAction = if (showIcon) { { SettingsIcon(Icons.Outlined.FilterList, SettingsColors.Indigo) } } else null,
         onCheckedChange = {
             save(it)
             checked = it

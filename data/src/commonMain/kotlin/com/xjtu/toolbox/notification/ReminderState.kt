@@ -55,6 +55,12 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         if (!enabled(kind) || (expected != null && readGeneration(kind) != expected)) null else post()
     }
 
+    // 学堂消息是否接管截止通知取决于两路开关，本地作业提醒只取决于自身。
+    internal fun lmsCurrent(kind: ReminderKind, due: Int, messages: Int): Boolean = access {
+        enabled(kind) && readGeneration(ReminderKind.LMS) == due &&
+            (kind == ReminderKind.LMS || readGeneration(ReminderKind.LMS_MESSAGE) == messages)
+    }
+
     fun generation(kind: ReminderKind): Int = access { readGeneration(kind) }
 
     /** 关掉时连基线一起清掉：再打开重新建基线，关着期间的旧事不补推。 */
