@@ -4,6 +4,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** 屁岱配置的存取（模型 [AgentConfig] 与那几个 `normalize*` 判据在 `:core`）。 */
 class AgentConfigStore(
@@ -34,8 +38,7 @@ class AgentConfigStore(
             reasoningEffort = normalizeReasoningEffort(plain.getString("reasoning_effort")),
             showReasoning = plain.getBoolean("show_reasoning", true),
             mcpEnabled = plain.getBoolean("mcp_enabled", false),
-            mcpEndpoint = plain.getString("mcp_endpoint").orEmpty(),
-            mcpToken = secure.getString("mcp_token").orEmpty(),
+            mcpServers = loadMcpServers(plain, secure),
             apiFormat = plain.getString("api_format")?.takeIf { it in AgentConfig.API_FORMATS }.orEmpty(),
             voiceInputEnabled = plain.getBoolean("voice_input", true),
             offlineOcr = plain.getBoolean("offline_ocr", false),
@@ -66,12 +69,28 @@ class AgentConfigStore(
         secure.putString("api_key", config.apiKey)
         secure.putString("search_api_key", config.searchApiKey)
         p.putBoolean("mcp_enabled", config.mcpEnabled)
-        p.putString("mcp_endpoint", config.mcpEndpoint.trim())
-        secure.putString("mcp_token", config.mcpToken.trim())
+        val servers = config.mcpServers.take(McpServer.MAX)
+        p.putString("mcp_servers", AppJson.encodeToString(serversSerializer, servers))
+        secure.putString("mcp_tokens", AppJson.encodeToString(tokensSerializer, servers.filter { it.token.isNotBlank() }.associate { it.id to it.token.trim() }))
+        // 只能填一个服务时的旧键
+        p.remove("mcp_endpoint")
+        secure.remove("mcp_token")
         p.putString("api_format", config.apiFormat)
         p.putBoolean("voice_input", config.voiceInputEnabled)
         p.putBoolean("offline_ocr", config.offlineOcr)
         p.putBoolean("tell_now", config.tellNow)
+    }
+
+    private fun loadMcpServers(plain: KeyValueStore, secure: KeyValueStore): List<McpServer> {
+        val raw = plain.getString("mcp_servers")
+        if (raw == null) {
+            val endpoint = plain.getString("mcp_endpoint")?.takeIf { it.isNotBlank() } ?: return emptyList()
+            return listOf(McpServer(id = "1", endpoint = endpoint, token = secure.getString("mcp_token").orEmpty()))
+        }
+        val servers = runCatching { AppJson.decodeFromString(serversSerializer, raw) }.getOrDefault(emptyList())
+        val tokens = secure.getString("mcp_tokens")
+            ?.let { runCatching { AppJson.decodeFromString(tokensSerializer, it) }.getOrNull() }.orEmpty()
+        return servers.map { it.copy(token = tokens[it.id].orEmpty()) }
     }
 
     /**
@@ -85,6 +104,9 @@ class AgentConfigStore(
     }
 
     companion object {
+        private val serversSerializer = ListSerializer(McpServer.serializer())
+        private val tokensSerializer = MapSerializer(String.serializer(), String.serializer())
+
         /** 新版 [save] 写名字时一并写上：有它 ⇒ 名字是用户起的，不做旧默认名迁移。 */
         const val KEY_NAME_EXPLICIT = "assistant_name_explicit"
 

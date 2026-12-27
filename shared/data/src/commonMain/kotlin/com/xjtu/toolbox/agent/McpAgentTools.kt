@@ -21,6 +21,10 @@ import io.ktor.http.isSuccess
 import io.ktor.http.parseUrl
 import io.ktor.utils.io.readLineStrict
 import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
@@ -29,49 +33,99 @@ import kotlinx.serialization.json.*
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** Streamable HTTP MCP 工具客户端，协议与审批规则由各宿主共享。 */
+/** 用户配置的几个远程 MCP 服务，合成一组工具。协议与审批规则由各宿主共享。 */
 class McpAgentTools(
-    private val config: AgentConfig,
-    private val confirm: suspend (endpoint: String, tool: String, arguments: String) -> Boolean,
+    servers: List<McpServer>,
+    confirm: suspend (endpoint: String, tool: String, arguments: String) -> Boolean,
     private val active: () -> Boolean = { true },
-    private val client: HttpClient = mcpClient(),
+    client: HttpClient = mcpClient(),
 ) : AgentTools {
+    /** 名字当参数用，重名的后面加编号。 */
+    private val services: Map<String, McpService> = buildMap {
+        servers.forEach { server ->
+            val name = generateSequence(1) { it + 1 }.map { if (it == 1) server.label else "${server.label} ($it)" }.first { it !in this }
+            put(name, McpService(server, confirm, active, client))
+        }
+    }
+
     override val toolDefinitions = """[
       {"type":"function","function":{"name":"mcp_list_tools","description":"列出用户配置的远程 MCP 服务的工具及参数结构。","parameters":{"type":"object","properties":{}}}},
-      {"type":"function","function":{"name":"mcp_call_tool","description":"调用远程 MCP 工具，名称和参数以 mcp_list_tools 的返回为准。每次调用都要用户在界面上确认。","parameters":{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object"}},"required":["name","arguments"]}}}
+      {"type":"function","function":{"name":"mcp_call_tool","description":"调用远程 MCP 工具，名称和参数以 mcp_list_tools 的返回为准。每次调用都要用户在界面上确认。","parameters":{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"object"},"server":{"type":"string","description":"工具所在的服务，即清单里的 server。只有一个服务时不用填。"}},"required":["name","arguments"]}}}
     ]"""
-    private val mutex = Mutex()
-    private var session: String? = null
-    private var protocol = "2025-06-18"
-    private var initialized = false
-    private var nextId = 0
-    private var available = emptySet<String>()
 
     @OptIn(ExperimentalUuidApi::class)
     private val discoveryScope = Uuid.random().toString()
     override fun discoveryScopeOf(toolName: String): String = discoveryScope
     override fun rateLimitKeyOf(toolName: String) = "mcp"
-    suspend fun testConnection(): String = "连接成功，可用工具 ${listTools().size} 个"
     override fun isExternalSource(toolName: String): Boolean = true
 
     override suspend fun execute(name: String, argsJson: String): String {
-        requireActive()
-        require(config.mcpEnabled) { "MCP 已关闭" }
+        check(active()) { "MCP 配置不可用或账号已切换" }
         return when (name) {
-            "mcp_list_tools" -> JsonArray(listTools()).toString()
-            "mcp_call_tool" -> executeCallTool(argsJson)
+            "mcp_list_tools" -> listAll().toString()
+            "mcp_call_tool" -> {
+                val args = AppJson.parseToJsonElement(argsJson).jsonObject
+                val tool = args["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val arguments = args["arguments"] as? JsonObject ?: error("arguments 必须是对象")
+                serviceFor(args["server"]?.jsonPrimitive?.contentOrNull, tool).call(tool, arguments)
+            }
             else -> ToolReply.notFound("tool", name)
         }
     }
 
-    private suspend fun executeCallTool(argsJson: String): String {
-        val args = AppJson.parseToJsonElement(argsJson).jsonObject
-        val tool = args["name"]?.jsonPrimitive?.content.orEmpty()
-        val arguments = args["arguments"] as? JsonObject ?: error("arguments 必须是对象")
+    /** 一个服务连不上不影响别的：那一个只列出原因。 */
+    private suspend fun listAll(): JsonArray {
+        services.values.singleOrNull()?.let { return JsonArray(it.listTools()) }
+        return coroutineScope {
+            services.map { (label, service) ->
+                async {
+                    try {
+                        service.listTools().map { JsonObject(it.jsonObject + ("server" to JsonPrimitive(label))) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        listOf(buildJsonObject { put("server", label); put("error", e.message ?: "连接失败") })
+                    }
+                }
+            }.awaitAll()
+        }.flatten().let(::JsonArray)
+    }
+
+    private fun serviceFor(server: String?, tool: String): McpService {
+        services.values.singleOrNull()?.let { return it }
+        if (!server.isNullOrBlank()) return requireNotNull(services[server]) { "没有名为「$server」的服务，可用：${services.keys.joinToString("、")}" }
+        return requireNotNull(services.values.filter { tool in it.available }.singleOrNull()) {
+            "请用 server 指明工具所在的服务，可用：${services.keys.joinToString("、")}"
+        }
+    }
+
+    companion object {
+        /** 设置页的「测试连接」：连得上就返回一句结果，连不上抛出原因。 */
+        suspend fun test(server: McpServer, active: () -> Boolean = { true }): String =
+            "连接成功，可用工具 ${McpService(server, { _, _, _ -> false }, active, mcpClient()).listTools().size} 个"
+    }
+}
+
+/** 一个 Streamable HTTP MCP 服务的连接。 */
+private class McpService(
+    private val server: McpServer,
+    private val confirm: suspend (endpoint: String, tool: String, arguments: String) -> Boolean,
+    private val active: () -> Boolean,
+    private val client: HttpClient,
+) {
+    private val mutex = Mutex()
+    private var session: String? = null
+    private var protocol = "2025-06-18"
+    private var initialized = false
+    private var nextId = 0
+    var available = emptySet<String>()
+        private set
+
+    suspend fun call(tool: String, arguments: JsonObject): String {
         if (tool !in available) listTools()
         require(tool in available) { "远程服务不存在此工具，请先重新查询清单" }
         require(arguments.toString().length <= 32_768) { "工具参数过长" }
-        if (!confirm(config.mcpEndpoint, tool, arguments.toString())) {
+        if (!confirm(server.endpoint, tool, arguments.toString())) {
             return "用户拒绝了远程工具调用；未执行。不要自行重试。"
         }
         requireActive()
@@ -85,7 +139,7 @@ class McpAgentTools(
         }
     }
 
-    private suspend fun listTools(): List<JsonElement> = mutex.withLock {
+    suspend fun listTools(): List<JsonElement> = mutex.withLock {
         initialize()
         val tools = mutableListOf<JsonElement>()
         val cursors = mutableSetOf<String>()
@@ -148,7 +202,7 @@ class McpAgentTools(
     }
 
     private fun validatedEndpoint(): String {
-        val raw = config.mcpEndpoint.trim()
+        val raw = server.endpoint.trim()
         val parsed = parseUrl(raw) ?: error("MCP 地址无效")
         val schemeOk = isAllowedScheme(parsed)
         val authorityOk = parsed.host.isNotBlank() && parsed.user.isNullOrEmpty() &&
@@ -165,7 +219,7 @@ class McpAgentTools(
         url(raw)
         method = HttpMethod.Post
         header(HttpHeaders.Accept, "application/json, text/event-stream")
-        if (config.mcpToken.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${config.mcpToken.trim()}")
+        if (server.token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${server.token.trim()}")
         session?.let { header("Mcp-Session-Id", it) }
         if (payload["method"]?.jsonPrimitive?.content != "initialize") header("MCP-Protocol-Version", protocol)
         contentType(ContentType.Application.Json)
