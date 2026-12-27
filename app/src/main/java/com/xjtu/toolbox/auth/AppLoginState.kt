@@ -3,6 +3,9 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -222,20 +225,34 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
     }
 
     private suspend fun redetect(networkSwitched: Boolean): Boolean {
+        val owner = retrySession()
+        val manager = sessionManager
+        val mode = credentialStoreRef?.networkMode
+        val allSites = credentialStoreRef?.allSitesViaWebVpn
         val prev = isOnCampus
         campusDetectTime = 0L
         // 换了网络，旧结论作废：跟随全局模式的站点等这次判定落定再登
-        if (networkSwitched) sessionManager?.unsettleAccessMode()
+        if (networkSwitched) manager?.unsettleAccessMode()
         // 设置里的实验开关「校外全部经 WebVPN」：改设置也走这里（onNetworkModeChanged → onNetworkChanged）
         credentialStoreRef?.let {
-            sessionManager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn)
+            manager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn)
             syncRouteSettings(it)
         }
         try {
             val now = detectCampusNetwork(trustFirst = networkSwitched)
+            // 探测期间可能切号、改成手动，或收到另一条默认网络回调。
+            if (!currentCoroutineContext().isActive || owner != retrySession() ||
+                manager !== sessionManager || mode != credentialStoreRef?.networkMode ||
+                allSites != credentialStoreRef?.allSitesViaWebVpn
+            ) {
+                campusDetectTime = 0L
+                offlineAt = 0L
+                currentCoroutineContext().ensureActive()
+                return false
+            }
             isOnCampus = now
             // 先换绑再放行（onNetworkChanged 内部落定），等着的站点才不会按旧模式出发
-            sessionManager?.onNetworkChanged(
+            manager?.onNetworkChanged(
                 if (now) com.xjtu.toolbox.auth.AccessMode.NORMAL
                 else com.xjtu.toolbox.auth.AccessMode.WEBVPN
             )
@@ -248,7 +265,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder, com.xjtu.too
             return false
         } finally {
             // 判定被取消或出错也要放行，否则跟随全局模式的站点每次都要等满超时
-            sessionManager?.settleAccessMode()
+            manager?.settleAccessMode()
         }
     }
 
