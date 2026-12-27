@@ -29,7 +29,7 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
     var item by remember { mutableStateOf<SponsorItem?>(null) }
     var loading by remember { mutableStateOf(true) }
     var yuan by rememberSaveable { mutableIntStateOf(5) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by remember(show) { mutableStateOf(SponsorPrefs.name) }
     LaunchedEffect(show) {
         if (!show) return@LaunchedEffect
         loading = true
@@ -55,7 +55,7 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
                     } else {
                         Text("本月还差 1 元", color = DzhzTheme.colors.ink)
                     }
-                    TextField(name, { name = it.take(Sponsor.MAX_NAME) }, Modifier.fillMaxWidth(), label = "怎么称呼你（选填，会出现在感谢名单）", singleLine = true)
+                    TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = "怎么称呼你（选填，会出现在感谢名单）", singleLine = true)
                 }
                 Text(
                     "将在浏览器中打开爱发电付款，需要用手机号或邮箱验证。" +

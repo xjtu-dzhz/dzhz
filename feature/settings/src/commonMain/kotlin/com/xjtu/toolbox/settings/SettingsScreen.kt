@@ -157,7 +157,7 @@ fun SettingsScreen(
     var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
-    var showSponsor by remember { mutableStateOf(host.sponsorSource != null && SponsorHint.takeOpen()) }
+    var showSponsor by remember { mutableStateOf(host.sponsorSource != null && SponsorPrefs.takeOpen()) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }

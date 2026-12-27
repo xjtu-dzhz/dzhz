@@ -51,7 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
-import com.xjtu.toolbox.settings.SponsorHint
+import com.xjtu.toolbox.settings.SponsorPrefs
 import io.github.dzhz.ui.page.LocalPageVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -253,14 +253,14 @@ fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
 /** 「投喂小岱」只在第一次看到「我的」时出现，离开后不再显示，之后在设置里找。[gap] 是和上一组的间距。 */
 @Composable
 fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
-    var show by remember { mutableStateOf(!SponsorHint.seen) }
+    var show by remember { mutableStateOf(!SponsorPrefs.seen) }
     if (!show) return
     val visible = LocalPageVisible.current.value
     var looked by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) {
             looked = true
-            SponsorHint.seen = true
+            SponsorPrefs.seen = true
         } else if (looked) {
             show = false
         }
@@ -270,7 +270,7 @@ fun ProfileSponsorOnce(tint: Color, onNavigate: (AppRoute) -> Unit, modifier: Mo
         ProfileMenuRow(
             Icons.Default.Favorite, tint, "投喂小岱", subtitle = "自愿支援，之后可在设置中找到",
             onClick = {
-                SponsorHint.requestOpen()
+                SponsorPrefs.requestOpen()
                 onNavigate(AppRoute.Settings)
             },
             route = AppRoute.Settings,
