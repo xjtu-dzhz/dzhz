@@ -358,8 +358,6 @@ private fun OriginalPost(
     menu: List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DzhzTheme.colors
-    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
     val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
     val imageModifier: (@Composable (String) -> Modifier)? = remember(discussion.id, stripImages) {
@@ -377,12 +375,12 @@ private fun OriginalPost(
                 discussion.author ?: "已注销用户", meta = "${communityTime(discussion.createdAt)} · #${discussion.number}",
                 avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
                 tags = {
-                    CommunityTag("楼主")
+                    AuthorTag()
                     if (discussion.authorIsAdmin) AdminTag()
                 },
                 trailing = {
                     Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                        CommunityTag(discussion.category.name, tagColor)
+                        CommunityTag(discussion.category.name)
                     }
                 },
                 nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),

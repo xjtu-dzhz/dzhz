@@ -90,7 +90,7 @@ fun CommentItem(
                 Byline(
                     comment.author ?: "已注销用户", meta = meta,
                     tags = {
-                        if (op != null && comment.author == op) CommunityTag("楼主")
+                        if (op != null && comment.author == op) AuthorTag()
                         if (comment.authorIsAdmin) AdminTag()
                         if (comment.isAnswer) CommunityTag("已采纳", COMMUNITY_GREEN)
                     },
