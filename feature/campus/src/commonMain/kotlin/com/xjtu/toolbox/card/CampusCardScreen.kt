@@ -843,7 +843,6 @@ private fun AnalyticsTab(
     if (showReport && mealReport != null && mealReportExport != null) {
         MealReportDialog(mealReport, mealReportExport) { showReport = false }
     }
-    val foodSpend = categorySpending["餐饮"] ?: 0.0
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
     PageList(
@@ -870,7 +869,7 @@ private fun AnalyticsTab(
             }
             // 主食构成排在顶层类别之前：食堂党的钱 95% 以上都在「餐饮」那一块里
             if (foodBreakdown.isNotEmpty()) {
-                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals, foodSpend) } }
+                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals) } }
             }
             // 某一类独占九成时这张卡只剩一根满条，主食构成已经说完了，不再单独占一屏
             val catTotal = categorySpending.values.sum()
@@ -1000,30 +999,30 @@ private fun CategoryCard(categories: Map<String, Double>) {
  * 这张把餐饮内部拆开（面食 / 米饭 / 自选 / 汤粥 / 小吃 / 饺包 / 饮品），才看得出口味。
  */
 @Composable
-private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, foodSpend: Double) {
+private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int) {
     if (breakdown.isEmpty()) return
     val total = breakdown.values.sum()
     if (total <= 0) return
     val entries = breakdown.entries.toList()
     val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap()
 
-    val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
+    val otherColor = DzhzTheme.colors.muted.copy(alpha = 0.4f)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(if (foodSpend > 0) foodSpend else total))
+            AnalyticsHeader(Icons.Default.Restaurant, "主食构成", "¥" + money0(total))
             Spacer(Modifier.height(18.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var picked by remember(breakdown) { mutableIntStateOf(-1) }
                 var looked by remember(breakdown) { mutableIntStateOf(-1) }
                 RingChart(
-                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, name) },
+                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: otherColor, name) },
                     description = "$mealCount 顿饭，" + entries.joinToString("，") { (name, amount) -> "$name " + percent0(amount / total * 100) },
                     title = "$mealCount 顿饭", format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
                     picked = picked, onPick = { picked = it }, onLook = { looked = it },
                 )
                 Legend(
-                    entries.map { (name, amount) -> LegendItem(name, foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
+                    entries.map { (name, amount) -> LegendItem(name, foodColors[name] ?: otherColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
                     picked = if (looked >= 0) looked else picked, onPick = { picked = if (picked == it) -1 else it },
                 )
             }
