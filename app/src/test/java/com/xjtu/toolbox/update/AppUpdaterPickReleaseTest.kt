@@ -372,9 +372,9 @@ class AppUpdaterPickReleaseTest {
     @Test
     fun githubRateLimitIsDistinctFromOtherForbiddenResponses() {
         assertEquals("服务器响应 403", AppUpdater.githubError(403, "10", null, null, "Forbidden"))
-        assertEquals("GitHub 请求已达上限，请2 分钟后再试",
+        assertEquals("GitHub 请求已达上限，请 2 分钟后再试",
             AppUpdater.githubError(403, "0", "1061", null, "", 1000))
-        assertEquals("GitHub 请求已达上限，请1 分钟后再试",
+        assertEquals("GitHub 请求已达上限，请 1 分钟后再试",
             AppUpdater.githubError(429, null, null, "30", ""))
         assertEquals("GitHub 请求已达上限，请稍后再试",
             AppUpdater.githubError(403, null, null, null, "secondary rate limit"))

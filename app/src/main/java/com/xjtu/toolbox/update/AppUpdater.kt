@@ -377,7 +377,7 @@ object AppUpdater {
         if (!limited) return "服务器响应 $code"
         val seconds = retryAfter?.toLongOrNull()?.takeIf { it > 0 }
             ?: reset?.toLongOrNull()?.takeIf { remaining == "0" && it > nowSeconds }?.minus(nowSeconds)
-        val wait = if (seconds == null) "稍后" else "${(seconds - 1) / 60 + 1} 分钟后"
+        val wait = if (seconds == null) "稍后" else " ${(seconds - 1) / 60 + 1} 分钟后"
         return "GitHub 请求已达上限，请${wait}再试"
     }
 
