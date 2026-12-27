@@ -15,6 +15,8 @@ internal class ReactionSender(
 ) {
     /** 还在路上的（对象 id 与表情），值是最后一次点击要的结果。 */
     private val wanted = mutableMapOf<Pair<String, String>, Boolean>()
+    /** 自己最后一次改成的样子；界面上的和它不同，说明期间刷新过。 */
+    private val written = mutableMapOf<Pair<String, String>, GithubReaction?>()
 
     /**
      * @param read 界面上现在的回应，对象已经不在时给 null
@@ -32,21 +34,30 @@ internal class ReactionSender(
         val key = id to content
         val sending = key in wanted
         wanted[key] = !before
-        write(shown.toggled(content))
+        val changed = shown.toggled(content)
+        written[key] = changed.of(content)
+        write(changed)
         if (sending) return
         scope.launch {
             var saved = before
-            var error: Throwable? = null
-            while (error == null) {
-                val next = wanted.getValue(key)
-                if (next == saved) break
-                send(id, content, next).fold(onSuccess = { saved = next }, onFailure = { error = it })
+            var next = !before
+            var error: Throwable?
+            while (true) {
+                error = send(id, content, next).exceptionOrNull()
+                if (error == null) saved = next
+                // 没成功也可能是 GitHub 记下了、只是回应没收到：期间点过撤回就照样发出去
+                val now = wanted.getValue(key)
+                if (now == next) break
+                next = now
             }
             val last = wanted.remove(key)
-            // 只把这一个表情对齐到服务端的样子：期间刷新进来的别的内容不动，也不拿点击前的快照盖回去
-            read()?.takeIf { it.mine(content) != saved }?.let { write(it.toggled(content)) }
+            val mark = written.remove(key)
+            // 只把这一个表情对齐到服务端的样子，别的内容不动。没成功而期间刷新过，刷新到的就是服务端的样子，不再改
+            read()?.takeIf { it.mine(content) != saved && (error == null || it.of(content) == mark) }?.let { write(it.toggled(content)) }
             // 又点回了原样，没成功也不用说
-            if (last != saved) error?.let(onFailure)
+            if (error != null && last != saved) onFailure(error)
         }
     }
 }
+
+private fun List<GithubReaction>.of(content: String) = firstOrNull { it.content == content }

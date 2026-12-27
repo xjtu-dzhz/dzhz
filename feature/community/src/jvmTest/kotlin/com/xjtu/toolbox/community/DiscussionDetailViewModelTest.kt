@@ -50,6 +50,56 @@ class DiscussionDetailViewModelTest {
         }
     }
 
+    /** 第一个请求没收到回应，不知道赞上没有：期间点的撤回仍要发出去。 */
+    @Test
+    fun withdrawalIsSentEvenWhenTheFirstRequestFailed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post)
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            val reacting = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = reacting
+            vm.reactDiscussion(LIKE)
+            runCurrent()
+            vm.reactDiscussion(LIKE)
+            repo.reactResult = CompletableDeferred(Result.success(Unit))
+            reacting.complete(Result.failure(GithubDiscussionException("断网（假）")))
+            runCurrent()
+            assertEquals(listOf(true, false), repo.reactions)
+            assertEquals(false, vm.discussion.reactions.mine(LIKE))
+            assertNull(vm.message)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** 服务端已经记下了赞、只是回应没收到：期间刷新到的结果留着，不能再撤掉。 */
+    @Test
+    fun failedReactionKeepsALikeTheRefreshConfirmed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post.copy(reactions = listOf(GithubReaction(LIKE, 2, mine = false))))
+        val vm = DiscussionDetailViewModel(repo.detail, repo)
+        try {
+            runCurrent()
+            val reacting = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = reacting
+            vm.reactDiscussion(LIKE)
+            runCurrent()
+            val confirmed = listOf(GithubReaction(LIKE, 4, mine = true))
+            repo.detail = post.copy(reactions = confirmed)
+            vm.reloadAll()
+            runCurrent()
+            reacting.complete(Result.failure(GithubDiscussionException("断网（假）")))
+            runCurrent()
+            assertEquals(confirmed, vm.discussion.reactions)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     /** 赞的请求还没回来就点第二下：界面立刻撤回，等第一个请求回来再发撤回，不能两个一起在路上。 */
     @Test
     fun secondTapWhileTheFirstIsInFlightWins() = runTest {
