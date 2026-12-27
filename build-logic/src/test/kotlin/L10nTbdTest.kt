@@ -26,11 +26,15 @@ class L10nTbdTest {
         assertTrue(L10nTbd.isTbd(multi))
         assertEquals("Switch between Classic Xiaodai (?) and Dafeiyu (?).", L10nTbd.compile(multi))
 
-        // 空白或空内容不视为待定标记，保持原样
+        // 空白或空内容不视为待定标记，保持原样，且不应跨段吞掉后续标记
         assertFalse(L10nTbd.isTbd("[??]"))
         assertFalse(L10nTbd.isTbd("[?   ?]"))
+        assertFalse(L10nTbd.isTbd("[??] [??]"))
         assertEquals("[??]", L10nTbd.compile("[??]"))
         assertEquals("[?   ?]", L10nTbd.compile("[?   ?]"))
+        assertEquals("[??] [??]", L10nTbd.compile("[??] [??]"))
+        assertTrue(L10nTbd.isTbd("[??] [?X?]"))
+        assertEquals("[??] X (?)", L10nTbd.compile("[??] [?X?]"))
 
         // 传统尾标保持原样
         assertEquals("Daizong Box(?)", L10nTbd.compile("Daizong Box(?)"))

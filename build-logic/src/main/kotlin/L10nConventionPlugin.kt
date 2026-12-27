@@ -272,7 +272,7 @@ internal data class L10nEntry(
  */
 internal object L10nTbd {
     const val MARKER = "(?)"
-    private val INLINE_REGEX = Regex("\\[\\?(.+?)\\?\\]")
+    private val INLINE_REGEX = Regex("\\[\\?(.*?)\\?\\]")
 
     fun hasInlineTbd(raw: String): Boolean =
         INLINE_REGEX.findAll(raw).any { it.groupValues[1].isNotBlank() }
