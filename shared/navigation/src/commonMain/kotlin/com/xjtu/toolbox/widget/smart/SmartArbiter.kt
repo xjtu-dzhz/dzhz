@@ -634,7 +634,7 @@ object SmartArbiter {
         val age = facts.checkedAgoMin ?: Int.MAX_VALUE
         val inferred = outcome.evidence == SmartEvidence.VERIFIED ||
             outcome.evidence == SmartEvidence.STALE ||
-            (outcome.evidence == SmartEvidence.INFERRED && outcome.status != NavigationStrings.current.smartAttendancePending)
+            (outcome.evidence == SmartEvidence.INFERRED && outcome.closed)
         return if (inferred && age > VERIFY_WINDOW_MIN) CheckKind.REFRESH else CheckKind.NONE
     }
 

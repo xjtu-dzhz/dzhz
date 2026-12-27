@@ -2,6 +2,8 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.navigation.l10n.NavigationStrings
 
 /**
@@ -82,9 +84,11 @@ object AppServices {
     val XJTU_LINKS = AppRoute.Browser("https://xjtu-links.com/")
 
     val all: List<AppService>
-        get() {
-            val s = NavigationStrings.current
-            return listOf(
+        get() = allFor(AppLocale.current)
+
+    fun allFor(language: ResolvedLanguage): List<AppService> {
+        val s = NavigationStrings.of(language)
+        return listOf(
                 AppService(AppRoute.Schedule, s.appServiceScheduleTitle, s.appServiceScheduleSubtitle, ServiceCategory.CLASS, listOf("课表", "课程", "schedule", "今天", "明天"), // l10n-ignore
                     features = listOf(s.appServiceScheduleFeature0, s.appServiceScheduleFeature1)),
                 AppService(AppRoute.EmptyRoom, s.appServiceEmptyRoomTitle, s.appServiceEmptyRoomSubtitle, ServiceCategory.STUDY, listOf("空教室", "自习", "教室"), // l10n-ignore
