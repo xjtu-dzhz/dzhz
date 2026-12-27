@@ -62,6 +62,10 @@ include(":core")
 val dzhzUiDir = java.util.Properties()
     .apply { file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
     .getProperty("dzhz.ui.dir")?.let(::file) ?: file("thirdparty/compose-dzhz-ui")
+// 刚克隆、或者 CI 没拉子模块时目录是空的，自己拉一次
+if (!dzhzUiDir.resolve("settings.gradle.kts").isFile && dzhzUiDir == file("thirdparty/compose-dzhz-ui")) {
+    providers.exec { commandLine("git", "submodule", "update", "--init", "--depth", "1", "thirdparty/compose-dzhz-ui") }.result.get()
+}
 includeBuild(dzhzUiDir) {
     dependencySubstitution {
         substitute(module("io.github.dzhz:ui")).using(project(":ui"))
