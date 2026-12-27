@@ -8,9 +8,9 @@
 |---|---|---|---|
 | 正式版 | 推送 `main` | `release` 变体 | `vX.Y.Z` tag、GitHub Latest Release、R2 `stable.json`，附桌面安装包 |
 | 测试版 | `beta-sync` 每 2 天（北京时间 00:17）检查，`dev` 比最近一个 `v*-beta.*` tag 有新提交时触发 `build.yml`（`track=beta`） | `preview` 变体 | `vX.Y.Z-beta.N` tag、GitHub Pre-release、R2 `preview.json`；只保留最近 5 个 |
-| 开发版 | 每次推送 `dev`；head commit 带 `[skip dev]` 或 `[skip preview]` 时不发 | `assembleDebug -PdevApp`（独立应用「岱宗盒子 Dev」） | `vX.Y.Z-dev.N` tag、名为 `Dev-X.Y.Z-dev.N` 的 GitHub Pre-release，R2 仅传 `dev.json`；只保留最近 3 个 |
+| 开发版 | 每次推送 `dev`；head commit 带 `[skip dev]` 或 `[skip preview]` 时不发 | `assembleDebug -PdevApp`（独立应用「岱宗盒子 Dev」） | `vX.Y.Z-dev.N` tag、名为 `Dev-X.Y.Z-dev.N` 的 GitHub Pre-release，R2 仅传 `dev.json`；保留清单指向的版本和其余最新的 2 个 |
 
-主应用只在正式版与测试版之间切换；Dev 应用固定开发版，与主应用的「安装开发版」一样，优先读 `dev.json`，清单不可用时查 GitHub Releases API。APK 始终从 GitHub 下载。Dev 应用的约定见 CONTRIBUTING 1.9。
+主应用只在正式版与测试版之间切换；Dev 应用固定开发版，与主应用的「安装开发版」一样，优先读 `dev.json`，清单不可用时查 GitHub Releases API。清单里的版本发布满 6 小时，或发布时间异常时，再向 GitHub 核对，限流或断网时仍用有效清单。APK 始终从 GitHub 下载。Dev 应用的约定见 CONTRIBUTING 1.9。
 
 `preview` 构建类型 `initWith(release)`：混淆、资源收缩与正式版同一套，能提前暴露只在 R8 后才出现的 keep / 序列化问题；非 debuggable；正式签名、同包名，可与正式版互相覆盖安装。堆栈是混淆过的，CI 按版本上传 `mapping.txt` 供 retrace。
 

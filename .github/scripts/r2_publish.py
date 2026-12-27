@@ -237,6 +237,17 @@ def dev_manifest(releases: list, tag: str) -> dict:
     return max(candidates.values(), key=lambda m: (m["versionCode"], sort_key(m["versionName"])))
 
 
+def old_dev_tags(releases: list, selected: str) -> list[str]:
+    """保留 dev.json 指向的包和其余最新两版，避免残缺的新 Release 挤掉可安装的包。"""
+    others = [
+        r for r in releases
+        if r["prerelease"] and not r["draft"] and r["tag_name"] != selected
+        and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+", r["tag_name"])
+    ]
+    others.sort(key=lambda r: r["created_at"], reverse=True)
+    return [r["tag_name"] for r in others[2:]]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -273,11 +284,16 @@ def main() -> int:
     if args.cmd == "stable":
         publish_stable(client, cfg, args)
     elif args.cmd == "dev":
-        manifest = dev_manifest(json.load(sys.stdin), args.tag)
+        releases = json.load(sys.stdin)
+        manifest = dev_manifest(releases, args.tag)
         bucket = cfg["R2_BUCKET"]
         payload = upload_json(client, bucket, manifest, "dev.json", CACHE_NO_CACHE)
         if client.get_object(Bucket=bucket, Key="dev.json")["Body"].read() != payload:
             raise RuntimeError("R2 dev.json 回读校验失败")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            tags = old_dev_tags(releases, "v" + manifest["versionName"])
+            with open(output, "a", encoding="utf-8") as stream:
+                print("prune_tags=" + " ".join(tags), file=stream)
     elif args.cmd == "json":
         json.load(open(args.src, encoding="utf-8"))  # 传坏的 JSON 上去 App 会解析失败，先在这里拦
         upload_file(client, cfg["R2_BUCKET"], args.src, args.key, CACHE_NO_CACHE, "application/json; charset=utf-8")

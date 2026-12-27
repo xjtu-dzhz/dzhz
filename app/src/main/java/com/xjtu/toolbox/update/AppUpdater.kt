@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
@@ -238,8 +239,14 @@ object AppUpdater {
         }
     }
 
+    private val devRefreshAfterMs = TimeUnit.HOURS.toMillis(6)
+
     /** 只接受独立应用的版本和对应资产。R2 不可用时保留 GitHub 的具体报错。 */
-    internal suspend fun latestDev(manifest: UpdateManifest?, github: suspend () -> AppUpdateInfo): AppUpdateInfo {
+    internal suspend fun latestDev(
+        manifest: UpdateManifest?,
+        nowMillis: Long = System.currentTimeMillis(),
+        github: suspend () -> AppUpdateInfo,
+    ): AppUpdateInfo {
         val version = manifest?.versionName ?: return github()
         val releases = "https://github.com/xjtu-dzhz/dzhz/releases"
         if (manifest.channel != "dev" || !Regex("""\d+\.\d+\.\d+-dev\.\d+""").matches(version) ||
@@ -247,7 +254,19 @@ object AppUpdater {
             manifest.apkUrl != "$releases/download/v$version/xjtu-toolbox-dev-$version.apk" ||
             manifest.mirrors.isNotEmpty()
         ) return github()
-        return manifest.toUpdateInfo(CHANNEL_GITHUB).copy(isPreview = true)
+        val cached = manifest.toUpdateInfo(CHANNEL_GITHUB).copy(isPreview = true)
+        // R2 写入失败时旧清单仍然有效。超过 6 小时或时间异常时向 GitHub 核对，限流时仍可用清单。
+        if (cached.publishedAtMillis > 0 && nowMillis - cached.publishedAtMillis in 0L until devRefreshAfterMs) {
+            return cached
+        }
+        val remote = try {
+            github()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return cached
+        }
+        return if (remote.verifiedSha256 != null && compareInfo(remote, cached) >= 0) remote else cached
     }
 
     private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =

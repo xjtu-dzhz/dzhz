@@ -531,21 +531,20 @@ jobs:
             echo "::warning::未配置 R2，跳过 Dev 清单和旧包清理"
             exit 0
           fi
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             | python3 .github/scripts/r2_publish.py dev --tag "$TAG"
-          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Prune old dev releases
-        if: env.PUBLISH_DEV == 'true' && steps.dev_manifest.outputs.published == 'true'
+        if: env.PUBLISH_DEV == 'true' && steps.dev_manifest.outputs.prune_tags != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRUNE_TAGS: ${{ steps.dev_manifest.outputs.prune_tags }}
         run: |
-          # dev 构建频繁，只保留最近 3 个 vX.Y.Z-dev.N，避免刷爆 releases 列表（per_page=30）。
-          gh release list --limit 100 --json tagName,isPrerelease,createdAt \
-            --jq '[.[] | select(.isPrerelease) | select(.tagName | test("-dev\\.[0-9]+$"))] | sort_by(.createdAt) | reverse | .[3:] | .[].tagName' \
-          | while read -r t; do
-              echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
-            done
+          # 清单回读校验通过后才会输出待清理的 Dev tag，已排除清单指向的版本。
+          read -r -a tags <<< "$PRUNE_TAGS"
+          for t in "${tags[@]}"; do
+            echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
+          done
 
       # R2 是客户端默认渠道，没传上去用户就收不到这一版
       - name: Fail if R2 publish failed

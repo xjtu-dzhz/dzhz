@@ -334,13 +334,26 @@ class AppUpdaterPickReleaseTest {
     @Test
     fun devManifestUsesGithubApkWithoutCallingApi() = runBlocking {
         val manifest = devManifest()
-        val info = AppUpdater.latestDev(manifest) { error("不应查询 GitHub API") }
+        val published = java.time.Instant.parse(manifest.publishedAt).toEpochMilli()
+        val info = AppUpdater.latestDev(manifest, published + 1) { throw AssertionError("不应查询 GitHub API") }
         assertEquals(manifest.versionName, info.version)
         assertEquals(manifest.versionCode, info.versionCode)
         assertEquals(manifest.sha256, info.sha256)
         assertEquals(manifest.apkUrl, info.downloadUrl)
         assertEquals(AppUpdater.CHANNEL_GITHUB, info.channel)
         assertTrue(info.isPreview)
+    }
+
+    @Test
+    fun oldDevManifestChecksGithubButSurvivesRateLimits() = runBlocking {
+        val dev = devManifest()
+        val now = java.time.Instant.parse(dev.publishedAt).toEpochMilli() + 6 * 60 * 60 * 1000L
+        val next = AppUpdateInfo("6.7.0-dev.11", "", "https://example.org/new.apk", "",
+            sha256 = "b".repeat(64), versionCode = dev.versionCode)
+        assertEquals(next, AppUpdater.latestDev(dev, now) { next })
+        assertEquals(dev.versionName, AppUpdater.latestDev(dev, now) { error("服务器响应 403") }.version)
+        assertEquals(dev.versionName, AppUpdater.latestDev(dev, now) { next.copy(version = "6.7.0-dev.9") }.version)
+        assertEquals(next, AppUpdater.latestDev(dev.copy(publishedAt = ""), now) { next })
     }
 
     @Test
