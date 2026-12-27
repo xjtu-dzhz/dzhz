@@ -3,7 +3,6 @@ package com.xjtu.toolbox.ui.components
 import androidx.compose.foundation.layout.fillMaxSize
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.overlay.DialogButtons
-import io.github.dzhz.ui.controls.StepSlider
 import io.github.dzhz.ui.controls.PictureChoices
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -331,7 +330,7 @@ fun HeroAppearanceDialog(
                         val motions = listOf("still" to "静止", "gentle" to "轻柔", "flowing" to "舒缓", "lively" to "活跃")
                         val auto = draft.motion == "auto"
                         HeroSwitch("流动方式随时间变化", auto, { draft = draft.copy(motion = if (it) "auto" else "flowing") })
-                        if (!auto) StepSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = "流动方式")
+                        if (!auto) AppSlider(motions.map { it.second }, motions.indexOfFirst { it.first == draft.motion }.coerceAtLeast(0), { draft = draft.copy(motion = motions[it].first) }, title = "流动方式")
                         // 关掉就把此刻的纹理固定下来，「换一种」再抽一次
                         fun another() = (draft.seed.coerceAtLeast(0) + Random.nextInt(1, 10000)) % 10000
                         HeroSwitch("纹理每天更换", draft.seed < 0, { draft = draft.copy(seed = if (it) -1 else another()) })
