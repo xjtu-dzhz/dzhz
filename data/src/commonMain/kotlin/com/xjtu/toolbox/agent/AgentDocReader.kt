@@ -34,6 +34,15 @@ object AgentDocReader {
         else -> Doc("result: unsupported_type; file: $name; supported: pdf, doc(x), ppt(x), xlsx, 图片, 纯文本")
     }
 
+    /** docx、pptx、xlsx 的全部文字，不分段；别的类型和读不出文字的返回 null。 */
+    fun officeText(name: String, bytes: ByteArray): String? = when (ext(name)) {
+        "docx" -> docxText(bytes)
+        "pptx" -> pptxSlides(bytes).takeIf { slides -> slides.any { it.isNotBlank() } }
+            ?.withIndex()?.joinToString("\n") { (i, text) -> "【第 ${i + 1} 页】$text" }
+        "xlsx" -> xlsxText(bytes)
+        else -> null
+    }?.takeIf { it.isNotBlank() }
+
     /** 同一份内容的 OCR 结果缓存，翻页、续读不重复计费。 */
     private val ocrCache = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>) = size > 64

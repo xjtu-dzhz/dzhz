@@ -43,7 +43,7 @@ internal fun rememberAgentDropTarget(): Modifier {
                             receiveAgentShare(material.text, material.images)
                             saved = true
                         }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接或图片")
+                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接、图片、PDF 或新版 Office 文档")
                     } finally {
                         permission?.release()
                         if (!saved) imported?.images?.forEach { File(it).delete() }
@@ -55,7 +55,7 @@ internal fun rememberAgentDropTarget(): Modifier {
     }
     return Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { event -> event.toAndroidDragEvent().clipDescription?.let {
-            it.hasMimeType("text/*") || it.hasMimeType("image/*")
+            it.hasMimeType("text/*") || it.hasMimeType("image/*") || DOCUMENT_TYPES.keys.any(it::hasMimeType)
         } == true },
         target = target,
     )

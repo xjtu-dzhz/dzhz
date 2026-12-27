@@ -25,6 +25,16 @@ class AgentXlsxTextTest {
     }
 
     @Test
+    fun `分享进来的文档取全部文字，幻灯片标页码，读不出的给 null`() {
+        val docx = xlsx("word/document.xml" to "<w:p><w:r><w:t>第一段</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p>")
+        assertEquals("第一段\n第二段", AgentDocReader.officeText("a.docx", docx))
+        val pptx = xlsx("ppt/slides/slide10.xml" to "<a:t>末页</a:t>", "ppt/slides/slide2.xml" to "<a:t>标题</a:t>")
+        assertEquals("【第 1 页】标题\n【第 2 页】末页", AgentDocReader.officeText("a.pptx", pptx))
+        assertEquals(null, AgentDocReader.officeText("a.docx", xlsx("word/other.xml" to "x")))
+        assertEquals(null, AgentDocReader.officeText("a.doc", docx))
+    }
+
+    @Test
     fun `中间没写出来的空单元格留出空位，后面的列不往前挪`() {
         val bytes = xlsx("xl/worksheets/sheet1.xml" to """<sheetData><row r="2"><c r="B2"><v>1</v></c><c r="D2"><v>95</v></c></row></sheetData>""")
         assertEquals("\t1\t\t95", AgentDocReader.xlsxText(bytes))

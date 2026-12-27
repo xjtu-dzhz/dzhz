@@ -417,7 +417,7 @@ class MainActivity : AppWindowActivity() {
                     delivered = true
                 }
                 val notice = when {
-                    material.unsupported -> if (delivered) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接或图片"
+                    material.unsupported -> if (delivered) "已导入可读取内容，部分附件暂不支持" else "暂不支持此文件，请分享文字、链接、图片、PDF 或新版 Office 文档"
                     target.imageCount > target.imageUris.size -> "已接收前 ${target.imageUris.size} 张图片，每次最多 ${target.imageUris.size} 张"
                     else -> null
                 }
