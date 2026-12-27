@@ -21,7 +21,7 @@ internal data class SponsorItem(val sku: String, val left: Int?)
  * 商品 1 元一份，给几元就是买几份；每月上限就是库存，卖完即停，补货和停用都不用发版。
  */
 internal object Sponsor {
-    /** 商品编号；空着时设置里不显示入口。 */
+    /** 商品编号。 */
     const val PLAN_ID = "cad018c801e811f2ac1652540083324c"
 
     const val MAX_NAME = 20
