@@ -99,7 +99,7 @@ internal object ReminderNotifier {
 
     /** 场馆快开始、校车快发车。 */
     fun notifyTimed(context: Context, item: TimedReminder): Boolean {
-        val bus = item.route == AppRoute.Bus.id
+        val bus = item.route == AppRoute.CampusBus.id
         return post(
             context = context,
             id = if (bus) ID_BUS else ID_VENUE,
@@ -108,7 +108,7 @@ internal object ReminderNotifier {
             icon = R.drawable.ic_notification_app,
             title = item.title,
             text = item.text,
-            route = if (bus) AppRoute.Bus else AppRoute.Venue,
+            route = if (bus) AppRoute.CampusBus else AppRoute.Venue,
             alertOnce = false,
         )
     }
