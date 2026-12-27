@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.util.singletonState
 import kotlin.concurrent.Volatile
+import kotlinx.serialization.json.JsonElement
 
 /** 页外请求在屁岱页新开对话，或仅填入草稿。 */
 object AgentPendingPrompt {
@@ -95,6 +96,12 @@ internal object AgentAnnex {
         snapshot.trim()
 
     fun where(title: String) = PAGE + "用户正在看 App 的「$title」页。"
+
+    /** 历史里最近一次告诉模型的所在页面；还在那一页就不用再说。 */
+    fun lastPageIn(history: List<JsonElement>): String? =
+        AgentNowTag.userTextsBackward(history).firstNotNullOfOrNull { PAGE_TITLE.find(it)?.groupValues?.get(1) }
+
+    private val PAGE_TITLE = Regex("""^(?:\[[^\n]*\]\n)*?\[当前页面\]\n用户(?:正在看|是在) App 的「([^」\n]*)」页""")
 
     fun snapshot(snapshot: String) = SNAPSHOT +
         "用户从 App 里的提醒或小岱卡片点进来，快照是他当时在看的东西，接着它聊。" +

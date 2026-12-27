@@ -790,15 +790,16 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
                 if (retitleTitle != null && turnSid != null) { raw, byUser -> retitleSession(turnSid, raw, byUser) } else null
             val llmUser = buildString {
                 val tag = nowTag(config.effectiveModel)
+                val title = retitleTitle?.takeIf { it != AgentRetitle.lastIn(llmHistory) }
                 val head = when {
-                    retitleTitle == null -> tag
-                    tag == null -> "[" + AgentRetitle.tag(retitleTitle).removePrefix(" · ") + "]"
-                    else -> tag.removeSuffix("]") + AgentRetitle.tag(retitleTitle) + "]"
+                    title == null -> tag
+                    tag == null -> "[" + AgentRetitle.tag(title).removePrefix(" · ") + "]"
+                    else -> tag.removeSuffix("]") + AgentRetitle.tag(title) + "]"
                 }
                 if (head != null) append(head).append('\n')
-                // 没带快照的消息只交代用户发送时所在页面，内容由模型自己用 read_current_page 取
+                // 没带快照的消息只交代用户发送时所在页面（换了页才说），内容由模型自己用 read_current_page 取
                 val annex = llmAnnex?.takeIf { it.isNotBlank() }
-                    ?: input.pageTitle?.let(AgentAnnex::where)
+                    ?: input.pageTitle?.takeIf { it != AgentAnnex.lastPageIn(llmHistory) }?.let(AgentAnnex::where)
                 if (annex != null) {
                     append(annex.trim())
                     append("\n\n")
