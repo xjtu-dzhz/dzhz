@@ -116,8 +116,7 @@ private fun CommunityForum(
     val closeDetail: () -> Unit = {
         // 关掉的帖子不留状态，下次打开从头看
         open?.let { saved.removeState(pageKey(ForumPage.Detail(it))) }
-        if (discussionNumber != null) onBack() else open = null
-        Unit
+        open = null
     }
 
     val page: ForumPage = when {
@@ -136,9 +135,9 @@ private fun CommunityForum(
             if (sharedPair) io.github.dzhz.ui.motion.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
         },
-        // 直达的那一帖没有上一级，返回直接离开社区；发帖途中不让退
+        // 从首页卡片、消息直达的帖子，上一级也是社区列表；发帖途中不让退
         onBack = when {
-            page is ForumPage.Detail && discussionNumber == null -> closeDetail
+            page is ForumPage.Detail -> closeDetail
             page is ForumPage.Compose && !state.submitting -> { { vm.setComposing(false) } }
             else -> null
         },
