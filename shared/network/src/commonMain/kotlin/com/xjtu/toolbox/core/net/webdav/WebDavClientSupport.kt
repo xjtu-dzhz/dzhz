@@ -59,8 +59,8 @@ internal data class WebDavTarget(
 
 internal object WebDavClientSupport {
     private const val CHUNK_BYTES: Long = 16L * 1024
-    private const val REDIRECT_MSG = NetworkStrings.current.webdavSupportRedirectBlocked
-    private const val NET_FAIL_MSG = NetworkStrings.current.webdavSupportNetworkRequestFailed
+    private val REDIRECT_MSG: String get() = NetworkStrings.current.webdavSupportRedirectBlocked
+    private val NET_FAIL_MSG: String get() = NetworkStrings.current.webdavSupportNetworkRequestFailed
     val PROPFIND = HttpMethod.parse("PROPFIND")
     val MKCOL = HttpMethod.parse("MKCOL")
     private val AUTH_HDR_RE = Regex("""(?i)authorization\s*[:=]\s*[^\r\n,;]+""")
