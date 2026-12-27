@@ -53,15 +53,14 @@ object HomeStats {
         count: Int? = null,
         /** 作业截止时刻，见 [HomeStat.dueAt]。 */
         dueAt: Long? = null,
-    ) {
-        runCatching {
-            val cache = DataCache(context, accountId)
-            val k = PUSHED_PREFIX + route.id
-            if (value.isNullOrBlank()) cache.invalidate(k)
-            else cache.write(k, HomeStat(value, detail, lines, count, dueAt = dueAt))
-            if (route.id == AppRoute.Lms().id) cache.invalidate(LMS_UNAVAILABLE)
-        }
-    }
+    ): Boolean = runCatching {
+        val cache = DataCache(context, accountId)
+        val k = PUSHED_PREFIX + route.id
+        val saved = if (value.isNullOrBlank()) cache.invalidate(k)
+        else cache.write(k, HomeStat(value, detail, lines, count, dueAt = dueAt))
+        // 旧摘要可能仍在盘上，只有替换或清除成功后才撤掉失败提示。
+        saved && (route.id != AppRoute.Lms().id || cache.invalidate(LMS_UNAVAILABLE))
+    }.getOrDefault(false)
 
     /** 上次主动拉取的时刻，供 [HomeStatsRefresher] 判断过期。 */
     // v4：空结果退避由 6 小时收到 1 小时，同时作废旧戳立即重拉一轮。
@@ -159,14 +158,16 @@ object HomeStats {
         readPushed(DataCache(context, account), route.id)
 
     /** 失败标记按账号单独保存，不覆盖旧摘要或刷新它的写入时间。 */
-    internal fun markLmsUnavailable(context: Context, account: String?) {
+    internal fun markLmsUnavailable(context: Context, account: String?, online: Boolean) {
+        // 离线中断不计失败退避，但要让恢复联网后的第一轮绕过旧的成功戳。
+        if (!online) invalidate(context, AppRoute.Lms(), account)
         runCatching { DataCache(context, account).put(LMS_UNAVAILABLE, "1") }
     }
 
-    private fun readPushed(cache: DataCache, routeKey: String): HomeStat? {
+    internal fun readPushed(cache: DataCache, routeKey: String, includeFailureNotices: Boolean = true): HomeStat? {
         val key = PUSHED_PREFIX + routeKey
         val stat = cache.read<HomeStat>(key, if (routeKey == AppRoute.EmptyRoom.id) 10 * 60 * 1000L else PUSHED_TTL_MS)
-        if (routeKey == AppRoute.Lms().id && cache.get(LMS_UNAVAILABLE, PUSHED_TTL_MS) != null) {
+        if (includeFailureNotices && routeKey == AppRoute.Lms().id && cache.get(LMS_UNAVAILABLE, PUSHED_TTL_MS) != null) {
             val lastUpdate = cache.ageMs(key)?.let { kotlin.time.Instant.fromEpochMilliseconds(System.currentTimeMillis() - it) }
             return unavailableLmsHome(stat, lastUpdate)
         }
@@ -278,13 +279,13 @@ object HomeStats {
         }
     }
 
-    suspend fun collect(context: Context, termCode: String?): Map<String, HomeStat> =
+    suspend fun collect(context: Context, termCode: String?, includeFailureNotices: Boolean = true): Map<String, HomeStat> =
         withContext(Dispatchers.IO) {
             val cache = DataCache(context)
             val out = LinkedHashMap<String, HomeStat>()
 
             // 各功能页推送的摘要（主要来源）
-            PUSHED_KEYS.forEach { k -> readPushed(cache, k)?.let { out[k] = it } }
+            PUSHED_KEYS.forEach { k -> readPushed(cache, k, includeFailureNotices)?.let { out[k] = it } }
 
             // ── 图书馆：用本机真实锚点实时计算待签到 / 暂离倒计时，外部操作仅显示「上次查到 HH:mm」 ──
             runCatching {

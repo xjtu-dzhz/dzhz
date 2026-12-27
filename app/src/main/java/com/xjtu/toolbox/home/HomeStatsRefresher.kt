@@ -494,7 +494,8 @@ object HomeStatsRefresher {
             var justLoggedIn = false
             val coldStart = firstRunInProcess
             firstRunInProcess = false
-            val existing = HomeStats.collect(context, null).keys
+            // 失败占位卡不是缓存内容，冷启动仍要重试。
+            val existing = HomeStats.collect(context, null, includeFailureNotices = false).keys
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
             for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
                 if (s.loginType != null && !canLogin) continue
@@ -533,7 +534,8 @@ object HomeStatsRefresher {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
                     }
-                    HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), dueAt = stat?.dueAt)
+                    val saved = HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), dueAt = stat?.dueAt)
+                    if (s.route.id == AppRoute.Lms().id) check(saved) { "思源首页摘要保存失败" }
                     when {
                         stat == null -> HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
                         stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
@@ -561,12 +563,13 @@ object HomeStatsRefresher {
                     // 同样不写失败戳：这不是故障，是"现在不该由我来做"。
                     Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过")
                 } catch (e: Exception) {
+                    val online = isOnline(context)
                     if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
-                        HomeStats.markLmsUnavailable(context, roundAccount)
+                        HomeStats.markLmsUnavailable(context, roundAccount, online)
                         HomeSignals.bumpStatsVersion()
                     }
                     // 手机这会儿没网（切网、进电梯）不是源的问题：不写失败戳、整轮停下，网络回来时再跑
-                    if (!isOnline(context)) {
+                    if (!online) {
                         Log.d(TAG, "abort round: offline (${s.route.id}: ${e.message})")
                         return
                     }
