@@ -8,6 +8,7 @@ import io.github.dzhz.ui.lists.PreferenceItem
 import com.xjtu.toolbox.ui.PrivateThings
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.VisibilityOff
 import io.github.dzhz.ui.page.PageLevelContent
@@ -156,6 +157,7 @@ fun SettingsScreen(
     var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
+    var showSponsor by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
@@ -201,6 +203,7 @@ fun SettingsScreen(
     if (showHomeHeroDialog) {
         HomeHeroAppearanceDialog(store = store, onDismiss = { showHomeHeroDialog = false })
     }
+    host.sponsorSource?.let { SponsorSheet(showSponsor, it, host.onOpenUrl, onDismiss = { showSponsor = false }) }
     if (showBottomBarDialog) {
         BottomBarDialog(
             candidates = BottomBarTabs.candidates(accountType, barRules),
@@ -602,6 +605,14 @@ fun SettingsScreen(
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz") }
             )
+            if (host.sponsorSource != null && Sponsor.PLAN_ID.isNotEmpty()) {
+                ArrowPreference(
+                    title = "投喂小岱",
+                    summary = "自愿支援，所有功能一直免费",
+                    startAction = { SettingsIcon(Icons.Default.Favorite, cOrange) },
+                    onClick = { showSponsor = true }
+                )
+            }
             if (host.projectStoryPage != null) {
                 ArrowPreference(
                     title = STORY_TITLE,
