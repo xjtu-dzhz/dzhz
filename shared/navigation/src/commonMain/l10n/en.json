@@ -80,6 +80,8 @@
   "app_service_fitness_feature_2": "Android: Real-time LePao (embedded school page, start running directly)",
   "app_service_fitness_feature_3": "Android: Fitness test appointment & cancellation",
   "app_service_fitness_feature_4": "Fitness test results: scores & details by academic year",
+  "app_service_campus_map_title": "Campus Map",
+  "app_service_campus_map_subtitle": "Buildings & walking routes",
   "app_service_yellow_page_title": "Campus Directory",
   "app_service_yellow_page_subtitle": "Internal phones & departments",
   "app_service_campus_bus_title": "Campus Bus",

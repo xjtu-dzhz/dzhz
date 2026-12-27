@@ -45,6 +45,29 @@ class CampusMapTest {
     }
 
     @Test
+    fun `沿路走不比直线近，也不会绕得离谱`() {
+        fun check(from: String, to: String) {
+            val (map, a) = CampusMaps.find(from)!!
+            val b = CampusMaps.find(to, map.campus)!!.second
+            val route = assertNotNull(CampusRoads.route(map, a, b), "$from → $to 没有路")
+            val direct = CampusMaps.distanceMeters(a, b)
+            assertTrue(route.meters >= direct * 0.99 && route.meters <= direct * 2.2, "$from → $to 直线 ${direct.toInt()} 米，沿路 ${route.meters} 米")
+            assertEquals(a.lat, route.points.first().first, 1e-6)
+            assertEquals(b.lon, route.points.last().second, 1e-6)
+        }
+        check("主楼A座", "梧桐苑")
+        check("东一楼", "钱学森图书馆")
+        check("教二楼", "康桥苑")
+        check("涵英楼", "和鸣苑")
+    }
+
+    @Test
+    fun `离路太远就没有路线`() {
+        val (map, a) = CampusMaps.find("主楼A座")!!
+        assertNull(CampusRoads.route(map, CampusPlace("远处", PlaceKind.OTHER, 34.30, 108.98), a))
+    }
+
+    @Test
     fun `每个校区都有边界和地点，轮廓都解得开`() {
         assertEquals(listOf("兴庆校区", "雁塔校区", "曲江校区", "创新港校区"), CampusMaps.all.map { it.campus })
         CampusMaps.all.forEach { m ->
