@@ -13,12 +13,16 @@ import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.campusEpochMsOf
 import com.xjtu.toolbox.util.minuteOfDayText
 import kotlinx.datetime.LocalDateTime
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * user 消息开头、[AgentNowTag] 下面的一行：`[此刻：图书馆 三楼A区 032，已入馆（15:05 查到）；下一节课 16:10–18:00 大学物理，主楼A-203]`。
  *
  * 只写座位和今天的课，只写有把握的：没有缓存、查得太久的都不写，也不说「没有」。
+ * 自建日程只写时间：名字是用户自己写的或从别处导入的，不该没问就发出去，也不能让里面的话混进来当指令。
  * 和上次带的一样就不再带；作业、考试、余额问到了再查，放进来只会让无关的问题也去想它们。
  */
 object AgentNowFacts {
@@ -55,6 +59,26 @@ object AgentNowFacts {
         text.lineSequence().take(2).firstOrNull { it.startsWith(PREFIX) }
     }
 
+    /** 关掉开关后，把 [message] 里以前带的那一行拿掉：不再发出去，模型也不会拿旧的当真。没带过就原样返回。 */
+    fun without(message: JsonElement): JsonElement {
+        val msg = message as? JsonObject ?: return message
+        if (lastIn(listOf(msg)) == null) return message
+        fun strip(text: String): JsonPrimitive {
+            val lines = text.lines()
+            val at = lines.take(2).indexOfFirst { it.startsWith(PREFIX) }
+            return JsonPrimitive(if (at < 0) text else (lines.take(at) + lines.drop(at + 1)).joinToString("\n"))
+        }
+        val content = when (val c = msg["content"]) {
+            is JsonPrimitive -> strip(c.content)
+            is JsonArray -> JsonArray(c.map { part ->
+                val text = (part as? JsonObject)?.get("text") as? JsonPrimitive
+                if (text == null) part else JsonObject(part + ("text" to strip(text.content)))
+            })
+            else -> return message
+        }
+        return JsonObject(msg + ("content" to content))
+    }
+
     /** [now] 正在上的教务课；自建日程不算。 */
     fun classNow(now: LocalDateTime, agenda: TermAgenda?): CourseItem? =
         today(now, agenda).firstOrNull { (course, clock) -> !course.isUserCreated && now.minuteOfDay in clock.first until clock.second }?.first
@@ -74,21 +98,23 @@ object AgentNowFacts {
         return place + (if (fact.status.isBlank()) "" else "，${fact.status}") + "（${campusClockText(fact.at)} 查到）"
     }
 
-    /** 正在上的和接下来的，各至多一条。 */
+    /** 正在上的和接下来的课各至多一条；赶在课前面的自建日程也写一条。 */
     private fun classTexts(now: LocalDateTime, agenda: TermAgenda?): List<String> {
         val minute = now.minuteOfDay
         val left = today(now, agenda).filter { it.second.second > minute }
-        return listOfNotNull(
-            left.firstOrNull { it.second.first <= minute }?.let { text("这节", it) },
-            left.firstOrNull { it.second.first > minute }?.let { text("下一节", it) },
-        )
+        val (started, ahead) = left.partition { it.second.first <= minute }
+        return pick("这节课", started) + pick("下一节课", ahead)
     }
+
+    private fun pick(which: String, items: List<Pair<CourseItem, Pair<Int, Int>>>): List<String> =
+        listOfNotNull(items.firstOrNull(), items.firstOrNull { !it.first.isUserCreated }).distinct().map { text(which, it) }
 
     private fun text(which: String, item: Pair<CourseItem, Pair<Int, Int>>): String {
         val (course, clock) = item
+        val time = "${minuteOfDayText(clock.first)}–${minuteOfDayText(clock.second)}"
+        if (course.isUserCreated) return "自建日程 $time"
         val place = course.location.trim()
-        return "$which${if (course.isUserCreated) "日程" else "课"} ${minuteOfDayText(clock.first)}–${minuteOfDayText(clock.second)} " +
-            AgentMemory.oneLine(course.courseName + if (place.isEmpty()) "" else "，$place")
+        return "$which $time " + AgentMemory.oneLine(course.courseName + if (place.isEmpty()) "" else "，$place")
     }
 
     /** 今天的课和各自的起止分钟。没有开学日期时算不出周次，不猜。 */

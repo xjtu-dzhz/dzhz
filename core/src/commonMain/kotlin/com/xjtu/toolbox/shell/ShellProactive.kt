@@ -79,6 +79,7 @@ class ShellProactiveSource(private val host: ScheduleHost, private val accountId
             examCountdown = ExamCountdown.next(exams),
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
             inClass = AgentNowFacts.classNow(now, agenda) != null,
+            examToday = ExamCountdown.anyOn(exams, now.date),
         )
     }
 

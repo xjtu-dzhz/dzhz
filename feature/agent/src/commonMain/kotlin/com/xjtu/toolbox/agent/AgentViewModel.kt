@@ -785,7 +785,11 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
          * 这时被打断，丢的只是这一行，不是用户的话。
          */
         private suspend fun attachNowFacts() {
-            if (!config.tellNow || !host.knowsNow) return
+            if (!host.knowsNow) return
+            if (!config.tellNow) {
+                for (i in llmHistory.indices) llmHistory[i] = AgentNowFacts.without(llmHistory[i])
+                return
+            }
             val facts = withContext(host.io) { runCatching { host.nowFacts(nowOnCampus()) }.getOrNull() }
             if (!current()) throw StaleSessionOperation()
             val line = AgentNowFacts.next(facts, AgentNowFacts.lastIn(llmHistory)) ?: return

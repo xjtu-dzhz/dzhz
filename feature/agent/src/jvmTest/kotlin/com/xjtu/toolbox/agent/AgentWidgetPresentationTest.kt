@@ -35,7 +35,8 @@ class AgentWidgetPresentationTest {
         assertTrue("view=all|balance|summary|transactions" in card && "direction=" in card, card)
         assertFalse("score_min" in card || "annotations" in card, card)
         val live = AgentWidgetPresentation.optionsLine(listOf(LiveRoomWidget(rooms = listOf(LiveRoom("A", status = 2)))))
-        assertFalse("sections" in live || "view=" in live, live)
+        assertFalse("sections" in live || "view=" in live || "slots" in live || "free_desc" in live, live)
+        assertTrue("seats_desc" in live && "seats/status" in live, live)
         assertEquals("", AgentWidgetPresentation.optionsLine(emptyList()))
     }
     private fun display(widget: AgentWidget, json: String): AgentWidget =

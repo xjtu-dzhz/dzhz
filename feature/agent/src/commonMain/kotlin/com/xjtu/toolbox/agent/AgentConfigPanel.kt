@@ -504,7 +504,7 @@ internal fun ConfigPanel(
                 SettingsCard {
                     io.github.dzhz.ui.lists.SwitchPreference(
                         title = "告诉小岱此刻的情况", checked = tellNow,
-                        summary = "发消息时附上图书馆或自习座位、今天正在上和接下来的课，会发给所选的模型服务商",
+                        summary = "发消息时附上图书馆或自习座位、今天正在上和接下来的课，会发给所选的模型服务商；自建日程只附时间",
                         onCheckedChange = { tellNow = it; saveNow() },
                     )
                 }

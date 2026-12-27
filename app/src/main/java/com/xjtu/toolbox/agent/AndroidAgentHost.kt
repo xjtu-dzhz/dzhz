@@ -62,7 +62,7 @@ internal class AndroidAgentHost(
         if (demo != null) AgentNowFacts.ofDemo(now, demo)
         else AgentNowFacts.of(
             now,
-            com.xjtu.toolbox.schedule.LocalAgenda.load(context),
+            com.xjtu.toolbox.schedule.LocalAgenda.load(context, rememberCourseNames = false),
             com.xjtu.toolbox.library.LibrarySeatStore.load(context),
             com.xjtu.toolbox.emptyroom.StudySeatStore.current(now = now),
         )

@@ -118,8 +118,8 @@ internal object AgentWidgetPresentation {
 
     private val knownOptions: Set<String> by lazy { fieldsOf.keys.flatMapTo(mutableSetOf()) { schema(it)["properties"]!!.jsonObject.keys } }
 
-    /** 只有实时状态、没有课表的教室卡用不上的几项。 */
-    private val slotOnly = setOf("view", "sections", "min_free_sections")
+    /** 只有实时状态、没有课表的教室卡用不上的字段和取值。 */
+    private val slotOnly = setOf("view", "sections", "min_free_sections", "slots", "free_desc")
 
     private fun kindOf(widget: AgentWidget): String? = when (widget) {
         is PlanWidget, is PostWidget, is ActivityConfirmWidget -> null   // 直接出卡，没有筛选项
@@ -138,9 +138,9 @@ internal object AgentWidgetPresentation {
         val widget = widgets.firstOrNull { kindOf(it) != null } ?: return ""
         val hidden = common.keys + if (widget is LiveRoomWidget) slotOnly else emptySet()
         val options = schema(kindOf(widget)!!)["properties"]!!.jsonObject.filterKeys { it !in hidden }.mapNotNull { (name, prop) ->
-            val values = (prop.jsonObject["enum"] as? JsonArray)?.map { it.jsonPrimitive.content }
+            val values = (prop.jsonObject["enum"] as? JsonArray)?.map { it.jsonPrimitive.content }?.filter { it !in hidden }
             if (name == "sort" && values == listOf("original")) return@mapNotNull null
-            val note = prop.jsonObject["description"]!!.jsonPrimitive.content
+            val note = prop.jsonObject["description"]!!.jsonPrimitive.content.split('/').filter { it !in hidden }.joinToString("/")
             val array = prop.jsonObject["type"]!!.jsonPrimitive.content == "array"
             name + (if (array) "[]" else "") + (values?.joinToString("|", "=") ?: "") + if (note.isEmpty()) "" else "（$note）"
         }

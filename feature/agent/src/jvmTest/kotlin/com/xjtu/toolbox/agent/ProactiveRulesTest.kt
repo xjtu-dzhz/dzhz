@@ -88,11 +88,12 @@ class ProactiveRulesTest {
         old("level" to "STANDARD", "shown_exam" to now)
         assertEquals(ProactiveRules.CHATTER_ID, ProactiveRules.pick(ProactiveSignals(), source)?.id)
         assertEquals(null, ProactiveRules.pick(ProactiveSignals(inClass = true), source))
-        val today = com.xjtu.toolbox.util.todayOnCampus()
-        val exam = com.xjtu.toolbox.schedule.ExamCountdown.Next(
-            com.xjtu.toolbox.schedule.ExamItem(courseName = "高数", examDate = today.toString()), today, daysLeft = 0,
-        )
-        assertEquals(null, ProactiveRules.pick(ProactiveSignals(examCountdown = exam), source))
+        // 上午考完，倒计时已经跳过这一场，下午也不闲聊
+        val today = kotlinx.datetime.LocalDate(2026, 12, 14)
+        val exams = listOf(com.xjtu.toolbox.schedule.ExamItem(courseName = "高数", examDate = "2026-12-14", examTime = "09:00-11:00"))
+        assertEquals(null, com.xjtu.toolbox.schedule.ExamCountdown.next(exams, kotlinx.datetime.LocalDateTime(2026, 12, 14, 12, 0)))
+        assertTrue(com.xjtu.toolbox.schedule.ExamCountdown.anyOn(exams, today))
+        assertEquals(null, ProactiveRules.pick(ProactiveSignals(examToday = true), source))
     }
 
     @Test

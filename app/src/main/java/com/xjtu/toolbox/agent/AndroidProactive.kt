@@ -11,7 +11,8 @@ import com.xjtu.toolbox.schedule.LocalAgenda
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.TermAgenda
-import com.xjtu.toolbox.schedule.cachedNextExam
+import com.xjtu.toolbox.schedule.ExamCountdown
+import com.xjtu.toolbox.schedule.cachedExams
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.nowOnCampus
@@ -29,6 +30,8 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
 
     override suspend fun signals(): ProactiveSignals {
         val focus = HomeSignals.scheduleReminder
+        val now = nowOnCampus()
+        val exams = withContext(Dispatchers.IO) { cachedExams(DataCache(context)) }
         return ProactiveSignals(
             balance = CampusCardCache.cardPrefs(context).getFloat("card_balance_cache", -1f).takeIf { it >= 0f }?.toDouble(),
             nextCourseName = focus?.name,
@@ -38,11 +41,14 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
             latestNoticeLink = HomeStats.unseenNoticeLink(context),
             latestNoticeSource = HomeStats.unseenNoticeSource(context),
             libraryPendingAction = HomeSignals.libraryUrgentAction,
-            examCountdown = withContext(Dispatchers.IO) { cachedNextExam(DataCache(context)) },
+            examCountdown = ExamCountdown.next(exams, now),
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
             attendanceAlert = HomeSignals.attendanceAlert,
             couponAlert = HomeSignals.couponAlert,
-            inClass = withContext(Dispatchers.IO) { AgentNowFacts.classNow(nowOnCampus(), LocalAgenda.load(context, withCustom = false)) != null },
+            inClass = withContext(Dispatchers.IO) {
+                AgentNowFacts.classNow(now, LocalAgenda.load(context, withCustom = false, rememberCourseNames = false)) != null
+            },
+            examToday = ExamCountdown.anyOn(exams, now.date),
         )
     }
 
