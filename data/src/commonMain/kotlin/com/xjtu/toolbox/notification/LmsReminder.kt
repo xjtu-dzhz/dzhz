@@ -10,6 +10,8 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsNotification
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.LmsTodo
+import com.xjtu.toolbox.lms.completedLmsHomework
+import com.xjtu.toolbox.lms.isCompletedDeadline
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -17,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.Duration.Companion.hours
 
 /** 学堂两种提醒共用的分页、筛选与分组。网络请求先完成，发布时再核对开关和账号。 */
 class LmsReminder(
@@ -51,6 +54,46 @@ class LmsReminder(
         }
         Log.w("ReminderChecks", "学堂消息翻了 $MAX_MESSAGE_PAGES 页还没到两周前，先报这些")
         return all.values.toList()
+    }
+
+    /** 本地截止提醒开启时已接管这类消息，无需为即将丢弃的远端通知查两次。 */
+    suspend fun visibleMessages(
+        notifications: List<LmsNotification>,
+        dueEnabled: Boolean,
+        current: () -> Boolean,
+        lookup: suspend (Int) -> Set<Int>,
+    ): List<LmsNotification> {
+        if (dueEnabled || !state.filterCompletedLms) return notifications
+        val since = clock().toEpochMilliseconds() - MESSAGE_WINDOW_MS
+        val candidates = notifications.filter {
+            it.unread && it.timestamp >= since && it.type == "homework_expiring"
+        }
+        val completed = completedLmsHomework(candidates, isCurrent = current, lookup = lookup)
+        return notifications.filterNot { it.isCompletedDeadline(completed) }
+    }
+
+    /** 只复查提醒窗口内的作业。结果用于本轮展示，不能改写日程和周报使用的历史。 */
+    suspend fun completedDue(
+        items: List<LmsDue>,
+        current: () -> Boolean,
+        lookup: suspend (Int) -> Set<Int>,
+    ): Set<Pair<Int, Int>> {
+        if (!state.filterCompletedLms) return emptySet()
+        val now = clock()
+        val horizon = now + ReminderRules.LMS_AHEAD_HOURS.hours
+        val homework = items.mapNotNull { item ->
+            if (item.exam || item.submitted) return@mapNotNull null
+            val deadline = runCatching { Instant.parse(item.deadline) }.getOrNull() ?: return@mapNotNull null
+            if (deadline in now..horizon) item.courseId to item.activityId else null
+        }
+        return completedLmsHomework(emptyList(), homework, current, lookup)
+    }
+
+    suspend fun completedTodos(
+        todos: List<LmsTodo>, owner: String, current: () -> Boolean, lookup: suspend (Int) -> Set<Int>,
+    ): Set<Pair<Int, Int>> {
+        if (!state.filterCompletedLms) return emptySet()
+        return completedDue(LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock()), current, lookup)
     }
 
     internal fun dueBatch(items: List<LmsDue>, seen: Set<String>): Batch? {
@@ -113,12 +156,16 @@ class LmsReminder(
     }
 
     /** 待办包含测试，截止提醒只报作业。 */
-    fun checkDue(todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null): List<ReminderMessage> =
+    fun checkDue(
+        todos: List<LmsTodo>, owner: String, expectedGeneration: Int? = null,
+        completed: Set<Pair<Int, Int>> = emptySet(),
+    ): List<ReminderMessage> =
         prepare(ReminderKind.LMS, owner, expectedGeneration) { seen, _ ->
             val items = LmsDeadlineCache.merge(todos, LmsDeadlineCache.load(owner), clock())
             val saved = LmsDeadlineCache.save(items, owner) ?: return@prepare emptyList()
-            setTodos(OwnInbox.lmsTodos(saved), owner)
-            listOfNotNull(dueBatch(saved, seen))
+            val visible = saved.withoutCompletedHomework(completed)
+            setTodos(OwnInbox.lmsTodos(visible), owner)
+            listOfNotNull(dueBatch(visible, seen))
         }
 
     fun checkMessages(
@@ -150,3 +197,6 @@ class LmsReminder(
         private const val MESSAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
     }
 }
+
+internal fun List<LmsDue>.withoutCompletedHomework(completed: Set<Pair<Int, Int>>): List<LmsDue> =
+    if (completed.isEmpty()) this else filterNot { !it.exam && (it.courseId to it.activityId) in completed }

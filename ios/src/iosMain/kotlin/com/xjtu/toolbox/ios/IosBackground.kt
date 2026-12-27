@@ -259,16 +259,26 @@ internal object IosRefreshRound {
 
         private suspend fun learning(reader: IosReminderReader) {
             val reminders = LmsReminder(state)
+            val dueGeneration = state.generation(ReminderKind.LMS)
+            val messageGeneration = state.generation(ReminderKind.LMS_MESSAGE)
+            fun fresh(kind: ReminderKind) = current(kind) &&
+                state.generation(kind) == (if (kind == ReminderKind.LMS) dueGeneration else messageGeneration)
             val wantDue = current(ReminderKind.LMS)
             val wantMessages = current(ReminderKind.LMS_MESSAGE)
             val todos = if (wantDue) optionalReminderRead("作业") { reader.lmsTodos() } else null
             val inbox = if (!wantMessages) null else optionalReminderRead("学堂消息") {
-                val enabled = { current(ReminderKind.LMS_MESSAGE) }
+                val enabled = { fresh(ReminderKind.LMS_MESSAGE) }
                 reminders.recentNotifications(enabled) { offset -> reader.lmsNotifications(offset, enabled) }
             }
+            val completed = todos?.let {
+                reminders.completedTodos(it, owner, { fresh(ReminderKind.LMS) }, reader::completedHomework)
+            }.orEmpty()
+            val visible = inbox?.let {
+                reminders.visibleMessages(it, wantDue, { fresh(ReminderKind.LMS_MESSAGE) }, reader::completedHomework)
+            }
             val messages = buildList {
-                if (todos != null && current(ReminderKind.LMS)) addAll(reminders.checkDue(todos, owner))
-                if (inbox != null && current(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(inbox, owner))
+                if (todos != null && fresh(ReminderKind.LMS)) addAll(reminders.checkDue(todos, owner, dueGeneration, completed))
+                if (visible != null && fresh(ReminderKind.LMS_MESSAGE)) addAll(reminders.checkMessages(visible, owner, messageGeneration))
             }
             messages.forEach { reminders.onDelivery(it, send(it)) }
             check(todos != null || inbox != null) { "学堂没有响应" }

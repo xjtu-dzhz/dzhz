@@ -69,15 +69,19 @@ class ReminderChecks(
     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
     /** 思源：作业截止（[ReminderKind.LMS]）与学堂新消息（[ReminderKind.LMS_MESSAGE]）各听各的开关，共用一次登录。 */
     suspend fun lms() {
-        val dueOn = state.isEnabled(ReminderKind.LMS)
-        val messagesOn = state.isEnabled(ReminderKind.LMS_MESSAGE)
+        val dueGeneration = state.enabledGeneration(ReminderKind.LMS)
+        val messageGeneration = state.enabledGeneration(ReminderKind.LMS_MESSAGE)
+        val dueOn = dueGeneration != null
+        val messagesOn = messageGeneration != null
         if (!host.isCurrent() || (!dueOn && !messagesOn)) return
         val account = host.account
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
         val api = LmsApi(site)
-        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch
+        fun current() = host.isCurrent() && host.account == account && AccountContext.switchEpoch == epoch &&
+            state.enabledGeneration(ReminderKind.LMS) == dueGeneration &&
+            state.enabledGeneration(ReminderKind.LMS_MESSAGE) == messageGeneration
         if (!current()) return
         val reminder = LmsReminder(state, clock)
         fun deliver(kind: ReminderKind, batch: LmsReminder.Batch) {
@@ -95,7 +99,9 @@ class ReminderChecks(
                 emptyList()
             }
             if (!current()) return
-            reminder.messageBatches(recent, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
+            val visible = reminder.visibleMessages(recent, dueOn, ::current, api::completedHomework)
+            if (!current()) return
+            reminder.messageBatches(visible, state.seen(ReminderKind.LMS_MESSAGE).toSet(), dueOn, account)
                 .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
             recent
         } else {
@@ -104,7 +110,7 @@ class ReminderChecks(
         if (!dueOn || !current()) return
         val due = LmsDueCollector.collect(api, account.orEmpty(), { write ->
             host.publishIfCurrent { if (current()) write() }
-        }, notifications, ::current)
+        }, notifications, { reminder.completedDue(it, ::current, api::completedHomework) }, ::current)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
         if (!current()) return
         reminder.dueBatch(due, state.seen(ReminderKind.LMS).toSet())?.let { deliver(ReminderKind.LMS, it) }

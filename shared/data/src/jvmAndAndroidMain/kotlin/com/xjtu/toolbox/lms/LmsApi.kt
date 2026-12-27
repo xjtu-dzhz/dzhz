@@ -66,6 +66,8 @@ class LmsApi(private val site: SiteSession) {
 
     suspend fun getCourseOutline(courseId: Int): LmsCourseOutline = catalog.outline(courseId)
 
+    suspend fun completedHomework(courseId: Int): Set<Int> = catalog.completedHomework(courseId)
+
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 
     private val messages = LmsMessageApi(

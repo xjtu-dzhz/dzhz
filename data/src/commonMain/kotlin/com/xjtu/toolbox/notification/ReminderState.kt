@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.lms.LmsReminderPreferences
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -26,6 +27,17 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     private fun readGeneration(kind: ReminderKind) = store.getInt("generation_${kind.key}", 0)
 
     fun isEnabled(kind: ReminderKind): Boolean = access { enabled(kind) }
+
+    /** 过滤条件变动时，两路思源检查都应丢弃在途结果，保留已送达的游标。 */
+    var filterCompletedLms: Boolean
+        get() = access { store.getBoolean(LmsReminderPreferences.FILTER_COMPLETED, false) }
+        set(value) = access {
+            if (store.getBoolean(LmsReminderPreferences.FILTER_COMPLETED, false) == value) return@access
+            for (kind in listOf(ReminderKind.LMS, ReminderKind.LMS_MESSAGE)) {
+                store.putInt("generation_${kind.key}", readGeneration(kind) + 1)
+            }
+            store.putBoolean(LmsReminderPreferences.FILTER_COMPLETED, value)
+        }
 
     /** 在同一份快照中读取开关与代数。未订阅的项目不能在任务中途加入。 */
     internal fun enabledGeneration(kind: ReminderKind): Int? = access {

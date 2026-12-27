@@ -42,6 +42,105 @@ class LmsMessagesStateTest {
         override fun publicPathLabel() = ""
     }
 
+    private val deadline = LmsNotification(
+        id = "deadline", courseId = 1, activityId = 7, type = "homework_expiring", unread = true,
+    )
+
+    @Test
+    fun filterChecksCurrentSubmissionsWithoutAcknowledgingHiddenDeadlines() = runTest {
+        val other = deadline.copy(id = "other", courseId = 2)
+        val score = deadline.copy(id = "score", type = "homework_score_updated")
+        val rows = listOf(deadline, other, score)
+        var enabled = false
+        var submitted = true
+        var allReceipts = 0
+        var partialReceipts = 0
+        val lookups = mutableListOf<Int>()
+        val source = object : LmsSource by GatedSource({ rows }) {
+            override suspend fun unreadNotificationCount() = rows.size - partialReceipts
+            override suspend fun completedHomework(courseId: Int): Set<Int> {
+                lookups += courseId
+                if (courseId == 2) error("无法查询")
+                return if (submitted) setOf(7) else emptySet()
+            }
+            override suspend fun markNotificationsRead(): Boolean {
+                allReceipts++
+                return true
+            }
+            override suspend fun markNonDeadlineNotificationsRead(): Boolean {
+                partialReceipts++
+                return true
+            }
+        }
+        val state = LmsMessagesState { enabled }
+        state.refresh(source)
+        assertEquals(rows, state.notifications)
+        assertEquals(emptyList(), lookups)
+        enabled = true
+        state.refreshUnread(source)
+        assertEquals(2, state.unreadTotal)
+        state.refresh(source)
+        assertEquals(listOf(other, score), state.notifications)
+        assertEquals(2, state.unreadTotal)
+        state.acknowledgeList(source, fresh = true, fromReminder = true)
+        assertEquals(0, partialReceipts)
+        state.acknowledgeList(source, fresh = true, fromReminder = false)
+        assertEquals(0, allReceipts)
+        assertEquals(1, partialReceipts)
+        assertEquals(listOf(other, score.copy(unread = false)), state.notifications)
+        assertEquals(1, state.unreadTotal)
+        submitted = false
+        state.refresh(source)
+        assertEquals(rows, state.notifications)
+        enabled = false
+        submitted = true
+        state.refresh(source)
+        assertEquals(rows, state.notifications)
+        assertEquals(listOf(1, 2, 1, 2, 1, 2), lookups)
+    }
+
+    @Test
+    fun wholePageOfCompletedDeadlinesStillAdvancesByServerOffset() = runTest {
+        val size = LMS_MESSAGE_PAGE_SIZE
+        val page = List(size) { deadline.copy(id = "item-$it") }
+        val feedback = deadline.copy(id = "feedback", type = "homework_redo")
+        val offsets = mutableListOf<Int>()
+        val source = object : LmsSource by GatedSource({ offset ->
+            offsets += offset
+            if (offset == 0) page else listOf(page.last(), feedback)
+        }) {
+            override suspend fun unreadNotificationCount() = size + 1
+            override suspend fun completedHomework(courseId: Int) = setOf(7)
+        }
+        val state = LmsMessagesState { true }
+        state.refresh(source)
+        assertEquals(emptyList(), state.notifications)
+        assertEquals(false, state.notificationsEnd)
+        assertEquals(1, state.unreadTotal)
+        state.loadMore(source, MessagesTab.Notifications)
+        assertEquals(listOf(0, size), offsets)
+        assertEquals(listOf(feedback), state.notifications)
+        assertEquals(1, state.unreadTotal)
+        assertEquals(true, state.notificationsEnd)
+    }
+
+    @Test
+    fun switchingFilterDuringLookupDiscardsOldResults() = runTest {
+        val waiting = CompletableDeferred<Set<Int>>()
+        val source = object : LmsSource by GatedSource({ listOf(deadline) }) {
+            override suspend fun completedHomework(courseId: Int) = waiting.await()
+        }
+        var enabled = true
+        val state = LmsMessagesState { enabled }
+        val old = launch { state.refresh(source) }
+        runCurrent()
+        enabled = false
+        state.refresh(source)
+        waiting.complete(setOf(7))
+        old.join()
+        assertEquals(listOf(deadline), state.notifications)
+    }
+
     @Test
     fun reminderEntryDoesNotAcknowledgeOtherGroupsOrNewMessages() = runTest {
         val state = LmsMessagesState()
