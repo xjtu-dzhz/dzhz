@@ -13,12 +13,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** 爱发电上的一个型号。[left] 是本月还剩几份，`null` = 没写。 */
-internal data class SponsorOption(val sku: String, val name: String, val price: String, val left: Int?)
+/** 爱发电上 1 元一份的那个型号。[left] 是本月还剩几份，`null` = 不限。 */
+internal data class SponsorItem(val sku: String, val left: Int?)
 
 /**
- * 爱发电的投喂入口。用「商品」而不是订阅方案：付一次算一次，没有月份可选；
- * 每月上限靠商品库存，卖完就停，名称、价格、库存都以爱发电为准，改了不用发版。
+ * 爱发电的投喂入口。用「商品」而不是订阅方案：付一次算一次，没有月份可选。
+ * 商品 1 元一份，给几元就是买几份；每月上限就是库存，卖完即停，补货和停用都不用发版。
  */
 internal object Sponsor {
     /** 商品编号；空着时设置里不显示入口。 */
@@ -26,23 +26,26 @@ internal object Sponsor {
 
     const val MAX_NAME = 20
 
+    /** 一次最多几元。 */
+    const val MAX_YUAN = 10
+
     @Serializable
     private class Reply(val ec: Int, val data: Data? = null) {
         @Serializable
         class Data(val list: List<Sku> = emptyList())
 
         @Serializable
-        class Sku(@SerialName("sku_id") val id: String, val name: String = "", val price: String = "", val stock: JsonPrimitive? = null)
+        class Sku(@SerialName("sku_id") val id: String, val price: String = "", val stock: JsonPrimitive? = null)
     }
 
-    fun parse(body: String): List<SponsorOption>? = runCatching {
+    fun parse(body: String): SponsorItem? = runCatching {
         AppJson.decodeFromString<Reply>(body).takeIf { it.ec == 200 }?.data?.list
-            ?.map { SponsorOption(it.id, it.name, it.price.removeSuffix(".00"), it.stock?.contentOrNull?.toIntOrNull()) }
-            ?.takeIf { it.isNotEmpty() }
+            ?.firstOrNull { it.price.toDoubleOrNull() == 1.0 }
+            ?.let { SponsorItem(it.id, it.stock?.contentOrNull?.toIntOrNull()) }
     }.getOrNull()
 
     /** 取不到时返回 `null`，由界面改为直接打开商品页。 */
-    suspend fun load(): List<SponsorOption>? = try {
+    suspend fun load(): SponsorItem? = try {
         withTimeoutOrNull(6_000) {
             createToolboxClient().use { client ->
                 val reply = client.get("https://ifdian.net/api/creator/get-plan-skus?plan_id=$PLAN_ID&is_ext=")
@@ -58,9 +61,9 @@ internal object Sponsor {
     val itemUrl get() = "https://ifdian.net/item/$PLAN_ID"
 
     /** [name] 进留言框，付款前看得到也能改；[source] 是版本号和系统，随订单返回，不含账号信息。 */
-    fun payUrl(sku: String, name: String, source: String, plan: String = PLAN_ID): String = buildString {
+    fun payUrl(sku: String, yuan: Int, name: String, source: String, plan: String = PLAN_ID): String = buildString {
         append("https://ifdian.net/order/create?product_type=1&plan_id=").append(plan)
-        append("&sku=").append("""[{"sku_id":"$sku","count":1}]""".encodeURLParameter())
+        append("&sku=").append("""[{"sku_id":"$sku","count":$yuan}]""".encodeURLParameter())
         append("&custom_order_id=").append("dzhz_$source".encodeURLParameter())
         name.trim().take(MAX_NAME).takeIf { it.isNotEmpty() }?.let { append("&remark=").append("称呼：$it".encodeURLParameter()) }
     }
