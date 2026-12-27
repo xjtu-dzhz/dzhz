@@ -58,7 +58,7 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
                     TextField(name, { name = it.take(Sponsor.MAX_NAME) }, Modifier.fillMaxWidth(), label = "怎么称呼你（选填，会出现在感谢名单）", singleLine = true)
                 }
                 Text(
-                    "将在浏览器中打开爱发电付款，页面上会显示为商品，需要用手机号或邮箱验证。" +
+                    "将在浏览器中打开爱发电付款，需要用手机号或邮箱验证。" +
                         if (item == null) "" else "订单会附上应用版本和系统类型，不含账号信息。",
                     color = DzhzTheme.colors.muted, style = DzhzTheme.type.note,
                 )

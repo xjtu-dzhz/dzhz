@@ -22,7 +22,7 @@ internal data class SponsorItem(val sku: String, val left: Int?)
  */
 internal object Sponsor {
     /** 商品编号；空着时设置里不显示入口。 */
-    const val PLAN_ID = ""
+    const val PLAN_ID = "cad018c801e811f2ac1652540083324c"
 
     const val MAX_NAME = 20
 
