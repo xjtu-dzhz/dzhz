@@ -43,7 +43,7 @@ internal class RoadNetwork(map: CampusMapData) {
     private val metersPerLon = METERS_PER_DEGREE * cos((map.minLat + map.maxLat) / 2 * PI / 180)
 
     private fun spot(lat: Double, lon: Double) = Spot((lon - lon0) * metersPerLon, (lat - lat0) * METERS_PER_DEGREE)
-    private fun Spot.latLon() = (lat0 + y / METERS_PER_DEGREE) to (lon0 + x / metersPerLon)
+    private fun Spot.latLon() = Pair(lat0 + y / METERS_PER_DEGREE, lon0 + x / metersPerLon)
 
     private val nodes = ArrayList<Spot>()
     private val ids = HashMap<Spot, Int>()

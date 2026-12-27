@@ -43,6 +43,7 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.fields.SearchField
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.input.LocalInputProfile
@@ -203,7 +204,7 @@ private fun SearchResults(query: String, current: CampusMapData, onPick: (Campus
     val found = remember(query, current) { searchCampusPlaces(query, current) }
     SolidCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (found.isEmpty()) {
-            Text("没有找到「$query」", Modifier.padding(16.dp), style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+            EmptyState("没有找到「$query」", modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp))
         } else LazyColumn(Modifier.heightIn(max = 300.dp)) {
             items(found) { (map, place) -> ListRow(place.name, note = "${place.kind.label}，${map.campus}", onClick = { onPick(map, place) }) }
         }

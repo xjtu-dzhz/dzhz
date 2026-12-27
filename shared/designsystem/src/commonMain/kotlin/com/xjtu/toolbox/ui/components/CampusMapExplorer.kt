@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,6 +41,7 @@ import com.xjtu.toolbox.campusmap.PlaceKind
 import com.xjtu.toolbox.campusmap.decodePolyline
 import io.github.dzhz.ui.input.onWheelZoom
 import io.github.dzhz.ui.theme.AppFontFamily
+import io.github.dzhz.ui.theme.DzhzColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.TextSizes
 import kotlin.math.PI
@@ -153,20 +155,11 @@ fun CampusMapExplorer(
     here: Pair<Double, Double>? = null,
 ) {
     val plane = state.plane
-    val boundary = remember(map) { map.boundary.map { plane.line(decodePolyline(it), close = true) } }
-    val roads = remember(map) { map.paths.map { plane.line(decodePolyline(it)) } }
-    val shapes = remember(map) {
-        map.places.mapNotNull { place -> place.outline.takeIf { it.isNotEmpty() }?.let { place to decodePolyline(it) } }
-            .map { (place, line) -> Shape(place, plane.line(line, close = true), line.map { (lat, lon) -> plane.at(lat, lon) }) }
-    }
+    val ground = remember(map) { Ground(map, plane) }
     val routePath = remember(map, route) { route.takeIf { it.size > 1 }?.let { plane.line(it) } }
-
     val colors = DzhzTheme.colors
     val measurer = rememberTextMeasurer()
     val labels = remember(map, measurer, colors.ink) { HashMap<String, TextLayoutResult>() }
-    fun labelOf(text: String) = labels.getOrPut(text) {
-        measurer.measure(text, TextStyle(fontFamily = AppFontFamily, color = colors.ink, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium))
-    }
     val density = LocalDensity.current
     val pick by rememberUpdatedState(onPick)
 
@@ -180,67 +173,115 @@ fun CampusMapExplorer(
                     if (zoom != 1f) state.zoomAround(centroid, zoom)
                 }
             }
-            .pointerInput(state, shapes) {
-                detectTapGestures { at ->
-                    val p = state.toPlane(at)
-                    val reach = with(density) { 24.dp.toPx() } / state.scale
-                    // 先看点在哪栋楼里（套着的取小的），不在楼里就近找一个
-                    val hit = shapes.filter { p in it }.minByOrNull { it.area }?.place
-                        ?: map.places.minByOrNull { (plane.at(it) - p).getDistance() }?.takeIf { (plane.at(it) - p).getDistance() <= reach }
-                    hit?.let(pick)
-                }
+            .pointerInput(state, ground) {
+                detectTapGestures { at -> ground.placeAt(state.toPlane(at), with(density) { 24.dp.toPx() } / state.scale)?.let(pick) }
             },
     ) {
-        val s = state.scale
-        val origin = state.toScreen(Offset.Zero)
+        val marks = Marks(selected, kind, start, end)
         drawRect(colors.page)
-        withTransform({ translate(origin.x, origin.y); scale(s, s, Offset.Zero) }) {
-            boundary.forEach { drawPath(it, colors.card) }
-            val road = Stroke(max(1.4.dp.toPx() / s, ROAD_METERS), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            roads.forEach { drawPath(it, colors.outline.copy(alpha = 0.45f), style = road) }
-            shapes.forEach { shape ->
-                val faded = kind != null && shape.place.kind != kind && shape.place !== selected
-                drawPath(shape.path, if (shape.place === selected) colors.accent.copy(alpha = 0.85f) else placeColor(shape.place.kind).copy(alpha = if (faded) 0.16f else 0.6f))
-            }
-            routePath?.let {
-                drawPath(it, colors.card, style = Stroke(7.dp.toPx() / s, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(it, colors.accent, style = Stroke(4.5.dp.toPx() / s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawGround(state, ground, routePath, marks, colors)
+        drawSpots(state, ground, marks, here, colors.accent)
+        drawLabels(state, ground, marks, colors.card) { text ->
+            labels.getOrPut(text) {
+                measurer.measure(text, TextStyle(fontFamily = AppFontFamily, color = colors.ink, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium))
             }
         }
+    }
+}
 
-        fun dot(p: Offset, color: Color, radius: Float) {
-            drawCircle(Color.White, radius + 2.dp.toPx(), p)
-            drawCircle(color, radius, p)
-        }
-        // 没有轮廓的地点（校门这类）画一个小点
-        map.places.forEach { place ->
-            if (place.outline.isEmpty() && (kind == null || place.kind == kind || place === selected)) {
-                dot(state.toScreen(plane.at(place)), if (place === selected) colors.accent else placeColor(place.kind), 3.dp.toPx())
-            }
-        }
-        here?.let { (lat, lon) -> dot(state.toScreen(plane.at(lat, lon)), HereBlue, 6.dp.toPx()) }
-        start?.let { dot(state.toScreen(plane.at(it)), StartGreen, 6.dp.toPx()) }
-        end?.let { dot(state.toScreen(plane.at(it)), colors.accent, 7.dp.toPx()) }
+/** 一个校区画在平面上的底图：边界、道路、楼。 */
+private class Ground(val map: CampusMapData, private val plane: MapPlane) {
+    val boundary = map.boundary.map { plane.line(decodePolyline(it), close = true) }
+    val roads = map.paths.map { plane.line(decodePolyline(it)) }
+    val shapes = map.places.filter { it.outline.isNotEmpty() }.map { place ->
+        val line = decodePolyline(place.outline)
+        Shape(place, plane.line(line, close = true), line.map { (lat, lon) -> plane.at(lat, lon) })
+    }
 
-        // 名字：要紧的先占位置，挤不下的不写
-        val perMeter = s / density.density
-        val pinned = setOfNotNull(selected, start, end)
-        val taken = ArrayList<Rect>()
-        map.places
-            .filter { it in pinned || (if (kind != null) it.kind == kind else perMeter >= ALL_LABELS || it.kind in MAIN_KINDS) }
-            .sortedBy { if (it in pinned) 0 else if (it.kind in MAIN_KINDS) 1 else 2 }
-            .forEach { place ->
-                val at = state.toScreen(plane.at(place))
-                if (at.x < 0 || at.y < 0 || at.x > size.width || at.y > size.height) return@forEach
-                val text = labelOf(place.name)
-                val top = if (place.outline.isEmpty() || place === start || place === end) at.y + 8.dp.toPx() else at.y - text.size.height / 2f
-                val box = Rect(Offset(at.x - text.size.width / 2f, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
-                if (place !in pinned && taken.any { it.overlaps(box) }) return@forEach
-                taken += box.inflate(3.dp.toPx())
-                // 垫一圈底色，压在路和楼上也看得清
-                drawText(text, colors.card, box.topLeft, drawStyle = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
-                drawText(text, topLeft = box.topLeft)
+    /** 点在哪栋楼里（套着的取小的）；不在楼里就找 [reach] 米内最近的一个。 */
+    fun placeAt(p: Offset, reach: Float): CampusPlace? = shapes.filter { p in it }.minByOrNull { it.area }?.place
+        ?: map.places.minByOrNull { distance(it, p) }?.takeIf { distance(it, p) <= reach }
+
+    private fun distance(place: CampusPlace, p: Offset) = (plane.at(place) - p).getDistance()
+}
+
+/** 地图上要突出的地点。 */
+private class Marks(val selected: CampusPlace?, val kind: PlaceKind?, val start: CampusPlace?, val end: CampusPlace?) {
+    val pinned = setOfNotNull(selected, start, end)
+
+    fun shows(place: CampusPlace) = kind == null || place.kind == kind || place === selected
+
+    /** 名字先写哪个：钉住的、要紧的、其余的。 */
+    fun rank(place: CampusPlace) = when {
+        place in pinned -> 0
+        place.kind in MAIN_KINDS -> 1
+        else -> 2
+    }
+
+    /** 每米 [perMeter] 个 dp 时，这个地点写不写名字。 */
+    fun names(place: CampusPlace, perMeter: Float) = when {
+        place in pinned -> true
+        kind != null -> place.kind == kind
+        else -> perMeter >= ALL_LABELS || place.kind in MAIN_KINDS
+    }
+}
+
+private fun DrawScope.drawGround(state: CampusMapState, ground: Ground, route: Path?, marks: Marks, colors: DzhzColors) {
+    val s = state.scale
+    val origin = state.toScreen(Offset.Zero)
+    fun line(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    withTransform({ translate(origin.x, origin.y); scale(s, s, Offset.Zero) }) {
+        ground.boundary.forEach { drawPath(it, colors.card) }
+        val road = line(max(1.4.dp.toPx() / s, ROAD_METERS))
+        ground.roads.forEach { drawPath(it, colors.outline.copy(alpha = 0.45f), style = road) }
+        ground.shapes.forEach { shape ->
+            val fill = when {
+                shape.place === marks.selected -> colors.accent.copy(alpha = 0.85f)
+                marks.shows(shape.place) -> placeColor(shape.place.kind).copy(alpha = 0.6f)
+                else -> placeColor(shape.place.kind).copy(alpha = 0.16f)
             }
+            drawPath(shape.path, fill)
+        }
+        route?.let {
+            drawPath(it, colors.card, style = line(7.dp.toPx() / s))
+            drawPath(it, colors.accent, style = line(4.5.dp.toPx() / s))
+        }
+    }
+}
+
+/** 没有轮廓的地点（校门这类）、我的位置和起终点，各画一个点。 */
+private fun DrawScope.drawSpots(state: CampusMapState, ground: Ground, marks: Marks, here: Pair<Double, Double>?, accent: Color) {
+    fun dot(at: Offset, color: Color, radius: Float) {
+        val p = state.toScreen(at)
+        drawCircle(Color.White, radius + 2.dp.toPx(), p)
+        drawCircle(color, radius, p)
+    }
+    val plane = state.plane
+    ground.map.places.filter { it.outline.isEmpty() && marks.shows(it) }.forEach { place ->
+        dot(plane.at(place), if (place === marks.selected) accent else placeColor(place.kind), 3.dp.toPx())
+    }
+    here?.let { (lat, lon) -> dot(plane.at(lat, lon), HereBlue, 6.dp.toPx()) }
+    marks.start?.let { dot(plane.at(it), StartGreen, 6.dp.toPx()) }
+    marks.end?.let { dot(plane.at(it), accent, 7.dp.toPx()) }
+}
+
+/** 名字：要紧的先占位置，挤不下的不写。 */
+private fun DrawScope.drawLabels(state: CampusMapState, ground: Ground, marks: Marks, halo: Color, layout: (String) -> TextLayoutResult) {
+    val screen = Rect(Offset.Zero, size)
+    val taken = ArrayList<Rect>()
+    ground.map.places.filter { marks.names(it, state.scale / density) }.sortedBy(marks::rank).forEach { place ->
+        val at = state.toScreen(state.plane.at(place))
+        if (at !in screen) return@forEach
+        val text = layout(place.name)
+        // 画着点的，名字写在点下面
+        val dotted = place.outline.isEmpty() || place === marks.start || place === marks.end
+        val top = if (dotted) at.y + 8.dp.toPx() else at.y - text.size.height / 2f
+        val box = Rect(Offset(at.x - text.size.width / 2f, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
+        if (place !in marks.pinned && taken.any { it.overlaps(box) }) return@forEach
+        taken += box.inflate(3.dp.toPx())
+        // 垫一圈底色，压在路和楼上也看得清
+        drawText(text, halo, box.topLeft, drawStyle = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+        drawText(text, topLeft = box.topLeft)
     }
 }
 
@@ -255,7 +296,8 @@ private class Shape(val place: CampusPlace, val path: Path, private val corners:
         for (i in corners.indices) {
             val a = corners[i]
             val b = corners[j]
-            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+            val crosses = a.y > p.y != b.y > p.y
+            if (crosses && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside
             j = i
         }
         return inside
