@@ -37,6 +37,8 @@ internal object ReminderNotifier {
     private const val ID_YEAR_REPORT = 3209
     private const val ID_STUDY_SEAT = 3210
     private const val ID_SWIPE = 3211
+    private const val ID_VENUE = 3212
+    private const val ID_BUS = 3213
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -94,6 +96,22 @@ internal object ReminderNotifier {
         // 换了教室再提醒是另一件事，要再响一次
         alertOnce = false,
     )
+
+    /** 场馆快开始、校车快发车。 */
+    fun notifyTimed(context: Context, item: TimedReminder): Boolean {
+        val bus = item.route == AppRoute.Bus.id
+        return post(
+            context = context,
+            id = if (bus) ID_BUS else ID_VENUE,
+            requestCode = if (bus) RequestCodes.REMINDER_BUS else RequestCodes.REMINDER_VENUE,
+            channel = AppNotificationChannels.CHANNEL_REMINDER,
+            icon = R.drawable.ic_notification_app,
+            title = item.title,
+            text = item.text,
+            route = if (bus) AppRoute.Bus else AppRoute.Venue,
+            alertOnce = false,
+        )
+    }
 
     /** 下课前还没查到刷卡记录：要趁还没下课处理，走会响的渠道。 */
     fun notifySwipe(context: Context, title: String, text: String): Boolean = post(
