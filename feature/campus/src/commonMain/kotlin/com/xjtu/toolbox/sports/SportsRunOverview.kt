@@ -27,7 +27,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.overlay.rememberElementAnchor
 
 @Composable
-internal fun SportsRunDashboard(
+fun SportsRunDashboard(
     page: SportsPage.Run,
     today: LocalDate = rememberCampusNow().date,
     onRecords: (() -> Unit)? = null,

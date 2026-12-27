@@ -15,6 +15,7 @@ import com.xjtu.toolbox.schedule.CourseItem
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.sports.PendingSportsWrite
 import com.xjtu.toolbox.sports.SportsWriteStore
+import com.xjtu.toolbox.sports.forAccount
 import com.xjtu.toolbox.util.WebViewClearBarrier
 import com.xjtu.toolbox.util.WebViewStorageGuard
 import kotlinx.coroutines.Dispatchers

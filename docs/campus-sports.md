@@ -1,6 +1,6 @@
 # 校园体育
 
-Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询、学期手账和桌面 / Web 的体测成绩页仍走原来的 `FitnessSource` / `FitnessApi`，桌面 / Web 没有写入入口。
+「校园体育」：体育课程、乐跑、体质测试。Android、桌面和 iOS 用同一套页面，沿用 `AppRoute.Fitness` 和 `fitness` 业务会话；首页体测摘要、小岱查询和学期手账仍走原来的 `FitnessSource`。实时乐跑只有 Android 有。Web 只有体测成绩页，没有写入入口。
 
 ## 范围
 
@@ -18,7 +18,9 @@ Android 的「校园体育」：体育课程、乐跑、体质测试。沿用 `A
 
 - `:shared:model` `CampusSportsModels.kt`：模型、`CampusSportsSource`、不确定写入异常。
 - `:shared:data` `CampusSportsApi`（解析学校合同）、`CampusSportsTransport`（会话、加密、请求）、`FitnessProtocol`（v3 加密与签名）。
-- `app/.../sports/`：页面、ViewModel、`SportsWriteStore`（待核对写入日志）、`SportsRunWebScreen`。
+- `:feature:campus` `sports/`：页面（入口 `CampusSportsPages`）、ViewModel、`SportsWriteStore`（待核对写入日志）。
+- `app/.../sports/`：Android 入口 `CampusSportsScreen`、文件形式的写入日志、实时乐跑 `SportsRunWebScreen`。桌面和 iOS 的写入日志用 `KeyValueSportsWriteJournal`。
+- 传输：Android 和桌面是 `CampusSportsHttp`，iOS 是 `KtorSports`；两边都不重放写请求。
 - WebView 账号存储清理：`util/WebViewAccountStorage.kt`。
 
 缓存、ViewModel、传输实例按账号切换代数隔离，切换后到达的旧响应丢弃。

@@ -24,13 +24,14 @@ import com.xjtu.toolbox.campus.fitnessScores
 import com.xjtu.toolbox.campus.iosSchoolCalendar
 import com.xjtu.toolbox.campus.schoolCourses
 import com.xjtu.toolbox.campus.scores
+import com.xjtu.toolbox.campus.sports
+import com.xjtu.toolbox.campus.timetable
 import com.xjtu.toolbox.campus.transcripts
 import com.xjtu.toolbox.campus.undergraduateJudge
 import com.xjtu.toolbox.degree.DegreeScreen
 import com.xjtu.toolbox.demo.DemoScoreSupplement
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.dzpz.TranscriptScreen
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
@@ -48,6 +49,10 @@ import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
+import com.xjtu.toolbox.sports.CampusSportsPages
+import com.xjtu.toolbox.sports.KeyValueSportsWriteJournal
+import com.xjtu.toolbox.sports.SportsScheduleCalendar
+import com.xjtu.toolbox.sports.SportsWriteStore
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.PageScaffold
@@ -261,12 +266,24 @@ internal fun IosSchoolCalendarPage(context: IosPageContext) {
     )
 }
 
-/** 体测成绩。 */
+/** 校园体育：体育课程、乐跑、体测。实时乐跑要在后台持续定位，这一端没有，不给入口。 */
 @Composable
 internal fun IosFitnessPage(context: IosPageContext) {
-    if (context.demo != null) return IosNoDemoPage("体测", context)
+    if (context.demo != null) return IosNoDemoPage("校园体育", context)
     IosSiteGate(context, LoginType.FITNESS) { session ->
-        FitnessScreen(source = remember(session) { session.fitnessScores() }, onBack = context.back)
+        val calendar = remember(session) {
+            SportsScheduleCalendar(context.workspace.cache, { session.timetable(interactive = false) }, session::isCurrent)
+        }
+        CampusSportsPages(
+            source = remember(session) { session.sports() },
+            fitnessSource = remember(session) { session.fitnessScores() },
+            accountKey = "${session.accountId}_${session.epoch}",
+            writeStore = remember(session) { SportsWriteStore(KeyValueSportsWriteJournal(session.accountId)) },
+            onBack = context.back,
+            onOpenWeb = context::openWeb,
+            loadTermStart = calendar::start,
+            enrollYear = { session.cachedProfile()?.grade?.takeIf { it in 1990..2100 } },
+        )
     }
 }
 

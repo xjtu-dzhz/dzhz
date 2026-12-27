@@ -3,6 +3,7 @@ package com.xjtu.toolbox.campus
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.account.KtorScores
+import com.xjtu.toolbox.account.KtorSports
 import com.xjtu.toolbox.account.degree
 import com.xjtu.toolbox.attendance.AttendanceSource
 import com.xjtu.toolbox.attendance.attendance
@@ -19,6 +20,7 @@ import com.xjtu.toolbox.degree.DegreeSource
 import com.xjtu.toolbox.dzpz.TranscriptSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.publicRoomSource
+import com.xjtu.toolbox.fitness.CampusSportsSource
 import com.xjtu.toolbox.fitness.FitnessScoreSource
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.iclassface.IclassfaceSource
@@ -187,6 +189,9 @@ fun IosCampusSession.faceCheckins(interactive: Boolean = true): IclassfaceSource
 /** 体测成绩。 */
 fun IosCampusSession.fitnessScores(interactive: Boolean = true): FitnessSource =
     FitnessScoreSource { path, fields, legacy -> call { it.fitnessScoreBody(path, fields, legacy, interactive) } }
+
+/** 校园体育：课程、乐跑、体测公告。选退课这类写操作只发一次，结果不明时抛 [com.xjtu.toolbox.fitness.SportsWriteUncertainException]。 */
+fun IosCampusSession.sports(): CampusSportsSource = KtorSports(accounts, epoch).sports
 
 // ── 校历 ──
 

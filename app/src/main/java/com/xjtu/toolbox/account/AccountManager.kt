@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.sports.SportsWriteStore
+import com.xjtu.toolbox.sports.forAccount
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.auth.AccessMode
@@ -414,7 +416,7 @@ class AccountManager(
         val accountId = account.accountId
         if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
         val retainedSportsWrite = deleteCache &&
-            com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
+            SportsWriteStore.forAccount(context, accountId).read() != null
 
         // 当前账号要清正在用的 jar，否则 debounce 写盘会把 TGC 写回
         if (AccountContext.activeAccountId == accountId) {

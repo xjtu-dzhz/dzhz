@@ -18,7 +18,7 @@ enum class LoginType(
     LMS("思源学堂", "课程 · 作业 · 回放"),
     JIAOCAI("教材中心", "教材查询", followsNetworkByDefault = true),
     COUPON("加餐券", "电子券 · 余额与有效期"),
-    FITNESS("校园体育", "体育课程、乐跑查询、体测预约与成绩"),
+    FITNESS("校园体育", "体育课程、乐跑与体测成绩"),
     ATTENDANCE("考勤", "考勤查询", followsNetworkByDefault = true),
     ICLASSFACE("快速考勤流水", "今日签到/刷卡记录快速查询", followsNetworkByDefault = true),
     QMS("学生评教", "课程评教"),

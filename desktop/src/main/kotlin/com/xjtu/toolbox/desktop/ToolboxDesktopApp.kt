@@ -71,7 +71,6 @@ import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.faculty.FacultyScreen
 import com.xjtu.toolbox.fitness.FitnessApi
-import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.judge.GraduateJudgeSource
 import com.xjtu.toolbox.judge.GraduateQuestionnaire
 import com.xjtu.toolbox.judge.JudgeListScreen
@@ -508,7 +507,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     AppRoute.Main to "首页",
     AppRoute.SchoolCalendar to "校历",
     AppRoute.Library to "图书馆座位",
-    AppRoute.Fitness to "体测",
+    AppRoute.Fitness to "校园体育",
     AppRoute.SchoolCourse to "全校课表",
 
     AppRoute.Schedule to "我的课表",
@@ -750,10 +749,25 @@ private fun DesktopCampusPage(
             )
         }
         // 体测：v3 加密协议优先、失败退回 legacy PHP；会话进门时才建（体测会 502）。
-        AppRoute.Fitness -> DesktopSiteGate(auth, DesktopAuth.FITNESS_SITE_KEY, "体测") { site ->
-            FitnessScreen(
-                source = remember(site) { FitnessApi(site) },
+        AppRoute.Fitness -> DesktopSiteGate(auth, DesktopAuth.FITNESS_SITE_KEY, "校园体育") { site ->
+            val account = AccountContext.activeAccountId.orEmpty()
+            val epoch = AccountContext.switchEpoch
+            val calendar = remember(account, epoch) {
+                val session = com.xjtu.toolbox.schedule.DataScheduleSession({ auth.sessionManager }, { auth.sessionManager.credentials })
+                com.xjtu.toolbox.sports.SportsScheduleCalendar(
+                    desktopAccountCache(account), { session.ensureLogin(userInitiated = false) }, { AccountContext.switchEpoch == epoch },
+                )
+            }
+            com.xjtu.toolbox.sports.CampusSportsPages(
+                source = remember(site, account, epoch) { com.xjtu.toolbox.fitness.CampusSportsApi(site) },
+                fitnessSource = remember(site, account, epoch) { FitnessApi(site) },
+                accountKey = "${account}_$epoch",
+                writeStore = remember(account) {
+                    com.xjtu.toolbox.sports.SportsWriteStore(com.xjtu.toolbox.sports.KeyValueSportsWriteJournal(account))
+                },
                 onBack = back,
+                onOpenWeb = { openInBrowser(it) },
+                loadTermStart = calendar::start,
             )
         }
         AppRoute.SchoolCourse -> DesktopSchoolCoursePage(auth, demo, back)

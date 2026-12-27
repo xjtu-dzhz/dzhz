@@ -20,21 +20,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 
-internal data class SportsService(
+data class SportsService(
     val title: String,
     val summary: String,
     val icon: ImageVector,
     val onOpen: () -> Unit,
 )
 
-internal data class SportsServiceGroup(val title: String, val color: Color, val services: List<SportsService>)
+data class SportsServiceGroup(val title: String, val color: Color, val services: List<SportsService>)
 
 private val courseColor = Color(0xFF346CC5)
 private val runColor = Color(0xFF288577)
 private val fitnessColor = Color(0xFF7860B4)
 
 /** 首页只留查成绩、看规则、开始跑步三类高频入口；module 是学校菜单里的名字，用于读取停用说明。 */
-internal fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
+fun sportsHomeGroups(vm: CampusSportsViewModel): List<SportsServiceGroup> {
     fun fitness(title: String, summary: String, icon: ImageVector, target: SportsDestination, module: String = title) =
         SportsService(title, summary, icon) { vm.enterFitnessService(module, target) }
     return listOf(
