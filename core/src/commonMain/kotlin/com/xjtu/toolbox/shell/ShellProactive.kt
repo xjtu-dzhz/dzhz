@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.shell
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -134,5 +135,6 @@ fun ShellPidaiSettings(persona: Boolean = true) = PidaiAppearancePanel(persona =
                 ProactiveLevel.STANDARD -> "偶尔也会闲聊几句"
             }
         },
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     )
 }
