@@ -159,4 +159,35 @@ class CampusNetworkChangesTest {
             assertFalse(followsChangedRoute(site, true, viaVpn = true, onCampus = true))
         }
     }
+
+    @Test
+    fun directoryProbeDoesNotReplaceSwitchHint() {
+        val cache = CampusVerdicts()
+        val hint = CampusVerdict(false, 100, 1)
+        val directory = CampusVerdict(true, 101, 1)
+        cache.switched(hint)
+        cache.probed(hint, null)
+        assertEquals(hint, cache.read(true))
+        cache.probed(null, directory)
+        cache.failed(viaVpn = false)
+        assertEquals(hint, cache.read(true))
+        cache.failed(viaVpn = true)
+        assertEquals(null, cache.read(true))
+        assertEquals(directory, cache.read(false))
+    }
+
+    @Test
+    fun staleDirectoryAndFailedLoginCannotRestoreDiscardedVerdicts() {
+        val cache = CampusVerdicts()
+        val hint = CampusVerdict(true, 100, 1)
+        cache.switched(hint)
+        cache.probed(null, CampusVerdict(false, 99, 0))
+        assertEquals(hint, cache.read(false))
+        cache.failed(viaVpn = false)
+        assertEquals(null, cache.read(false))
+        assertEquals(null, cache.read(true))
+        cache.switched(hint)
+        cache.clear()
+        assertEquals(null, cache.read(true))
+    }
 }

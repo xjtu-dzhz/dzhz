@@ -703,24 +703,15 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
     DisposableEffect(lifecycle, window, loginState) {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         var job: Job? = null
-        var switched = false
-        var evict = false
         fun trigger(reason: String, resumeOnly: Boolean = false) {
             job?.cancel()
             job = scope.launch {
                 // 只等 0.3 秒并掉同一波回调：新网络没起来时探测会判「没网」而不改判，后续回调还会再探
                 delay(300L)
                 if (resumeOnly && !AppWindows.isActive(window)) return@launch
-                val networkSwitched = switched
-                switched = false
-                val clearConnections = evict || resumeOnly
-                evict = false
                 try {
-                    Log.d("Network", "Network changed ($reason, switched=$networkSwitched), re-evaluating access mode")
-                    val modeChanged = withContext(Dispatchers.IO) {
-                        if (clearConnections) loginState.sessionManager?.evictConnections()
-                        loginState.onNetworkChanged(networkSwitched)
-                    }
+                    Log.d("Network", "Network changed ($reason), re-evaluating access mode")
+                    val modeChanged = withContext(Dispatchers.IO) { loginState.onNetworkChanged() }
                     // 看前台那个窗口的栈顶：被一镜到底的独立页盖住时，主界面的栈顶不是用户眼前那一页
                     val window = AppWindows.active
                     val current = window?.currentRoute()
@@ -748,10 +739,12 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
         loginState.hasNetwork = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: (cm == null)
         val callback = DefaultNetworkCallback(network, capabilities, network?.let { cm?.getLinkProperties(it) }) { change, online ->
             if (AppWindows.isActive(window)) {
-                loginState.hasNetwork = online
-                // 同网换路由也要清旧连接，但仍复查弱结论。只有默认网络本身换了才信第一次弱判定。
-                if (change == DefaultNetworkCallback.Change.DEFAULT_NETWORK) switched = true
-                if (change != DefaultNetworkCallback.Change.STATUS) evict = true
+                // 在防抖前立即作废旧网络探测。只有默认网络本身换了才信第一次弱判定。
+                loginState.noteNetworkChange(
+                    online,
+                    switched = change == DefaultNetworkCallback.Change.DEFAULT_NETWORK,
+                    routeChanged = change == DefaultNetworkCallback.Change.ROUTE,
+                )
                 // 离线时取消在途探测，等恢复后再清旧连接并判断，不把断网当成校外。
                 if (online) trigger(change.name) else job?.cancel()
             }
@@ -767,7 +760,10 @@ internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
                 stopped = false
                 if (callback.vpnOnline && loginState.isLoggedIn && job?.isActive != true &&
                     loginState.networkModeSetting == CredentialStore.NETWORK_AUTO
-                ) trigger("VPN resume", resumeOnly = true)
+                ) {
+                    loginState.noteNetworkChange(online = true, switched = false, routeChanged = true)
+                    trigger("VPN resume", resumeOnly = true)
+                }
             }
         }
         lifecycle.addObserver(observer)

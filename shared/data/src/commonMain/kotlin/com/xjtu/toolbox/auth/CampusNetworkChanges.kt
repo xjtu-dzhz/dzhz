@@ -70,3 +70,37 @@ internal class CampusNetworkChanges(
 internal fun followsChangedRoute(type: LoginType, allSites: Boolean, viaVpn: Boolean, onCampus: Boolean): Boolean =
     type != LoginType.LIBRARY && type != LoginType.VENUE &&
         followsCampusNetwork(type.followsNetworkByDefault, allSites) && viaVpn == onCampus
+
+internal data class CampusVerdict(val onCampus: Boolean, val checkedAt: Long, val revision: Long)
+
+/** 目录查询只更新展示缓存。换网后重新登录所需的路径提示独立保留。 */
+internal class CampusVerdicts {
+    private val guard = Any()
+    private var latest: CampusVerdict? = null
+    private var route: CampusVerdict? = null
+
+    fun read(afterSwitchOnly: Boolean): CampusVerdict? = synchronizedBlock(guard) {
+        if (afterSwitchOnly) route else latest
+    }
+
+    fun switched(value: CampusVerdict) = synchronizedBlock(guard) {
+        latest = value
+        route = value
+    }
+
+    fun probed(previous: CampusVerdict?, result: CampusVerdict?) = synchronizedBlock(guard) {
+        if (latest === previous) latest = result
+    }
+
+    fun failed(viaVpn: Boolean) = synchronizedBlock(guard) {
+        if (route?.onCampus == !viaVpn) {
+            if (latest === route) latest = null
+            route = null
+        }
+    }
+
+    fun clear() = synchronizedBlock(guard) {
+        latest = null
+        route = null
+    }
+}
