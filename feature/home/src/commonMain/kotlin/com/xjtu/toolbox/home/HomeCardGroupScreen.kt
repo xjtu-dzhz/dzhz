@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ScrollState
@@ -13,6 +15,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -112,7 +115,12 @@ fun HomeCardGroupScreen(
         },
         background = { HomeWallpaper(background, Modifier.matchParentSize()) },
         head = head.head, headAnimated = !head.showAppearance,
-        headContent = { HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = it) },
+        headContent = { width ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = width)
+                HomeTranslationBanner(host, Modifier.padding(sideInsets).widthIn(max = width).padding(start = 16.dp, end = 16.dp, top = SECTION_GAP))
+            }
+        },
         tail = {
             host.gapNote?.let { note ->
                 Spacer(Modifier.height(SECTION_GAP))

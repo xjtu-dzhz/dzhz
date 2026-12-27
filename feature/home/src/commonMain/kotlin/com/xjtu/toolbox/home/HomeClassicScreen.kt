@@ -169,6 +169,8 @@ fun HomeClassicScreen(
             ) {
                 HeadSection(host, head, contentTopPadding, hasBar = collapsible, contentMaxWidth = ClassicMaxWidth, modifier = Modifier.padding(sideInsets))
                 Column(Modifier.padding(sideInsets).widthIn(max = ClassicMaxWidth).fillMaxWidth()) {
+                // 非简体中文界面：头卡下面邀请参与翻译校对
+                HomeTranslationBanner(host, Modifier.padding(start = 16.dp, end = 16.dp, top = SECTION_GAP))
                 // 常用功能独立成一张白卡，和下面的分类卡同一套纸面
                 if (quick != null) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = SECTION_GAP).editorialPaper()) {
