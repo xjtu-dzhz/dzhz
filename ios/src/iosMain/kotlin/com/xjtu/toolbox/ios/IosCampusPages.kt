@@ -88,6 +88,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.LoginGate
 import com.xjtu.toolbox.main.SiteLoginHost
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 
 /** 没有演示数据的功能。首页不会给入口，从深链进来才会看到。 */
 @Composable
@@ -309,7 +314,18 @@ internal fun IosNotificationPage(context: IosPageContext) {
         onAskAgent = context::askPidai,
         // 真实账号传 null：页面自己按账号记住选了哪些来源
         preferences = remember(demo) { if (demo) keyValueStore("notification_sources_demo") else null },
+        article = if (demo) null else ({ link, close -> IosArticle(context, link, close) }),
     )
+}
+
+/** 分栏右边的原文。每篇自己一份网页，换一篇或关掉就释放，不攒着。 */
+@Composable
+private fun IosArticle(context: IosPageContext, link: String, close: () -> Unit) {
+    val owner = remember(link) { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+        IosBrowserPage(IosPageContext(context.workspace, context.bulletins, close, context.open), AppRoute.Browser(link))
+    }
 }
 
 /** 带着这段内容打开小岱，只填进输入框，由用户自己发。 */

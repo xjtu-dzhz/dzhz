@@ -70,7 +70,7 @@ internal fun IosRoot() {
             customColorHex = look.colorHex,
             customDarkColorHex = look.darkColorHex,
         ) {
-            GlassWindow(glass = glassBarSupported) {
+            GlassWindow(glass = glassBarSupported, reducedEffects = look.reducedEffects) {
                 IosWindow(appearanceTick, look, refreshAppearance)
             }
         }

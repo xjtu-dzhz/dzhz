@@ -28,7 +28,6 @@ import com.xjtu.toolbox.platform.showFailure
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import kotlinx.coroutines.delay
 import io.github.dzhz.ui.controls.TextLink
 
 /** 触摸直接交给网页，不等 Compose 先判断是不是自己的手势，否则滚动、点击都会慢一拍。 */
@@ -46,17 +45,12 @@ internal fun IosBrowserPage(context: IosPageContext, route: AppRoute.Browser) {
 
     SideEffect { page.onClose = context.back }
     LaunchedEffect(page, dark) { page.useTheme(dark) }
-    LaunchedEffect(page) {
-        while (true) {
-            page.sync()
-            delay(if (page.progress != null) 100L else 400L)
-        }
-    }
+    LaunchedEffect(page) { page.monitor() }
     DisposableEffect(page) { onDispose { page.hidden() } }
     BackHandler(enabled = true) { if (!page.back()) context.back() }
 
     fun useLink(action: (String) -> Unit) {
-        val link = page.publicLink()
+        val link = page.currentPublicLink()
         if (link != null) action(link) else showFailure("当前网页地址无法转发")
     }
 

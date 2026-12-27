@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -80,6 +81,8 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 /**
  * 多账号管理页。
@@ -595,7 +598,11 @@ private fun AddAccountDialog(
         title = "添加账号",
         onDismissRequest = onDismiss
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BuildNotice(LocalBuildNotices.current.login)
             TextField(
                 value = username, onValueChange = { username = it; error = null },
                 label = "学号 / 手机号", singleLine = true,

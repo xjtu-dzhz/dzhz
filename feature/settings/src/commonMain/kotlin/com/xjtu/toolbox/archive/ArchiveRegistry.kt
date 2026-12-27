@@ -46,6 +46,7 @@ object ArchiveRegistry {
     private val excludedNames = setOf(
         "data_cache_meta",
         "serve",
+        "serve_schedule",
         "agent_config_fallback",
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
@@ -105,6 +106,7 @@ object ArchiveRegistry {
      */
     private val setKeys: Map<String, Set<String>> = mapOf(
         "venue_favorites" to setOf("favorite_venue_ids"),
+        "pidai_study" to setOf("targets"),
         "library_favorites" to setOf("favorite_seats"),
         "bulletin_store" to setOf("dismissed_ids", "acked_ids"),
         "feedback" to setOf("read_replies"),
@@ -131,6 +133,7 @@ object ArchiveRegistry {
         put("xjtu_cookies", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("github_community", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("serve", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        put("serve_schedule", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
@@ -155,6 +158,7 @@ object ArchiveRegistry {
         put("home_stats_cursor", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         put("pidai_appearance", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("pidai_proactive", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
+        put("pidai_study", Entry(Scope.GLOBAL, Carrier.PLAIN_KV))
         put("crash_reporter", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         put("onboarding", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))
         put("notice_watch", Entry(Scope.GLOBAL, Carrier.PLAIN_KV, syncClass = SyncClass.DEVICE_LOCAL))

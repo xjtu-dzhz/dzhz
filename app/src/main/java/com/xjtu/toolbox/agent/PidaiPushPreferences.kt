@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.report.WeeklyReport
 import io.github.dzhz.ui.controls.Switch
+import com.xjtu.toolbox.settings.SettingsSubPage
 
 @Composable
 fun PidaiPushPreferences() {
@@ -43,6 +44,16 @@ fun PidaiPushPreferences() {
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
+            StudySettingsEntry(StudyReminderService.running) { close ->
+                SettingsSubPage(title = "小岱督学", onBack = close) {
+                    Column(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        StudyPreferences()
+                    }
+                }
+            }
     }
 }
 

@@ -11,6 +11,7 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.strong
+import io.github.dzhz.ui.background.pageMutedColor
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -186,8 +187,9 @@ fun DownloadManagerScreen(
         }
     }
 
+    val independentFiles = remember(fileRefreshes) { files?.fileChanges(host.changes) }
     LaunchedEffect(fileRefreshes) {
-        fileRefreshes.trySend(Unit)
+        if (independentFiles == null) fileRefreshes.trySend(Unit)
         fileRefreshes.receiveAsFlow().collect {
             val records = files?.list().orEmpty()
             ensureActive()
@@ -197,7 +199,13 @@ fun DownloadManagerScreen(
     }
 
     LaunchedEffect(host, taskRefreshes, fileRefreshes) {
-        host.changes.collect { loadTasks() }
+        host.changes.collect {
+            if (independentFiles == null) loadTasks() else taskRefreshes.trySend(Unit)
+        }
+    }
+
+    LaunchedEffect(fileRefreshes, independentFiles) {
+        independentFiles?.collect { fileRefreshes.trySend(Unit) }
     }
 
     LaunchedEffect(host) {
@@ -525,7 +533,7 @@ private fun DownloadSectionHeader(
         ) {
             ExpandArrow(expanded)
             Text(title, style = DzhzTheme.type.small.strong, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("$count", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            Text("$count", style = DzhzTheme.type.note, color = pageMutedColor)
         }
     }
 }

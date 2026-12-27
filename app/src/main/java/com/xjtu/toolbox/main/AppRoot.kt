@@ -56,10 +56,6 @@ import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
 import io.github.dzhz.ui.feedback.ThemedLoader
-import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
-import com.xjtu.toolbox.widget.NoticeWidgetUpdater
-import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
-import com.xjtu.toolbox.widget.TodoWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,7 +134,7 @@ private fun AppSessionContent(
         io.github.dzhz.ui.nav.ExpandOrigins.clear()
         if (demo == null) {
             com.xjtu.toolbox.notification.DynamicScheduleScheduler.cancel(context)
-            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
         }
     }
 
@@ -181,7 +177,7 @@ private fun AppSessionContent(
         val weather by com.xjtu.toolbox.weather.CampusWeatherStore.snapshots.collectAsStateWithLifecycle()
         val venueOrders by com.xjtu.toolbox.venue.VenueOrderCache.revision.collectAsStateWithLifecycle()
         LaunchedEffect(weather, venueOrders) {
-            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestForegroundRefresh(context)
         }
     }
     if (!eulaAccepted) {
@@ -222,7 +218,6 @@ private fun AppSessionContent(
 
     val openWithWebVpn = rememberWebVpnOpener(loginState, router)
 
-    val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     // 全应用的「从这一块打开某页」：ROM 支持就走一镜到底，否则照常压路由（见 seamlessOpener）
     val seamlessOpen = remember(router, loginState) {
         com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
@@ -234,7 +229,7 @@ private fun AppSessionContent(
             loginState.handleAuthExpired(route, onBack)
         },
     ) {
-    ProvideMobileWindow(router, glassStyle = glassBarSupported, reducedEffects = reducedEffects) {
+    ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 小游戏排行榜与启动公告挂在导航外层、ProvideMobileWindow 内，确保 MorphSheet 进同窗口浮层宿主。
         if (demo == null) LeaderboardHost()
         if (notices != null && !(topRoute == AppRoute.Accounts && !loginState.hasCredentials)) {
@@ -542,7 +537,7 @@ private fun MainWallpaperEffect(
 internal fun ApplySystemWallpaperAfterTransition(window: android.view.Window, wanted: Boolean) {
     var held by remember { androidx.compose.runtime.mutableStateOf(wanted) }
     androidx.compose.runtime.LaunchedEffect(wanted) {
-        if (!wanted) kotlinx.coroutines.delay(900)
+        if (!wanted) com.xjtu.toolbox.nav.awaitWindowSettled()
         held = wanted
     }
     ApplySystemWallpaper(window, wanted || held)
@@ -629,12 +624,7 @@ private fun rememberSessionRestore(loginState: AppLoginState, demo: DemoSchedule
             return@LaunchedEffect
         }
         // 升级后旧的小组件实例点击行为滞后，重建一次
-        runCatching {
-            ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-            CampusCardWidgetUpdater.requestUpdate(context)
-            NoticeWidgetUpdater.requestUpdate(context)
-            TodoWidgetUpdater.requestUpdate(context)
-        }
+        com.xjtu.toolbox.widget.refreshAllWidgets(context)
         onReady()
         restore.run()
     }

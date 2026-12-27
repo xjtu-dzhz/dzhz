@@ -35,6 +35,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,7 +106,7 @@ private fun DegreeProgress.reconcileCount(): Int =
 /**
  * 学业进度。两种模式：
  * - 我的方案：方案树 + 按课程重算的学分，教务报告原值放进「对账」；
- * - 看别的方案（规划转专业）：用成绩对照估算能算多少、还差什么，没有教务报告。
+ * - 自选方案（临时预览或账号默认）：用个人成绩对照估算，没有教务报告。
  *
  * 版式：首屏总进度（已修 / 在修 / 还差三段）+ 各大类环形概览；下面每个模块一张卡，
  * 没达标的在前且默认展开，课程组是卡里的底色块，更深的层靠缩进和竖线挂在组下面。
@@ -116,7 +118,16 @@ fun DegreeScreen(
     /** 让小岱看。没接小岱的端传 null，入口不出现。 */
     onAskAgent: ((AgentForward) -> Unit)? = null,
 ) {
-    val vm: DegreeViewModel = viewModel { DegreeViewModel(source, com.xjtu.toolbox.cache.savedPages(source)) }
+    val vm: DegreeViewModel = viewModel(key = degreeViewModelKey(source)) {
+        DegreeViewModel(source, com.xjtu.toolbox.cache.savedPages(source))
+    }
+    LaunchedEffect(vm) { vm.onPageEntered() }
+    // 切号后，旧方案的选择弹窗、课程抵扣目标和展开状态也要一起退出。
+    key(vm) { DegreeContent(vm, onBack, onAskAgent) }
+}
+
+@Composable
+private fun DegreeContent(vm: DegreeViewModel, onBack: () -> Unit, onAskAgent: ((AgentForward) -> Unit)?) {
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
@@ -135,7 +146,11 @@ fun DegreeScreen(
         val p = vm.progress ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter("方案", p.planName)
-            if (vm.browsing) filter("模式", "浏览其他培养方案")
+            if (vm.browsing && vm.gradesMissing) {
+                note("自选方案暂时没取到成绩，不能据此判断已修和未修学分。")
+                return@pidaiSnapshot
+            }
+            if (vm.browsing) filter("模式", "自选培养方案，按个人成绩估算")
             note("总学分：已修 ${credits(p.counted)} / 要求 ${credits(p.required)}" +
                 (if (p.inProgressCredits > 0) "，在修 ${credits(p.inProgressCredits)}" else ""))
             val unmet = p.nodes.filter { !it.satisfied }
@@ -169,7 +184,12 @@ fun DegreeScreen(
                 progress == null -> ErrorState(
                     message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
                     onRetry = vm::load,
-                    modifier = Modifier.fillMaxSize().padding(top = page.top),
+                    title = vm.viewingPlan?.name,
+                    modifier = Modifier.fillMaxSize().padding(top = page.top).verticalScroll(rememberScrollState()),
+                    secondaryAction = {
+                        // 已保存的方案失效时仍能切换，不能只留下原地重试。
+                        PlanActions(vm, onChoose = { choosingPlan = true })
+                    },
                 )
                 else -> DropRefresh(
                     refreshing = vm.isLoading,
@@ -201,7 +221,7 @@ fun DegreeScreen(
                     ) {
                         fullLineItem(key = "hero_${progress.planCode}") {
                             Box(Modifier.enterOnce()) {
-                                if (vm.browsing) BrowseHero(progress, onChoose = { choosingPlan = true }, onBackToMine = vm::backToMine, onJump = ::jumpTo)
+                                if (vm.browsing) BrowseHero(progress, vm, onChoose = { choosingPlan = true }, onJump = ::jumpTo)
                                 else ProgressHero(progress, vm, onChoose = { choosingPlan = true }, onReconcile = { reconciling = true }, onJump = ::jumpTo)
                             }
                         }
@@ -261,8 +281,8 @@ private val ASK_UNPLACED = AgentForward(
 )
 
 private fun askAboutPlan(name: String) = AgentForward(
-    text = "如果我转到「$name」，大概还要补哪些课？",
-    snapshot = "用户在学业进度页看别的培养方案，可能在规划转专业。用 get_degree_progress 的 plan 参数查这个方案（名称：$name），说明现有的课能算多少、要补哪些、哪些用不上。转专业政策和学分认定以学院当年文件为准，没有收录就如实说。",
+    text = "按「$name」估算，我还要补哪些课？",
+    snapshot = "用户在学业进度页查看自选培养方案。用 get_degree_progress 的 plan 参数查这个方案（名称：$name），说明现有的课能算多少、要补哪些、哪些用不上。学分认定以学院当年文件为准，没有收录就如实说。",
     label = "培养方案「$name」",
 )
 
@@ -348,24 +368,51 @@ private fun ProgressHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () ->
                 Spacer(Modifier.width(8.dp))
                 PillButton("重新计算", vm::recalculate, small = true, phase = if (vm.recalculating) ButtonPhase.Busy else ButtonPhase.Idle)
             }
-            vm.notice?.let { NoticeBar(it, tone = NoticeTone.Danger) }
+            PlanActions(vm)
         }
     }
 }
 
 @Composable
-private fun BrowseHero(p: DegreeProgress, onChoose: () -> Unit, onBackToMine: () -> Unit, onJump: (DegreeNode) -> Unit) {
+private fun BrowseHero(p: DegreeProgress, vm: DegreeViewModel, onChoose: () -> Unit, onJump: (DegreeNode) -> Unit) {
     val cs = DzhzTheme.colors
     val remaining = (p.required - p.counted).coerceAtLeast(0.0)
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HeroCore(p, headline = if (remaining > 0) "转过去还差 ${credits(remaining)}" else "转过去已修满", onChoose = onChoose, onJump = onJump)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("按你现有成绩估算", style = DzhzTheme.type.note, color = cs.muted, modifier = Modifier.weight(1f))
-                TextLink("回到我的方案", onBackToMine)
+            if (vm.gradesMissing) {
+                PlanChooser(p.planName, onChoose)
+                NoticeBar("暂时没取到成绩，无法准确估算。请下拉刷新。", tone = NoticeTone.Danger)
+            } else {
+                HeroCore(p, headline = if (remaining > 0) "预计还差 ${credits(remaining)}" else "预计已修满", onChoose = onChoose, onJump = onJump)
+            }
+            val status = if (vm.isDefaultPlan) "已设为账号默认" else "临时预览"
+            val detail = if (vm.gradesMissing) "仅供查看课程要求" else "按个人成绩估算，不更改教务记录"
+            Text(
+                "$status · $detail",
+                style = DzhzTheme.type.note,
+                color = cs.muted,
+            )
+            PlanActions(vm)
+        }
+    }
+}
+
+/** 预览、切回和存成默认是三件事，各有各的入口；窄屏或大字号时换行。 */
+@Composable
+private fun PlanActions(vm: DegreeViewModel, onChoose: (() -> Unit)? = null) {
+    val saved = vm.defaultPlan
+    if (onChoose != null || vm.browsing || saved != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onChoose != null) PillButton("换方案", onChoose, small = true)
+            if (vm.canSaveDefault) PillButton("设为默认", vm::saveAsDefault, small = true)
+            if (vm.browsing) PillButton(if (saved == null) "回到教务方案" else "临时查看教务方案", vm::backToMine, small = true)
+            if (saved != null) {
+                if (!vm.isDefaultPlan) PillButton("查看默认方案", vm::openDefault, small = true)
+                if (vm.isDefaultPlan || !vm.browsing) PillButton("恢复教务默认", vm::clearDefault, small = true)
             }
         }
     }
+    vm.notice?.let { NoticeBar(it, tone = NoticeTone.Danger) }
 }
 
 /** 大类概览：环形进度 + 名字，点一下滚到那一组。 */
@@ -783,11 +830,15 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
     }
     RoundSheet(halfFirst = false, show = true, title = "换培养方案", onDismissRequest = onDismiss) {
         Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (vm.canPersist) "点选后先预览。默认方案按账号保存，可通过 WebDAV 同步，不会更改教务记录。" else "当前仅可临时预览，不会更改教务记录。",
+                style = DzhzTheme.type.note, color = cs.muted,
+            )
             SearchField(query = query, onQueryChange = { query = it }, label = "搜专业名，如：计算机", modifier = Modifier.fillMaxWidth())
             AppChipTabRow(vm.gradeChoices, grade, { grade = it }, { "${it}级" }, containerColor = LayerColors.sheet, bleed = 16.dp)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vm.browsing) {
-                    ChoiceTile("我的方案", selected = false, multiple = false, onClick = {
+                    ChoiceTile("教务方案", selected = false, multiple = false, note = if (vm.defaultPlan != null) "仅本次查看，保留默认选择" else "", onClick = {
                         vm.backToMine()
                         onDismiss()
                     })
@@ -797,7 +848,8 @@ private fun PlanPicker(vm: DegreeViewModel, onDismiss: () -> Unit) {
                     vm.planError != null -> io.github.dzhz.ui.feedback.ErrorState(vm.planError.orEmpty(), onRetry = { vm.searchPlans(query, grade) }, compact = true)
                     vm.planResults.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState("没有找到方案", compact = true)
                     else -> vm.planResults.forEach { plan ->
-                        ChoiceTile(plan.name, selected = false, multiple = false, note = plan.college, onClick = {
+                        val note = listOf(if (plan.code == vm.defaultPlan?.code) "账号默认" else "", plan.college).filter { it.isNotBlank() }.joinToString(" · ")
+                        ChoiceTile(plan.name, selected = plan.code == vm.viewingPlan?.code, multiple = false, note = note, onClick = {
                             vm.browse(plan)
                             onDismiss()
                         })

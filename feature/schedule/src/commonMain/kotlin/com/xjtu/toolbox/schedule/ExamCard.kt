@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.schedule.ExamCountdown.ExamPhase
@@ -23,6 +24,8 @@ import com.xjtu.toolbox.ui.components.ExpiredStyle
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDateTime
+import io.github.dzhz.ui.surface.WallpaperCard
+import androidx.compose.foundation.layout.ColumnScope
 
 /** 这场考试离现在多久：「今天 08:30」「明天」「还有 3 天」「12 天后」「已结束」「日期待定」。卡片角标和详情色块共用。 */
 internal fun examCountdownLabel(exam: ExamItem, now: LocalDateTime): String {
@@ -55,12 +58,13 @@ internal fun ExamCard(
      * 由外面那张卡统一包住，一组考试看起来是一整块，而不是一串碎卡片。
      */
     inGroup: Boolean = false,
+    /** 直接排在日程页上，不在弹窗里。 */
+    onPage: Boolean = false,
 ) {
     val phase = ExamCountdown.phaseOf(exam, now)
     val scheme = DzhzTheme.colors
     val ended = phase == ExamPhase.ENDED
 
-    val cardColor = scheme.card
     val accent = when (phase) {
         ExamPhase.TODAY, ExamPhase.SOON -> scheme.danger
         ExamPhase.LATER -> scheme.accent
@@ -68,12 +72,8 @@ internal fun ExamCard(
         ExamPhase.UNDATED -> scheme.muted
     }
     val label = examCountdownLabel(exam, now)
-
-    SolidCard(modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f),
-        color = if (inGroup) androidx.compose.ui.graphics.Color.Transparent else cardColor,
-        corner = if (inGroup) 0.dp else Corners.Card) {
+    val shape = modifier.fillMaxWidth().alpha(if (ended) ExpiredStyle.CONTENT_ALPHA else 1f)
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -114,5 +114,11 @@ internal fun ExamCard(
                 }
             }
         }
+    }
+    when {
+        inGroup -> Column(shape, content = body)
+        // 学期栏里今天、这几天的考试直接排在页面上，垫着壁纸时透出来；弹窗里的不行，那儿采不到壁纸
+        onPage && (phase == ExamPhase.TODAY || phase == ExamPhase.SOON) -> WallpaperCard(shape, content = body)
+        else -> SolidCard(shape, content = body)
     }
 }

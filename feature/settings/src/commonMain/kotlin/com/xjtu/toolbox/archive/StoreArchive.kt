@@ -81,6 +81,7 @@ object StoreArchive {
         }
 
         val manifest = ArchiveManifest(
+            version = if (ArchiveRowFamilies.requiresMinuteKeys(files)) MINUTE_ARCHIVE_VERSION else ARCHIVE_VERSION,
             createdAt = ArchiveCodec.formatTimestamp(options.now()),
             createdBy = createdBy,
             appVersion = appVersion,
@@ -115,7 +116,7 @@ object StoreArchive {
      * 导入侧据此**读**——老档案里同一个键可能是 `t="i"`（单元素集合被猜成 int）或 `t="s"` + `""`（空集合），
      * Android 落它用 `getStringSet`，读到一个非集合值就是 `ClassCastException`。
      */
-    private fun declaredValue(base: String, key: String, value: StoreValue, fromWeb: Boolean = false): StoreValue = when {
+    internal fun declaredValue(base: String, key: String, value: StoreValue, fromWeb: Boolean = false): StoreValue = when {
         ArchiveRegistry.isStringSet(base, key) -> asStringSet(value)
         fromWeb && value is StoreValue.SetValue -> StoreValue.S(value.v.joinToString(","))
         else -> value
@@ -587,7 +588,9 @@ object StoreArchive {
             return Validated.Failed("manifest.json 解不开：${it.message ?: it::class.simpleName}")
         }
         if (manifest.format != ARCHIVE_FORMAT) return Validated.Failed("format 不是 $ARCHIVE_FORMAT")
-        if (manifest.version != ARCHIVE_VERSION) return Validated.Failed("不认识的版本 ${manifest.version}")
+        if (manifest.version != ARCHIVE_VERSION && manifest.version != MINUTE_ARCHIVE_VERSION) {
+            return Validated.Failed("不认识的版本 ${manifest.version}")
+        }
 
         val collisions = ArchiveNames.detectCollision(manifest.accounts)
         if (collisions.isNotEmpty()) return Validated.Failed("账号后缀碰撞：${collisions.joinToString()}")

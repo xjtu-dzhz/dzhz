@@ -47,6 +47,7 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import kotlinx.coroutines.launch
+import io.github.dzhz.ui.background.pageMutedColor
 
 /** 校园黄页。 */
 @Composable
@@ -152,7 +153,7 @@ fun YellowPageScreen(
                         (if (query.isBlank()) "" else "搜索结果 · ") + "${shown.size} 个" +
                             data?.updateTime?.takeIf { it.isNotBlank() }?.let { " · 更新于 $it" }.orEmpty(),
                         style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
+                        color = pageMutedColor,
                         modifier = Modifier.padding(horizontal = 20.dp),
                     )
                 }

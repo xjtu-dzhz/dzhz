@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -92,6 +93,9 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.plus
 import kotlin.time.Instant
+import io.github.dzhz.ui.background.hasUserWallpaper
+import io.github.dzhz.ui.background.pageMutedColor
+import io.github.dzhz.ui.surface.WallpaperCard
 
 /**
  * 日程页三级里的「今日」与「学期」两级（「日程」那一级是周视图网格，直接在
@@ -371,7 +375,7 @@ fun TodayTimeline(
                 val base = (timedBase + timedEntries.size).coerceAtLeast(1)
                 item(key = "upcoming_label") { Box(Modifier.enterOnce()) { SectionLabel("接下来") } }
                 item(key = "upcoming") {
-                    SolidCard(Modifier.enterOnce().fillMaxWidth()) {
+                    WallpaperCard(Modifier.enterOnce().fillMaxWidth()) {
                         Column(Modifier.padding(vertical = 4.dp)) { upcoming.forEach { UpcomingRow(it, onNavigate, onCalendarClick) } }
                     }
                 }
@@ -437,7 +441,7 @@ private data class TimelineEntry(
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
 @Composable
 private fun AllDayRow(e: TimelineEntry, onClick: () -> Unit) {
-    SolidCard(Modifier.fillMaxWidth(), onClick = onClick, color = SystemCalendarAccent.copy(alpha = 0.12f)) {
+    WallpaperCard(Modifier.fillMaxWidth(), SystemCalendarAccent, onClick = onClick) {
         ListRow(
             e.title,
             note = listOfNotNull(e.place.takeIf { it.isNotBlank() }, e.detail.takeIf { it.isNotBlank() }).joinToString("  ·  "),
@@ -493,44 +497,44 @@ private fun TimelineRow(
                 },
                 style = DzhzTheme.type.small,
                 fontWeight = FontWeight.Bold,
-                color = accent.copy(alpha = alpha),
+                color = schedulePageInk(accent.copy(alpha = alpha)),
             )
             if (e.endMinute > 0) {
                 Text(
                     minuteOfDayText(e.endMinute),
                     style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted.copy(alpha = alpha),
+                    color = schedulePageInk(DzhzTheme.colors.muted.copy(alpha = alpha)),
                 )
             }
         }
         Spacer(Modifier.width(4.dp))
         Dot(accent.copy(alpha = alpha), Modifier.padding(top = 14.dp), size = 8.dp)
         Spacer(Modifier.width(10.dp))
-        val cardColor = accent.copy(alpha = 0.12f * alpha)
         // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
         // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
         val grown = io.github.dzhz.ui.motion.rememberRollingValue((progress ?: 0f).toDouble(), 700)
         val body: @Composable () -> Unit = {
-            TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
+            // 透出壁纸时字不能太淡，过去的只略微收一点
+            TimelineCardBody(e, accent, if (past && hasUserWallpaper) 0.88f else alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
         }
         // 课程、考试、日历、待办卡能长成各自的详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
         // 点击和按压反馈是卡片自己的，这里只多登记一下「刚点的是它」
         val source = rememberMorphSource()
         if (e.course != null || e.exam != null || e.event != null || e.todo != null) {
-            val latestColor = rememberUpdatedState(cardColor)
+            val latestLook = rememberUpdatedState(accent to alpha)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
-                { SolidCard(Modifier.fillMaxSize(), color = latestColor.value, corner = Corners.Card) {} }
+                { WallpaperCard(Modifier.fillMaxSize(), latestLook.value.first, latestLook.value.second) {} }
             }
             val content: @Composable BoxScope.() -> Unit = remember(source) {
                 { latestBody.value() }
             }
             source.Publish(cornerRadius = Corners.Card, smoothCorners = true, background = background, content = content)
         }
-        SolidCard(
+        WallpaperCard(
             modifier = Modifier.weight(1f).morphAnchor(source),
-            color = cardColor,
-            corner = Corners.Card,
+            hue = accent,
+            strength = alpha,
             onClick = source.clickHandler {
                 when {
                     e.course != null -> onCourseClick(e.course)
@@ -639,7 +643,7 @@ private fun TodoCheck(title: String, onCheck: () -> Unit) =
 /** 今日顶上「今天要做」的一行：没有具体时刻的待办。 */
 @Composable
 private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
-    SolidCard(Modifier.fillMaxWidth(), onClick = onClick, color = TodoAccent.copy(alpha = 0.12f)) {
+    WallpaperCard(Modifier.fillMaxWidth(), TodoAccent, onClick = onClick) {
         ListRow(
             stripDatePrefix(todo.title),
             note = (todo.course ?: todo.content.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }).orEmpty(),
@@ -881,7 +885,7 @@ fun SemesterCourseList(
                 if (examData.active.isNotEmpty()) {
                     item(key = "semester_exam_label") { SectionLabel("考试安排 · 还有 ${examData.active.size} 场") }
                 }
-                examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded })
+                examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded }, onPage = true)
             }
             // 只有一段时不写分组标题
             val labelled = examData.total > 0 || activeSchedules.isNotEmpty() || ended.isNotEmpty()
@@ -1021,6 +1025,10 @@ private data class SemesterRow(
 
 private val DOW_NAMES = listOf("", "一", "二", "三", "四", "五", "六", "日")
 
+/** 直接写在页面上的彩色字：垫着壁纸时改用最深的字，颜色和图混在一起会看不清。 */
+@Composable
+internal fun schedulePageInk(plain: Color): Color = if (hasUserWallpaper) pageMutedColor else plain
+
 /** 分组标题。列表里没有分隔时，考试和课程会糊成一片。 */
 @Composable
 private fun SectionLabel(text: String) {
@@ -1028,7 +1036,7 @@ private fun SectionLabel(text: String) {
         text,
         style = DzhzTheme.type.note,
         fontWeight = FontWeight.Bold,
-        color = DzhzTheme.colors.muted,
+        color = pageMutedColor,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
     )
 }
@@ -1077,7 +1085,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
                 else -> "今天之后还有 $remaining 节课" + (busiest?.let { "，${dayNames[it.index]}最满（${it.value} 节）" } ?: "")
             },
             style = DzhzTheme.type.small,
-            color = DzhzTheme.colors.muted,
+            color = pageMutedColor,
         )
         Spacer(Modifier.height(12.dp))
         SolidCard(Modifier.fillMaxWidth()) {

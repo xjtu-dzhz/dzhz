@@ -63,6 +63,8 @@ import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
@@ -401,6 +403,7 @@ internal fun ProfileTab(
                         style = DzhzTheme.type.note,
                         color = DzhzTheme.colors.muted
                     )
+                    BuildNotice(LocalBuildNotices.current.login, Modifier.padding(top = 12.dp))
                     Spacer(Modifier.height(18.dp))
                     TextField(
                         value = username,

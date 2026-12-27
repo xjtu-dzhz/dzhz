@@ -45,6 +45,10 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.dzhz.ui.adaptive.AdaptivePanes
+import io.github.dzhz.ui.adaptive.TwoPane
+import io.github.dzhz.ui.surface.LayerColors
 
 @Composable
 fun NotificationScreen(
@@ -54,6 +58,38 @@ fun NotificationScreen(
     /** 接入小岱的端在长按菜单里提供「问小岱」。 */
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
     preferences: com.xjtu.toolbox.platform.KeyValueStore? = null,
+    /** 能把原文画在页面里的端给它：宽屏时列表靠左，点开的原文放右边。参数是网址和「关掉」。 */
+    article: (@Composable (link: String, close: () -> Unit) -> Unit)? = null,
+) {
+    // 右边开着哪一篇。窗口变窄时只剩列表，再拉宽还在
+    var reading by rememberSaveable { mutableStateOf<String?>(null) }
+    AdaptivePanes(paneWidth = NoticeListWidth, minMainWidth = 420.dp, modifier = Modifier.fillMaxSize()) { wide ->
+        val split = wide && article != null
+        TwoPane(
+            twoPane = split,
+            listWidth = NoticeListWidth,
+            list = { NoticeListPage(source, onBack, onNavigate, onAskAgent, preferences, reading.takeIf { split }, if (split) ({ reading = it }) else null) },
+            detail = {
+                val link = reading
+                if (link == null || article == null) Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyState("选一条通知", "点左边任意一条查看原文") }
+                else key(link) { article(link) { reading = null } }
+            },
+        )
+    }
+}
+
+private val NoticeListWidth = 400.dp
+
+/** @param onRead 分栏时点一条在右边打开；null 是没分栏，照常打开一页 */
+@Composable
+private fun NoticeListPage(
+    source: NoticeSource,
+    onBack: () -> Unit,
+    onNavigate: (AppRoute) -> Unit,
+    onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
+    preferences: com.xjtu.toolbox.platform.KeyValueStore?,
+    reading: String?,
+    onRead: ((String) -> Unit)?,
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
     // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
@@ -214,6 +250,8 @@ fun NotificationScreen(
                     },
                     onAskAgent = onAskAgent,
                     onNavigate = onNavigate,
+                    reading = reading,
+                    onRead = onRead,
                 )
             }
         }
@@ -279,6 +317,8 @@ private fun NoticeListBody(
     onBlockWords: (Notification) -> Unit,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
     onNavigate: (AppRoute) -> Unit,
+    reading: String?,
+    onRead: ((String) -> Unit)?,
 ) {
     val searching = vm.searching
     var isPullRefreshing by remember { mutableStateOf(false) }
@@ -344,8 +384,9 @@ private fun NoticeListBody(
                             },
                             onClick = {
                                 val route = AppRoute.Browser(notification.link)
-                                seamless(origin, route) { onNavigate(route) }
-                            }
+                                if (onRead != null) onRead(notification.link) else seamless(origin, route) { onNavigate(route) }
+                            },
+                            open = notification.link == reading,
                         )
                     }
                 }
@@ -491,6 +532,8 @@ private fun NotificationCard(
     onAskAgent: (() -> Unit)? = null,
     onBlockWords: () -> Unit,
     onClick: () -> Unit,
+    /** 原文正开在右边。 */
+    open: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
@@ -499,6 +542,7 @@ private fun NotificationCard(
             showSource = showSource,
             onLongPress = { menuOpen = true },
             onClick = onClick,
+            open = open,
         )
         io.github.dzhz.ui.overlay.AppDropdownMenu(
             expanded = menuOpen,
@@ -517,6 +561,7 @@ private fun NotificationCardBody(
     showSource: Boolean,
     onLongPress: (() -> Unit)?,
     onClick: () -> Unit,
+    open: Boolean,
 ) {
     SolidCard(
         modifier = Modifier
@@ -524,8 +569,7 @@ private fun NotificationCardBody(
             .onSecondaryClick(enabled = onLongPress != null) { onLongPress?.invoke() },
         onClick = onClick,
         onLongPress = onLongPress,
-        color = DzhzTheme.colors.card,
-        padding = PaddingValues(),
+        color = if (open) LayerColors.tint() else LayerColors.card,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

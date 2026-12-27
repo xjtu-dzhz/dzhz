@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +95,7 @@ import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
 import io.github.dzhz.ui.overlay.MorphSourceTracker
+import io.github.dzhz.ui.background.pageMutedColor
 
 private val scheduleSidePaneWidth = 360.dp
 
@@ -1002,7 +1004,7 @@ private fun SchedulePageHeader(
             Text(
                 it,
                 style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
+                color = pageMutedColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
@@ -1022,7 +1024,9 @@ private fun SchedulePageHeader(
             UnscheduledBanner(
                 pending,
                 onDismiss = { vm.dismissUnscheduled(it.id) },
-                onFill = { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true },
+                onFill = if (ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored) {
+                    { vm.draftFromUnscheduled(it); s.showAddCourseDialog = true }
+                } else null,
                 credits = vm.credits,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             )
@@ -1133,7 +1137,7 @@ private fun TodayPage(
             upcoming = d.upcomingItems,
             todayHomework = vm.homeworkDue,
             dueHomeworkGap = d.dueHomeworkGap,
-            onAddPlan = vm::addPlanItems,
+            onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
             onCalendarClick = s::openEvent,
@@ -1227,7 +1231,7 @@ private fun ScheduleSidePane(
                         if (todayFocus.ongoing) "正在上" else "下一节",
                         style = DzhzTheme.type.note,
                         fontWeight = FontWeight.Bold,
-                        color = DzhzTheme.colors.accent,
+                        color = schedulePageInk(DzhzTheme.colors.accent),
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -1254,7 +1258,7 @@ private fun ScheduleSidePane(
             Text(
                 "点一门课查看详情",
                 style = DzhzTheme.type.small,
-                color = DzhzTheme.colors.muted,
+                color = pageMutedColor,
                 modifier = Modifier.padding(16.dp),
             )
         } else {
@@ -1276,7 +1280,7 @@ private fun ScheduleSidePane(
                 upcoming = d.upcomingItems,
                 todayHomework = vm.homeworkDue,
                 dueHomeworkGap = d.dueHomeworkGap,
-                onAddPlan = vm::addPlanItems,
+                onAddPlan = vm::addPlanItems.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in s.host.honored },
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
                 onCalendarClick = s::openEvent,
@@ -2063,7 +2067,7 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
     onDismiss: (UnscheduledCourse) -> Unit,
-    onFill: (UnscheduledCourse) -> Unit,
+    onFill: ((UnscheduledCourse) -> Unit)?,
     credits: Map<String, Double> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
@@ -2093,7 +2097,7 @@ private fun UnscheduledBanner(
                         onClick = { onDismiss(u) },
                         color = DzhzTheme.colors.muted,
                     )
-                    PillButton("填时间", { onFill(u) }, small = true)
+                    if (onFill != null) PillButton("填时间", { onFill(u) }, small = true)
                 }
             }
         }

@@ -193,7 +193,6 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         }
     }
 
-    val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
 
     androidx.compose.runtime.CompositionLocalProvider(
@@ -211,7 +210,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
             }
         },
     ) {
-    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported, reducedEffects = reducedEffects) {
+    com.xjtu.toolbox.main.ProvideMobileWindow(router, glassStyle = glassBarSupported) {
         // 全应用唯一的 MFA 弹窗 / 排行榜弹窗，在独立窗口里也要有（页面里补登录会用到）。
         MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
         LeaderboardHost()

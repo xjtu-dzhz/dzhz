@@ -25,6 +25,8 @@ import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.l10n.AppLocale
 import io.github.dzhz.ui.glass.menu.ProvideGlassMenuBackdrop
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
+import io.github.dzhz.ui.motion.LocalReducedEffects
 
 /**
  * 显示页面的窗口的共同底子：主界面（`MainActivity`）和一镜到底的独立页（`SeamlessPageActivity`）都从这里派生。
@@ -74,6 +76,7 @@ abstract class AppWindowActivity : ComponentActivity() {
         val appearance = AppearanceSettings.get(this)
         setContent {
             val darkMode by appearance.darkMode.collectAsStateWithLifecycle()
+            val reducedEffects by appearance.reducedEffects.collectAsStateWithLifecycle()
             val dynamicColor by appearance.dynamicColor.collectAsStateWithLifecycle()
             val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
             val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
@@ -84,7 +87,12 @@ abstract class AppWindowActivity : ComponentActivity() {
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                CompositionLocalProvider(LocalWindowCornerRadiusPx provides rememberScreenCornerPx()) {
+                // 主题转场和覆盖层都在页面外，简化光效需要从窗口根部传入。
+                CompositionLocalProvider(
+                    LocalBuildNotices provides buildNotices,
+                    LocalWindowCornerRadiusPx provides rememberScreenCornerPx(),
+                    LocalReducedEffects provides reducedEffects,
+                ) {
                 ThemeRevealHost { SystemWallpaperWindow {
                     io.github.dzhz.ui.overlay.OverlayHost {
                         ProvideGlassMenuBackdrop(isolateContent = false) { windowSource ->

@@ -253,7 +253,7 @@ internal fun ToolboxDesktopApp(
         customColorHex = customColorHex,
         customDarkColorHex = customDarkColorHex,
     ) {
-    GlassWindow(glass = glassBarSupported) {
+    GlassWindow(glass = glassBarSupported, reducedEffects = remember(appearanceTick) { desktopSettings.reducedEffects }) {
 
     // 共享屏的 showBriefMessage 在桌面落到这里（没挂时只打到标准输出，用户看不到）
     val banner = remember { io.github.dzhz.ui.overlay.BannerState() }

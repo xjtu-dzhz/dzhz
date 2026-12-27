@@ -41,6 +41,8 @@ import io.github.dzhz.ui.nav.PageRoute
 import io.github.dzhz.ui.nav.rootPage
 import com.xjtu.toolbox.shell.LocalShellCover
 import com.xjtu.toolbox.shell.ShellCover
+import androidx.compose.runtime.withFrameNanos
+import io.github.dzhz.ui.page.TabPageMotion
 
 /** 子页外面那一层要问宿主的几件事。主导航、挂到底栏的子页、安卓一镜到底的独立窗口共用。 */
 interface MobilePageHost {
@@ -177,6 +179,22 @@ private val settlingPages = mutableStateListOf<() -> Boolean>()
 private suspend fun awaitPagesSettled() {
     // 最长等一秒：动画出了岔子也不能一直不给内容
     withTimeoutOrNull(1_000) { snapshotFlow { settlingPages.any { it() } }.first { !it } }
+}
+
+/** 底栏正在换页的那几份进度。 */
+private val movingTabs = mutableStateListOf<TabPageMotion>()
+
+@Composable
+internal fun ReportTabMotion(motion: TabPageMotion) = DisposableEffect(motion) {
+    movingTabs += motion
+    onDispose { movingTabs -= motion }
+}
+
+/** 等进出页面和底栏换页的动画都播完。动画晚一帧才开始，所以先让一帧过去。 */
+suspend fun awaitWindowSettled() {
+    withFrameNanos { }
+    awaitPagesSettled()
+    snapshotFlow { movingTabs.any { it.moving } }.first { !it }
 }
 
 @Composable

@@ -5,6 +5,7 @@ import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRegistry
 import com.xjtu.toolbox.archive.ArchiveRegistry.DeviceFormFactor
 import com.xjtu.toolbox.archive.ArchiveRegistry.SyncClass
+import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
 import com.xjtu.toolbox.util.Sha256
@@ -13,15 +14,15 @@ import com.xjtu.toolbox.util.Sha256
 internal object SyncBundleBuilder {
 
     fun buildLocalBundle(provider: SyncSnapshotProvider, options: SyncOptions): SyncBundle {
-        val accounts = provider.accounts()
-        val rawStores = provider.readStores()
+        val effectiveSessions = options.syncSessions && provider.supportsSessions
+        val (accounts, rawStores, rawFiles) = provider.snapshot(effectiveSessions)
         val suffixes = accounts.map { it.suffix } + listOf("default", "_")
         val blobBytes = linkedMapOf<String, ByteArray>()
         val blobRefs = linkedMapOf<String, SyncBlobRef>()
         val stores = normalizeStores(rawStores, suffixes, options.syncMedia, blobBytes, blobRefs)
         val profileKeys = if (options.syncProfile) extractProfileKeys(rawStores, suffixes) else emptyMap()
-        val effectiveSessions = options.syncSessions && provider.supportsSessions
-        val files = provider.readFiles().filter { f ->
+        // 兼容仍提供完整文件列表的端，在公共层保留会话过滤。
+        val files = rawFiles.filter { f ->
             if (!effectiveSessions && SyncSessionMerger.isSessionFile(f.relPath)) false
             else !isExcludedFileFamily(f.relPath)
         }
@@ -68,7 +69,9 @@ internal object SyncBundleBuilder {
             snap.keys.forEach { (k, v) ->
                 val cls = ArchiveRegistry.syncClassForKey(id.base, k)
                 if (cls == SyncClass.CORE_SYNC) {
-                    keys[k] = v
+                    // 新增的督学名单在比较基线前就统一集合类型，避免网页字符串与 Android 集合反复互相覆盖。
+                    // 其余已发布的 store 沿用旧哈希口径，以免存量基线误判删除。
+                    keys[k] = if (id.base == "pidai_study") StoreArchive.declaredValue(id.base, k, v) else v
                     snap.writtenAt[k]?.let { writtenAt[k] = it }
                 } else if (cls == SyncClass.OPTIONAL_HEAVY && id.base == "app_settings") {
                     if (syncMedia) {

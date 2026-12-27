@@ -9,6 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.page.TabPageHost
+import androidx.compose.runtime.remember
+import com.xjtu.toolbox.nav.ReportTabMotion
+import io.github.dzhz.ui.page.TabPageMotion
 
 /** 页面底色跟着内容一起画：这一层同时是底栏的取样源，底色由外面铺的话，自己不透底的页录出来是一片透明。 */
 private fun Modifier.pageBackdropBase(color: Color): Modifier = drawWithContent {
@@ -39,15 +42,19 @@ fun ShellTabHost(
     }
     // 用户改了底栏上的格子，页面整套重来
     key(tabs.map { it.id }) {
+        val selected = nav.tabs.indexOf(nav.selected?.id).coerceAtLeast(0)
+        val motion = remember { TabPageMotion(tabs.size, selected) }
+        ReportTabMotion(motion)
         TabPageHost(
             pageCount = tabs.size,
-            selected = nav.tabs.indexOf(nav.selected?.id).coerceAtLeast(0),
+            selected = selected,
             onSelect = { nav.onSelect(tabs[it]) },
             modifier = base,
             animated = animated,
             swipeEnabled = swipeEnabled,
             overWallpaper = overWallpaper,
             prewarm = { tabs[it].prewarm },
+            motion = motion,
         ) { index -> content(ShellPage(tabs[index].target, tabs[index])) }
     }
 }

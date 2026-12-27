@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.BuildNotice
+import com.xjtu.toolbox.ui.components.LocalBuildNotices
 
 // ══════════════════════════════════════════
 //  用户协议弹窗
@@ -71,6 +73,7 @@ fun EulaScreen(onAccept: () -> Unit) {
                 .padding(horizontal = 16.dp)
         ) {
             Spacer(Modifier.height(8.dp + page.top))
+            BuildNotice(LocalBuildNotices.current.eula, Modifier.padding(bottom = 16.dp))
             Text(
                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
                 style = DzhzTheme.type.small,

@@ -73,6 +73,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
@@ -189,6 +192,12 @@ private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int
     )
 }
 
+/** 收起，等退场动画真的播完。 */
+private suspend fun MutableTransitionState<Boolean>.leave() {
+    targetState = false
+    snapshotFlow { isIdle && !currentState }.first { it }
+}
+
 /** 底部可滑动收起的动作胶囊条（剪贴板校园链接提醒与外放熔断回跳提示共用）。 */
 @Composable
 internal fun BottomActionPillBar(
@@ -203,7 +212,7 @@ internal fun BottomActionPillBar(
     onAction: () -> Unit,
     onDismissed: () -> Unit,
 ) {
-    var visible by remember(displayKey) { mutableStateOf(false) }
+    val shown = remember(displayKey) { MutableTransitionState(false) }
     val latestKey by rememberUpdatedState(displayKey)
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     val scope = rememberCoroutineScope()
@@ -216,19 +225,17 @@ internal fun BottomActionPillBar(
 
     // 到点自动收起（只收自己这条：期间换了新内容会由 displayKey 重启）
     LaunchedEffect(displayKey) {
-        visible = true
+        shown.targetState = true
         delay(durationMs)
-        visible = false
-        delay(180)
+        shown.leave()
         currentOnDismissed()
     }
-    // 手动关掉（× 或横滑）：绑定到被关闭那一条的键和回调，避免 180ms 退场期间的新提示被误关
+    // 手动关掉（× 或横滑）：绑定到被关闭那一条的键和回调，避免退场途中的新提示被误关
     val close: () -> Unit = {
         val dismissedKey = displayKey
         val dismissedAction = currentOnDismissed
         scope.launch {
-            if (latestKey == dismissedKey) visible = false
-            delay(180)
+            if (latestKey == dismissedKey) shown.leave()
             if (latestKey == dismissedKey) dismissedAction()
         }
     }
@@ -248,7 +255,7 @@ internal fun BottomActionPillBar(
                 .onGloballyPositioned { areaBottomPx = it.boundsInWindow().bottom },
         ) {
             AnimatedVisibility(
-                visible = visible,
+                visibleState = shown,
                 enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
                 exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
                 modifier = Modifier

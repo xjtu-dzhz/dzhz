@@ -101,7 +101,6 @@ internal fun IosMainShell(
         ProvideMobileWindow(
             router = router,
             glassStyle = glassBarSupported,
-            reducedEffects = look.reducedEffects,
         ) {
             MobileWindowLayers(
                 router = router,
