@@ -173,7 +173,7 @@ class GlassHostGuardTest {
     /** 各模块 `src/<xxx>Main/` 与 `src/main/` 下的 .kt，跳过构建产物、隐藏目录（含 worktree）和渲染器本体。 */
     private fun productionSources(root: File): List<File> =
         root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
             .filter { f ->
                 f.isFile && f.extension == "kt" &&
                     f.relativeTo(root).invariantSeparatorsPath.let { path ->

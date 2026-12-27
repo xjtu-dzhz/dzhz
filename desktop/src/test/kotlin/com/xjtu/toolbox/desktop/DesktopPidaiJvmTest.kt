@@ -195,7 +195,7 @@ class DesktopPidaiJvmTest {
         shot("bar")
         click(bar(stage).center)
         run(1200)
-        assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
+        assertTrue(stage.hover && shows("关闭"), "点了没打开输入框")
         shot("panel")
         dialog = true
         run(600)
@@ -272,7 +272,7 @@ class DesktopPidaiJvmTest {
         shot("glass-bar")
         click(home.center)
         run(1200)
-        assertTrue(stage.hover && shows("收起小岱"), "点了没打开输入框")
+        assertTrue(stage.hover && shows("关闭"), "点了没打开输入框")
         shot("glass-panel")
     }
 

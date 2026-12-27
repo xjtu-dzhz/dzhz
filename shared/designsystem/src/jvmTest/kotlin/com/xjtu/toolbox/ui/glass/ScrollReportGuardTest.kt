@@ -122,7 +122,7 @@ class ScrollReportGuardTest {
 
     private fun productionSources(root: File): List<File> =
         root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
             .filter { f ->
                 f.isFile && f.extension == "kt" &&
                     f.relativeTo(root).invariantSeparatorsPath.let { path ->

@@ -53,7 +53,9 @@ class DesktopShellRailJvmTest {
         flatten(owner.rootSemanticsNode) + flatten(owner.unmergedRootSemanticsNode)
 
     private fun SemanticsNode.texts(): List<String> =
-        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            // 底栏只有图标，名字在读屏描述里
+            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
 
     /** 能点的那一层（`selectable` 会把格子里那几样合并上来，所以标签文字也在它身上）。 */
     private fun List<SemanticsNode>.clickable(label: String): SemanticsNode? =
