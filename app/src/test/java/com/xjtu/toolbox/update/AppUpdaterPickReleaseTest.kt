@@ -13,6 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 class AppUpdaterPickReleaseTest {
 
     private fun buildReleaseJson(
@@ -318,6 +319,52 @@ class AppUpdaterPickReleaseTest {
         assertEquals("5.2.2", manifest!!.versionName)
         assertEquals(92, manifest.versionCode)
         assertEquals(1, manifest.mirrors.size)
+    }
+
+    private fun devManifest(): UpdateManifest {
+        val version = "6.7.0-dev.10"
+        val releases = "https://github.com/xjtu-dzhz/dzhz/releases"
+        return AppUpdater.parseManifest(validManifestJson())!!.copy(
+            channel = "dev", versionName = version, mirrors = emptyList(),
+            apkUrl = "$releases/download/v$version/xjtu-toolbox-dev-$version.apk",
+            releaseUrl = "$releases/tag/v$version",
+        )
+    }
+
+    @Test
+    fun devManifestUsesGithubApkWithoutCallingApi() = runBlocking {
+        val manifest = devManifest()
+        val info = AppUpdater.latestDev(manifest) { error("不应查询 GitHub API") }
+        assertEquals(manifest.versionName, info.version)
+        assertEquals(manifest.versionCode, info.versionCode)
+        assertEquals(manifest.sha256, info.sha256)
+        assertEquals(manifest.apkUrl, info.downloadUrl)
+        assertEquals(AppUpdater.CHANNEL_GITHUB, info.channel)
+        assertTrue(info.isPreview)
+    }
+
+    @Test
+    fun devFallsBackToGithubForMissingOrWrongManifest() = runBlocking {
+        val dev = devManifest()
+        val fallback = AppUpdateInfo("6.7.0-dev.11", "", "", "")
+        for (invalid in listOf(
+            null, dev.copy(channel = "preview"), dev.copy(versionName = "6.7.0-beta.10"),
+            dev.copy(apkUrl = dev.apkUrl.replace("toolbox-dev-", "toolbox-")),
+            dev.copy(mirrors = listOf("https://example.org/app.apk")), dev.copy(versionCode = 0),
+        )) {
+            assertEquals(fallback, AppUpdater.latestDev(invalid) { fallback })
+        }
+    }
+
+    @Test
+    fun githubRateLimitIsDistinctFromOtherForbiddenResponses() {
+        assertEquals("服务器响应 403", AppUpdater.githubError(403, "10", null, null, "Forbidden"))
+        assertEquals("GitHub 请求已达上限，请2 分钟后再试",
+            AppUpdater.githubError(403, "0", "1061", null, "", 1000))
+        assertEquals("GitHub 请求已达上限，请1 分钟后再试",
+            AppUpdater.githubError(429, null, null, "30", ""))
+        assertEquals("GitHub 请求已达上限，请稍后再试",
+            AppUpdater.githubError(403, null, null, null, "secondary rate limit"))
     }
 
     @Test

@@ -48,7 +48,7 @@ enum class UpdateTrack(
 
     /**
      * 是否读 Cloudflare 上的 `preview.json`。
-     * 那份清单装的是 beta（主应用的包）；Dev 应用只认 GitHub 上的 Dev 包，见 [AppUpdater.fetchLatest]。
+     * 那份清单装的是 beta（主应用的包）；Dev 应用单独读 dev.json，见 [AppUpdater.fetchLatest]。
      */
     val readsPreviewManifest: Boolean get() = this == BETA
 
@@ -113,7 +113,7 @@ data class AppUpdateInfo(
         version == other.version && verifiedSha256 == other.verifiedSha256
 }
 
-/** Cloudflare R2 上的 stable.json / preview.json 结构。 */
+/** Cloudflare R2 上的 stable.json / preview.json / dev.json 结构。 */
 @Serializable
 data class UpdateManifest(
     val schema: Int = 0,
@@ -227,14 +227,27 @@ object AppUpdater {
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
         when {
-            // Dev 应用只托管在 GitHub Releases；R2 上只有主应用的包，装上去是另一个应用，所以不看下载线路。
-            // 主应用「安装开发版」也走这里拿最新的 Dev 包。
-            track == UpdateTrack.DEV -> fetchGithubLatest(UpdateTrack.DEV)
+            // Dev 检查更新和主应用的「安装开发版」共用独立清单，APK 始终从 GitHub 下载。
+            track == UpdateTrack.DEV -> latestDev(fetchManifest("$R2_BASE_URL/dev.json")) {
+                fetchGithubLatest(UpdateTrack.DEV)
+            }
             normalizeChannel(channel) == CHANNEL_GITHUB -> fetchGithubLatest(track)
             else -> fetchCloudflareLatest(track.readsPreviewManifest)
                 ?: fetchFallbackLatest(track)
                 ?: error("检查更新失败")
         }
+    }
+
+    /** 只接受独立应用的版本和对应资产。R2 不可用时保留 GitHub 的具体报错。 */
+    internal suspend fun latestDev(manifest: UpdateManifest?, github: suspend () -> AppUpdateInfo): AppUpdateInfo {
+        val version = manifest?.versionName ?: return github()
+        val releases = "https://github.com/xjtu-dzhz/dzhz/releases"
+        if (manifest.channel != "dev" || !Regex("""\d+\.\d+\.\d+-dev\.\d+""").matches(version) ||
+            manifest.versionCode <= 0 || manifest.releaseUrl != "$releases/tag/v$version" ||
+            manifest.apkUrl != "$releases/download/v$version/xjtu-toolbox-dev-$version.apk" ||
+            manifest.mirrors.isNotEmpty()
+        ) return github()
+        return manifest.toUpdateInfo(CHANNEL_GITHUB).copy(isPreview = true)
     }
 
     private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
@@ -324,9 +337,30 @@ object AppUpdater {
                 .header("User-Agent", "XJTUToolBox/${BuildConfig.VERSION_NAME}")
                 .build()
         ).execute().use { response ->
-            if (!response.isSuccessful) error("服务器响应 ${response.code}")
+            if (!response.isSuccessful) {
+                error(githubError(
+                    response.code,
+                    response.header("X-RateLimit-Remaining"),
+                    response.header("X-RateLimit-Reset"),
+                    response.header("Retry-After"),
+                    response.peekBody(2048).string(),
+                ))
+            }
             response.body?.string() ?: error("服务器没有返回内容")
         }
+
+    internal fun githubError(
+        code: Int, remaining: String?, reset: String?, retryAfter: String?, body: String,
+        nowSeconds: Long = System.currentTimeMillis() / 1000,
+    ): String {
+        val limited = code == 429 || (code == 403 &&
+            (remaining == "0" || retryAfter != null || body.contains("rate limit", ignoreCase = true)))
+        if (!limited) return "服务器响应 $code"
+        val seconds = retryAfter?.toLongOrNull()?.takeIf { it > 0 }
+            ?: reset?.toLongOrNull()?.takeIf { remaining == "0" && it > nowSeconds }?.minus(nowSeconds)
+        val wait = if (seconds == null) "稍后" else "${(seconds - 1) / 60 + 1} 分钟后"
+        return "GitHub 请求已达上限，请${wait}再试"
+    }
 
     /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。PR 测试包只看本 PR 的构建，不看两个参数。 */
     suspend fun check(
