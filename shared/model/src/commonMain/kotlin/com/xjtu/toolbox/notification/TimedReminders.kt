@@ -47,9 +47,12 @@ object TimedReminders {
 
     fun remove(account: String?, id: String) = update(account) { items -> items.filterNot { it.id == id } }
 
-    /** 把 id 以 [prefix] 开头的整组换成 [items]；已经过了提醒时刻的不再排，免得刚打开页面就弹。 */
+    /**
+     * 把 id 以 [prefix] 开头的整组换成 [items]。已经过了提醒时刻的不再排，免得刚打开页面就弹；
+     * 但早就排着、到点了还没来得及弹的要留下。
+     */
     fun replaceGroup(account: String?, prefix: String, items: List<TimedReminder>, now: Long = nowMs()) = update(account, now) { old ->
-        old.filterNot { it.id.startsWith(prefix) } + items.filter { it.at > now }
+        old.filterNot { it.id.startsWith(prefix) } + items.filter { item -> item.at > now || old.any { it.id == item.id } }
     }
 
     /** 取走已经到点的，一条只取得到一次。 */

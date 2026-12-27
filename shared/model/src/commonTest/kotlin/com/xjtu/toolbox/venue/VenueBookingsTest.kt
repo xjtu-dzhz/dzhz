@@ -39,7 +39,11 @@ class VenueBookingsTest {
         TimedReminders.replaceGroup(account, "venue:", listOf(item("venue:1", 2_000), item("venue:past", 500)), now = 1_000)
         TimedReminders.replaceGroup(account, "bus:", listOf(item("bus:1", 3_000)), now = 1_000)
         assertEquals(2_000, TimedReminders.nextAt(account))
+        // 到点了还没弹就刷新了订单：这条不能丢
+        TimedReminders.replaceGroup(account, "venue:", listOf(item("venue:1", 2_000)), now = 2_040)
         assertEquals(listOf("venue:1"), TimedReminders.claim(account, now = 2_050).map { it.id })
+        // 弹过的，再刷新也不会回来
+        TimedReminders.replaceGroup(account, "venue:", listOf(item("venue:1", 2_000)), now = 2_055)
         assertEquals(emptyList(), TimedReminders.claim(account, now = 2_060))
         TimedReminders.replaceGroup(account, "venue:", emptyList(), now = 2_100)
         assertEquals(3_000, TimedReminders.nextAt(account))
