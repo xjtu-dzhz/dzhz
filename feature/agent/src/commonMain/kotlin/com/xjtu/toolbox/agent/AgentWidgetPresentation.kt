@@ -142,7 +142,7 @@ internal object AgentWidgetPresentation {
             if (name == "sort" && values == listOf("original")) return@mapNotNull null
             val note = prop.jsonObject["description"]!!.jsonPrimitive.content
             val array = prop.jsonObject["type"]!!.jsonPrimitive.content == "array"
-            name + (if (array) "[]" else "") + (values?.joinToString("|", "=") ?: "") + (if (note.isEmpty()) "" else "（$note）")
+            name + (if (array) "[]" else "") + (values?.joinToString("|", "=") ?: "") + if (note.isEmpty()) "" else "（$note）"
         }
         return "\ndisplay_options: " + options.joinToString("; ")
     }
