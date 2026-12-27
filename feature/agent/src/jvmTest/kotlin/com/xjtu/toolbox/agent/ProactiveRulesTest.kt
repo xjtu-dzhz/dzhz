@@ -84,6 +84,18 @@ class ProactiveRulesTest {
     }
 
     @Test
+    fun `正在上课和考试当天不闲聊`() {
+        old("level" to "STANDARD", "shown_exam" to now)
+        assertEquals(ProactiveRules.CHATTER_ID, ProactiveRules.pick(ProactiveSignals(), source)?.id)
+        assertEquals(null, ProactiveRules.pick(ProactiveSignals(inClass = true), source))
+        val today = com.xjtu.toolbox.util.todayOnCampus()
+        val exam = com.xjtu.toolbox.schedule.ExamCountdown.Next(
+            com.xjtu.toolbox.schedule.ExamItem(courseName = "高数", examDate = today.toString()), today, daysLeft = 0,
+        )
+        assertEquals(null, ProactiveRules.pick(ProactiveSignals(examCountdown = exam), source))
+    }
+
+    @Test
     fun `通知气泡写真实来源，旧存档没有来源时不冒充教务处`() {
         fun text(source: com.xjtu.toolbox.notification.NotificationSource?): String? {
             old("level" to "LOW")

@@ -14,6 +14,7 @@ import com.xjtu.toolbox.schedule.TermAgenda
 import com.xjtu.toolbox.schedule.cachedNextExam
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.util.CampusZoneId
+import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,6 +42,7 @@ internal class AndroidProactiveSource(private val context: Context) : ProactiveS
             scheduleChange = ScheduleDiff.pending(scheduleDiffStore()),
             attendanceAlert = HomeSignals.attendanceAlert,
             couponAlert = HomeSignals.couponAlert,
+            inClass = withContext(Dispatchers.IO) { AgentNowFacts.classNow(nowOnCampus(), LocalAgenda.load(context, withCustom = false)) != null },
         )
     }
 

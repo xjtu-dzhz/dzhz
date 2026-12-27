@@ -110,11 +110,12 @@ internal object AgentAnnex {
 
     /**
      * 从发给模型的那条 user 消息 [sent] 里取回当时的附注，改问题重发时接着用；[text] 是用户自己写的那句。
-     * 附注夹在开头的时间行和用户的话中间（见 `AgentViewModel` 拼消息那一段）。
+     * 附注夹在开头那一两行（[AgentNowTag]、[AgentNowFacts]）和用户的话中间（见 `AgentViewModel` 拼消息那一段）。
      */
     fun recover(sent: String, text: String): String? {
         val before = sent.removeSuffix(text).takeIf { it.length < sent.length } ?: return null
-        val body = if (startsAnnex(before)) before else before.substringAfter('\n', "")
+        var body = before
+        repeat(2) { if (!startsAnnex(body)) body = body.substringAfter('\n', "") }
         return body.trim().takeIf(::startsAnnex)
     }
 
