@@ -25,7 +25,6 @@ val APP_GUIDE: String
         append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
         appendServiceDirectory()
     }
-}
 
 internal fun StringBuilder.appendServiceDirectory() {
     append("功能目录（名称：说明）：\n")
