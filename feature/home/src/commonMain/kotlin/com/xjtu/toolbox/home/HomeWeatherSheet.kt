@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.rememberCampusNow
 import com.xjtu.toolbox.weather.CampusWeather
 import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -33,7 +34,7 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
     BackHandler(enabled = true) { close() }
     RoundSheet(show = true, title = "逐时天气 · 兴庆校区附近", onDismissRequest = close) {
         if (rows.isEmpty()) {
-            Text("暂无逐时预报", modifier = Modifier.padding(24.dp))
+            EmptyState(title = "暂无逐时预报", modifier = Modifier.fillMaxWidth())
         } else {
             // 打开时从当前小时开始，仍允许回看今天较早的课程。
             val first = rows.indexOfFirst { it.date > now.date || it.minute >= now.hour * 60 }.coerceAtLeast(0)

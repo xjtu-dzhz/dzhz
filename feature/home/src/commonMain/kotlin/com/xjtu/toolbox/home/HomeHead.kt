@@ -453,7 +453,7 @@ private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     val forecast = remember(weather, minute) {
         weather?.takeIf { it.isUsable(Clock.System.now()) }
     } ?: return
-    val label = forecast.current?.label ?: return
+    val label = forecast.current.label ?: return
     var open by remember { mutableStateOf(false) }
     if (touchable && open) {
         HomeWeatherSheet(forecast, host.weatherDay) { open = false }
