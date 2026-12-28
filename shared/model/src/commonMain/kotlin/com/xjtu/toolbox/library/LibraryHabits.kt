@@ -33,7 +33,8 @@ class LibraryHabits(
                 runCatching { LocalDate.parse(card.date.take(10)) }.getOrNull()?.let { it to card }
             }.filter { (date, _) -> from == null || date >= from }
             if (dated.isEmpty()) return null
-            val used = dated.filter { (_, card) -> NOT_USED.none { it in card.status } }
+            // 状态没认出来的不知道去没去，只算预约次数
+            val used = dated.filter { (_, card) -> card.status.isNotBlank() && NOT_USED.none { it in card.status } }
             val days = used.map { it.first }.distinct()
             fun areaOf(card: LibraryCard) = card.area.ifBlank { card.place }
             return LibraryHabits(

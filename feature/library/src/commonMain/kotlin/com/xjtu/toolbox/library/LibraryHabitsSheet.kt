@@ -36,7 +36,7 @@ internal fun LibraryHabitsSheet(show: Boolean, cards: () -> List<LibraryCard>, o
         val all = remember { cards() }
         val today = remember { todayOnCampus() }
         var period by rememberSaveable { mutableIntStateOf(0) }
-        val habits = remember(all, period) { LibraryHabits.of(all, if (period == 0) today.minus(29, DateTimeUnit.DAY) else null) }
+        val habits = remember(all, period) { LibraryHabits.of(all, today.minus(if (period == 0) 29 else LibraryLog.KEEP_DAYS, DateTimeUnit.DAY)) }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppSegmentedTabs(listOf("近 30 天", "全部"), period, { period = it })
             if (habits == null) {
@@ -75,7 +75,7 @@ internal fun LibraryHabitsSheet(show: Boolean, cards: () -> List<LibraryCard>, o
                 }
             }
             Text(
-                "根据本机保存的预约记录统计，最多保留 400 天，不会上传。",
+                "根据本机保存的预约记录统计，最多保留 ${LibraryLog.KEEP_DAYS} 天，不会上传。",
                 style = DzhzTheme.type.note, color = DzhzTheme.colors.muted,
             )
         }

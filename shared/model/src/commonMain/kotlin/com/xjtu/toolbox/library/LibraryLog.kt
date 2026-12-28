@@ -40,7 +40,10 @@ data class LibraryMark(
  */
 object LibraryLog {
     const val ENDED = "结束"
-    private const val KEEP_MS = 400L * 24 * 3600 * 1000
+
+    /** 最多保留多少天。 */
+    const val KEEP_DAYS = 400
+    private const val KEEP_MS = KEEP_DAYS * 24L * 3600 * 1000
     private const val MAX_CARDS = 800
     private const val MAX_MARKS = 4000
     private val lock = Any()

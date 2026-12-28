@@ -397,8 +397,7 @@ private fun LibraryToolbarActions(
                         option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
                     }
             }
-            // 只读的端不在本机攒预约记录
-            if (source.canBook) option("我的图书馆") { s.habitsOpen = true }
+            if (source.keepsLog) option("我的图书馆") { s.habitsOpen = true }
             // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
             if (vm.viewMode == VIEW_PLAN && hasPlanMap(vm.selectedAreaCode)) {
                 var redraw by s.seatPlanUi.redraw
