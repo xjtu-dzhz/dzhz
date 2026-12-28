@@ -121,6 +121,11 @@ object TbdTextDecorator : TextDecorator {
                 val end = oldToNew[ann.end]
                 if (start < end) addStringAnnotation(ann.tag, ann.item, start, end)
             }
+            for (tts in text.getTtsAnnotations(0, raw.length)) {
+                val start = oldToNew[tts.start]
+                val end = oldToNew[tts.end]
+                if (start < end) addTtsAnnotation(tts.item, start, end)
+            }
             for (link in text.getLinkAnnotations(0, raw.length)) {
                 val start = oldToNew[link.start]
                 val end = oldToNew[link.end]

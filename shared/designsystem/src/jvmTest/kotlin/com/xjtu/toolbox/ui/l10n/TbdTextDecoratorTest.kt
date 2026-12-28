@@ -12,6 +12,7 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.VerbatimTtsAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -57,7 +58,9 @@ class TbdTextDecoratorTest {
             appendInlineContent("icon", "*")
             append(" ")
             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.Red)) {
+                pushTtsAnnotation(VerbatimTtsAnnotation("Xiao dai"))
                 append("${s}Xiaodai${e}")
+                pop()
             }
             append(" ready")
         }
@@ -66,9 +69,10 @@ class TbdTextDecoratorTest {
         assertEquals("* Xiaodai${badge} ready", result.text.text)
         assertNotNull(result.drawOverlay)
 
-        // 原有的粗体红字 span 与 inlineContent 注解必须保留并重映射到新坐标
+        // 原有的粗体红字 span、TtsAnnotation 与 inlineContent 注解必须保留并重映射到新坐标
         assertTrue(result.text.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.item.color == Color.Red })
         assertTrue(result.text.getStringAnnotations(0, result.text.length).any { it.item == "icon" })
+        assertTrue(result.text.getTtsAnnotations(0, result.text.length).any { it.item == VerbatimTtsAnnotation("Xiao dai") })
     }
 
     @Test
