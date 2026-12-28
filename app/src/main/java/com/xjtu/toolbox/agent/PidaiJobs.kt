@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
@@ -30,6 +31,8 @@ import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import com.xjtu.toolbox.widget.WidgetCourse
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.plus
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
@@ -68,13 +71,7 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ) {
                 runWeekly(app, engine, today)
             }
-            PidaiTaskStore.due(now).forEach { task ->
-                // 零点后补跑的记在前一天名下，不和当天正常那次抢同一条收纳
-                val day = PidaiTaskStore.dueDate(now, task) ?: now.date
-                PidaiTaskStore.markRun(task.id, Clock.System.now().toEpochMilliseconds())
-                if (!PidaiJobBudget.take(app, today)) return@forEach
-                runTask(app, engine, task, today, day)
-            }
+            runTasks(app, engine, now)
             Result.success()
         } catch (_: StaleSessionOperation) {
             Result.success()
@@ -86,21 +83,35 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    private suspend fun runTask(context: Context, engine: AgentInsightEngine, task: PidaiTask, today: String, day: kotlinx.datetime.LocalDate) {
-        val input = "今天：$today\n任务：${task.prompt}"
-        val key = "task:${task.id}"
-        if (!task.campusData) return runBrief(context, engine, TASK, key, input, day)
-        val account = AccountContext.activeAccountId
+    /** 到点的定时任务。任务是谁建的就只替谁跑：中途换了账号，剩下的全部作废。 */
+    private suspend fun runTasks(context: Context, engine: AgentInsightEngine, now: LocalDateTime) {
+        val owner = AccountContext.activeAccountId
+        val tasks = PidaiTaskStore.due(now, PidaiTaskStore.all(owner)).ifEmpty { return }
+        // 现建后台会话会推进切号代数，要在记代数之前建好
+        val manager = if (tasks.any { it.campusData }) HeadlessSessions.ready() else null
         val epoch = AccountContext.switchEpoch
-        // 跑到一半换了账号就作废：查到的是上一个人的
-        withSessionGuard({ account == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch }) {
-            val login = AppLoginState().apply {
-                sessionManager = HeadlessSessions.ready()
-                accountId = account.orEmpty()
-                activeUsername = account.orEmpty()
-                accountType = AccountContext.activeAccountType
+        withSessionGuard({ owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch }) {
+            for (task in tasks) {
+                checkSessionGuard()
+                // 零点后补跑的记在前一天名下，不和当天正常那次抢同一条收纳
+                val day = PidaiTaskStore.dueDate(now, task) ?: now.date
+                PidaiTaskStore.markRun(owner, task.id, Clock.System.now().toEpochMilliseconds())
+                val today = now.date.toString()
+                if (!PidaiJobBudget.take(context, today)) continue
+                val input = "今天：$today\n任务：${task.prompt}"
+                val key = "task:${task.id}"
+                if (!task.campusData) runBrief(context, engine, TASK, key, input, day)
+                // 会话过期要重登时也不发短信、不弹窗
+                else withContext(SilentReAuth()) {
+                    val login = AppLoginState().apply {
+                        sessionManager = manager
+                        accountId = owner.orEmpty()
+                        activeUsername = owner.orEmpty()
+                        accountType = AccountContext.activeAccountType
+                    }
+                    runBrief(context, AgentInsightEngine(AndroidAgentHost(context, login)), CAMPUS_TASK, key, input, day)
+                }
             }
-            runBrief(context, AgentInsightEngine(AndroidAgentHost(context, login)), CAMPUS_TASK, key, input, day)
         }
     }
 
