@@ -133,7 +133,7 @@ class ScheduleReminder(
                     val summary = ScheduleDiff.summarize(changes) ?: return@publish
                     val lines = changes.map { it.line() }
                     InboxStore.post(OwnInbox.scheduleChange(lines.joinToString("\n")), account)
-                    send(ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule, lines = lines))
+                    send(ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule, lines = lines, recipient = account))
                     scheduleChanged()
                 }
             }

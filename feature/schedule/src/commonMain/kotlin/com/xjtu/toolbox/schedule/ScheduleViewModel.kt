@@ -897,7 +897,10 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 ScheduleDiff.summarize(changes)?.let { msg ->
                     ScheduleDiff.setPending(prefs, msg)
                     // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
-                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(changes.joinToString("\n") { it.line() })
+                    ensureSameAccount()
+                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) {
+                        host.postScheduleChange(changes.joinToString("\n") { it.line() }, diffAccount)
+                    }
                     send(ScheduleEvent.Message(msg, long = true))
                 }
             }

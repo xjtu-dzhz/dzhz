@@ -87,19 +87,31 @@ object ScheduleDiff {
     data class Record(val time: Long, val term: String, val source: String, val changes: List<Change>)
 
     private val lock = Any()
-    private const val HISTORY = "history_30d"
+    // 放在 snap* 集合键之外，备份时按完整 JSON 字符串处理。
+    // 一次写入同时推进比对基线和历史，写入失败后重试不会重复追加。
+    private const val STATE = "change_log_v1"
     private const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
 
-    private fun recent(prefs: KeyValueStore, now: Long): List<Record> {
-        val raw = prefs.getString(HISTORY) ?: return emptyList()
-        val all = runCatching { Json.decodeFromString<List<Record>>(raw) }.getOrNull() ?: return emptyList()
-        val kept = all.filter { it.time >= now - KEEP_MS }
-        if (kept.size != all.size) prefs.putString(HISTORY, Json.encodeToString(kept))
-        return kept
+    @Serializable
+    private data class State(
+        val snapshots: Map<String, Map<String, Slot>> = emptyMap(),
+        val records: List<Record> = emptyList(),
+    )
+
+    private fun read(prefs: KeyValueStore): State {
+        val raw = prefs.getString(STATE) ?: return State()
+        return runCatching { Json.decodeFromString<State>(raw) }.getOrNull() ?: State()
     }
 
     fun history(prefs: KeyValueStore, now: Long = Clock.System.now().toEpochMilliseconds()): List<Record> =
-        synchronizedBlock(lock) { prefs.withFreshSnapshot { recent(prefs, now) } }
+        synchronizedBlock(lock) {
+            prefs.withFreshSnapshot {
+                val state = read(prefs)
+                val kept = state.records.filter { it.time >= now - KEEP_MS }
+                if (kept.size != state.records.size) prefs.putString(STATE, Json.encodeToString(state.copy(records = kept)))
+                kept
+            }
+        }
 
     private fun describe(course: CourseItem): String = with(course) {
         val weeks = TermWeeks.formatRanges(getWeeks())
@@ -118,8 +130,20 @@ object ScheduleDiff {
             val key = entry.substringBefore("=>")
             if (key.isBlank() || key == entry) return@mapNotNull null
             val fp = entry.substringAfter("=>")
-            val room = fp.substringBefore('|')
-            key to Slot(key.substringBefore('|').ifBlank { "未命名课程" }, fp, "${describeKey(key)} $room".trim())
+            val parts = fp.split('|', limit = 4)
+            val time = key.split('|')
+            val code = time.first().ifBlank { "未命名课程" }
+            val day = time.getOrNull(1)?.toIntOrNull()
+            val start = time.getOrNull(2)?.toIntOrNull()
+            val end = parts.getOrNull(2).orEmpty()
+            val arrangement = if (day == null || start == null) describeKey(key) else {
+                val course = CourseItem(
+                    dayOfWeek = day, startSection = start, endSection = end.toIntOrNull() ?: start,
+                    location = parts.first(), weekBits = parts.getOrNull(1).orEmpty(), teacher = parts.getOrNull(3).orEmpty(),
+                )
+                describe(course) + if (',' in end) "（结束节次 $end）" else ""
+            }
+            key to Slot(code, fp, arrangement)
         }?.toMap()
 
     /** 首次只建基线。前台刷新和后台检查共用同一次快照比较，避免重复记录。 */
@@ -141,20 +165,22 @@ object ScheduleDiff {
         }
         // 教务和考勤返回的教室、周次格式不同，切换来源时不能互相比对。
         val suffix = "${termCode}_$servedSourceKey"
-        val key = "snap4_$suffix"
         return synchronizedBlock(lock) {
             prefs.withFreshSnapshot {
-                val raw = prefs.getString(key)
-                val old = if (raw == null) legacy(prefs, suffix) else
-                    runCatching { Json.decodeFromString<Map<String, Slot>>(raw) }.getOrNull()
+                val state = read(prefs)
+                // 旧版写过的快照只迁移一次。若用户退回旧版又更新，以旧版最近一次比对为准。
+                val legacy = legacy(prefs, suffix)
+                val old = legacy ?: state.snapshots[suffix]
                 val changes = if (old == null) emptyList() else compare(old, slots)
-                val previous = recent(prefs, now)
-                if (changes.isNotEmpty()) {
-                    val record = Record(now, termCode, servedSourceKey, changes)
-                    prefs.putString(HISTORY, Json.encodeToString(listOf(record) + previous))
-                    Log.d(TAG, "$termCode 检出 ${changes.size} 处变更")
+                val recent = state.records.filter { it.time >= now - KEEP_MS }
+                val records = if (changes.isEmpty()) recent else
+                    listOf(Record(now, termCode, servedSourceKey, changes)) + recent
+                if (legacy != null || old != slots || records.size != state.records.size) {
+                    val next = State(state.snapshots + (suffix to slots), records)
+                    prefs.putString(STATE, Json.encodeToString(next))
+                    if (legacy != null) prefs.remove("snap3_$suffix")
                 }
-                if (old != slots) prefs.putString(key, Json.encodeToString(slots))
+                if (changes.isNotEmpty()) Log.d(TAG, "$termCode 检出 ${changes.size} 处变更")
                 changes
             }
         }

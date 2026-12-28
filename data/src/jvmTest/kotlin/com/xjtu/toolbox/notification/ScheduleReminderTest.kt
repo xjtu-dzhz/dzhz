@@ -71,6 +71,38 @@ class ScheduleReminderTest {
         }
     }
 
+    @Test fun legacyRemovalIncludesWeeksAndEndSection() {
+        val prefs = scheduleDiffStore(owner)
+        prefs.clear()
+        try {
+            prefs.putStringSet("snap3_${term}_jwxt", setOf("ENG|2|3=>A101|101|4|张老师"))
+            val changes = ScheduleDiff.diffAndStore(prefs, term, listOf(course), "jwxt")
+            val line = changes.single { it.kind == ScheduleDiff.Change.Kind.REMOVED }.line()
+            assertTrue("ENG" in line && "周二第3-4节" in line && "A101" in line && "第1,3周" in line, line)
+        } finally {
+            prefs.clear()
+        }
+    }
+
+    @Test fun failedWriteDoesNotLeaveHistoryAheadOfTheBaseline() {
+        val prefs = scheduleDiffStore(owner)
+        val failing = object : com.xjtu.toolbox.platform.KeyValueStore by prefs {
+            override fun putString(key: String, value: String?) = error("disk full")
+        }
+        prefs.clear()
+        try {
+            ScheduleDiff.diffAndStore(prefs, term, listOf(course), "jwxt")
+            val moved = listOf(course.copy(location = "B201"))
+            assertFailsWith<IllegalStateException> { ScheduleDiff.diffAndStore(failing, term, moved, "jwxt") }
+            assertTrue(ScheduleDiff.history(prefs).isEmpty())
+            val changes = ScheduleDiff.diffAndStore(prefs, term, moved, "jwxt")
+            assertEquals(changes, ScheduleDiff.history(prefs).single().changes)
+            assertTrue(ScheduleDiff.diffAndStore(prefs, term, moved, "jwxt").isEmpty())
+        } finally {
+            prefs.clear()
+        }
+    }
+
     @Test fun oldSnapshotUpgradesWithoutReportingUnchangedCourses() {
         val prefs = scheduleDiffStore(owner)
         prefs.clear()
@@ -125,6 +157,7 @@ class ScheduleReminderTest {
                 listOf(ReminderMessage.SCHEDULE, ReminderMessage.EXAM_CHANGE, ReminderMessage.EXAM),
                 messages.map { it.tag },
             )
+            assertEquals(owner, messages.first().recipient)
             assertEquals(2, messages.first().lines.size)
             assertTrue(messages.first().lines.any { "A101" in it && "B201" in it })
             assertTrue(messages.first().lines.any { "物理" in it })
