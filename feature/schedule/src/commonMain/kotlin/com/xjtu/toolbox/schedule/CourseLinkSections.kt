@@ -171,7 +171,7 @@ fun CourseLinkSections(
             tint = DzhzTheme.colors.accent,
             title = "校园地图",
             subtitle = it.name,
-            onClick = { onNavigate(AppRoute.CampusMap(course.location)) },
+            onClick = { onNavigate(AppRoute.CampusMap(it.name)) },
         )
     }
 

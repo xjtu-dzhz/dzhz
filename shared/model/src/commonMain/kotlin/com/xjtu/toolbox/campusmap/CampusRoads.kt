@@ -25,6 +25,9 @@ object CampusRoads {
     /** 地点离最近的路超过这么远，就当没有路可走。 */
     private const val MAX_ACCESS_METERS = 200.0
 
+    /** 不走路、直着穿过去的一米顶几米：愿意多走几步上近道，但不拿穿楼当捷径。 */
+    internal const val OFF_ROAD_COST = 3.0
+
     private val networks: Map<String, Lazy<RoadNetwork>> by lazy { CampusMaps.all.associate { map -> map.campus to lazy { RoadNetwork(map) } } }
 
     /** [from] 走到 [to]；附近没有路，或两头的路连不到一起时返回 null。 */
@@ -52,9 +55,6 @@ internal class RoadNetwork(map: CampusMapData) {
     /** 每条边只记一次。 */
     private val edges = ArrayList<Pair<Int, Int>>()
 
-    /** 每个点属于哪一片互相走得通的路。 */
-    private val areas: IntArray
-
     init {
         val segments = map.paths.flatMap { line -> decodePolyline(line).map { (la, lo) -> spot(la, lo) }.zipWithNext() }.filter { (a, b) -> a != b }
         val spots = segments.flatMap { listOf(it.first, it.second) }.distinct()
@@ -73,18 +73,6 @@ internal class RoadNetwork(map: CampusMapData) {
         }
         segments.forEachIndexed { i, (a, b) ->
             (listOf(a) + cuts[i].sortedBy { it.first }.map { it.second } + b).zipWithNext().forEach { (p, q) -> connect(p, q) }
-        }
-        areas = IntArray(nodes.size) { -1 }
-        var area = 0
-        for (start in nodes.indices) {
-            if (areas[start] >= 0) continue
-            val stack = ArrayDeque(listOf(start))
-            areas[start] = area
-            while (stack.isNotEmpty()) for ((next, _) in links[stack.removeLast()]) if (areas[next] < 0) {
-                areas[next] = area
-                stack.addLast(next)
-            }
-            area++
         }
     }
 
@@ -119,18 +107,14 @@ internal class RoadNetwork(map: CampusMapData) {
         return Triple(t, u, Spot(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)))
     }
 
-    /** 上路的地方：从地点直着走到 [at]，它在边 [a]–[b] 上。 */
-    private class Access(val at: Spot, val a: Int, val b: Int, val meters: Double)
+    /** 上路的地方：从地点直着走到 [at]，它在第 [edge] 条边上。[cost] 是走到这里的代价。 */
+    private class Access(val at: Spot, val edge: Int, val cost: Double)
 
-    /** 每一片路上离 [p] 最近的上路点。 */
-    private fun accessOf(p: Spot, limit: Double): Map<Int, Access> {
-        val best = HashMap<Int, Access>()
-        for ((a, b) in edges) {
-            val at = foot(p, nodes[a], nodes[b]).second
-            val d = p.to(at)
-            if (d <= limit && d < (best[areas[a]]?.meters ?: Double.MAX_VALUE)) best[areas[a]] = Access(at, a, b, d)
-        }
-        return best
+    /** [p] 周围 [limit] 米内每条边各一个上路点。最近的那条不一定顺路，所以都留着，由 [route] 比总代价。 */
+    private fun accessOf(p: Spot, limit: Double): List<Access> = edges.mapIndexedNotNull { i, (a, b) ->
+        val at = foot(p, nodes[a], nodes[b]).second
+        val d = p.to(at)
+        if (d <= limit) Access(at, i, d * CampusRoads.OFF_ROAD_COST) else null
     }
 
     fun route(from: CampusPlace, to: CampusPlace, maxAccess: Double): CampusRoute? {
@@ -138,23 +122,29 @@ internal class RoadNetwork(map: CampusMapData) {
         val end = spot(to.lat, to.lon)
         val starts = accessOf(start, maxAccess)
         val ends = accessOf(end, maxAccess)
-        val line = starts.keys.filter { it in ends }
-            .mapNotNull { walk(starts.getValue(it), ends.getValue(it)) }
-            .map { listOf(start) + it + end }
-            .minByOrNull(::lengthOf) ?: return null
+        val inner = listOfNotNull(sameEdge(starts, ends), walk(starts, ends)).minByOrNull { it.first }?.second ?: return null
+        val line = listOf(start) + inner + end
         return CampusRoute(line.map { it.latLon() }, lengthOf(line).roundToInt())
     }
 
     private fun lengthOf(line: List<Spot>) = line.zipWithNext { a, b -> a.to(b) }.sum()
 
-    /** 从一个上路点走到另一个（Dijkstra；一个校区几百个点，逐个找最近的就够快）。 */
-    private fun walk(s: Access, e: Access): List<Spot>? {
-        if (s.a == e.a && s.b == e.b) return listOf(s.at, e.at)
+    /** 两头上的是同一条边：沿着它走过去，不必绕到路口。 */
+    private fun sameEdge(starts: List<Access>, ends: List<Access>): Pair<Double, List<Spot>>? {
+        val byEdge = starts.associateBy { it.edge }
+        return ends.mapNotNull { e -> byEdge[e.edge]?.let { s -> s.cost + s.at.to(e.at) + e.cost to listOf(s.at, e.at) } }.minByOrNull { it.first }
+    }
+
+    /** 从任一上路点走到任一下路点，总代价最小的走法（Dijkstra；一个校区几百个点，逐个找最近的就够快）。 */
+    private fun walk(starts: List<Access>, ends: List<Access>): Pair<Double, List<Spot>>? {
         val cost = DoubleArray(nodes.size) { Double.MAX_VALUE }
         val from = IntArray(nodes.size) { -1 }
+        val entry = arrayOfNulls<Access>(nodes.size)
         val done = BooleanArray(nodes.size)
-        cost[s.a] = s.at.to(nodes[s.a])
-        cost[s.b] = s.at.to(nodes[s.b])
+        for (s in starts) for (node in edges[s.edge].toList()) {
+            val c = s.cost + s.at.to(nodes[node])
+            if (c < cost[node]) { cost[node] = c; entry[node] = s }
+        }
         while (true) {
             var at = -1
             for (i in nodes.indices) if (!done[i] && cost[i] < Double.MAX_VALUE && (at < 0 || cost[i] < cost[at])) at = i
@@ -165,9 +155,11 @@ internal class RoadNetwork(map: CampusMapData) {
                 from[next] = at
             }
         }
-        val last = listOf(e.a, e.b).filter { cost[it] < Double.MAX_VALUE }.minByOrNull { cost[it] + nodes[it].to(e.at) } ?: return null
-        val back = generateSequence(last) { from[it].takeIf { i -> i >= 0 } }.map { nodes[it] }.toList()
-        return listOf(s.at) + back.reversed() + e.at
+        val (total, last, exit) = ends.flatMap { e -> edges[e.edge].toList().map { Triple(cost[it] + nodes[it].to(e.at) + e.cost, it, e) } }
+            .filter { cost[it.second] < Double.MAX_VALUE }.minByOrNull { it.first } ?: return null
+        val back = generateSequence(last) { from[it].takeIf { i -> i >= 0 } }.toList()
+        val enter = entry[back.last()] ?: return null
+        return total to listOf(enter.at) + back.reversed().map { nodes[it] } + exit.at
     }
 
     private companion object {

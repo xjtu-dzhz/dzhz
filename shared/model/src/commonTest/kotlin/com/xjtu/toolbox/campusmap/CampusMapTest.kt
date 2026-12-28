@@ -27,6 +27,7 @@ class CampusMapTest {
         assertEquals("一附院科教楼", CampusMaps.find("一附院科教楼", "雁塔校区")?.second?.name)
         assertEquals("高等工程教育博物馆", CampusMaps.find("工程博物馆-创新港")?.second?.name)
         assertNull(CampusMaps.find("9号巨构"))
+        assertEquals("主楼A座", CampusMaps.find("兴庆校区 主楼 A305")?.second?.name)
     }
 
     @Test
@@ -59,6 +60,13 @@ class CampusMapTest {
         check("东一楼", "钱学森图书馆")
         check("教二楼", "康桥苑")
         check("涵英楼", "和鸣苑")
+    }
+
+    @Test
+    fun `最近的路不顺路时换一条上`() {
+        val (map, a) = CampusMaps.find("喷泉", "创新港校区")!!
+        val b = CampusMaps.find("锦鲤池", "创新港校区")!!.second
+        assertTrue(CampusRoads.route(map, a, b)!!.meters < 200)
     }
 
     @Test

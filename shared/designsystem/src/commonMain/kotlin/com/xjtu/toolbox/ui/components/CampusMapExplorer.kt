@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,6 +45,9 @@ import io.github.dzhz.ui.theme.AppFontFamily
 import io.github.dzhz.ui.theme.DzhzColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.TextSizes
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -92,15 +96,27 @@ class CampusMapState internal constructor(map: CampusMapData) {
     internal fun toScreen(p: Offset) = (p - center) * scale + Offset(view.width / 2, view.height / 2)
     internal fun toPlane(p: Offset) = (p - Offset(view.width / 2, view.height / 2)) / scale + center
 
-    internal fun moveBy(pan: Offset) { center = bounded(center - pan / scale) }
+    /** 正在移过去的动画；手一碰就停，新的顶掉旧的。 */
+    private var motion: Job? = null
+
+    /** 画面中心能到的范围：校区，加上校区外的地点和看过的位置。 */
+    private var reach = map.places.fold(Rect(Offset.Zero, plane.size)) { all, place -> all.with(plane.at(place)) }
+
+    internal fun moveBy(pan: Offset) {
+        motion?.cancel()
+        center = bounded(center - pan / scale)
+    }
 
     internal fun zoomAround(at: Offset, factor: Float) {
+        motion?.cancel()
         val fixed = toPlane(at)
         zoom = (zoom * factor).coerceIn(1f, MAX_ZOOM)
         center = bounded(center + fixed - toPlane(at))
     }
 
-    private fun bounded(p: Offset) = Offset(p.x.coerceIn(0f, plane.size.width), p.y.coerceIn(0f, plane.size.height))
+    private fun bounded(p: Offset) = Offset(p.x.coerceIn(reach.left, reach.right), p.y.coerceIn(reach.top, reach.bottom))
+
+    private fun Rect.with(p: Offset) = Rect(min(left, p.x), min(top, p.y), max(right, p.x), max(bottom, p.y))
 
     /** 放大或缩小一档。 */
     suspend fun zoomBy(factor: Float) = glide(center, (zoom * factor).coerceIn(1f, MAX_ZOOM))
@@ -109,6 +125,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
     suspend fun show(points: List<Pair<Double, Double>>) {
         if (points.isEmpty() || view == Size.Zero) return
         val spots = points.map { (lat, lon) -> plane.at(lat, lon) }
+        reach = spots.fold(reach) { all, p -> all.with(p) }
         val box = Rect(spots.minOf { it.x }, spots.minOf { it.y }, spots.maxOf { it.x }, spots.maxOf { it.y })
         val base = scale / zoom
         val room = Size(view.width * 0.8f, max(view.height - bottomCover, view.height * 0.3f) * 0.7f)
@@ -117,12 +134,15 @@ class CampusMapState internal constructor(map: CampusMapData) {
         glide(bounded(box.center + Offset(0f, bottomCover / 2 / (base * next))), next)
     }
 
-    private suspend fun glide(to: Offset, zoomTo: Float) {
+    private suspend fun glide(to: Offset, zoomTo: Float): Unit = coroutineScope {
+        motion?.cancel()
         val from = center
         val zoomFrom = zoom
-        animate(0f, 1f, animationSpec = spring(1f, 260f)) { t, _ ->
-            center = from + (to - from) * t
-            zoom = zoomFrom + (zoomTo - zoomFrom) * t
+        motion = launch {
+            animate(0f, 1f, animationSpec = spring(1f, 260f)) { t, _ ->
+                center = from + (to - from) * t
+                zoom = zoomFrom + (zoomTo - zoomFrom) * t
+            }
         }
     }
 
@@ -162,10 +182,14 @@ fun CampusMapExplorer(
     val labels = remember(map, measurer, colors.ink) { HashMap<String, TextLayoutResult>() }
     val density = LocalDensity.current
     val pick by rememberUpdatedState(onPick)
+    val marks by rememberUpdatedState(Marks(selected, kind, start, end))
+    // 换校区时 state 换了、画面大小没变，要把大小交给新的那份
+    var size by remember { mutableStateOf(Size.Zero) }
+    SideEffect { state.view = size }
 
     Canvas(
         modifier.fillMaxSize().clipToBounds()
-            .onSizeChanged { state.view = Size(it.width.toFloat(), it.height.toFloat()) }
+            .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
             .onWheelZoom { at, factor -> state.zoomAround(at, factor) }
             .pointerInput(state) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
@@ -174,10 +198,12 @@ fun CampusMapExplorer(
                 }
             }
             .pointerInput(state, ground) {
-                detectTapGestures { at -> ground.placeAt(state.toPlane(at), with(density) { 24.dp.toPx() } / state.scale)?.let(pick) }
+                detectTapGestures { at ->
+                    val dp = with(density) { 1.dp.toPx() } / state.scale
+                    ground.placeAt(state.toPlane(at), dot = 12 * dp, reach = 24 * dp, shown = marks::shows)?.let(pick)
+                }
             },
     ) {
-        val marks = Marks(selected, kind, start, end)
         drawRect(colors.page)
         drawGround(state, ground, routePath, marks, colors)
         drawSpots(state, ground, marks, here, colors.accent)
@@ -198,9 +224,12 @@ private class Ground(val map: CampusMapData, private val plane: MapPlane) {
         Shape(place, plane.line(line, close = true), line.map { (lat, lon) -> plane.at(lat, lon) })
     }
 
-    /** 点在哪栋楼里（套着的取小的）；不在楼里就找 [reach] 米内最近的一个。 */
-    fun placeAt(p: Offset, reach: Float): CampusPlace? = shapes.filter { p in it }.minByOrNull { it.area }?.place
-        ?: map.places.minByOrNull { distance(it, p) }?.takeIf { distance(it, p) <= reach }
+    /** 先认画在楼上面的点（[dot] 米内），再看点在哪栋楼里（套着的取小的），都不是就找 [reach] 米内最近的一个。 */
+    fun placeAt(p: Offset, dot: Float, reach: Float, shown: (CampusPlace) -> Boolean): CampusPlace? =
+        nearest(p, dot) { it.outline.isEmpty() && shown(it) } ?: shapes.filter { p in it }.minByOrNull { it.area }?.place ?: nearest(p, reach) { true }
+
+    private fun nearest(p: Offset, within: Float, of: (CampusPlace) -> Boolean): CampusPlace? =
+        map.places.filter { of(it) && distance(it, p) <= within }.minByOrNull { distance(it, p) }
 
     private fun distance(place: CampusPlace, p: Offset) = (plane.at(place) - p).getDistance()
 }

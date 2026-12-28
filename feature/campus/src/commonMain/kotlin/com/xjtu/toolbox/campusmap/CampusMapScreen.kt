@@ -20,7 +20,9 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,11 +74,16 @@ fun CampusMapScreen(
     val scope = rememberCoroutineScope()
 
     var query by rememberSaveable { mutableStateOf("") }
-    var kind by remember { mutableStateOf<PlaceKind?>(null) }
+    // 各校区有的类别不一样，换校区就回到全部
+    var kind by remember(map) { mutableStateOf<PlaceKind?>(null) }
     var selected by remember { mutableStateOf(initial?.second) }
     var trip by remember { mutableStateOf<Trip?>(null) }
     var here by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var locating by remember { mutableStateOf(false) }
+    /** 刚定位到、要移过去看的位置。 */
+    var focus by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var cover by remember { mutableFloatStateOf(0f) }
+    SideEffect { state.bottomCover = cover }
 
     /** 当前位置在这个校区附近时，可以当起点用。 */
     val herePlace = here?.let { (lat, lon) -> CampusMaps.originAt(lat, lon)?.takeIf { it.map === map }?.place }
@@ -86,10 +93,16 @@ fun CampusMapScreen(
         if (initialPlace.isNotBlank() && initial == null) showBriefMessage("地图上没有「${CampusMaps.buildingOf(initialPlace)}」")
     }
     // 选了地点、定好路线就把它们移到看得见的地方；刚进页面时等地图量好大小
-    LaunchedEffect(state, selected, route) {
+    LaunchedEffect(state, selected, trip, route) {
         snapshotFlow { state.view }.first { it.width > 0 }
         val points = route?.points ?: listOfNotNull(trip?.start, trip?.end ?: selected).map { it.lat to it.lon }
         state.show(points)
+    }
+    LaunchedEffect(state, focus) {
+        val at = focus ?: return@LaunchedEffect
+        snapshotFlow { state.view }.first { it.width > 0 }
+        state.show(listOf(at))
+        focus = null
     }
 
     fun leave() { selected = null; trip = null }
@@ -105,6 +118,7 @@ fun CampusMapScreen(
         val ask = locate ?: return
         if (locating) return
         locating = true
+        val asked = Triple(campus, selected, trip)
         scope.launch {
             try {
                 val found = ask()
@@ -112,12 +126,13 @@ fun CampusMapScreen(
                 when {
                     found == null -> showBriefMessage("没有获取到位置")
                     at == null -> showBriefMessage("当前位置不在校区附近")
+                    // 等定位的时候又点了别的，就只标出位置
+                    asked != Triple(campus, selected, trip) -> { here = found }
                     else -> {
                         if (at.map.campus != campus) { campus = at.map.campus; leave() }
                         here = found
                         val going = trip
-                        if (going != null && going.start == null) trip = going.copy(start = at.place)
-                        else snapshotFlow { state.view }.first { it.width > 0 }.let { state.show(listOf(found)) }
+                        if (going != null && going.start == null) trip = going.copy(start = at.place) else focus = found
                     }
                 }
             } finally {
@@ -158,7 +173,7 @@ fun CampusMapScreen(
             ) {
                 MapButtons(state, canLocate = locate != null, onLocate = ::findMe, modifier = Modifier.align(Alignment.End))
                 SolidCard(
-                    Modifier.fillMaxWidth().onSizeChanged { state.bottomCover = it.height.toFloat() },
+                    Modifier.fillMaxWidth().onSizeChanged { cover = it.height.toFloat() },
                     padding = PaddingValues(vertical = 14.dp),
                 ) {
                     val going = trip
@@ -260,7 +275,7 @@ private fun TripPanel(
         return
     }
     val time = route?.let { "步行约 ${it.minutes} 分钟，${it.meters} 米" }
-        ?: "步行约 ${CampusMaps.walkMinutes(start, trip.end)} 分钟（按直线距离估算）"
+        ?: straightWalkText(start, trip.end)
     PanelTitle(time, "${start.name} 到 ${trip.end.name}", onClose)
     Row(PlacePanelPadding.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PillButton("更换起点", onChangeStart, Modifier.weight(1f))
@@ -294,4 +309,6 @@ private fun BrowsePanel(map: CampusMapData, kind: PlaceKind?, here: CampusPlace?
 private const val ALL_KINDS = "全部"
 
 private fun walkText(map: CampusMapData, from: CampusPlace, to: CampusPlace): String =
-    "步行约 ${CampusRoads.route(map, from, to)?.minutes ?: CampusMaps.walkMinutes(from, to)} 分钟"
+    CampusRoads.route(map, from, to)?.let { "步行约 ${it.minutes} 分钟" } ?: straightWalkText(from, to)
+
+private fun straightWalkText(from: CampusPlace, to: CampusPlace) = "步行约 ${CampusMaps.walkMinutes(from, to)} 分钟（按直线距离估算）"
