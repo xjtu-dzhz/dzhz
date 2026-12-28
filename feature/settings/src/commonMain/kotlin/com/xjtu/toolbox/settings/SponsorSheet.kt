@@ -25,13 +25,19 @@ import io.github.dzhz.ui.theme.DzhzTheme
 
 /**
  * 投喂小岱：选几元，去爱发电付款。每次打开重新看本月还剩多少。
- * 读取时就按能投喂的样子排好，读完只换余量那一行，面板高度不变；再次打开先用上一次读到的。
+ * 读取时就按能投喂的样子排好，读完只换余量那一行；再次打开先显示上一次读到的，但要等这一次读完才能前往付款。
  */
 @Composable
 internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit) {
     var stock by remember { mutableStateOf<SponsorStock>(SponsorStock.Loading) }
     var yuan by rememberSaveable { mutableIntStateOf(5) }
-    LaunchedEffect(show) { if (show) stock = Sponsor.load() }
+    var checking by remember { mutableStateOf(true) }
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        checking = true
+        stock = Sponsor.load()
+        checking = false
+    }
 
     RoundSheet(show, onDismiss, title = "投喂小岱", halfFirst = false) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
@@ -48,16 +54,16 @@ internal fun SponsorSheet(show: Boolean, source: String, onOpenUrl: (String) -> 
                 }
                 // 同一处调用：读完时不重建，读取期间填的都留着
                 SponsorStock.Loading, is SponsorStock.Available ->
-                    SponsorForm(now as? SponsorStock.Available, yuan, { yuan = it }, source, onOpenUrl, onDismiss)
+                    SponsorForm(now as? SponsorStock.Available, checking, yuan, { yuan = it }, source, onOpenUrl, onDismiss)
             }
         }
     }
 }
 
-/** 填金额和称呼。[item] 为 `null` 表示余量还在读取，可以先填，读完才能前往付款。 */
+/** 填金额和称呼。[item] 为 `null` 表示还没读到过余量；[checking] 时可以先填，读完才能前往付款。 */
 @Composable
 private fun SponsorForm(
-    item: SponsorStock.Available?, yuan: Int, onYuan: (Int) -> Unit, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
+    item: SponsorStock.Available?, checking: Boolean, yuan: Int, onYuan: (Int) -> Unit, source: String, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(SponsorPrefs.name) }
     val most = item?.most ?: Sponsor.MAX_YUAN
@@ -66,7 +72,8 @@ private fun SponsorForm(
     SponsorIntro()
     when {
         item == null -> Text("正在读取本月余量", color = DzhzTheme.colors.muted)
-        item.left != null -> Text("本月还可投喂 ${item.left} 元", color = DzhzTheme.colors.ink)
+        item.left == null -> Text("本月余量不限", color = DzhzTheme.colors.ink)
+        else -> Text("本月还可投喂 ${item.left} 元", color = DzhzTheme.colors.ink)
     }
     if (most >= 2) AppSlider((1..most).map { "$it" }, pay - 1, { onYuan(it + 1) }, title = "金额", suffix = " 元")
     TextField(name, { text -> text.take(Sponsor.MAX_NAME).let { name = it; SponsorPrefs.name = it } }, Modifier.fillMaxWidth(), label = "怎么称呼你（选填，会出现在感谢名单）", singleLine = true)
@@ -74,12 +81,12 @@ private fun SponsorForm(
     PillButton(
         "前往爱发电",
         {
-            if (item != null) {
+            if (item != null && !checking) {
                 onOpenUrl(Sponsor.payUrl(item.sku, pay, name, source))
                 onDismiss()
             }
         },
-        Modifier.fillMaxWidth(), primary = true, phase = if (item == null) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在读取",
+        Modifier.fillMaxWidth(), primary = true, phase = if (checking) ButtonPhase.Busy else ButtonPhase.Idle, busyText = "正在读取",
     )
 }
 
