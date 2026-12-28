@@ -49,14 +49,19 @@ const val VENUE_CALENDAR = "体育场馆"
 /** 是订好的场地，不是真的系统日历日程（那边的都有编号）。 */
 val SystemCalendarEvent.isVenueBooking: Boolean get() = calendarName == VENUE_CALENDAR && eventId == 0L
 
-/** 场馆预约开始前半小时提醒。跟着订单走：订单一变就整组重排。 */
+/** 场馆预约开始前半小时提醒。跟着订单走：[sync] 到的订单重排，没拿到的（只有第一页）不动。 */
 object VenueReminders {
     private const val PREFIX = "venue:"
     private const val AHEAD_MS = 30 * 60_000L
 
-    fun sync(account: String?, orders: List<OrderInfo>) {
+    fun sync(account: String?, orders: List<OrderInfo>) = update(account, orders) { id -> orders.any { id.startsWith("$PREFIX${it.orderId}:") } }
+
+    fun clear(account: String?) = update(account, emptyList()) { it.startsWith(PREFIX) }
+
+    /** 提醒存不上不能连累订单缓存。 */
+    private fun update(account: String?, orders: List<OrderInfo>, outdated: (String) -> Boolean) {
         if (!TimedReminders.supported || account.isNullOrBlank()) return
-        TimedReminders.replaceGroup(account, PREFIX, orders.bookings().map(::reminderOf))
+        runCatching { TimedReminders.replace(account, orders.bookings().map(::reminderOf), outdated = outdated) }
     }
 
     internal fun reminderOf(booking: VenueBooking): TimedReminder {

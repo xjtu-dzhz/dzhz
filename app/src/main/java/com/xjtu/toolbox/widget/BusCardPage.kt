@@ -26,15 +26,19 @@ import kotlinx.coroutines.withTimeout
 /** 可翻页卡片里的校车那张：接下来几班。时刻表一天查一次，画卡片时不等网络。 */
 internal object BusCardPage {
     private const val RETRY_MS = 30 * 60_000L
+
+    /** 查的时候进程可能被系统收走，过这么久还没查到就再画一次、再查一次。 */
+    private const val RECHECK_MS = 5 * 60_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fetching = AtomicBoolean(false)
     @Volatile private var failedAt = 0L
 
     /** [upcoming] 是还没发车的，null = 今天的还没查到。 */
     data class Content(val upcoming: List<BusRun>?, val label: String) {
-        /** 最近一班开走后重画。 */
+        /** 最近一班开走后重画；还没查到的到时再查。 */
         fun nextChange(now: LocalDateTime): Long? {
-            val time = upcoming?.firstOrNull()?.let { runCatching { LocalTime.parse(it.time) }.getOrNull() } ?: return null
+            if (upcoming == null) return if (failedAt > 0) failedAt + RETRY_MS else System.currentTimeMillis() + RECHECK_MS
+            val time = upcoming.firstOrNull()?.let { runCatching { LocalTime.parse(it.time) }.getOrNull() } ?: return null
             return now.toLocalDate().atTime(time).plusMinutes(1).atZone(CampusZoneId).toInstant().toEpochMilli()
         }
     }
@@ -89,7 +93,13 @@ internal object BusCardPage {
         }
         views.setTextViewText(
             R.id.widget_todo_empty_title,
-            context.getString(if (content.upcoming == null) R.string.stack_widget_bus_loading else R.string.stack_widget_bus_none),
+            context.getString(
+                when {
+                    content.upcoming == null -> R.string.stack_widget_bus_loading
+                    content.label.isEmpty() -> R.string.stack_widget_bus_none
+                    else -> R.string.stack_widget_bus_none_filtered
+                },
+            ),
         )
         views.setViewVisibility(R.id.widget_todo_empty_detail, View.GONE)
         views.setViewVisibility(R.id.widget_todo_list, if (runs.isEmpty()) View.GONE else View.VISIBLE)

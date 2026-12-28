@@ -29,5 +29,6 @@
     <string name="stack_widget_balance">校园卡余额</string>
     <string name="stack_widget_bus">校车</string>
     <string name="stack_widget_bus_none">今天没有校车了</string>
+    <string name="stack_widget_bus_none_filtered">今天没有符合筛选的校车了</string>
     <string name="stack_widget_bus_loading">正在查今天的校车</string>
 </resources>

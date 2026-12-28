@@ -32,7 +32,12 @@ internal class BusRemindUi(private val account: String, private val request: Sea
             return
         }
         request { granted ->
-            if (granted) TimedReminders.add(account, reminder) else showBriefMessage("没有通知权限，无法提醒")
+            when {
+                !granted -> showBriefMessage("没有通知权限，无法提醒")
+                // 弹窗开着的时候过了点
+                reminder.at <= Clock.System.now().toEpochMilliseconds() -> showBriefMessage("这班车快发车了，来不及提醒")
+                else -> TimedReminders.add(account, reminder)
+            }
             revision++
         }
     }

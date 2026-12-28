@@ -22,6 +22,9 @@ data class TimedReminder(val id: String, val title: String, val text: String, va
 object TimedReminders {
     /** 一个账号最多排这么多条。 */
     private const val MAX = 40
+
+    /** 到点了却没发出去，隔这么久再试。 */
+    private const val RETRY_MS = 60_000L
     private const val KEY = "items"
     private val lock = Any()
 
@@ -48,22 +51,26 @@ object TimedReminders {
     fun remove(account: String?, id: String) = update(account) { items -> items.filterNot { it.id == id } }
 
     /**
-     * 把 id 以 [prefix] 开头的整组换成 [items]。已经过了提醒时刻的不再排，免得刚打开页面就弹；
-     * 但早就排着、到点了还没来得及弹的要留下。
+     * 把 [outdated] 认出来的那些换成 [items]。已经过了提醒时刻的不再排，免得刚打开页面就弹；
+     * 但早就排着、到点了还没来得及弹的要留下。放不下时少排新的，不挤掉别的。
      */
-    fun replaceGroup(account: String?, prefix: String, items: List<TimedReminder>, now: Long = nowMs()) = update(account, now) { old ->
-        old.filterNot { it.id.startsWith(prefix) } + items.filter { item -> item.at > now || old.any { it.id == item.id } }
+    fun replace(account: String?, items: List<TimedReminder>, now: Long = nowMs(), outdated: (id: String) -> Boolean) = update(account, now) { old ->
+        val others = old.filterNot { outdated(it.id) }
+        others + items.filter { item -> item.at > now || old.any { it.id == item.id } }.sortedBy { it.at }.take((MAX - others.size).coerceAtLeast(0))
     }
 
-    /** 取走已经到点的，一条只取得到一次。 */
-    fun claim(account: String?, now: Long = nowMs()): List<TimedReminder> = synchronizedBlock(lock) {
-        val (due, rest) = read(account).partition { it.at <= now }
-        if (due.isNotEmpty()) write(account, rest)
-        due.filter { it.until > now }
+    /** 把到点的逐条交给 [post]，返回 true 的才算发过、不再留着；没发出去的下次再试，直到 [TimedReminder.until]。 */
+    fun deliver(account: String?, now: Long = nowMs(), post: (TimedReminder) -> Boolean) {
+        val done = all(account, now).filter { it.at <= now && post(it) }.mapTo(HashSet()) { it.id }
+        synchronizedBlock(lock) {
+            val old = read(account)
+            val rest = old.filterNot { it.id in done || it.until <= now }
+            if (rest != old) write(account, rest)
+        }
     }
 
-    /** 下一条的提醒时刻。 */
-    fun nextAt(account: String?): Long? = synchronizedBlock(lock) { read(account) }.minOfOrNull { it.at }
+    /** 下次该醒的时刻：最近一条的提醒时刻，或者到点没发出去的重试时刻。 */
+    fun nextAt(account: String?, now: Long = nowMs()): Long? = all(account, now).minOfOrNull { if (it.at > now) it.at else now + RETRY_MS }
 
     fun clearAccount(account: String?) = synchronizedBlock(lock) { store(account).clear() }
 

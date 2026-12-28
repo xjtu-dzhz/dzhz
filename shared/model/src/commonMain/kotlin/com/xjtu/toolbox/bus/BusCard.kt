@@ -16,7 +16,8 @@ data class BusCardFilter(val query: String = "", val category: String? = null) {
     val isEmpty: Boolean get() = query.isBlank() && category == null
     val label: String get() = listOfNotNull(category?.removeSuffix("班车"), query.trim().ifEmpty { null }).joinToString(" ")
 
-    fun pick(runs: List<BusRun>): List<BusRun> = BusRules.search(runs, query).filter { category == null || it.category == category }
+    /** 有几天上游不给分类，校车页拿线路名顶上，这里也认。 */
+    fun pick(runs: List<BusRun>): List<BusRun> = BusRules.search(runs, query).filter { category == null || it.category == category || it.lineName == category }
 }
 
 /** 桌面校车卡片的数据：选中的筛选，和当天的时刻表。时刻表对谁都一样，不分账号。 */

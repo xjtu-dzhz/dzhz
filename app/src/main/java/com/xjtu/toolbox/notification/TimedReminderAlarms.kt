@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * [TimedReminders]（场馆快开始、校车快发车）在安卓上的叫醒和通知，做法同 [StudySeatReminders]：
- * 闹钟管准时，WorkManager 兜底；两边都到时由 [TimedReminders.claim] 保证一条只发一次。
+ * 闹钟管准时，WorkManager 兜底；[sync] 一次只跑一个，两边都到时一条也只发一次。
  */
 internal object TimedReminderAlarms {
     private const val UNIQUE = "timed_reminder"
@@ -31,13 +31,15 @@ internal object TimedReminderAlarms {
         return app.applicationScope.launch { sync(app) }
     }
 
-    /** 可以随便调：到点的发掉，再按最近的一条重排。 */
+    /** 可以随便调：收掉别的账号的，到点的发掉，再按最近的一条重排。 */
+    @Synchronized
     fun sync(context: Context) {
         runCatching {
-            // 没有通知权限就先不领：领了发不出去，这一次就白白用掉了
-            if (DemoOptions.isActive() || !ReminderNotifier.canPost(context)) return cancelWakeup(context)
-            val account = AccountStore().activeAccountId() ?: return cancelWakeup(context)
-            TimedReminders.claim(account).forEach { ReminderNotifier.notifyTimed(context, it) }
+            if (DemoOptions.isActive()) return cancelWakeup(context)
+            val account = AccountStore().activeAccountId()
+            ReminderNotifier.cancelTimedExcept(context, account)
+            if (account == null || !ReminderNotifier.canPost(context)) return cancelWakeup(context)
+            TimedReminders.deliver(account) { ReminderNotifier.notifyTimed(context, account, it) }
             val at = TimedReminders.nextAt(account) ?: return cancelWakeup(context)
             scheduleIdleWakeup(context, at, alarmIntent(context))
             WorkManager.getInstance(context).enqueueUniqueWork(

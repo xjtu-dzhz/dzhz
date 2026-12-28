@@ -58,7 +58,7 @@ object VenueOrderCache {
     suspend fun invalidate(owner: String) = lock.withLock {
         latest.remove(owner)
         cancellations.remove(owner)
-        VenueReminders.sync(owner, emptyList())
+        VenueReminders.clear(owner)
         changes.update { it + 1 }
     }
 }

@@ -170,12 +170,9 @@ internal object IosReminderPlan {
         return listOf(IosNotice("seat", title, text, "xjtu://empty_room", at, "seat"))
     }
 
-    /** 场馆快开始、校车快发车。过了点的系统已经弹过，领走不再排。 */
-    private fun timed(accountId: String, now: Long): List<IosNotice> {
-        TimedReminders.claim(accountId, now)
-        return TimedReminders.all(accountId, now).map {
-            IosNotice("timed:${it.id}", it.title, it.text, "xjtu://${it.route}", it.at, it.route)
-        }
+    /** 场馆快开始、校车快发车。过了点的系统已经弹过，不再排。 */
+    private fun timed(accountId: String, now: Long): List<IosNotice> = TimedReminders.all(accountId, now).filter { it.at > now }.map {
+        IosNotice("timed:${it.id}", it.title, it.text, "xjtu://${it.route}", it.at, it.route)
     }
 
     const val SCHEDULE_LINK = "xjtu://schedule"
