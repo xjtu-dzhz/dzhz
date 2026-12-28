@@ -37,7 +37,7 @@ internal object BusCardPage {
     data class Content(val upcoming: List<BusRun>?, val label: String) {
         /** 最近一班开走后重画；还没查到的到时再查。 */
         fun nextChange(now: LocalDateTime): Long? {
-            if (upcoming == null) return if (failedAt > 0) failedAt + RETRY_MS else System.currentTimeMillis() + RECHECK_MS
+            if (upcoming == null) return maxOf(failedAt + RETRY_MS, System.currentTimeMillis() + RECHECK_MS)
             val time = upcoming.firstOrNull()?.let { runCatching { LocalTime.parse(it.time) }.getOrNull() } ?: return null
             return now.toLocalDate().atTime(time).plusMinutes(1).atZone(CampusZoneId).toInstant().toEpochMilli()
         }
