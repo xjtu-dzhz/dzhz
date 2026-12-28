@@ -45,7 +45,8 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
                 )
             }
             // 打开时从当前小时开始，仍允许回看今天较早的课程。
-            val first = rows.indexOfFirst { it.date > now.date || it.minute >= now.hour * 60 }.coerceAtLeast(0)
+            val first = rows.indexOfFirst { it.date > now.date || it.minute >= now.hour * 60 }
+                .takeIf { it >= 0 } ?: rows.lastIndex
             val state = rememberLazyListState(initialFirstVisibleItemIndex = first)
             LazyColumn(
                 state = state,

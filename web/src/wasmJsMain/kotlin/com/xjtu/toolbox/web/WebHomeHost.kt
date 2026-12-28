@@ -32,9 +32,8 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.util.todayOnCampus
@@ -107,7 +106,7 @@ internal fun WebHomeScreen(
             state = state,
             greetingName = demo?.student?.name.orEmpty(),
             showsCampusWeather = demo == null,
-            sheetDay = { rememberWebWeatherDay(client, mode, serveAuthorized, campusNow.date) },
+            sheetDay = { rememberWebWeatherDay(client, mode, serveAuthorized, cache, campusNow.date) },
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的页面，日期那一行自己就跟上了
             today = { todayOnCampus() },
@@ -120,12 +119,13 @@ internal fun WebHomeScreen(
     )
 }
 
-/** 只在面板展开时确认自建课程的归属。切号、跨标签失效或返回窗口时先撤下旧结果。 */
+/** 只在面板展开时确认课表归属。切号、跨标签失效或返回窗口时先撤下旧结果。 */
 @Composable
 private fun rememberWebWeatherDay(
     client: HttpClient,
     mode: ApiMode,
     serveAuthorized: Boolean,
+    cache: ScheduleCacheStore,
     today: LocalDate,
 ): HomeWeatherDay? {
     val generation = serveIdentityGeneration
@@ -135,24 +135,21 @@ private fun rememberWebWeatherDay(
         val stop = watchScheduleTabs { revision++ }
         onDispose { unwatchScheduleTabs(stop) }
     }
-    var day by remember(client, mode, serveAuthorized, today, generation, attempt) {
+    var day by remember(client, mode, serveAuthorized, cache, today, generation, attempt) {
         mutableStateOf<HomeWeatherDay?>(null)
     }
-    LaunchedEffect(client, mode, serveAuthorized, today, generation, attempt) {
+    LaunchedEffect(client, mode, serveAuthorized, cache, today, generation, attempt) {
         if (mode == ApiMode.SERVE && !serveAuthorized) return@LaunchedEffect
-        val rows = WebCourseRowsStore(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE))
-        val owner = if (rows.contains(KeyValueCustomCourseStore.KEY)) {
-            resolveScheduleOwner { readScheduleOwner(client, mode) }
-        } else null
+        if (ScheduleCache.readCurrentTerm(cache) == null) return@LaunchedEffect
+        val owner = resolveScheduleOwner { readScheduleOwner(client, mode) } ?: return@LaunchedEffect
         if (generation != serveIdentityGeneration || attempt != revision) return@LaunchedEffect
-        if (owner != null && !ownsScheduleCache(owner)) return@LaunchedEffect
+        if (!ownsScheduleCache(owner)) return@LaunchedEffect
         val host = WebScheduleHost(client, mode, owner, cacheOnly = true)
-        val cache = host.cache(owner?.key)
         val schedule = ScheduleCache.readCurrentTermSchedule(cache, rememberCourseNames = false)
         val result = HomeWeatherDay.fromCache(
-            today, schedule, host.holidays.peekCached(cache).keys, owner?.key, host.customCourses::getByTerm,
+            today, schedule, host.holidays.peekCached(cache).keys, owner.key, host.customCourses::getByTerm,
         )
-        if (host.access.current() && attempt == revision) day = result
+        if (host.access.current() && attempt == revision && ownsScheduleCache(owner)) day = result
     }
     return day
 }
