@@ -1,0 +1,92 @@
+package com.xjtu.toolbox.home
+
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.weather.CampusWeather
+import com.xjtu.toolbox.weather.WeatherReading
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.toInstant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class HomeWeatherTimelineTest {
+    private val monday = LocalDate(2026, 12, 28)
+    private val midnight = LocalDateTime(monday, LocalTime(0, 0)).toInstant(CampusTimeZone)
+    private val now = LocalDateTime(monday, LocalTime(7, 30)).toInstant(CampusTimeZone)
+    private val first = CourseItem(
+        courseName = "数学", location = "主楼A-101", weekBits = "1", dayOfWeek = 1, startSection = 1, endSection = 2,
+    )
+    private val second = first.copy(courseName = "物理", location = "中1-201", startSection = 3, endSection = 4)
+    private fun hour(h: Int, code: Int = 0) = WeatherReading(midnight.epochSeconds + h * 3600L, code, 12.0)
+    private fun forecast(vararg hours: WeatherReading) =
+        CampusWeather(now.epochSeconds, hour(7), hourly = hours.toList())
+
+    private fun rows(weather: CampusWeather, vararg courses: CourseItem) =
+        weatherTimeline(weather, HomeWeatherDay.from(monday, monday, courses.toList(), emptySet()), now)
+
+    @Test fun mergesClassesAndTransfersWithHourlyWeatherInTimeOrder() {
+        val entries = rows(forecast(hour(8, 61), hour(9), hour(10, 80), hour(11, 61)), second, first)
+        assertEquals(entries.map { it.minute }.sorted(), entries.map { it.minute })
+        val lessons = entries.filter { it.kind != WeatherMoment.Kind.FORECAST }
+        assertEquals(listOf(480, 590, 610, 720), lessons.filterNot { it.kind == WeatherMoment.Kind.WALK }.map { it.minute })
+        val walk = lessons.single { it.kind == WeatherMoment.Kind.WALK }
+        assertTrue(walk.minute in 590 until 610)
+        assertTrue("中心一楼" in walk.title && walk.rain)
+        assertTrue(lessons.first().rain)
+        assertTrue(lessons[1].rain)
+        assertFalse(lessons.last().rain)
+    }
+
+    @Test fun rainUsesTheHourEndingAtTheForecastTimestamp() {
+        val entries = rows(forecast(hour(9, 61), hour(10)), first)
+        assertTrue(entries.none { it.rain })
+        val late = first.copy(startSection = 3, endSection = 3)
+        val boundary = rows(forecast(hour(11, 61), hour(12)), late)
+        assertTrue(boundary.single { it.kind == WeatherMoment.Kind.START }.rain)
+        assertFalse(boundary.single { it.kind == WeatherMoment.Kind.END }.rain)
+    }
+
+    @Test fun noScheduleOrNoClassesShowsOnlyHourlyWeatherIncludingTomorrow() {
+        val weather = forecast(hour(9), hour(24), hour(25))
+        val days = listOf(
+            null, HomeWeatherDay.from(monday, null, listOf(first), emptySet()),
+            HomeWeatherDay.from(monday, monday, listOf(first), setOf(monday)),
+            HomeWeatherDay.from(monday, monday, listOf(first.copy(weekBits = "01"), second.copy(dayOfWeek = 2)), emptySet()),
+            HomeWeatherDay(LocalDate(2026, 12, 27), listOf(first)),
+        )
+        for (day in days) {
+            val entries = weatherTimeline(weather, day, now)
+            assertTrue(entries.all { it.kind == WeatherMoment.Kind.FORECAST })
+            assertEquals(listOf(540, 0, 60), entries.map { it.minute })
+            assertEquals(LocalDate(2026, 12, 29), entries.last().date)
+        }
+    }
+
+    @Test fun noWalkForSameBuildingUnknownRoomOrOverlap() {
+        for (next in listOf(second.copy(location = "主楼A-202"), second.copy(location = ""),
+            second.copy(location = "未定教室"), second.copy(startSection = 2))) {
+            assertTrue(rows(forecast(hour(10)), first, next).none { it.kind == WeatherMoment.Kind.WALK })
+        }
+    }
+
+    @Test fun explicitMinutesAndSummerTimetableAreRespected() {
+        val summer = LocalDate(2026, 6, 1)
+        val instant = LocalDateTime(summer, LocalTime(7, 0)).toInstant(CampusTimeZone)
+        val weather = forecast().copy(fetchedAt = instant.epochSeconds)
+        val day = HomeWeatherDay(summer, listOf(
+            first.copy(startMinuteOfDay = 515, endMinuteOfDay = 575),
+            second.copy(startSection = 5, endSection = 6, location = ""),
+        ))
+        val entries = weatherTimeline(weather, day, instant)
+        assertEquals(listOf(515, 575, 870, 980), entries.map { it.minute })
+        assertTrue(entries.none { it.rain })
+    }
+
+    @Test fun staleForecastIsNotDisplayed() {
+        assertTrue(rows(forecast(hour(8, 61)).copy(fetchedAt = now.epochSeconds - 14400), first).isEmpty())
+    }
+}

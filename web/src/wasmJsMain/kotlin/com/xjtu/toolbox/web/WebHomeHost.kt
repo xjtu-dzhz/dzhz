@@ -18,6 +18,7 @@ import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeCards
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeScheduleStats
@@ -53,7 +54,7 @@ internal fun WebHomeScreen(
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val scheduleHost = demo ?: remember(client, mode) { WebScheduleHost(client, mode) }
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
-    val state = remember { WebHomeState() }
+    val state = remember(scheduleHost) { WebHomeState() }
 
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
     LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow, demoBooking) {
@@ -66,10 +67,12 @@ internal fun WebHomeScreen(
         // 「课表还没同步 / 缓存里缺开学日期」与「接下来两周真没课」不是一件事：屏上那两句说法不同。
         // 判据与桌面那份、以及 `:app` 的 `AppHomeHost` 逐条一致。
         val missing = schedule == null || start == null
+        val holidays = if (demo == null && !missing) scheduleHost.holidays.peekCached(cache).keys else emptySet()
+        state.weatherDay = HomeWeatherDay.from(today, start, schedule?.courses.orEmpty(), holidays)
         state.nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
             courses = schedule.courses,
             startOfTerm = start,
-            holidayDates = scheduleHost.holidays.peekCached(cache).keys,
+            holidayDates = holidays,
             route = AppRoute.Schedule,
         )
         state.scheduleDataMissing = missing
@@ -118,6 +121,7 @@ internal fun WebHomeScreen(
 internal class WebHomeState {
     /** 下一项安排；null = 还没算出来或真没有（由 [scheduleDataMissing] / [isLoaded] 分开说）。 */
     var nextUp by mutableStateOf<HomeNextUp?>(null)
+    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
 
     /** 第一次读盘回来了没有（没回来时说「正在读取本机课表…」）。 */
     var isLoaded by mutableStateOf(false)
@@ -142,6 +146,7 @@ internal class WebHomeHost(
     override val greetingName: String = "",
     override val showsCampusWeather: Boolean = false,
 ) : HomeHost {
+    override val weatherDay get() = state.weatherDay
 
     override val appVersion: String = WebBuildConfig.VERSION_NAME
     override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)

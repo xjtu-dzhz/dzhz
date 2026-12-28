@@ -100,6 +100,9 @@ interface HomeHost {
     /** 真实首页可读取公共天气接口。演示和预览宿主默认离线。 */
     val showsCampusWeather: Boolean get() = false
 
+    /** 本地课表中今天的课程。没有可用课表时天气面板仍可单独使用。 */
+    val weatherDay: HomeWeatherDay? get() = null
+
 
     /** 这一端**真会照着办**的那些块（见 [HomeCard]）。 */
     val honoredCards: Set<HomeCard>

@@ -83,6 +83,7 @@ internal fun rememberAppHome(
     // 读缓存抛异常），而不是真的未来两周没课——两种情况在 Hero 卡上要分开说话。
     var scheduleDataMissing by remember { mutableStateOf(false) }
     var mealHint by remember { mutableStateOf<String?>(null) }
+    var loadedWeatherDay by remember { mutableStateOf<HomeWeatherDay?>(null) }
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
     val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
@@ -110,6 +111,7 @@ internal fun rememberAppHome(
             scheduleDataMissing = false
             mealHint = null
             freeGap = null
+            loadedWeatherDay = null
             currentWeekNumber = 0
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
@@ -118,10 +120,12 @@ internal fun rememberAppHome(
         cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
         // 返回 Triple(下一项安排, 当前周次, 课表数据是否不可用)。第三位 true 时
         // Hero 卡显示「课表还没同步」而不是「接下来两周没有安排」，见 scheduleDataMissing。
+        val owner = loginState.accountId
+        var lessons: HomeWeatherDay? = null
         var gapText: String? = null
         val loadedFocus = withContext(Dispatchers.IO) {
             try {
-                val dataCache = DataCache(context)
+                val dataCache = DataCache(context, owner)
                 // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
                 val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
                     ?: return@withContext Triple(null, 0, true)
@@ -129,7 +133,7 @@ internal fun rememberAppHome(
                 val apiCourses = schedule.courses
                 val savedCourses = try {
                     com.xjtu.toolbox.data.AppDatabase.getInstance(context)
-                        .customCourseDao().getByTerm(AccountContext.activeAccountId ?: "", termCode)
+                        .customCourseDao().getByTerm(owner, termCode)
                         .map { it.toCustomCourse() }
                 } catch (_: Exception) { emptyList() }
                 val customCourses = savedCourses.map { it.toCourseItem() }
@@ -142,6 +146,7 @@ internal fun rememberAppHome(
                 }
                 // 只读缓存：首页不该为了节假日去发网络请求，日程页会负责拉取
                 val holidayDates = HolidayApi.peekCached(dataCache).keys
+                lessons = HomeWeatherDay.from(today, startDate, allSchedules, holidayDates)
                 // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
                 val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
                 val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
@@ -167,6 +172,8 @@ internal fun rememberAppHome(
                 Triple(null, 0, true)
             }
         }
+        if (loginState.accountId != owner) return@LaunchedEffect
+        loadedWeatherDay = lessons
         scheduleReminder = loadedFocus.first
         freeGap = gapText
         currentWeekNumber = loadedFocus.second
@@ -302,6 +309,7 @@ internal fun rememberAppHome(
         override val audience get() = audienceNow.value
         override val greetingName: String get() = greetingNow.value
         override val showsCampusWeather: Boolean get() = demo == null
+        override val weatherDay: HomeWeatherDay? get() = if (loggedInNow.value && reminderAccount == loginState.accountId) loadedWeatherDay else null
         override val dateLabel: String get() = dateNow.value
         override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value
