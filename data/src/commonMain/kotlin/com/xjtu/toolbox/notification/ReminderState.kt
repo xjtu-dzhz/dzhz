@@ -177,12 +177,13 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
     fun clearLmsAccount(account: String) = access {
         require(account.isNotBlank())
-        store.putInt("lms_cleanup_epoch", lmsCleanupEpoch() + 1)
+        store.putInt(lmsCleanupKey(account), lmsCleanupEpoch(account) + 1)
         store.remove(lmsKey(ReminderKind.LMS, account))
         store.remove(lmsKey(ReminderKind.LMS_MESSAGE, account))
     }
 
-    private fun lmsCleanupEpoch() = store.getInt("lms_cleanup_epoch", 0)
+    private fun lmsCleanupKey(account: String) = "lms_cleanup_" + com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
+    private fun lmsCleanupEpoch(account: String) = store.getInt(lmsCleanupKey(account), 0)
 
     internal class LmsReceipt(
         val kind: ReminderKind,
@@ -203,7 +204,7 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
         val generation = readGeneration(kind)
         if (account.isBlank() || !enabled(kind) || expected != null && generation != expected)
             return@access emptyList()
-        val cleanup = lmsCleanupEpoch()
+        val cleanup = lmsCleanupEpoch(account)
         val seen = store.getStringSet(lmsKey(kind, account)).orEmpty()
         post(seen, enabled(ReminderKind.LMS)).map { LmsReceipt(kind, account, generation, cleanup, it) }
     }
@@ -211,7 +212,7 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     /** 分组的回执可能乱序到达。每次都从最新快照合并，忽略清理账号或切换开关之前的回执。 */
     internal fun commitLmsDelivery(receipt: LmsReceipt) = access {
         val kind = receipt.kind
-        if (!enabled(kind) || receipt.generation != readGeneration(kind) || receipt.cleanup != lmsCleanupEpoch())
+        if (!enabled(kind) || receipt.generation != readGeneration(kind) || receipt.cleanup != lmsCleanupEpoch(receipt.account))
             return@access
         val key = lmsKey(kind, receipt.account)
         val seen = store.getStringSet(key).orEmpty()

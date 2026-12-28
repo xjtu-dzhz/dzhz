@@ -35,6 +35,39 @@ class LmsReminderTest {
         courseName = "课程", title = "消息$id", unread = true,
     )
 
+    @Test fun collectedDueAndMessagesAreIndependentAcrossAccountSwitches() {
+        val items = LmsDeadlineCache.merge(listOf(homework), emptyList(), now)
+        fun prepare(account: String) =
+            reminder.prepareCollectedDue(items, account, state.generation(due)) +
+                reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages))
+
+        val a = prepare(owner)
+        assertEquals(2, a.size)
+        a.forEach { reminder.onDelivery(it, true) }
+        val b = prepare(another)
+        assertEquals(2, b.size)
+        b.forEach { reminder.onDelivery(it, false) }
+        assertTrue(prepare(owner).isEmpty())
+        val retry = prepare(another)
+        assertEquals(2, retry.size)
+        retry.forEach { reminder.onDelivery(it, true) }
+        assertTrue(prepare(another).isEmpty())
+        assertTrue(prepare(owner).isEmpty())
+        assertTrue(prepare("").isEmpty())
+    }
+
+    @Test fun clearingOneAccountDoesNotInvalidateOtherPendingDeliveries() {
+        fun pending(account: String) =
+            reminder.prepareVisibleMessages(listOf(message(1)), account, state.generation(messages))
+        val a = pending(owner).single()
+        val b = pending(another).single()
+        state.clearLmsAccount(another)
+        reminder.onDelivery(b, true)
+        reminder.onDelivery(a, true)
+        assertTrue(pending(owner).isEmpty())
+        assertEquals(1, pending(another).size)
+    }
+
     @BeforeTest fun start() {
         cleanup()
         state.setEnabled(due, true)
