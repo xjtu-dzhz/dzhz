@@ -135,18 +135,6 @@ internal fun HomeGreeting(
     drawn: Boolean = true,
 ) {
     val name = host.greetingName
-    val forecast = if (host.showsCampusWeather) {
-        val weather by CampusWeatherStore.snapshots.collectAsState()
-        val minute = rememberCampusNow()
-        remember(weather, minute) {
-            weather?.takeIf { it.isUsable(Clock.System.now()) }
-        }
-    } else null
-    val weatherLabel = forecast?.current?.label
-    var weatherOpen by remember(weatherLabel != null) { mutableStateOf(false) }
-    if (touchable && weatherOpen && forecast != null) {
-        HomeWeatherSheet(forecast, host.weatherDay) { weatherOpen = false }
-    }
     val greeting = AppSkins.greeting()
     val bright = head.head.lightInk || LocalIsDarkTheme.current
     Column(modifier.then(if (touchable) Modifier.tabSwipeZone() else Modifier.clearAndSetSemantics {})) {
@@ -164,18 +152,7 @@ internal fun HomeGreeting(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (weatherLabel != null) {
-                    Row(
-                        modifier = if (touchable) Modifier.clickable(
-                            onClickLabel = "查看逐时天气与课程",
-                            role = androidx.compose.ui.semantics.Role.Button,
-                        ) { weatherOpen = true } else Modifier,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(" · $weatherLabel", fontSize = TextSizes.Note, color = head.head.muted, maxLines = 1)
-                        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp), tint = head.head.muted)
-                    }
-                }
+                GreetingWeather(host, head.head.muted, touchable)
             }
             host.statusLine?.let {
                 Spacer(Modifier.width(10.dp))
@@ -466,4 +443,29 @@ private fun DatedRow(item: HeadItem, now: LocalDateTime, onClick: () -> Unit) {
         hint = if (parts.size > 1) parts.first() else "",
         onClick = onClick,
     )
+}
+
+@Composable
+private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
+    if (!host.showsCampusWeather) return
+    val weather by CampusWeatherStore.snapshots.collectAsState()
+    val minute = rememberCampusNow()
+    val forecast = remember(weather, minute) {
+        weather?.takeIf { it.isUsable(Clock.System.now()) }
+    } ?: return
+    val label = forecast.current?.label ?: return
+    var open by remember { mutableStateOf(false) }
+    if (touchable && open) {
+        HomeWeatherSheet(forecast, host.weatherDay) { open = false }
+    }
+    Row(
+        modifier = if (touchable) Modifier.clickable(
+            onClickLabel = "查看逐时天气与课程",
+            role = androidx.compose.ui.semantics.Role.Button,
+        ) { open = true } else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(" · $label", fontSize = TextSizes.Note, color = tint, maxLines = 1)
+        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp), tint = tint)
+    }
 }
