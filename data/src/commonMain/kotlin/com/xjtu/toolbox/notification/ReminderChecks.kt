@@ -75,6 +75,7 @@ class ReminderChecks(
         val messagesOn = state.isEnabled(ReminderKind.LMS_MESSAGE)
         if (!host.isCurrent() || (!dueOn && !messagesOn)) return
         val account = host.account?.takeIf { it.isNotBlank() } ?: return
+        val session = state.beginLmsCheck(account)
         // 只比账号 ID 抓不住 A→B→A：一次采集期间切走又切回来，ID 相同但中间那次请求走的是 B 的后端
         val epoch = AccountContext.switchEpoch
         val site = host.site(LoginType.LMS) ?: return
@@ -100,7 +101,7 @@ class ReminderChecks(
             }
             val visible = reminder.visibleMessages(recent, dueOn, ::messagesCurrent, api::completedHomework)
             if (messagesCurrent()) {
-                reminder.prepareVisibleMessages(visible, account, messageGeneration)
+                reminder.prepareVisibleMessages(visible, account, messageGeneration, session)
                     .forEach { deliver(ReminderKind.LMS_MESSAGE, it) }
                 recent
             } else emptyList()
@@ -113,7 +114,7 @@ class ReminderChecks(
         }, notifications, { reminder.completedDue(it, ::dueCurrent, api::completedHomework) }, ::dueCurrent)
         // 请求期间切过账号（含切走又切回）：这批作业属于别的账号，不弹也不记游标
         if (!dueCurrent()) return
-        reminder.prepareCollectedDue(due, account, dueGeneration)
+        reminder.prepareCollectedDue(due, account, dueGeneration, session)
             .forEach { deliver(ReminderKind.LMS, it) }
     }
 

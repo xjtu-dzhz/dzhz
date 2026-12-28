@@ -134,21 +134,22 @@ class LmsReminder(
         kind: ReminderKind,
         owner: String,
         expected: Int?,
+        session: String? = null,
         post: (Set<String>, Boolean) -> List<Batch>,
     ): List<ReminderMessage> = synchronizedBlock(pending) {
         pending.removeAll { it.kind == kind && it.account == owner }
-        val receipts = state.prepareLmsCheck(kind, owner, expected, post)
+        val receipts = state.prepareLmsCheck(kind, owner, expected, session, post)
         pending.addAll(receipts)
         receipts.map { it.batch.message }
     }
 
     // Android 和桌面已在采集阶段写入缓存，无需再合并待办或写一次收纳。
     // 与异步宿主共用按账号生成的回执，投递成功后才推进各自的游标。
-    internal fun prepareCollectedDue(items: List<LmsDue>, owner: String, generation: Int) =
-        prepare(ReminderKind.LMS, owner, generation) { seen, _ -> listOfNotNull(dueBatch(items, seen)) }
+    internal fun prepareCollectedDue(items: List<LmsDue>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS, owner, generation, session) { seen, _ -> listOfNotNull(dueBatch(items, seen)) }
 
-    internal fun prepareVisibleMessages(items: List<LmsNotification>, owner: String, generation: Int) =
-        prepare(ReminderKind.LMS_MESSAGE, owner, generation) { seen, dueOn ->
+    internal fun prepareVisibleMessages(items: List<LmsNotification>, owner: String, generation: Int, session: String) =
+        prepare(ReminderKind.LMS_MESSAGE, owner, generation, session) { seen, dueOn ->
             messageBatches(items, seen, dueOn, owner)
         }
 
