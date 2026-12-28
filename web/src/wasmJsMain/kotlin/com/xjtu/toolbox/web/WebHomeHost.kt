@@ -2,6 +2,7 @@ package com.xjtu.toolbox.web
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -31,6 +32,8 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.shell.ShellPageInsets
@@ -44,6 +47,7 @@ import kotlin.time.Clock
 internal fun WebHomeScreen(
     client: HttpClient,
     mode: ApiMode,
+    serveAuthorized: Boolean,
     demo: DemoScheduleHost? = null,
     insets: ShellPageInsets,
     visibleRouteIds: Set<String> = WebSupport.usableRouteIds(mode == ApiMode.SERVE),
@@ -54,10 +58,10 @@ internal fun WebHomeScreen(
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     val scheduleHost = demo ?: remember(client, mode) { WebScheduleHost(client, mode) }
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
-    val state = remember(scheduleHost) { WebHomeState() }
+    val state = remember(scheduleHost, serveIdentityGeneration) { WebHomeState() }
 
     val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
-    LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow, demoBooking) {
+    LaunchedEffect(state, demo?.scheduleRevision, campusNow, demoBooking) {
         // wasm 是单线程、localStorage 是同步的 ⇒ 这一段不需要切线程（桌面那一份要 withContext，
         // 因为它的键值缝是文件）。读的还是「进这一屏」这一下，不发请求。
         val today = todayOnCampus()
@@ -68,7 +72,6 @@ internal fun WebHomeScreen(
         // 判据与桌面那份、以及 `:app` 的 `AppHomeHost` 逐条一致。
         val missing = schedule == null || start == null
         val holidays = if (demo == null && !missing) scheduleHost.holidays.peekCached(cache).keys else emptySet()
-        state.weatherDay = HomeWeatherDay.from(today, start, schedule?.courses.orEmpty(), holidays)
         state.nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
             courses = schedule.courses,
             startOfTerm = start,
@@ -104,6 +107,7 @@ internal fun WebHomeScreen(
             state = state,
             greetingName = demo?.student?.name.orEmpty(),
             showsCampusWeather = demo == null,
+            sheetDay = { rememberWebWeatherDay(client, mode, serveAuthorized, campusNow.date) },
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的页面，日期那一行自己就跟上了
             today = { todayOnCampus() },
@@ -116,12 +120,48 @@ internal fun WebHomeScreen(
     )
 }
 
+/** 只在面板展开时确认自建课程的归属。切号、跨标签失效或返回窗口时先撤下旧结果。 */
+@Composable
+private fun rememberWebWeatherDay(
+    client: HttpClient,
+    mode: ApiMode,
+    serveAuthorized: Boolean,
+    today: LocalDate,
+): HomeWeatherDay? {
+    val generation = serveIdentityGeneration
+    var revision by remember { mutableIntStateOf(0) }
+    val attempt = revision
+    DisposableEffect(Unit) {
+        val stop = watchScheduleTabs { revision++ }
+        onDispose { unwatchScheduleTabs(stop) }
+    }
+    var day by remember(client, mode, serveAuthorized, today, generation, attempt) {
+        mutableStateOf<HomeWeatherDay?>(null)
+    }
+    LaunchedEffect(client, mode, serveAuthorized, today, generation, attempt) {
+        if (mode == ApiMode.SERVE && !serveAuthorized) return@LaunchedEffect
+        val rows = WebCourseRowsStore(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE))
+        val owner = if (rows.contains(KeyValueCustomCourseStore.KEY)) {
+            resolveScheduleOwner { readScheduleOwner(client, mode) }
+        } else null
+        if (generation != serveIdentityGeneration || attempt != revision) return@LaunchedEffect
+        if (owner != null && !ownsScheduleCache(owner)) return@LaunchedEffect
+        val host = WebScheduleHost(client, mode, owner, cacheOnly = true)
+        val cache = host.cache(owner?.key)
+        val schedule = ScheduleCache.readCurrentTermSchedule(cache, rememberCourseNames = false)
+        val result = HomeWeatherDay.fromCache(
+            today, schedule, host.holidays.peekCached(cache).keys, owner?.key, host.customCourses::getByTerm,
+        )
+        if (host.access.current() && attempt == revision) day = result
+    }
+    return day
+}
+
 /** 首页那一次读盘的落点：屏（[WebHomeScreen]）往里写，宿主面（[WebHomeHost]）读。 */
 @Stable
 internal class WebHomeState {
     /** 下一项安排；null = 还没算出来或真没有（由 [scheduleDataMissing] / [isLoaded] 分开说）。 */
     var nextUp by mutableStateOf<HomeNextUp?>(null)
-    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
 
     /** 第一次读盘回来了没有（没回来时说「正在读取本机课表…」）。 */
     var isLoaded by mutableStateOf(false)
@@ -145,8 +185,10 @@ internal class WebHomeHost(
     private val onNavigate: (WebTarget) -> Unit,
     override val greetingName: String = "",
     override val showsCampusWeather: Boolean = false,
+    private val sheetDay: @Composable () -> HomeWeatherDay? = { null },
 ) : HomeHost {
-    override val weatherDay get() = state.weatherDay
+    @Composable
+    override fun weatherDay() = sheetDay()
 
     override val appVersion: String = WebBuildConfig.VERSION_NAME
     override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)

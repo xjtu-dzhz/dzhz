@@ -36,6 +36,14 @@ internal fun HomeWeatherSheet(weather: CampusWeather, day: HomeWeatherDay?, clos
         if (rows.isEmpty()) {
             EmptyState(title = "暂无逐时预报", modifier = Modifier.fillMaxWidth())
         } else {
+            if (rows.coursesWithoutForecast()) {
+                Text(
+                    "逐时预报暂不可用，无法判断出行时是否有雨",
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
             // 打开时从当前小时开始，仍允许回看今天较早的课程。
             val first = rows.indexOfFirst { it.date > now.date || it.minute >= now.hour * 60 }.coerceAtLeast(0)
             val state = rememberLazyListState(initialFirstVisibleItemIndex = first)

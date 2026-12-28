@@ -76,7 +76,9 @@ internal fun DesktopHomeScreen(
             val missing = schedule == null || start == null
             val holidays = if (demo == null && !missing) host.holidays.peekCached(cache).keys else emptySet()
             DesktopHomeData(
-                weatherDay = HomeWeatherDay.from(today, start, schedule?.courses.orEmpty(), holidays),
+                weatherDay = if (demo != null) null else HomeWeatherDay.fromCache(
+                    today, schedule, holidays, accountId, host.customCourses::getByTerm,
+                ),
                 nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
                     courses = schedule.courses,
                     startOfTerm = start,
@@ -186,7 +188,8 @@ internal class DesktopHomeHost(
     override val audience: AccountType = if (demo == null) AccountContext.activeAccountType else AccountType.UNDERGRADUATE
 
 
-    override val weatherDay get() = state.weatherDay
+    @Composable
+    override fun weatherDay() = state.weatherDay
     override val greetingName: String = demo?.student?.name.orEmpty()
     override val showsCampusWeather: Boolean get() = demo == null
 

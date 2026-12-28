@@ -1,9 +1,12 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.weather.CampusWeather
 import com.xjtu.toolbox.weather.WeatherReading
+import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -84,6 +87,54 @@ class HomeWeatherTimelineTest {
         val entries = weatherTimeline(weather, day, instant)
         assertEquals(listOf(515, 575, 870, 980), entries.map { it.minute })
         assertTrue(entries.none { it.rain })
+    }
+
+    @Test fun customLookupUsesCurrentAccountAndTermAndFallsBackToSchoolCourses() = runTest {
+        val schedule = ScheduleCache.TermSchedule("term", listOf(first), monday)
+        val custom = CustomCourse(
+            accountId = "owner", courseName = "实验", termCode = "term", weekBits = "1",
+            dayOfWeek = 1, startSection = 12, endSection = 12,
+        )
+        val requests = mutableListOf<Pair<String, String>>()
+        suspend fun load(account: String?) = HomeWeatherDay.fromCache(monday, schedule, emptySet(), account) { id, term ->
+            requests += id to term
+            listOf(custom, custom.copy(note = "[AGENDA]待办"))
+        }
+        assertEquals(listOf(first), load(null)?.courses)
+        assertEquals(listOf(first, custom.toCourseItem()), load("owner")?.courses)
+        assertEquals(listOf("owner" to "term"), requests)
+        val failed = HomeWeatherDay.fromCache(monday, schedule, emptySet(), "owner") { _, _ -> error("unavailable") }
+        assertEquals(listOf(first), failed?.courses)
+    }
+
+    @Test fun customEveningSectionsUseHourlyGridAndIgnoreOrdinaryAgenda() {
+        val evening = first.copy(courseCode = "custom_1", startSection = 12, endSection = 12)
+        val agenda = evening.copy(courseType = "日程")
+        val school = evening.copy(courseCode = "school")
+        val invalid = evening.copy(startSection = 15, endSection = 15)
+        assertEquals(listOf(1140, 1200), rows(forecast(), evening, agenda, school, invalid).map { it.minute })
+        val holiday = HomeWeatherDay.from(monday, monday, listOf(first, evening, agenda), setOf(monday))
+        assertEquals(listOf(evening), holiday?.courses)
+    }
+
+    @Test fun overlappingCoursesDoNotSuggestLeavingBeforeTheLastClassEnds() {
+        val long = first.copy(startMinuteOfDay = 480, endMinuteOfDay = 720)
+        val short = second.copy(startMinuteOfDay = 540, endMinuteOfDay = 600)
+        val during = first.copy(startMinuteOfDay = 660, endMinuteOfDay = 700)
+        assertTrue(rows(forecast(), short, long, during).none { it.kind == WeatherMoment.Kind.WALK })
+        val after = second.copy(startMinuteOfDay = 725, endMinuteOfDay = 780)
+        val transfer = rows(forecast(), short, after, long).single { it.kind == WeatherMoment.Kind.WALK }
+        assertTrue(transfer.minute in 720 until 725)
+        assertTrue("中心一楼" in transfer.title)
+    }
+
+    @Test fun missingHourlyDataKeepsLessonsAndShowsNoticeOnlyWhenNeeded() {
+        val lessons = rows(forecast(), first, second)
+        assertEquals(5, lessons.size)
+        assertTrue(lessons.coursesWithoutForecast())
+        assertTrue(lessons.none { it.rain })
+        assertFalse(rows(forecast()).coursesWithoutForecast())
+        assertFalse(rows(forecast(hour(9)), first).coursesWithoutForecast())
     }
 
     @Test fun staleForecastIsNotDisplayed() {

@@ -456,7 +456,7 @@ private fun GreetingWeather(host: HomeHost, tint: Color, touchable: Boolean) {
     val label = forecast.current.label ?: return
     var open by remember { mutableStateOf(false) }
     if (touchable && open) {
-        HomeWeatherSheet(forecast, host.weatherDay) { open = false }
+        HomeWeatherSheet(forecast, host.weatherDay()) { open = false }
     }
     Row(
         modifier = if (touchable) Modifier.clickable(
