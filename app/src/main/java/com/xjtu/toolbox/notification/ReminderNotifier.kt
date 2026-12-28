@@ -176,7 +176,9 @@ internal object ReminderNotifier {
         return NotificationCompat.Action.Builder(0, label, pending).build()
     }
 
-    fun notifyScheduleChange(context: Context, summary: String, demoScript: Boolean = false): Boolean = post(
+    fun notifyScheduleChange(
+        context: Context, summary: String, demoScript: Boolean = false, lines: List<String> = emptyList(),
+    ): Boolean = post(
         context = context,
         id = ID_SCHEDULE,
         requestCode = RequestCodes.REMINDER_SCHEDULE,
@@ -184,6 +186,7 @@ internal object ReminderNotifier {
         icon = R.drawable.ic_notification_app,
         title = "课表有变动",
         text = summary,
+        style = if (lines.isEmpty()) null else NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")),
         route = AppRoute.Schedule,
         demoScript = demoScript,
     )

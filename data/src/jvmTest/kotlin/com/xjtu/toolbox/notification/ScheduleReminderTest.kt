@@ -32,6 +32,60 @@ class ScheduleReminderTest {
         override fun ageMsOfJson(key: String): Long? = null
     }
 
+    @Test fun historyKeepsBothArrangementsAndExpiresWithoutMixingAccountsOrSources() {
+        val prefs = scheduleDiffStore(owner)
+        val other = scheduleDiffStore(owner + "Other")
+        val now = 1_800_000_000_000L
+        val extra = course.copy(courseName = "英语", courseCode = "ENG", dayOfWeek = 2)
+        val moved = course.copy(dayOfWeek = 3, location = "B201", weekBits = "01")
+        val before = listOf(course, extra)
+        val after = listOf(moved)
+        fun diff(rows: List<CourseItem>, source: String = "jwxt", semester: String = term) =
+            ScheduleDiff.diffAndStore(prefs, semester, rows, source, now)
+
+        prefs.clear()
+        other.clear()
+        try {
+            assertTrue(diff(before).isEmpty())
+            assertTrue(diff(emptyList()).isEmpty())
+            assertTrue(diff(after, source = "attendance").isEmpty())
+            assertTrue(diff(after, semester = "2026-2027-2").isEmpty())
+            val changes = diff(after)
+            assertEquals(2, changes.size)
+            val removed = changes.single { it.kind == ScheduleDiff.Change.Kind.REMOVED }
+            assertEquals("英语", removed.courseName)
+            assertTrue("周二" in removed.before.orEmpty())
+            assertTrue("英语" in ScheduleDiff.summarize(changes).orEmpty())
+            val adjusted = changes.single { it.kind == ScheduleDiff.Change.Kind.MOVED }
+            assertTrue("周一" in adjusted.before.orEmpty() && "A101" in adjusted.before.orEmpty())
+            assertTrue("周三" in adjusted.after.orEmpty() && "B201" in adjusted.after.orEmpty())
+            assertTrue(diff(after).isEmpty())
+            ScheduleDiff.setPending(prefs, null)
+            assertEquals(changes, ScheduleDiff.history(prefs, now).single().changes)
+            assertTrue(ScheduleDiff.history(other, now).isEmpty())
+            assertTrue(ScheduleDiff.history(prefs, now + 31L * 86_400_000).isEmpty())
+            assertTrue(ScheduleDiff.history(prefs, now).isEmpty())
+        } finally {
+            prefs.clear()
+            other.clear()
+        }
+    }
+
+    @Test fun oldSnapshotUpgradesWithoutReportingUnchangedCourses() {
+        val prefs = scheduleDiffStore(owner)
+        prefs.clear()
+        try {
+            prefs.putStringSet("snap3_${term}_jwxt", setOf("MATH|1|1=>A101|11|2|${course.teacher}"))
+            assertTrue(ScheduleDiff.diffAndStore(prefs, term, listOf(course), "jwxt").isEmpty())
+            val next = course.copy(courseCode = "PHY", courseName = "物理")
+            val changes = ScheduleDiff.diffAndStore(prefs, term, listOf(next), "jwxt")
+            assertEquals("数学", changes.single { it.kind == ScheduleDiff.Change.Kind.REMOVED }.courseName)
+            assertEquals("物理", changes.single { it.kind == ScheduleDiff.Change.Kind.ADDED }.courseName)
+        } finally {
+            prefs.clear()
+        }
+    }
+
     @Test fun changesAndCountdownShareCacheButOnlySuccessfulDeliveryConsumesCountdown() = runTest {
         val prefs = keyValueStore("test_schedule_reminder")
         suspend fun clear() {
@@ -61,7 +115,7 @@ class ScheduleReminderTest {
 
             now = Instant.parse("2026-12-17T02:00:00Z")
             val moved = initial.copy(
-                schedule = ServedSchedule(listOf(course.copy(location = "B201")), "jwxt"),
+                schedule = ServedSchedule(listOf(course.copy(location = "B201"), course.copy(courseCode = "PHY", courseName = "物理")), "jwxt"),
                 exams = listOf(exam.copy(location = "B201")),
             )
             assertTrue(check(moved, active = false).isEmpty())
@@ -71,6 +125,9 @@ class ScheduleReminderTest {
                 listOf(ReminderMessage.SCHEDULE, ReminderMessage.EXAM_CHANGE, ReminderMessage.EXAM),
                 messages.map { it.tag },
             )
+            assertEquals(2, messages.first().lines.size)
+            assertTrue(messages.first().lines.any { "A101" in it && "B201" in it })
+            assertTrue(messages.first().lines.any { "物理" in it })
             reminder.undelivered(messages.first(), owner)
             assertEquals(messages.first().text, ScheduleDiff.pendingForWidget(owner))
             assertEquals(messages.last(), check(moved).single())

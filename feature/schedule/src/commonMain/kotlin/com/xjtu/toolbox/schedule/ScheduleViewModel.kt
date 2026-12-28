@@ -826,6 +826,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+        val diffAccount = accountId.ifEmpty { null }
         var termLookedUp = true
         val termDeferred = async {
             try {
@@ -890,10 +891,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
             // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
             if (host.trackScheduleSource && !lastServedWithoutChanges) {
-                ScheduleDiff.summarize(ScheduleDiff.diffAndStore(scheduleDiffStore(), termCode, freshCourses, lastServedSourceKey))?.let { msg ->
-                    ScheduleDiff.setPending(scheduleDiffStore(), msg)
+                ensureSameAccount()
+                val prefs = scheduleDiffStore(diffAccount)
+                val changes = ScheduleDiff.diffAndStore(prefs, termCode, freshCourses, lastServedSourceKey)
+                ScheduleDiff.summarize(changes)?.let { msg ->
+                    ScheduleDiff.setPending(prefs, msg)
                     // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
-                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(msg)
+                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(changes.joinToString("\n") { it.line() })
                     send(ScheduleEvent.Message(msg, long = true))
                 }
             }
