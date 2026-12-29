@@ -79,17 +79,7 @@ fun PluginJsPageScreen(
 
     LaunchedEffect(session) {
         localFault = null
-        try {
-            session.start()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: PluginJsFaultException) {
-            localFault = e.reason.ifBlank { strings.pluginJsErrorGeneric }
-        } catch (e: PluginJsTimeoutException) {
-            localFault = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginJsErrorGeneric
-        } catch (e: Exception) {
-            localFault = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginJsErrorGeneric
-        }
+        localFault = startJsSession(session, strings.pluginJsErrorGeneric)
     }
 
     DisposableEffect(session, screenUxLeases) {
@@ -108,16 +98,7 @@ fun PluginJsPageScreen(
                 backInFlight = true
                 scope.launch {
                     val consumed = try {
-                        session.dispatchBack()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: PluginJsFaultException) {
-                        localFault = e.reason.ifBlank { strings.pluginJsErrorGeneric }
-                        false
-                    } catch (_: PluginJsTimeoutException) {
-                        false
-                    } catch (_: Exception) {
-                        false
+                        dispatchJsBack(session, strings.pluginJsErrorGeneric) { localFault = it }
                     } finally {
                         backInFlight = false
                     }
@@ -180,17 +161,14 @@ fun PluginJsPageScreen(
                         node = decodedNode,
                         onAction = { actionId, value ->
                             scope.launch {
-                                try {
-                                    session.dispatchAction(actionId, value)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: PluginJsFaultException) {
-                                    localFault = e.reason.ifBlank { strings.pluginJsErrorGeneric }
-                                } catch (_: PluginJsTimeoutException) {
-                                    showFailure(strings.pluginJsActionTimeout)
-                                } catch (e: Exception) {
-                                    localFault = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginJsErrorGeneric
-                                }
+                                dispatchJsAction(
+                                    session = session,
+                                    actionId = actionId,
+                                    value = value,
+                                    genericError = strings.pluginJsErrorGeneric,
+                                    timeoutMessage = strings.pluginJsActionTimeout,
+                                    onFault = { localFault = it },
+                                )
                             }
                         },
                     )
@@ -198,6 +176,60 @@ fun PluginJsPageScreen(
                 }
             }
         }
+    }
+}
+
+private suspend fun startJsSession(
+    session: PluginJsPageSession,
+    genericError: String,
+): String? = try {
+    session.start()
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (e: PluginJsFaultException) {
+    e.reason.ifBlank { genericError }
+} catch (e: PluginJsTimeoutException) {
+    e.message?.takeIf { it.isNotBlank() } ?: genericError
+} catch (e: Exception) {
+    e.message?.takeIf { it.isNotBlank() } ?: genericError
+}
+
+private suspend fun dispatchJsBack(
+    session: PluginJsPageSession,
+    genericError: String,
+    onFault: (String) -> Unit,
+): Boolean = try {
+    session.dispatchBack()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: PluginJsFaultException) {
+    onFault(e.reason.ifBlank { genericError })
+    false
+} catch (_: PluginJsTimeoutException) {
+    false
+} catch (_: Exception) {
+    false
+}
+
+private suspend fun dispatchJsAction(
+    session: PluginJsPageSession,
+    actionId: String,
+    value: String?,
+    genericError: String,
+    timeoutMessage: String,
+    onFault: (String) -> Unit,
+) {
+    try {
+        session.dispatchAction(actionId, value)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: PluginJsFaultException) {
+        onFault(e.reason.ifBlank { genericError })
+    } catch (_: PluginJsTimeoutException) {
+        showFailure(timeoutMessage)
+    } catch (e: Exception) {
+        onFault(e.message?.takeIf { it.isNotBlank() } ?: genericError)
     }
 }
 

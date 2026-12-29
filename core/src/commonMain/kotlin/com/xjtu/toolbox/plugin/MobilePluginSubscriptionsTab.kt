@@ -64,6 +64,7 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private fun forgeBadgeColor(forge: RepoForge): Color = when (forge) {
@@ -94,9 +95,7 @@ fun MobilePluginSubscriptionsTab(
     scrollBehavior: GlassTopBarScrollBehavior? = null,
 ) {
     val strings = CoreStrings.current
-    val common = CommonStrings.current
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val store = host.subscriptionStore
     val env = host.hostEnvironment
 
@@ -131,38 +130,27 @@ fun MobilePluginSubscriptionsTab(
     }
 
     fun refreshSingle(subscriptionId: String) {
-        if (refreshingIds[subscriptionId] == true) return
-        refreshingIds[subscriptionId] = true
-        scope.launch {
-            try {
-                store.refreshOne(subscriptionId, env)
-                subscriptions = store.subscriptions()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                subscriptions = store.subscriptions()
-                showFailure(e.message ?: strings.pluginSubPreviewFailed)
-            } finally {
-                refreshingIds.remove(subscriptionId)
-            }
-        }
+        refreshSingleSubscription(
+            store = store,
+            env = env,
+            scope = scope,
+            subscriptionId = subscriptionId,
+            refreshingIds = refreshingIds,
+            fallbackError = strings.pluginSubPreviewFailed,
+            onResult = { subscriptions = it },
+        )
     }
 
     fun refreshAll() {
         if (refreshingAll) return
-        refreshingAll = true
-        scope.launch {
-            try {
-                subscriptions = store.refreshAll(env)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                subscriptions = store.subscriptions()
-                showFailure(e.message ?: strings.pluginSubPreviewFailed)
-            } finally {
-                refreshingAll = false
-            }
-        }
+        refreshAllSubscriptions(
+            store = store,
+            env = env,
+            scope = scope,
+            fallbackError = strings.pluginSubPreviewFailed,
+            onBusyChange = { refreshingAll = it },
+            onResult = { subscriptions = it },
+        )
     }
 
     DropRefresh(
@@ -177,31 +165,12 @@ fun MobilePluginSubscriptionsTab(
             contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
         ) {
             item(key = "actions") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillButton(
-                        text = strings.pluginSubAdd,
-                        onClick = { showAddDialog = true },
-                        modifier = Modifier.weight(1f),
-                        primary = true,
-                        small = true,
-                        icon = Glyphs.Add,
-                    )
-                    PillButton(
-                        text = strings.pluginSubRefreshAll,
-                        onClick = { refreshAll() },
-                        enabled = subscriptions.isNotEmpty() && !refreshingAll,
-                        small = true,
-                        phase = if (refreshingAll) ButtonPhase.Busy else ButtonPhase.Idle,
-                        busyText = common.refresh,
-                        icon = Glyphs.Refresh,
-                    )
-                }
+                SubscriptionActionsRow(
+                    hasSubscriptions = subscriptions.isNotEmpty(),
+                    refreshingAll = refreshingAll,
+                    onAdd = { showAddDialog = true },
+                    onRefreshAll = ::refreshAll,
+                )
             }
 
             if (subscriptions.isEmpty()) {
@@ -274,9 +243,127 @@ fun MobilePluginSubscriptionsTab(
         )
     }
 
+    SubscriptionUpdateNotesDialog(
+        subscription = pendingUpdateNotes,
+        installed = installed,
+        onConfirmInstall = { entry, source ->
+            pendingUpdateNotes = null
+            onInstallEntry(entry, source)
+        },
+        onDismiss = { pendingUpdateNotes = null },
+    )
+
+    UnsubscribeConfirmDialog(
+        subscription = pendingUnsub,
+        onConfirm = { sub ->
+            val label = sub.cachedEntry?.name ?: sub.target.projectPath
+            store.unsubscribe(sub.id)
+            subscriptions = store.subscriptions()
+            pendingUnsub = null
+            showBriefMessage(strings.pluginSubUnsubToast(label))
+        },
+        onDismiss = { pendingUnsub = null },
+    )
+}
+
+private fun refreshSingleSubscription(
+    store: PluginSubscriptionStore,
+    env: PluginHostEnvironment,
+    scope: CoroutineScope,
+    subscriptionId: String,
+    refreshingIds: MutableMap<String, Boolean>,
+    fallbackError: String,
+    onResult: (List<PluginRepoSubscription>) -> Unit,
+) {
+    if (refreshingIds[subscriptionId] == true) return
+    refreshingIds[subscriptionId] = true
+    scope.launch {
+        try {
+            store.refreshOne(subscriptionId, env)
+            onResult(store.subscriptions())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onResult(store.subscriptions())
+            showFailure(e.message ?: fallbackError)
+        } finally {
+            refreshingIds.remove(subscriptionId)
+        }
+    }
+}
+
+private fun refreshAllSubscriptions(
+    store: PluginSubscriptionStore,
+    env: PluginHostEnvironment,
+    scope: CoroutineScope,
+    fallbackError: String,
+    onBusyChange: (Boolean) -> Unit,
+    onResult: (List<PluginRepoSubscription>) -> Unit,
+) {
+    onBusyChange(true)
+    scope.launch {
+        try {
+            onResult(store.refreshAll(env))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onResult(store.subscriptions())
+            showFailure(e.message ?: fallbackError)
+        } finally {
+            onBusyChange(false)
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionActionsRow(
+    hasSubscriptions: Boolean,
+    refreshingAll: Boolean,
+    onAdd: () -> Unit,
+    onRefreshAll: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PillButton(
+            text = strings.pluginSubAdd,
+            onClick = onAdd,
+            modifier = Modifier.weight(1f),
+            primary = true,
+            small = true,
+            icon = Glyphs.Add,
+        )
+        PillButton(
+            text = strings.pluginSubRefreshAll,
+            onClick = onRefreshAll,
+            enabled = hasSubscriptions && !refreshingAll,
+            small = true,
+            phase = if (refreshingAll) ButtonPhase.Busy else ButtonPhase.Idle,
+            busyText = common.refresh,
+            icon = Glyphs.Refresh,
+        )
+    }
+}
+
+@Composable
+private fun SubscriptionUpdateNotesDialog(
+    subscription: PluginRepoSubscription?,
+    installed: Map<String, Int>,
+    onConfirmInstall: (MarketEntry, PluginUpdateSource) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    val uriHandler = LocalUriHandler.current
     RoundDialog(
-        item = pendingUpdateNotes,
-        onDismissRequest = { pendingUpdateNotes = null },
+        item = subscription,
+        onDismissRequest = onDismiss,
         title = { sub ->
             val entry = sub.cachedEntry
             if (entry != null) {
@@ -326,34 +413,38 @@ fun MobilePluginSubscriptionsTab(
             DialogButtons(
                 confirm = strings.pluginActionUpdate,
                 onConfirm = {
-                    pendingUpdateNotes = null
                     if (entry != null) {
-                        onInstallEntry(entry, PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl))
+                        onConfirmInstall(entry, PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl))
+                    } else {
+                        onDismiss()
                     }
                 },
                 cancel = common.cancel,
-                onCancel = { pendingUpdateNotes = null },
+                onCancel = onDismiss,
             )
         }
     }
+}
 
+@Composable
+private fun UnsubscribeConfirmDialog(
+    subscription: PluginRepoSubscription?,
+    onConfirm: (PluginRepoSubscription) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
     RoundDialog(
-        item = pendingUnsub,
-        onDismissRequest = { pendingUnsub = null },
+        item = subscription,
+        onDismissRequest = onDismiss,
         title = { sub -> strings.pluginSubUnsubTitle(sub.cachedEntry?.name ?: sub.target.projectPath) },
         summary = { strings.pluginSubUnsubBody },
     ) { sub ->
         DialogButtons(
             confirm = strings.pluginSubUnsubConfirm,
-            onConfirm = {
-                val label = sub.cachedEntry?.name ?: sub.target.projectPath
-                store.unsubscribe(sub.id)
-                subscriptions = store.subscriptions()
-                pendingUnsub = null
-                showBriefMessage(strings.pluginSubUnsubToast(label))
-            },
+            onConfirm = { onConfirm(sub) },
             cancel = common.cancel,
-            onCancel = { pendingUnsub = null },
+            onCancel = onDismiss,
             danger = true,
         )
     }
@@ -385,101 +476,23 @@ private fun SubscriptionCard(
         color = AppCardColor,
         padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Tag(
-                        text = subscription.target.displayBadge,
-                        color = forgeBadgeColor(subscription.target.forge),
-                    )
-                    if (subscription.trackBeta || cached?.channel == "beta") {
-                        Tag(
-                            text = strings.pluginSubChannelBeta,
-                            color = SemanticColors.current.warning.foreground,
-                        )
-                    }
-                    if (isPinnedHere) {
-                        Tag(
-                            text = strings.pluginSourcePinned,
-                            color = cs.accent,
-                        )
-                    }
-                }
-                Text(
-                    text = title,
-                    style = DzhzTheme.type.body,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subscription.target.projectPath,
-                    style = DzhzTheme.type.note,
-                    color = cs.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
-                if (isRefreshing) {
-                    LoadingArc(size = 18.dp, color = cs.accent)
-                } else {
-                    Icon(
-                        imageVector = Glyphs.Refresh,
-                        contentDescription = strings.pluginSubRefreshDesc,
-                        modifier = Modifier.size(20.dp),
-                        tint = cs.ink,
-                    )
-                }
-            }
-            AppIconButton(onClick = onRequestUnsubscribe, danger = true) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = strings.pluginSubUnsubDesc,
-                    modifier = Modifier.size(20.dp),
-                    tint = cs.danger,
-                )
-            }
-        }
+        SubscriptionCardHeader(
+            subscription = subscription,
+            cached = cached,
+            title = title,
+            isPinnedHere = isPinnedHere,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            onRequestUnsubscribe = onRequestUnsubscribe,
+        )
 
         if (cached != null) {
-            Spacer(Modifier.height(6.dp))
-            val meta = buildList {
-                if (cached.author.isNotBlank()) add(cached.author)
-                val ver = cached.version.ifBlank { cached.versionCode.toString() }
-                add("v$ver")
-                if (subscription.releaseTag.isNotBlank() && subscription.releaseTag != "v$ver") {
-                    add(subscription.releaseTag)
-                }
-                if (installedVersionCode != null) {
-                    add(if (hasUpdate) strings.pluginStatusUpdatable else strings.pluginStatusInstalled)
-                }
-            }.joinToString(" · ")
-            Text(
-                text = meta,
-                style = DzhzTheme.type.note,
-                color = if (hasUpdate) cs.accent else cs.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            SubscriptionCardEntryDetails(
+                subscription = subscription,
+                cached = cached,
+                installedVersionCode = installedVersionCode,
+                hasUpdate = hasUpdate,
             )
-            if (cached.summary.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = cached.summary,
-                    style = DzhzTheme.type.note,
-                    color = cs.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
 
         if (subscription.lastCheckedAtMs > 0L) {
@@ -509,40 +522,178 @@ private fun SubscriptionCard(
         )
 
         if (cached != null) {
-            Spacer(Modifier.height(6.dp))
+            SubscriptionCardFooter(
+                cached = cached,
+                installedVersionCode = installedVersionCode,
+                hasUpdate = hasUpdate,
+                onInstall = onInstall,
+                onRequestUpdate = onRequestUpdate,
+                onOpenDetail = onOpenDetail,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionCardHeader(
+    subscription: PluginRepoSubscription,
+    cached: MarketEntry?,
+    title: String,
+    isPinnedHere: Boolean,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    onRequestUnsubscribe: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val cs = DzhzTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                when {
-                    installedVersionCode == null -> PillButton(
-                        text = strings.pluginActionInstall,
-                        onClick = onInstall,
-                        small = true,
-                        primary = true,
-                    )
-
-                    hasUpdate -> PillButton(
-                        text = strings.pluginUpdateTo(cached.version.ifBlank { cached.versionCode.toString() }),
-                        onClick = onRequestUpdate,
-                        small = true,
-                        primary = true,
-                    )
-
-                    else -> Tag(
-                        text = strings.pluginSubUpToDate,
-                        color = SemanticColors.current.success.foreground,
+                Tag(
+                    text = subscription.target.displayBadge,
+                    color = forgeBadgeColor(subscription.target.forge),
+                )
+                if (subscription.trackBeta || cached?.channel == "beta") {
+                    Tag(
+                        text = strings.pluginSubChannelBeta,
+                        color = SemanticColors.current.warning.foreground,
                     )
                 }
-                Spacer(Modifier.weight(1f))
-                TextLink(
-                    text = strings.routeTitlePluginDetail,
-                    onClick = onOpenDetail,
-                    chevron = true,
+                if (isPinnedHere) {
+                    Tag(
+                        text = strings.pluginSourcePinned,
+                        color = cs.accent,
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = DzhzTheme.type.body,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subscription.target.projectPath,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
+            if (isRefreshing) {
+                LoadingArc(size = 18.dp, color = cs.accent)
+            } else {
+                Icon(
+                    imageVector = Glyphs.Refresh,
+                    contentDescription = strings.pluginSubRefreshDesc,
+                    modifier = Modifier.size(20.dp),
+                    tint = cs.ink,
                 )
             }
         }
+        AppIconButton(onClick = onRequestUnsubscribe, danger = true) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = strings.pluginSubUnsubDesc,
+                modifier = Modifier.size(20.dp),
+                tint = cs.danger,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionCardEntryDetails(
+    subscription: PluginRepoSubscription,
+    cached: MarketEntry,
+    installedVersionCode: Int?,
+    hasUpdate: Boolean,
+) {
+    val strings = CoreStrings.current
+    val cs = DzhzTheme.colors
+    Spacer(Modifier.height(6.dp))
+    val meta = buildList {
+        if (cached.author.isNotBlank()) add(cached.author)
+        val ver = cached.version.ifBlank { cached.versionCode.toString() }
+        add("v$ver")
+        if (subscription.releaseTag.isNotBlank() && subscription.releaseTag != "v$ver") {
+            add(subscription.releaseTag)
+        }
+        if (installedVersionCode != null) {
+            add(if (hasUpdate) strings.pluginStatusUpdatable else strings.pluginStatusInstalled)
+        }
+    }.joinToString(" · ")
+    Text(
+        text = meta,
+        style = DzhzTheme.type.note,
+        color = if (hasUpdate) cs.accent else cs.muted,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (cached.summary.isNotBlank()) {
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = cached.summary,
+            style = DzhzTheme.type.note,
+            color = cs.muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SubscriptionCardFooter(
+    cached: MarketEntry,
+    installedVersionCode: Int?,
+    hasUpdate: Boolean,
+    onInstall: () -> Unit,
+    onRequestUpdate: () -> Unit,
+    onOpenDetail: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    Spacer(Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            installedVersionCode == null -> PillButton(
+                text = strings.pluginActionInstall,
+                onClick = onInstall,
+                small = true,
+                primary = true,
+            )
+
+            hasUpdate -> PillButton(
+                text = strings.pluginUpdateTo(cached.version.ifBlank { cached.versionCode.toString() }),
+                onClick = onRequestUpdate,
+                small = true,
+                primary = true,
+            )
+
+            else -> Tag(
+                text = strings.pluginSubUpToDate,
+                color = SemanticColors.current.success.foreground,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        TextLink(
+            text = strings.routeTitlePluginDetail,
+            onClick = onOpenDetail,
+            chevron = true,
+        )
     }
 }
 

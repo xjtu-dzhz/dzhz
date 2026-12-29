@@ -12,7 +12,6 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cstr
@@ -40,7 +39,6 @@ import platform.JavaScriptCore.JSClassCreate
 import platform.JavaScriptCore.JSClassDefinition
 import platform.JavaScriptCore.JSClassRef
 import platform.JavaScriptCore.JSClassRelease
-import platform.JavaScriptCore.JSContext
 import platform.JavaScriptCore.JSContextGetGlobalObject
 import platform.JavaScriptCore.JSContextRef
 import platform.JavaScriptCore.JSEvaluateScript
@@ -60,7 +58,6 @@ import platform.JavaScriptCore.JSStringGetMaximumUTF8CStringSize
 import platform.JavaScriptCore.JSStringGetUTF8CString
 import platform.JavaScriptCore.JSStringRef
 import platform.JavaScriptCore.JSStringRelease
-import platform.JavaScriptCore.JSValue
 import platform.JavaScriptCore.JSValueIsNull
 import platform.JavaScriptCore.JSValueIsUndefined
 import platform.JavaScriptCore.JSValueMakeBoolean
@@ -76,7 +73,6 @@ import platform.JavaScriptCore.JSValueToNumber
 import platform.JavaScriptCore.JSValueToObject
 import platform.JavaScriptCore.JSValueToStringCopy
 import platform.JavaScriptCore.JSValueUnprotect
-import platform.JavaScriptCore.JSVirtualMachine
 import platform.JavaScriptCore.kJSClassAttributeNoAutomaticPrototype
 import platform.JavaScriptCore.kJSPropertyAttributeDontDelete
 import platform.JavaScriptCore.kJSPropertyAttributeReadOnly
@@ -87,10 +83,11 @@ import platform.darwin.dispatch_sync
 /**
  * iOS `JavaScriptCore` implementation of [PluginJsEngine].
  *
- * Each plugin instance gets an isolated `JSGlobalContextRef` (unique context group / [JSVirtualMachine])
- * wrapped with [JSContext] for exception trapping, driven on a dedicated serial GCD queue with
- * non-blocking Promise callbacks so `suspend` host bridge calls never deadlock the JS queue.
- * No DOM, `fetch`, `require`, `process`, or `window` globals are injected.
+ * Each plugin instance gets an isolated `JSGlobalContextRef` (unique context group) using the pure C
+ * JavaScriptCore API, driven on a dedicated serial GCD queue with non-blocking Promise callbacks so
+ * `suspend` host bridge calls never deadlock the JS queue. Synchronous exceptions are captured via
+ * `exc.ptr` and Promise rejections via the bootstrap wrapper. No DOM, `fetch`, `require`, `process`,
+ * or `window` globals are injected.
  *
  * Note: Apple's public iOS `JavaScriptCore` API has no preemptive interruption hook (unlike V8
  * `TerminateExecution`). Host callbacks check the active deadline to abort looping plugins that touch
@@ -156,11 +153,8 @@ private class IosJscSandboxInstance(
     @Volatile private var released = false
     @Volatile private var activeDeadlineMs = Long.MAX_VALUE
     @Volatile private var inUserGestureDepth = 0
-    @Volatile private var lastUncaughtException: String? = null
 
     private var globalCtx: JSGlobalContextRef? = null
-    private var jsContext: JSContext? = null
-    private var virtualMachine: JSVirtualMachine? = null
     private var awaitCallFn: JSObjectRef? = null
     private var resolveInvokeFn: JSObjectRef? = null
 
@@ -178,7 +172,7 @@ private class IosJscSandboxInstance(
         dispatch_sync(jsQueue) {
             autoreleasepool {
                 try {
-                    initializeOnQueue(meta, metaJson)
+                    initializeOnQueue(metaJson)
                 } catch (e: Throwable) {
                     cleanupOnQueue()
                     initError = e
@@ -191,18 +185,10 @@ private class IosJscSandboxInstance(
         }
     }
 
-    private fun initializeOnQueue(meta: PluginJsMeta, metaJson: String) {
+    private fun initializeOnQueue(metaJson: String) {
         val ctx = JSGlobalContextCreate(null)
             ?: throw PluginJsFaultException("jsc_context_create_failed")
         globalCtx = ctx
-
-        val objcContext = JSContext.contextWithJSGlobalContextRef(ctx)
-        objcContext?.name = "dzhz-plugin:${meta.pluginId}"
-        objcContext?.exceptionHandler = { _: JSContext?, exception: JSValue? ->
-            lastUncaughtException = exception?.toString() ?: "js_exception"
-        }
-        jsContext = objcContext
-        virtualMachine = objcContext?.virtualMachine
 
         val globalObj = JSContextGetGlobalObject(ctx)
             ?: throw PluginJsFaultException("jsc_global_object_unavailable")
@@ -211,73 +197,84 @@ private class IosJscSandboxInstance(
         try {
             val propAttrs: JSPropertyAttributes =
                 kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()
+            registerGlobalHostFunctions(ctx, globalObj, fnClass, propAttrs)
 
-            val hasCapObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
-                if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
-                val capId = if (argc > 0) jsValueToKotlinString(c, argv?.get(0)) else ""
-                JSValueMakeBoolean(c, bridge.hasCapability(capId))
-            }
-            setProperty(ctx, globalObj, "__host_has_capability", hasCapObj, propAttrs)
-
-            val invalidateObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
-                if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
-                val sessionId = if (argc > 0) jsValueToKotlinString(c, argv?.get(0)) else ""
-                val seq = if (argc > 1) JSValueToNumber(c, argv?.get(1), null).toLong() else 0L
-                bridge.onInvalidate(sessionId, seq)
-                JSValueMakeUndefined(c)
-            }
-            setProperty(ctx, globalObj, "__host_invalidate", invalidateObj, propAttrs)
-
-            val invokeAsyncObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
-                if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
-                val reqId = if (argc > 0) JSValueToNumber(c, argv?.get(0), null).toLong() else 0L
-                val capId = if (argc > 1) jsValueToKotlinString(c, argv?.get(1)) else ""
-                val method = if (argc > 2) jsValueToKotlinString(c, argv?.get(2)) else ""
-                val argsJson = if (argc > 3) jsValueToKotlinString(c, argv?.get(3)) else "{}"
-                val gesture = inUserGestureDepth > 0
-                launchHostInvoke(reqId, capId, method, argsJson, gesture)
-                JSValueMakeUndefined(c)
-            }
-
-            val callDoneObj = makeHostFn(ctx, fnClass) { c, argc, argv, _ ->
-                val callId = if (argc > 0) JSValueToNumber(c, argv?.get(0), null).toLong() else 0L
-                val ok = argc > 1 && JSValueToBoolean(c, argv?.get(1))
-                val payload = if (argc > 2) jsValueToKotlinString(c, argv?.get(2)) else ""
-                val kind = if (argc > 3) jsValueToKotlinString(c, argv?.get(3)) else "value"
-                completeCall(callId, JsCallOutcome(ok = ok, payload = payload, kind = kind))
-                JSValueMakeUndefined(c)
-            }
-
+            val invokeAsyncObj = makeInvokeAsyncFn(ctx, fnClass)
+            val callDoneObj = makeCallDoneFn(ctx, fnClass)
             val metaValue = withJsString(metaJson) { JSValueMakeFromJSONString(ctx, it) }
                 ?: throw PluginJsFaultException("jsc_meta_parse_failed")
 
-            val factoryVal = evaluateRaw(ctx, BOOTSTRAP_FACTORY_JS, "bootstrap.js")
-            val factoryObj = toObjectOrThrow(ctx, factoryVal, "jsc_bootstrap_not_object")
-            val handlesVal = callObject(
-                ctx = ctx,
-                fnObj = factoryObj,
-                args = arrayOf(invokeAsyncObj, callDoneObj, metaValue),
-                label = "jsc_bootstrap_failed",
-            )
-            val handlesObj = toObjectOrThrow(ctx, handlesVal, "jsc_bootstrap_handles_invalid")
-
-            val awaitFn = toObjectOrThrow(
-                ctx,
-                getProperty(ctx, handlesObj, "awaitCall"),
-                "jsc_missing_await_call",
-            )
-            val resolveFn = toObjectOrThrow(
-                ctx,
-                getProperty(ctx, handlesObj, "resolveInvoke"),
-                "jsc_missing_resolve_invoke",
-            )
-            JSValueProtect(ctx, awaitFn)
-            JSValueProtect(ctx, resolveFn)
-            awaitCallFn = awaitFn
-            resolveInvokeFn = resolveFn
+            installBootstrapHandles(ctx, invokeAsyncObj, callDoneObj, metaValue)
         } finally {
             JSClassRelease(fnClass)
         }
+    }
+
+    private fun registerGlobalHostFunctions(
+        ctx: JSContextRef,
+        globalObj: JSObjectRef,
+        fnClass: JSClassRef,
+        propAttrs: JSPropertyAttributes,
+    ) {
+        val hasCapObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
+            if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
+            JSValueMakeBoolean(c, bridge.hasCapability(readStringArg(c, argc, argv, 0)))
+        }
+        setProperty(ctx, globalObj, "__host_has_capability", hasCapObj, propAttrs)
+
+        val invalidateObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
+            if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
+            bridge.onInvalidate(readStringArg(c, argc, argv, 0), readLongArg(c, argc, argv, 1))
+            JSValueMakeUndefined(c)
+        }
+        setProperty(ctx, globalObj, "__host_invalidate", invalidateObj, propAttrs)
+    }
+
+    private fun makeInvokeAsyncFn(ctx: JSContextRef, fnClass: JSClassRef): JSObjectRef =
+        makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
+            if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
+            launchHostInvoke(
+                reqId = readLongArg(c, argc, argv, 0),
+                capId = readStringArg(c, argc, argv, 1),
+                method = readStringArg(c, argc, argv, 2),
+                argsJson = readStringArg(c, argc, argv, 3, defaultValue = "{}"),
+                inUserGesture = inUserGestureDepth > 0,
+            )
+            JSValueMakeUndefined(c)
+        }
+
+    private fun makeCallDoneFn(ctx: JSContextRef, fnClass: JSClassRef): JSObjectRef =
+        makeHostFn(ctx, fnClass) { c, argc, argv, _ ->
+            val outcome = JsCallOutcome(
+                ok = argc > 1 && JSValueToBoolean(c, argv?.get(1)),
+                payload = readStringArg(c, argc, argv, 2),
+                kind = readStringArg(c, argc, argv, 3, defaultValue = "value"),
+            )
+            completeCall(readLongArg(c, argc, argv, 0), outcome)
+            JSValueMakeUndefined(c)
+        }
+
+    private fun installBootstrapHandles(
+        ctx: JSContextRef,
+        invokeAsyncObj: JSObjectRef,
+        callDoneObj: JSObjectRef,
+        metaValue: JSValueRef,
+    ) {
+        val factoryVal = evaluateRaw(ctx, BOOTSTRAP_FACTORY_JS, "bootstrap.js")
+        val factoryObj = toObjectOrThrow(ctx, factoryVal, "jsc_bootstrap_not_object")
+        val handlesVal = callObject(
+            ctx = ctx,
+            fnObj = factoryObj,
+            args = arrayOf(invokeAsyncObj, callDoneObj, metaValue),
+            label = "jsc_bootstrap_failed",
+        )
+        val handlesObj = toObjectOrThrow(ctx, handlesVal, "jsc_bootstrap_handles_invalid")
+        val awaitFn = toObjectOrThrow(ctx, getProperty(ctx, handlesObj, "awaitCall"), "jsc_missing_await_call")
+        val resolveFn = toObjectOrThrow(ctx, getProperty(ctx, handlesObj, "resolveInvoke"), "jsc_missing_resolve_invoke")
+        JSValueProtect(ctx, awaitFn)
+        JSValueProtect(ctx, resolveFn)
+        awaitCallFn = awaitFn
+        resolveInvokeFn = resolveFn
     }
 
     private fun launchHostInvoke(
@@ -329,7 +326,7 @@ private class IosJscSandboxInstance(
             memScoped {
                 val errMsg = kotlinStringToJsValue(ctx, reason)
                 val errArgs = allocArray<JSValueRefVar>(1).also { it[0] = errMsg }
-                exc.value = JSObjectMakeError(ctx, 1uL, errArgs, null)
+                exc[0] = JSObjectMakeError(ctx, 1uL, errArgs, null)
             }
         }
         return false
@@ -412,7 +409,6 @@ private class IosJscSandboxInstance(
                     completeCall(callId, JsCallOutcome(ok = false, payload = "jsc_closed", kind = "error"))
                     return@autoreleasepool
                 }
-                lastUncaughtException = null
                 try {
                     callObject(
                         ctx = ctx,
@@ -424,10 +420,6 @@ private class IosJscSandboxInstance(
                         ),
                         label = fnName,
                     )
-                    lastUncaughtException?.let { err ->
-                        lastUncaughtException = null
-                        completeCall(callId, JsCallOutcome(ok = false, payload = err, kind = "error"))
-                    }
                 } catch (e: Throwable) {
                     completeCall(callId, JsCallOutcome(ok = false, payload = e.message ?: "js_error", kind = "error"))
                 }
@@ -475,16 +467,9 @@ private class IosJscSandboxInstance(
                     deferred.completeExceptionally(PluginJsFaultException("jsc_closed"))
                     return@autoreleasepool
                 }
-                lastUncaughtException = null
                 try {
                     evaluateRaw(ctx, transpiled, entryName)
-                    val uncaught = lastUncaughtException
-                    if (uncaught != null) {
-                        lastUncaughtException = null
-                        deferred.completeExceptionally(PluginJsFaultException(uncaught))
-                    } else {
-                        deferred.complete(Unit)
-                    }
+                    deferred.complete(Unit)
                 } catch (e: Throwable) {
                     deferred.completeExceptionally(
                         e as? PluginJsFaultException ?: PluginJsFaultException(e.message ?: "js_eval_failed"),
@@ -589,9 +574,6 @@ private class IosJscSandboxInstance(
         }
         awaitCallFn = null
         resolveInvokeFn = null
-        jsContext?.exceptionHandler = null
-        jsContext = null
-        virtualMachine = null
         globalCtx = null
         if (ctx != null) {
             JSGlobalContextRelease(ctx)
@@ -599,6 +581,21 @@ private class IosJscSandboxInstance(
     }
 
     private companion object {
+        fun readStringArg(
+            ctx: JSContextRef,
+            argc: Int,
+            argv: CPointer<JSValueRefVar>?,
+            index: Int,
+            defaultValue: String = "",
+        ): String = if (argc > index) jsValueToKotlinString(ctx, argv?.get(index)) else defaultValue
+
+        fun readLongArg(
+            ctx: JSContextRef,
+            argc: Int,
+            argv: CPointer<JSValueRefVar>?,
+            index: Int,
+        ): Long = if (argc > index) JSValueToNumber(ctx, argv?.get(index), null).toLong() else 0L
+
         private val BOOTSTRAP_PART_1 = """
             (function(invokeAsync, callDone, rawMeta) {
               const pending = new Map();

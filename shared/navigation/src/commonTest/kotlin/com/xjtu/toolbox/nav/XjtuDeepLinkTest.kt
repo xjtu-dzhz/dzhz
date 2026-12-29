@@ -60,4 +60,29 @@ class XjtuDeepLinkTest {
         // 首尾空白先 trim 再解析：从剪贴板里带进来的换行不算控制字符
         assertEquals(AppRoute.Schedule, XjtuDeepLink.parse("xjtu://schedule\n")?.route)
     }
+
+    @Test
+    fun `插件中心与插件页面深链校验与往返`() {
+        assertEquals(AppRoute.Plugins, XjtuDeepLink.parse("xjtu://plugins")?.route)
+        assertEquals("xjtu://plugins", XjtuDeepLink.linkFor(AppRoute.Plugins))
+
+        val root = AppRoute.Plugin("top.dzhz.pomodoro")
+        assertEquals(root, XjtuDeepLink.parse("xjtu://plugin/top.dzhz.pomodoro")?.route)
+        assertEquals("xjtu://plugin/top.dzhz.pomodoro", XjtuDeepLink.linkFor(root))
+        assertEquals(root, XjtuDeepLink.parse("xjtu://plugin?id=top.dzhz.pomodoro")?.route)
+
+        val paged = AppRoute.Plugin("top.dzhz.pomodoro", "timer")
+        assertEquals(paged, XjtuDeepLink.parse("xjtu://plugin/top.dzhz.pomodoro/timer")?.route)
+        assertEquals("xjtu://plugin/top.dzhz.pomodoro/timer", XjtuDeepLink.linkFor(paged))
+        assertEquals(paged, XjtuDeepLink.parse("xjtu://plugin?id=top.dzhz.pomodoro&page=timer")?.route)
+
+        listOf(
+            "xjtu://plugin/../evil",
+            "xjtu://plugin/not_reverse_dns",
+            "xjtu://plugin/top.dzhz.pomodoro/a/b",
+            "xjtu://plugin/top.dzhz.pomodoro/bad page",
+            "xjtu://plugin",
+        ).forEach { assertNull(XjtuDeepLink.parse(it), "应当拒绝：$it") }
+        assertNull(XjtuDeepLink.linkFor(AppRoute.Plugin("not_reverse_dns")))
+    }
 }

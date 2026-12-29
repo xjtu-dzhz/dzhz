@@ -54,6 +54,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +79,6 @@ internal fun PluginsSubscriptionsTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val hostEnv = remember { PluginV3AndroidBridge.androidHostEnvironment() }
     val store = remember(demo, context) {
         if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
@@ -113,46 +113,20 @@ internal fun PluginsSubscriptionsTab(
     }
 
     fun refreshAll() {
-        if (demo || store == null) {
-            refreshingAll = false
-            showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
-            return
-        }
-        if (refreshingAll) return
-        refreshingAll = true
-        scope.launch {
-            try {
-                val updated = withContext(Dispatchers.IO) { store.refreshAll(hostEnv) }
+        scope.launchRefreshSubscriptions(
+            demo = demo,
+            store = store,
+            hostEnv = hostEnv,
+            refreshingAll = refreshingAll,
+            onRefreshingChange = { refreshingAll = it },
+            onUpdated = { updated, updatedBindings ->
                 subscriptions = updated
-                bindings = store.sourceBindings()
-                showBriefMessage(AppStrings.current.pluginsSubRefreshedToast)
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                refreshingAll = false
-            }
-        }
+                bindings = updatedBindings
+            },
+        )
     }
 
-    fun refreshOne(sub: PluginRepoSubscription) {
-        if (demo || store == null) {
-            showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
-            return
-        }
-        if (refreshingId != null || refreshingAll) return
-        refreshingId = sub.id
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) { store.refreshOne(sub.id, hostEnv) }
-                reloadLocal()
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                refreshingId = null
-            }
-        }
-    }
-
+    val busy = refreshingAll || refreshingId != null
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
 
@@ -168,49 +142,20 @@ internal fun PluginsSubscriptionsTab(
             contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
         ) {
             item(key = "actions") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillButton(
-                        text = AppStrings.current.pluginsSubAddBtn,
-                        onClick = { showAddDialog = true },
-                        small = true,
-                        primary = true,
-                    )
-                    if (subscriptions.isNotEmpty()) {
-                        PillButton(
-                            text = AppStrings.current.pluginsSubRefreshAll,
-                            onClick = { refreshAll() },
-                            small = true,
-                            enabled = !refreshingAll && refreshingId == null,
-                        )
-                    }
-                }
+                SubscriptionActionsRow(
+                    hasSubscriptions = subscriptions.isNotEmpty(),
+                    refreshEnabled = !busy,
+                    onAddClick = { showAddDialog = true },
+                    onRefreshAllClick = { refreshAll() },
+                )
             }
 
             if (subscriptions.isEmpty()) {
                 item(key = "empty") {
-                    Column(
-                        modifier = Modifier.animateItem().fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        EmptyState(
-                            title = AppStrings.current.pluginsSubEmptyTitle,
-                            subtitle = AppStrings.current.pluginsSubEmptySub,
-                            action = {
-                                PillButton(
-                                    text = AppStrings.current.pluginsSubAddBtn,
-                                    onClick = { showAddDialog = true },
-                                    small = true,
-                                    primary = true,
-                                )
-                            },
-                        )
-                    }
+                    SubscriptionEmptyState(
+                        modifier = Modifier.animateItem(),
+                        onAddClick = { showAddDialog = true },
+                    )
                 }
             } else {
                 items(subscriptions, key = { it.id }) { sub ->
@@ -223,14 +168,23 @@ internal fun PluginsSubscriptionsTab(
                         installedVersionCode = sub.cachedEntry?.let { installedVersionCodes[it.id] },
                         refreshing = refreshingAll || refreshingId == sub.id,
                         onToggleBeta = { enabled ->
-                            if (store != null) {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { store.setBetaChannel(sub.id, enabled) }
-                                    reloadLocal()
-                                }
-                            }
+                            scope.launchSubscriptionMutation(
+                                store = store,
+                                action = { it.setBetaChannel(sub.id, enabled) },
+                                onReload = { reloadLocal() },
+                            )
                         },
-                        onRefresh = { refreshOne(sub) },
+                        onRefresh = {
+                            scope.launchRefreshOneSubscription(
+                                demo = demo,
+                                store = store,
+                                hostEnv = hostEnv,
+                                subId = sub.id,
+                                busy = busy,
+                                onRefreshingIdChange = { refreshingId = it },
+                                onReload = { reloadLocal() },
+                            )
+                        },
                         onOpenReleaseNotes = { notesTarget = sub },
                         onUnsubscribe = { unsubscribeTarget = sub },
                     )
@@ -246,93 +200,250 @@ internal fun PluginsSubscriptionsTab(
             store = store,
             onSubscribed = { preview ->
                 showAddDialog = false
-                if (store != null) {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { store.subscribe(preview) }
-                        reloadLocal()
+                scope.launchSubscriptionMutation(
+                    store = store,
+                    action = { it.subscribe(preview) },
+                    onReload = { reloadLocal() },
+                    onComplete = {
                         showBriefMessage(AppStrings.current.pluginsSubSubscribedToast(name = preview.entry.name))
-                    }
-                }
+                    },
+                )
             },
             onDismiss = { showAddDialog = false },
         )
     }
 
     notesTarget?.let { target ->
-        val entry = target.cachedEntry
-        val versionLabel = entry?.version?.takeIf { it.isNotBlank() } ?: target.releaseTag.ifBlank { "-" }
-        val notes = target.availableReleaseNotes.ifBlank { entry?.notes.orEmpty() }
-        val releaseUrl = target.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() }
-        RoundDialog(
-            show = true,
-            title = AppStrings.current.pluginsSubNotesTitle(version = versionLabel),
-            onDismissRequest = { notesTarget = null },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = notes.ifBlank { AppStrings.current.pluginsSubNotesEmpty },
-                        style = DzhzTheme.type.small,
-                        color = if (notes.isBlank()) DzhzTheme.colors.muted else DzhzTheme.colors.ink,
-                    )
-                    if (releaseUrl.startsWith("https://", ignoreCase = true)) {
-                        TextLink(
-                            text = AppStrings.current.pluginsSubViewRelease,
-                            onClick = { runCatching { uriHandler.openUri(releaseUrl) } },
-                            chevron = true,
-                        )
-                    }
-                }
-                DialogButtons(
-                    confirm = AppStrings.current.pluginsSubInstallFromSub,
-                    onConfirm = {
-                        notesTarget = null
-                        if (entry != null) {
-                            onInstallEntry(entry, installedVersionNames[entry.id])
-                        }
-                    },
-                    cancel = CommonStrings.current.close,
-                    onCancel = { notesTarget = null },
-                    enabled = entry != null,
-                )
-            }
-        }
+        SubscriptionReleaseNotesDialog(
+            target = target,
+            onInstall = { entry ->
+                notesTarget = null
+                onInstallEntry(entry, installedVersionNames[entry.id])
+            },
+            onDismiss = { notesTarget = null },
+        )
     }
 
     unsubscribeTarget?.let { target ->
-        val displayName = target.cachedEntry?.name?.ifBlank { null } ?: target.target.projectPath
-        RoundDialog(
-            show = true,
-            title = AppStrings.current.pluginsSubUnsubscribeTitle(name = displayName),
-            summary = AppStrings.current.pluginsSubUnsubscribeBody,
-            onDismissRequest = { unsubscribeTarget = null },
-        ) {
-            DialogButtons(
-                confirm = AppStrings.current.pluginsSubUnsubscribeBtn,
-                onConfirm = {
-                    unsubscribeTarget = null
-                    if (store != null) {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { store.unsubscribe(target.id) }
-                            reloadLocal()
-                            showBriefMessage(AppStrings.current.pluginsSubUnsubscribedToast)
-                        }
-                    }
-                },
-                cancel = CommonStrings.current.cancel,
-                onCancel = { unsubscribeTarget = null },
-                danger = true,
+        UnsubscribeConfirmDialog(
+            target = target,
+            onConfirm = {
+                unsubscribeTarget = null
+                scope.launchSubscriptionMutation(
+                    store = store,
+                    action = { it.unsubscribe(target.id) },
+                    onReload = { reloadLocal() },
+                    onComplete = {
+                        showBriefMessage(AppStrings.current.pluginsSubUnsubscribedToast)
+                    },
+                )
+            },
+            onDismiss = { unsubscribeTarget = null },
+        )
+    }
+}
+
+private fun CoroutineScope.launchRefreshSubscriptions(
+    demo: Boolean,
+    store: PluginSubscriptionStore?,
+    hostEnv: PluginHostEnvironment,
+    refreshingAll: Boolean,
+    onRefreshingChange: (Boolean) -> Unit,
+    onUpdated: (List<PluginRepoSubscription>, Map<String, PluginUpdateSource>) -> Unit,
+) {
+    if (demo || store == null) {
+        onRefreshingChange(false)
+        showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
+        return
+    }
+    if (refreshingAll) return
+    onRefreshingChange(true)
+    launch {
+        try {
+            val updated = withContext(Dispatchers.IO) { store.refreshAll(hostEnv) }
+            onUpdated(updated, store.sourceBindings())
+            showBriefMessage(AppStrings.current.pluginsSubRefreshedToast)
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            onRefreshingChange(false)
+        }
+    }
+}
+
+private fun CoroutineScope.launchRefreshOneSubscription(
+    demo: Boolean,
+    store: PluginSubscriptionStore?,
+    hostEnv: PluginHostEnvironment,
+    subId: String,
+    busy: Boolean,
+    onRefreshingIdChange: (String?) -> Unit,
+    onReload: () -> Unit,
+) {
+    if (demo || store == null) {
+        showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
+        return
+    }
+    if (busy) return
+    onRefreshingIdChange(subId)
+    launch {
+        try {
+            withContext(Dispatchers.IO) { store.refreshOne(subId, hostEnv) }
+            onReload()
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            onRefreshingIdChange(null)
+        }
+    }
+}
+
+private fun CoroutineScope.launchSubscriptionMutation(
+    store: PluginSubscriptionStore?,
+    action: (PluginSubscriptionStore) -> Unit,
+    onReload: () -> Unit,
+    onComplete: () -> Unit = {},
+) {
+    if (store == null) return
+    launch {
+        withContext(Dispatchers.IO) { action(store) }
+        onReload()
+        onComplete()
+    }
+}
+
+@Composable
+private fun SubscriptionActionsRow(
+    hasSubscriptions: Boolean,
+    refreshEnabled: Boolean,
+    onAddClick: () -> Unit,
+    onRefreshAllClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PillButton(
+            text = AppStrings.current.pluginsSubAddBtn,
+            onClick = onAddClick,
+            small = true,
+            primary = true,
+        )
+        if (hasSubscriptions) {
+            PillButton(
+                text = AppStrings.current.pluginsSubRefreshAll,
+                onClick = onRefreshAllClick,
+                small = true,
+                enabled = refreshEnabled,
             )
         }
+    }
+}
+
+@Composable
+private fun SubscriptionEmptyState(
+    modifier: Modifier = Modifier,
+    onAddClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        EmptyState(
+            title = AppStrings.current.pluginsSubEmptyTitle,
+            subtitle = AppStrings.current.pluginsSubEmptySub,
+            action = {
+                PillButton(
+                    text = AppStrings.current.pluginsSubAddBtn,
+                    onClick = onAddClick,
+                    small = true,
+                    primary = true,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun SubscriptionReleaseNotesDialog(
+    target: PluginRepoSubscription,
+    onInstall: (MarketEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val entry = target.cachedEntry
+    val versionLabel = entry?.version?.takeIf { it.isNotBlank() } ?: target.releaseTag.ifBlank { "-" }
+    val notes = target.availableReleaseNotes.ifBlank { entry?.notes.orEmpty() }
+    val releaseUrl = target.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() }
+    RoundDialog(
+        show = true,
+        title = AppStrings.current.pluginsSubNotesTitle(version = versionLabel),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = notes.ifBlank { AppStrings.current.pluginsSubNotesEmpty },
+                    style = DzhzTheme.type.small,
+                    color = if (notes.isBlank()) DzhzTheme.colors.muted else DzhzTheme.colors.ink,
+                )
+                if (releaseUrl.startsWith("https://", ignoreCase = true)) {
+                    TextLink(
+                        text = AppStrings.current.pluginsSubViewRelease,
+                        onClick = { runCatching { uriHandler.openUri(releaseUrl) } },
+                        chevron = true,
+                    )
+                }
+            }
+            DialogButtons(
+                confirm = AppStrings.current.pluginsSubInstallFromSub,
+                onConfirm = {
+                    if (entry != null) {
+                        onInstall(entry)
+                    } else {
+                        onDismiss()
+                    }
+                },
+                cancel = CommonStrings.current.close,
+                onCancel = onDismiss,
+                enabled = entry != null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnsubscribeConfirmDialog(
+    target: PluginRepoSubscription,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val displayName = target.cachedEntry?.name?.ifBlank { null } ?: target.target.projectPath
+    RoundDialog(
+        show = true,
+        title = AppStrings.current.pluginsSubUnsubscribeTitle(name = displayName),
+        summary = AppStrings.current.pluginsSubUnsubscribeBody,
+        onDismissRequest = onDismiss,
+    ) {
+        DialogButtons(
+            confirm = AppStrings.current.pluginsSubUnsubscribeBtn,
+            onConfirm = onConfirm,
+            cancel = CommonStrings.current.cancel,
+            onCancel = onDismiss,
+            danger = true,
+        )
     }
 }
 

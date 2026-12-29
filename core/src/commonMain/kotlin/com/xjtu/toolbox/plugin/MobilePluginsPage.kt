@@ -515,22 +515,23 @@ private fun MobileMarketTab(
     var loading by remember { mutableStateOf(false) }
 
     fun loadCatalog(force: Boolean) {
-        scope.launch {
-            loading = true
-            try {
-                val loaded = host.load(force)
-                index = loaded.index
-                staleReason = loaded.staleReason
+        loadMarketCatalog(
+            host = host,
+            scope = scope,
+            force = force,
+            fallbackError = strings.pluginMarketLoadFailed,
+            onStart = { loading = true },
+            onLoaded = { loadedIndex, stale ->
+                index = loadedIndex
+                staleReason = stale
                 loadError = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                loadError = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginMarketLoadFailed
-            } finally {
+            },
+            onError = { loadError = it },
+            onFinished = {
                 loading = false
                 refreshing = false
-            }
-        }
+            },
+        )
     }
 
     LaunchedEffect(host, settingsRevision) {
@@ -539,23 +540,9 @@ private fun MobileMarketTab(
 
     val entries = index?.entries.orEmpty()
     val allTags = index?.tags.orEmpty()
-    val shown = entries
-        .filter { entry -> entry.type in types }
-        .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
-        .filter { entry ->
-            query.isBlank() ||
-                entry.name.matchesSearch(query) ||
-                entry.summary.contains(query, ignoreCase = true)
-        }
-        .let { list ->
-            when (sort) {
-                MobileMarketSort.Hot -> list
-                MobileMarketSort.New -> list.reversed()
-                MobileMarketSort.Name -> list.sortedBy { it.name }
-            }
-        }
+    val shown = filterAndSortMarketEntries(entries, types, tags, query, sort)
     val featured = entries.filter { it.featured }
-    val browsing = query.isBlank() && tags.isEmpty() && types.size == AllMarketTypes.size
+    val browsing = marketIsBrowsing(query, tags, types)
 
     val listState = rememberLazyListState()
     ReportScrollPosition(listState, scrollBehavior)
@@ -575,81 +562,19 @@ private fun MobileMarketTab(
             contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
         ) {
             item(key = "filters") {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        label = strings.pluginSearchLabel,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box {
-                            AppFilterChip(
-                                selected = sort != MobileMarketSort.Hot,
-                                onClick = { openMenu = "sort" },
-                                label = strings.pluginSortLabel(sort.label()),
-                                opensMenu = true,
-                            )
-                            val sortLabels = MobileMarketSort.entries.associateWith { it.label() }
-                            AppDropdownMenu(
-                                expanded = openMenu == "sort",
-                                onDismissRequest = { openMenu = null },
-                                morph = MenuMorph.FromTab,
-                            ) {
-                                MobileMarketSort.entries.forEach { order ->
-                                    option(sortLabels.getValue(order), selected = order == sort) { sort = order }
-                                }
-                            }
-                        }
-                        Box {
-                            AppFilterChip(
-                                selected = types.size != AllMarketTypes.size,
-                                onClick = { openMenu = "type" },
-                                label = strings.pluginTypeLabel,
-                                opensMenu = true,
-                            )
-                            AppDropdownMenu(
-                                expanded = openMenu == "type",
-                                onDismissRequest = { openMenu = null },
-                                morph = MenuMorph.FromTab,
-                            ) {
-                                val groups = listOf(
-                                    setOf("dex") to strings.pluginTypeDexName,
-                                    setOf("js", "js-v1") to strings.pluginTypeJsName,
-                                    setOf("web") to strings.pluginTypeWebName,
-                                    setOf("web-ui") to strings.pluginTypeWebuiName,
-                                    setOf("declarative") to strings.pluginTypeDeclarativeName,
-                                )
-                                groups.forEach { (groupKeys, label) ->
-                                    val selected = groupKeys.any { it in types }
-                                    check(label, selected) {
-                                        types = if (selected) types - groupKeys else types + groupKeys
-                                    }
-                                }
-                            }
-                        }
-                        Box {
-                            AppFilterChip(
-                                selected = tags.isNotEmpty(),
-                                onClick = { if (allTags.isNotEmpty()) openMenu = "tag" },
-                                label = if (tags.isEmpty()) strings.pluginTagLabel else strings.pluginTagCountLabel(tags.size),
-                                opensMenu = true,
-                            )
-                            AppDropdownMenu(
-                                expanded = openMenu == "tag",
-                                onDismissRequest = { openMenu = null },
-                                morph = MenuMorph.FromTab,
-                            ) {
-                                allTags.forEach { tag ->
-                                    check(tag, tag in tags) {
-                                        tags = if (tag in tags) tags - tag else tags + tag
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                MarketFilterBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    sort = sort,
+                    onSortChange = { sort = it },
+                    types = types,
+                    onTypesChange = { types = it },
+                    tags = tags,
+                    onTagsChange = { tags = it },
+                    allTags = allTags,
+                    openMenu = openMenu,
+                    onOpenMenuChange = { openMenu = it },
+                )
             }
 
             val stale = staleReason
@@ -683,35 +608,18 @@ private fun MobileMarketTab(
                 }
             }
 
-            if (index == null && (loading || loadError == null)) {
+            if (shouldShowMarketLoading(index != null, loading, loadError)) {
                 item(key = "loading") {
                     LoadingState(message = strings.pluginCatalogLoading, modifier = Modifier.animateItem())
                 }
             } else if (shown.isEmpty()) {
                 item(key = "empty") {
-                    val error = loadError.takeIf { entries.isEmpty() }
-                    val settingsLink: @Composable () -> Unit = {
-                        TextLink(text = strings.pluginSettingsDesc, onClick = onOpenSettings, chevron = true)
-                    }
-                    when {
-                        error != null -> ErrorState(
-                            title = strings.pluginCatalogLoadErrorTitle,
-                            message = error,
-                            onRetry = { loadCatalog(force = true) },
-                            secondaryAction = settingsLink,
-                        )
-
-                        entries.isEmpty() -> EmptyState(
-                            title = strings.pluginMarketEmptyTitle,
-                            subtitle = strings.pluginMarketEmptySub,
-                            action = settingsLink,
-                        )
-
-                        else -> EmptyState(
-                            title = strings.pluginFilterEmptyTitle,
-                            subtitle = strings.pluginFilterEmptySub,
-                        )
-                    }
+                    MarketEmptyOrErrorItem(
+                        loadError = loadError,
+                        hasEntries = entries.isNotEmpty(),
+                        onRetry = { loadCatalog(force = true) },
+                        onOpenSettings = onOpenSettings,
+                    )
                 }
             } else {
                 item(key = "allHeader") {
@@ -734,6 +642,184 @@ private fun MobileMarketTab(
                 }
             }
         }
+    }
+}
+
+private fun loadMarketCatalog(
+    host: MobilePluginHost,
+    scope: CoroutineScope,
+    force: Boolean,
+    fallbackError: String,
+    onStart: () -> Unit,
+    onLoaded: (MarketIndex, String?) -> Unit,
+    onError: (String) -> Unit,
+    onFinished: () -> Unit,
+) {
+    scope.launch {
+        onStart()
+        try {
+            val loaded = host.load(force)
+            onLoaded(loaded.index, loaded.staleReason)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e.message?.takeIf { it.isNotBlank() } ?: fallbackError)
+        } finally {
+            onFinished()
+        }
+    }
+}
+
+private fun filterAndSortMarketEntries(
+    entries: List<MarketEntry>,
+    types: Set<String>,
+    tags: Set<String>,
+    query: String,
+    sort: MobileMarketSort,
+): List<MarketEntry> = entries
+    .filter { entry -> entry.type in types }
+    .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
+    .filter { entry ->
+        query.isBlank() ||
+            entry.name.matchesSearch(query) ||
+            entry.summary.contains(query, ignoreCase = true)
+    }
+    .let { list ->
+        when (sort) {
+            MobileMarketSort.Hot -> list
+            MobileMarketSort.New -> list.reversed()
+            MobileMarketSort.Name -> list.sortedBy { it.name }
+        }
+    }
+
+private fun marketIsBrowsing(query: String, tags: Set<String>, types: Set<String>): Boolean =
+    query.isBlank() && tags.isEmpty() && types.size == AllMarketTypes.size
+
+private fun shouldShowMarketLoading(hasIndex: Boolean, loading: Boolean, loadError: String?): Boolean =
+    !hasIndex && (loading || loadError == null)
+
+@Composable
+private fun MarketFilterBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sort: MobileMarketSort,
+    onSortChange: (MobileMarketSort) -> Unit,
+    types: Set<String>,
+    onTypesChange: (Set<String>) -> Unit,
+    tags: Set<String>,
+    onTagsChange: (Set<String>) -> Unit,
+    allTags: List<String>,
+    openMenu: String?,
+    onOpenMenuChange: (String?) -> Unit,
+) {
+    val strings = CoreStrings.current
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        SearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            label = strings.pluginSearchLabel,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                AppFilterChip(
+                    selected = sort != MobileMarketSort.Hot,
+                    onClick = { onOpenMenuChange("sort") },
+                    label = strings.pluginSortLabel(sort.label()),
+                    opensMenu = true,
+                )
+                val sortLabels = MobileMarketSort.entries.associateWith { it.label() }
+                AppDropdownMenu(
+                    expanded = openMenu == "sort",
+                    onDismissRequest = { onOpenMenuChange(null) },
+                    morph = MenuMorph.FromTab,
+                ) {
+                    MobileMarketSort.entries.forEach { order ->
+                        option(sortLabels.getValue(order), selected = order == sort) { onSortChange(order) }
+                    }
+                }
+            }
+            Box {
+                AppFilterChip(
+                    selected = types.size != AllMarketTypes.size,
+                    onClick = { onOpenMenuChange("type") },
+                    label = strings.pluginTypeLabel,
+                    opensMenu = true,
+                )
+                AppDropdownMenu(
+                    expanded = openMenu == "type",
+                    onDismissRequest = { onOpenMenuChange(null) },
+                    morph = MenuMorph.FromTab,
+                ) {
+                    val groups = listOf(
+                        setOf("dex") to strings.pluginTypeDexName,
+                        setOf("js", "js-v1") to strings.pluginTypeJsName,
+                        setOf("web") to strings.pluginTypeWebName,
+                        setOf("web-ui") to strings.pluginTypeWebuiName,
+                        setOf("declarative") to strings.pluginTypeDeclarativeName,
+                    )
+                    groups.forEach { (groupKeys, label) ->
+                        val selected = groupKeys.any { it in types }
+                        check(label, selected) {
+                            onTypesChange(if (selected) types - groupKeys else types + groupKeys)
+                        }
+                    }
+                }
+            }
+            Box {
+                AppFilterChip(
+                    selected = tags.isNotEmpty(),
+                    onClick = { if (allTags.isNotEmpty()) onOpenMenuChange("tag") },
+                    label = if (tags.isEmpty()) strings.pluginTagLabel else strings.pluginTagCountLabel(tags.size),
+                    opensMenu = true,
+                )
+                AppDropdownMenu(
+                    expanded = openMenu == "tag",
+                    onDismissRequest = { onOpenMenuChange(null) },
+                    morph = MenuMorph.FromTab,
+                ) {
+                    allTags.forEach { tag ->
+                        check(tag, tag in tags) {
+                            onTagsChange(if (tag in tags) tags - tag else tags + tag)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarketEmptyOrErrorItem(
+    loadError: String?,
+    hasEntries: Boolean,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val error = loadError.takeIf { !hasEntries }
+    val settingsLink: @Composable () -> Unit = {
+        TextLink(text = strings.pluginSettingsDesc, onClick = onOpenSettings, chevron = true)
+    }
+    when {
+        error != null -> ErrorState(
+            title = strings.pluginCatalogLoadErrorTitle,
+            message = error,
+            onRetry = onRetry,
+            secondaryAction = settingsLink,
+        )
+
+        !hasEntries -> EmptyState(
+            title = strings.pluginMarketEmptyTitle,
+            subtitle = strings.pluginMarketEmptySub,
+            action = settingsLink,
+        )
+
+        else -> EmptyState(
+            title = strings.pluginFilterEmptyTitle,
+            subtitle = strings.pluginFilterEmptySub,
+        )
     }
 }
 
@@ -1048,7 +1134,6 @@ fun MobilePluginDetailScreen(
     onBack: () -> Unit,
 ) {
     val strings = CoreStrings.current
-    val common = CommonStrings.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
@@ -1074,12 +1159,7 @@ fun MobilePluginDetailScreen(
     DisposableEffect(host, pluginId) {
         onDispose {
             onScreen[0] = false
-            currentInstall?.let { flow ->
-                if (!flow.committing) {
-                    flow.job?.cancel()
-                    flow.ready?.let(host::cancel)
-                }
-            }
+            cancelInstallFlowIfIdle(currentInstall, host)
         }
     }
 
@@ -1105,44 +1185,18 @@ fun MobilePluginDetailScreen(
 
     val binding = host.sourceBinding(pluginId)
     val subscribedMatch = remember(host.subscriptionStore, binding, pluginId) {
-        val subs = host.subscriptionStore?.subscriptions().orEmpty()
-        if (binding is PluginUpdateSource.RepoSubscription) {
-            subs.firstOrNull { it.id == binding.subscriptionId }
-        } else {
-            subs.firstOrNull { it.cachedEntry?.id == pluginId }
-        }
+        resolveSubscribedMatch(host.subscriptionStore, binding, pluginId)
     }
-    val candidateEntry = when {
-        binding is PluginUpdateSource.RepoSubscription -> subscribedMatch?.cachedEntry
-        else -> market ?: subscribedMatch?.cachedEntry
-    }
-    val candidateSource: PluginUpdateSource = when {
-        binding is PluginUpdateSource.RepoSubscription -> binding
-        market != null -> PluginUpdateSource.Market
-        subscribedMatch != null -> PluginUpdateSource.RepoSubscription(
-            subscribedMatch.id,
-            subscribedMatch.target.canonicalUrl,
-        )
-        else -> PluginUpdateSource.Market
-    }
+    val candidateEntry = resolveCandidateEntry(binding, market, subscribedMatch)
+    val candidateSource = resolveCandidateSource(binding, market, subscribedMatch)
 
     if (record == null && candidateEntry == null) {
-        PageScaffold(
-            title = strings.routeTitlePluginDetail,
+        PluginDetailNotFoundScreen(
+            loaded = loaded,
+            marketLoaded = marketLoaded,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-        ) { page ->
-            Box(
-                modifier = Modifier.fillMaxSize().padding(page.toPaddingValues()),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (loaded && marketLoaded) {
-                    EmptyState(title = strings.pluginNotFoundTitle, subtitle = strings.pluginNotFoundSub)
-                } else {
-                    LoadingState(message = null)
-                }
-            }
-        }
+        )
         return
     }
 
@@ -1153,25 +1207,21 @@ fun MobilePluginDetailScreen(
     val type = manifest?.type ?: candidateEntry?.type ?: "dex"
     val isWeb = manifest?.isWeb ?: candidateEntry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: candidateEntry?.isWebUi ?: false
-    val offer = candidateEntry?.takeIf { record == null || it.versionCode > record.versionCode }
+    val offer = resolvePluginOffer(record, candidateEntry)
     val supportedCaps = host.effectiveSupportedCapabilities()
+    val (notes, notesUrl) = resolveReleaseNotes(binding, subscribedMatch, candidateEntry)
 
     fun saveEnabled(enabled: Boolean) {
-        val current = record ?: return
-        if (savingEnabled) return
-        savingEnabled = true
-        enabledError = null
-        scope.launch {
-            try {
-                host.setEnabled(current.id, enabled)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                enabledError = e.message ?: strings.pluginToggleSaveFailed
-            } finally {
-                savingEnabled = false
-            }
-        }
+        savePluginEnabled(
+            host = host,
+            record = record,
+            scope = scope,
+            savingEnabled = savingEnabled,
+            enabled = enabled,
+            fallbackError = strings.pluginToggleSaveFailed,
+            onSavingChange = { savingEnabled = it },
+            onError = { enabledError = it },
+        )
     }
 
     PageScaffold(
@@ -1187,513 +1237,923 @@ fun MobilePluginDetailScreen(
                 .padding(top = page.top + 6.dp, bottom = 24.dp),
         ) {
             // Header card
-            SettingsCard {
-                Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PluginIconTile(
-                            name = name,
-                            iconName = candidateEntry?.iconName ?: manifest?.pages?.firstOrNull()?.icon.orEmpty(),
-                            type = type,
-                            size = 52.dp,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                PluginTypeBadge(type)
-                                val displayVersion = if (record != null) {
-                                    record.versionName.ifBlank { record.versionCode.toString() }
-                                } else {
-                                    candidateEntry?.version.orEmpty()
-                                }
-                                Text(
-                                    text = strings.pluginVersionPrefix(displayVersion),
-                                    style = DzhzTheme.type.small,
-                                    color = DzhzTheme.colors.ink,
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    record == null -> listOfNotNull(
-                                        strings.pluginStatusNotInstalled,
-                                        candidateEntry?.size?.takeIf { it > 0L }?.let(::formatByteSize),
-                                    ).joinToString(" · ")
-
-                                    broken -> strings.pluginBrokenDetail
-                                    offer != null -> strings.pluginNewVersionOffer(
-                                        offer.version.ifBlank { offer.versionCode.toString() },
-                                    )
-
-                                    !record.enabled -> strings.pluginStatusDisabled
-                                    else -> strings.pluginStatusEnabled
-                                },
-                                style = DzhzTheme.type.note,
-                                color = when {
-                                    broken -> DzhzTheme.colors.danger
-                                    record != null && offer != null -> DzhzTheme.colors.accent
-                                    else -> DzhzTheme.colors.muted
-                                },
-                            )
-                        }
-                    }
-                    candidateEntry?.downloadCount?.let { count ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = strings.pluginDownloadsNote(strings.pluginDownloadCount(host.formatCount(count))),
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                        )
-                    }
-                    val summary = manifest?.summary?.ifBlank { null } ?: candidateEntry?.summary.orEmpty()
-                    if (summary.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
-                    }
-                    candidateEntry?.tags?.takeIf { it.isNotEmpty() }?.let { entryTags ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = entryTags.joinToString("  ") { "#$it" },
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                        )
-                    }
-                }
-            }
+            PluginDetailHeaderCard(
+                name = name,
+                type = type,
+                record = record,
+                manifest = manifest,
+                candidateEntry = candidateEntry,
+                offer = offer,
+                broken = broken,
+                formatCount = host::formatCount,
+            )
 
             // Install / Update button
-            if (offer != null) {
-                val unsupportedReason = host.unsupportedReason(offer)
-                val hostTooOld = offer.minAppVersionCode > host.hostVersion
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    PillButton(
-                        text = if (record == null) {
-                            strings.pluginActionInstall
-                        } else {
-                            strings.pluginUpdateTo(offer.version.ifBlank { offer.versionCode.toString() })
-                        },
-                        onClick = {
-                            if (installFlow == null) {
-                                installFlow = MobileInstallFlow(
-                                    entry = offer,
-                                    source = candidateSource,
-                                    installedVersion = record?.let { it.versionName.ifBlank { it.versionCode.toString() } },
-                                ).also { flow ->
-                                    flow.prepare(scope, strings.pluginInstallFailed) {
-                                        host.inspectMarketForEnv(offer)
-                                    }
-                                }
+            PluginDetailInstallAction(
+                offer = offer,
+                record = record,
+                host = host,
+                uninstalling = uninstalling,
+                onStartInstall = { targetOffer ->
+                    if (installFlow == null) {
+                        installFlow = MobileInstallFlow(
+                            entry = targetOffer,
+                            source = candidateSource,
+                            installedVersion = record?.let { it.versionName.ifBlank { it.versionCode.toString() } },
+                        ).also { flow ->
+                            flow.prepare(scope, strings.pluginInstallFailed) {
+                                host.inspectMarketForEnv(targetOffer)
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        primary = true,
-                        enabled = !uninstalling && !hostTooOld && unsupportedReason == null,
-                    )
-                    Text(
-                        text = when {
-                            unsupportedReason != null -> unsupportedReason
-                            hostTooOld -> strings.pluginInstallHostTooOld
-                            else -> strings.pluginInstallVerifyHint +
-                                if (offer.size > 0L) " · ${formatByteSize(offer.size)}" else ""
-                        },
-                        modifier = Modifier.padding(top = 6.dp),
-                        color = if (unsupportedReason != null || hostTooOld) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
-                        style = DzhzTheme.type.note,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
+                        }
+                    }
+                },
+            )
 
             // Release notes
-            val notes = (if (binding is PluginUpdateSource.RepoSubscription) subscribedMatch?.availableReleaseNotes else null)
-                ?.ifBlank { null }
-                ?: candidateEntry?.notes?.ifBlank { null }
-            val notesUrl = (if (binding is PluginUpdateSource.RepoSubscription) subscribedMatch?.releaseUrl else null)
-                ?.ifBlank { null }
-                ?: candidateEntry?.notesUrl?.ifBlank { null }
-            if (notes != null || notesUrl != null) {
-                SmallTitle(if (record != null && offer != null) strings.pluginNotesNewTitle else strings.pluginNotesTitle)
-                SettingsCard {
-                    if (notes != null) {
-                        Text(
-                            text = notes,
-                            style = DzhzTheme.type.small,
-                            color = DzhzTheme.colors.ink,
-                            modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
-                        )
-                    }
-                    if (notesUrl != null) {
-                        ArrowPreference(
-                            title = strings.pluginViewSource,
-                            summary = urlHostOf(notesUrl),
-                            onClick = { runCatching { uriHandler.openUri(notesUrl) } },
-                        )
-                    }
-                }
-            }
+            PluginDetailReleaseNotesSection(
+                notes = notes,
+                notesUrl = notesUrl,
+                hasUpdate = record != null && offer != null,
+                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            )
 
             // Toggles & Pages (installed only)
-            if (record != null && manifest != null) {
-                SmallTitle(strings.pluginGroupToggles)
-                SettingsCard {
-                    SwitchPreference(
-                        title = strings.pluginEnableTitle,
-                        summary = when {
-                            broken -> strings.pluginEnableBroken
-                            isWebUi -> strings.pluginEnableWebui
-                            else -> strings.pluginEnableDefault
-                        },
-                        checked = usable,
-                        enabled = !broken && !uninstalling,
-                        loading = savingEnabled,
-                        onCheckedChange = { on ->
-                            if (on && isWebUi && !record.enabled) confirmEnableWebUi = true else saveEnabled(on)
-                        },
-                    )
-                    if (isWeb) {
-                        SwitchPreference(
-                            title = strings.pluginWebvpnTitle,
-                            summary = when (manifest.webVpn) {
-                                "required" -> strings.pluginWebvpnRequired
-                                "off" -> strings.pluginWebvpnOff
-                                else -> strings.pluginWebvpnOpt
-                            },
-                            checked = record.webVpnEnabled(),
-                            enabled = !record.webVpnLocked() && usable,
-                            onCheckedChange = { on ->
-                                scope.launch {
-                                    runCatching { host.setVpnEnabled(record.id, on) }
-                                        .onFailure { showFailure(it.message ?: strings.pluginWebvpnSaveFailed) }
-                                }
-                            },
-                        )
-                    }
-                    if (manifest.tools.isNotEmpty()) {
-                        ArrowPreference(
-                            title = strings.pluginAllowAgentTitle,
-                            summary = strings.pluginToolsSummary(record.enabledToolCount(), manifest.tools.size),
-                            enabled = usable,
-                            onClick = { host.open(AppRoute.PluginTools(record.id)) },
-                        )
-                    }
-                }
-
-                SmallTitle(if (isWebUi) strings.pluginGroupTargetPage else strings.pluginGroupPages)
-                SettingsCard {
-                    when {
-                        isWebUi -> PreferenceItem(
-                            title = manifest.webUiTarget.ifBlank { strings.pluginTagWebui },
-                            summary = strings.pluginRunsOnPage,
-                        )
-
-                        isWeb -> ArrowPreference(
-                            title = strings.pluginOpenWeb,
-                            summary = urlHostOf(manifest.webStartUrl) +
-                                if (record.webVpnEnabled()) strings.pluginViaWebvpnDot else "",
-                            enabled = usable,
-                            onClick = { host.open(AppRoute.PluginWeb(record.id)) },
-                        )
-
-                        manifest.pages.isEmpty() -> PreferenceItem(
-                            title = strings.pluginNoPagesTitle,
-                            summary = strings.pluginNoPagesSub,
-                        )
-
-                        else -> manifest.pages.forEach { p ->
-                            val icon = remember(p.icon) {
-                                p.icon.takeIf { it.isNotBlank() }?.let(HomeIcons::semantic)
-                            }
-                            PreferenceItem(
-                                title = p.title.ifBlank { p.id },
-                                summary = listOfNotNull(
-                                    p.group.ifBlank { null },
-                                    if (p.shortcut) null else strings.pluginNotOnHome,
-                                ).joinToString(" · ").ifBlank { null },
-                                icon = icon?.let { { SettingsIcon(it, pluginTypeColor(type)) } },
-                                showChevron = true,
-                                enabled = usable,
-                                onClick = { host.openPluginPage(record.id, p.id) },
-                            )
-                        }
-                    }
-                }
-            }
+            PluginDetailInstalledSections(
+                record = record,
+                manifest = manifest,
+                host = host,
+                type = type,
+                isWeb = isWeb,
+                isWebUi = isWebUi,
+                broken = broken,
+                usable = usable,
+                uninstalling = uninstalling,
+                savingEnabled = savingEnabled,
+                onRequestEnableWebUi = { confirmEnableWebUi = true },
+                onSaveEnabled = ::saveEnabled,
+            )
 
             // Declared capabilities section
-            val requiredCaps = (manifest?.requiredCapabilities ?: candidateEntry?.requiredCapabilities.orEmpty()).distinct()
-            val optionalCaps = (manifest?.optionalCapabilities ?: candidateEntry?.optionalCapabilities.orEmpty()).distinct()
-            SmallTitle(strings.pluginGroupCapabilities)
-            SettingsCard {
-                if (requiredCaps.isEmpty() && optionalCaps.isEmpty()) {
-                    PreferenceItem(title = strings.pluginCapNone)
-                } else {
-                    val grantedSet = record?.grantedCapabilities.orEmpty().toSet()
-                    val deniedSet = record?.deniedCapabilities.orEmpty().toSet()
-                    requiredCaps.forEach { capId ->
-                        CapabilityStatusRow(
-                            capId = capId,
-                            required = true,
-                            supportedCaps = supportedCaps,
-                            isGranted = capId in grantedSet,
-                            isDenied = capId in deniedSet,
-                        )
-                    }
-                    optionalCaps.forEach { capId ->
-                        CapabilityStatusRow(
-                            capId = capId,
-                            required = false,
-                            supportedCaps = supportedCaps,
-                            isGranted = capId in grantedSet,
-                            isDenied = capId in deniedSet,
-                        )
-                    }
-                }
-            }
+            PluginDetailCapabilitiesSection(
+                record = record,
+                manifest = manifest,
+                candidateEntry = candidateEntry,
+                supportedCaps = supportedCaps,
+            )
 
             // Access scope
-            SmallTitle(strings.pluginGroupAccess)
-            SettingsCard {
-                if (manifest != null) {
-                    val sep = common.listSeparator
-                    if (manifest.pages.isNotEmpty()) {
-                        PreferenceItem(
-                            title = strings.pluginAccessPagesCount(manifest.pages.size),
-                            summary = manifest.pages.joinToString(sep) { it.title.ifBlank { it.id } },
-                        )
-                    }
-                    if (manifest.tools.isNotEmpty()) {
-                        PreferenceItem(
-                            title = strings.pluginAccessToolsCount(manifest.tools.size),
-                            summary = manifest.tools.joinToString(sep) { it.name },
-                        )
-                    }
-                    if (manifest.webOrigins.isNotEmpty()) {
-                        PreferenceItem(
-                            title = strings.pluginAccessOrigins,
-                            summary = manifest.webOrigins.joinToString(sep) +
-                                if (manifest.webAllowSubdomains) strings.pluginAccessSubdomains else "",
-                        )
-                    }
-                    if (manifest.httpDomains.isNotEmpty()) {
-                        PreferenceItem(
-                            title = strings.pluginAccessHttpDomains,
-                            summary = manifest.httpDomains.joinToString(sep),
-                        )
-                    }
-                    manifest.casSites.forEach { site ->
-                        val hostName = urlHostOf(site.entryUrl)
-                        PreferenceItem(
-                            title = strings.pluginAccessSsoSite(hostName),
-                            summary = listOfNotNull(
-                                site.domains.takeIf { it.isNotEmpty() }?.joinToString(sep),
-                                if (site.mustUseWebVpn) strings.pluginAccessSsoVpn else null,
-                            ).joinToString(" · ").ifBlank { null },
-                        )
-                    }
-                    if (manifest.pages.isEmpty() && manifest.tools.isEmpty() &&
-                        manifest.webOrigins.isEmpty() && manifest.httpDomains.isEmpty() && manifest.casSites.isEmpty()
-                    ) {
-                        PreferenceItem(title = strings.pluginCapNone)
-                    }
-                } else {
-                    PreferenceItem(
-                        title = strings.pluginAccessOnInstallTitle,
-                        summary = strings.pluginAccessOnInstallSub,
-                    )
-                }
-            }
+            PluginDetailAccessSection(manifest = manifest)
 
             // About
-            SmallTitle(strings.pluginGroupAbout)
-            SettingsCard {
-                val recordedSource = record?.updateSource.orEmpty()
-                val sourceLabel = when (binding) {
-                    is PluginUpdateSource.RepoSubscription -> strings.pluginSourceRepo(binding.canonicalUrl)
-                    PluginUpdateSource.Market -> strings.pluginSourceMarket
-                    null -> when {
-                        recordedSource == "market" -> strings.pluginSourceMarket
-                        recordedSource.startsWith("repo:") ->
-                            strings.pluginSourceRepo(recordedSource.removePrefix("repo:"))
-                        recordedSource == "local" -> strings.pluginSourceLocal
-                        candidateSource is PluginUpdateSource.RepoSubscription ->
-                            strings.pluginSourceRepo(candidateSource.canonicalUrl)
-                        else -> strings.pluginSourceMarket
-                    }
-                }
-                PreferenceItem(
-                    title = strings.pluginSourceTitle,
-                    summary = sourceLabel,
-                    trailing = if (binding != null) {
-                        { Tag(text = strings.pluginSourcePinned, color = DzhzTheme.colors.accent) }
-                    } else {
-                        null
-                    },
-                )
-
-                val author = manifest?.author?.ifBlank { null } ?: candidateEntry?.author?.ifBlank { null }
-                val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: candidateEntry?.authorUrl?.ifBlank { null }
-                if (author != null) {
-                    val avatarBitmap = remember(record?.id, record?.versionCode, manifest?.authorAvatar) {
-                        if (record != null && manifest != null && manifest.authorAvatar.isNotBlank()) {
-                            host.avatar(record, manifest.authorAvatar)
-                        } else {
-                            null
-                        }
-                    }
-                    val avatarSlot: (@Composable () -> Unit)? = record?.let {
-                        {
-                            Avatar(
-                                name = author.trim().take(1).ifBlank { "?" },
-                                size = 30.dp,
-                                image = avatarBitmap?.let { bmp ->
-                                    {
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    if (authorUrl != null) {
-                        ArrowPreference(
-                            title = strings.pluginAboutAuthor,
-                            summary = author,
-                            startAction = avatarSlot,
-                            onClick = { runCatching { uriHandler.openUri(authorUrl) } },
-                        )
-                    } else {
-                        PreferenceItem(title = strings.pluginAboutAuthor, summary = author, icon = avatarSlot)
-                    }
-                }
-
-                val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: candidateEntry?.projectUrl?.ifBlank { null }
-                if (projectUrl != null) {
-                    ArrowPreference(
-                        title = strings.pluginAboutProject,
-                        summary = urlHostOf(projectUrl),
-                        onClick = { runCatching { uriHandler.openUri(projectUrl) } },
-                    )
-                }
-
-                PreferenceItem(title = strings.pluginAboutPackage, value = record?.id ?: candidateEntry?.id)
-
-                if (record != null && record.installedAt > 0L) {
-                    PreferenceItem(
-                        title = strings.pluginAboutInstalledAt,
-                        value = host.formatDate(record.installedAt),
-                    )
-                }
-                installedSizeBytes?.let { size ->
-                    PreferenceItem(title = strings.pluginAboutSize, value = formatByteSize(size))
-                }
-                if (record != null && record.signerSha256.isNotBlank()) {
-                    PreferenceItem(
-                        title = strings.pluginAboutSig,
-                        summary = record.signerSha256.take(32).chunked(4).joinToString(" "),
-                    )
-                }
-            }
+            PluginDetailAboutSection(
+                host = host,
+                record = record,
+                manifest = manifest,
+                candidateEntry = candidateEntry,
+                binding = binding,
+                candidateSource = candidateSource,
+                installedSizeBytes = installedSizeBytes,
+                onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            )
 
             // Uninstall
-            if (record != null) {
-                Spacer(Modifier.height(14.dp))
-                SettingsCard {
-                    PreferenceItem(
-                        title = if (uninstalling) strings.pluginUninstalling else strings.pluginUninstallBtn,
-                        icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
-                        danger = true,
-                        enabled = !uninstalling,
-                        onClick = { confirmUninstall = true },
-                    )
-                }
-                Text(
-                    text = strings.pluginUninstallNote,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted,
-                    modifier = Modifier.padding(
-                        horizontal = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal,
-                        vertical = 6.dp,
-                    ),
-                )
-            }
-        }
-
-        if (confirmUninstall && record != null) {
-            RoundDialog(
-                show = true,
-                onDismissRequest = { confirmUninstall = false },
-                title = strings.pluginUninstallDialogTitle(name),
-                summary = strings.pluginUninstallDialogBody,
-            ) {
-                DialogButtons(
-                    confirm = strings.pluginUninstallConfirm,
-                    onConfirm = {
-                        confirmUninstall = false
-                        uninstalling = true
-                        scope.launch {
-                            try {
-                                host.uninstall(record.id)
-                                showBriefMessage(strings.pluginUninstalledToast(name))
-                                if (onScreen[0]) onBack()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                uninstalling = false
-                                showFailure(e.message ?: strings.pluginUninstallFailed)
-                            }
-                        }
-                    },
-                    cancel = common.cancel,
-                    onCancel = { confirmUninstall = false },
-                    danger = true,
-                )
-            }
-        }
-
-        if (confirmEnableWebUi) {
-            RoundDialog(
-                show = true,
-                onDismissRequest = { confirmEnableWebUi = false },
-                title = strings.pluginEnableWebuiTitle(name),
-                summary = strings.pluginEnableWebuiBody,
-            ) {
-                DialogButtons(
-                    confirm = strings.pluginEnableConfirm,
-                    onConfirm = {
-                        confirmEnableWebUi = false
-                        saveEnabled(true)
-                    },
-                    cancel = common.cancel,
-                    onCancel = { confirmEnableWebUi = false },
-                )
-            }
-        }
-
-        RoundDialog(
-            item = enabledError,
-            onDismissRequest = { enabledError = null },
-            title = { strings.pluginToggleSaveFailed },
-            summary = { it },
-        ) {
-            DialogButtons(
-                confirm = common.ok,
-                onConfirm = { enabledError = null },
+            PluginDetailUninstallSection(
+                record = record,
+                uninstalling = uninstalling,
+                onRequestUninstall = { confirmUninstall = true },
             )
         }
+
+        PluginDetailDialogs(
+            record = record,
+            name = name,
+            host = host,
+            scope = scope,
+            onScreen = onScreen,
+            onBack = onBack,
+            confirmUninstall = confirmUninstall,
+            confirmEnableWebUi = confirmEnableWebUi,
+            enabledError = enabledError,
+            onDismissUninstall = { confirmUninstall = false },
+            onStartUninstall = {
+                confirmUninstall = false
+                uninstalling = true
+            },
+            onUninstallFailed = { uninstalling = false },
+            onDismissEnableWebUi = { confirmEnableWebUi = false },
+            onConfirmEnableWebUi = {
+                confirmEnableWebUi = false
+                saveEnabled(true)
+            },
+            onDismissEnabledError = { enabledError = null },
+        )
 
         MobileInstallDialogHost(
             flow = installFlow,
             host = host,
             onClose = { installFlow = null },
+        )
+    }
+}
+
+private fun resolveSubscribedMatch(
+    store: PluginSubscriptionStore?,
+    binding: PluginUpdateSource?,
+    pluginId: String,
+): PluginRepoSubscription? {
+    val subs = store?.subscriptions().orEmpty()
+    return if (binding is PluginUpdateSource.RepoSubscription) {
+        subs.firstOrNull { it.id == binding.subscriptionId }
+    } else {
+        subs.firstOrNull { it.cachedEntry?.id == pluginId }
+    }
+}
+
+private fun resolveCandidateEntry(
+    binding: PluginUpdateSource?,
+    market: MarketEntry?,
+    subscribedMatch: PluginRepoSubscription?,
+): MarketEntry? = if (binding is PluginUpdateSource.RepoSubscription) {
+    subscribedMatch?.cachedEntry
+} else {
+    market ?: subscribedMatch?.cachedEntry
+}
+
+private fun resolveCandidateSource(
+    binding: PluginUpdateSource?,
+    market: MarketEntry?,
+    subscribedMatch: PluginRepoSubscription?,
+): PluginUpdateSource = when {
+    binding is PluginUpdateSource.RepoSubscription -> binding
+    market != null -> PluginUpdateSource.Market
+    subscribedMatch != null -> PluginUpdateSource.RepoSubscription(
+        subscribedMatch.id,
+        subscribedMatch.target.canonicalUrl,
+    )
+    else -> PluginUpdateSource.Market
+}
+
+private fun resolvePluginOffer(record: PluginRecord?, candidateEntry: MarketEntry?): MarketEntry? =
+    candidateEntry?.takeIf { record == null || it.versionCode > record.versionCode }
+
+private fun resolveReleaseNotes(
+    binding: PluginUpdateSource?,
+    subscribedMatch: PluginRepoSubscription?,
+    candidateEntry: MarketEntry?,
+): Pair<String?, String?> {
+    val isRepoSub = binding is PluginUpdateSource.RepoSubscription
+    val notes = (if (isRepoSub) subscribedMatch?.availableReleaseNotes else null)
+        ?.ifBlank { null }
+        ?: candidateEntry?.notes?.ifBlank { null }
+    val notesUrl = (if (isRepoSub) subscribedMatch?.releaseUrl else null)
+        ?.ifBlank { null }
+        ?: candidateEntry?.notesUrl?.ifBlank { null }
+    return notes to notesUrl
+}
+
+private fun cancelInstallFlowIfIdle(flow: MobileInstallFlow?, host: MobilePluginHost) {
+    if (flow != null && !flow.committing) {
+        flow.job?.cancel()
+        flow.ready?.let(host::cancel)
+    }
+}
+
+private fun savePluginEnabled(
+    host: MobilePluginHost,
+    record: PluginRecord?,
+    scope: CoroutineScope,
+    savingEnabled: Boolean,
+    enabled: Boolean,
+    fallbackError: String,
+    onSavingChange: (Boolean) -> Unit,
+    onError: (String?) -> Unit,
+) {
+    val current = record ?: return
+    if (savingEnabled) return
+    onSavingChange(true)
+    onError(null)
+    scope.launch {
+        try {
+            host.setEnabled(current.id, enabled)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e.message ?: fallbackError)
+        } finally {
+            onSavingChange(false)
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailNotFoundScreen(
+    loaded: Boolean,
+    marketLoaded: Boolean,
+    onBack: () -> Unit,
+    scrollBehavior: GlassTopBarScrollBehavior,
+) {
+    val strings = CoreStrings.current
+    PageScaffold(
+        title = strings.routeTitlePluginDetail,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        Box(
+            modifier = Modifier.fillMaxSize().padding(page.toPaddingValues()),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loaded && marketLoaded) {
+                EmptyState(title = strings.pluginNotFoundTitle, subtitle = strings.pluginNotFoundSub)
+            } else {
+                LoadingState(message = null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailHeaderCard(
+    name: String,
+    type: String,
+    record: PluginRecord?,
+    manifest: PluginManifest?,
+    candidateEntry: MarketEntry?,
+    offer: MarketEntry?,
+    broken: Boolean,
+    formatCount: (Long) -> String,
+) {
+    val strings = CoreStrings.current
+    SettingsCard {
+        Column(Modifier.padding(PreferenceSpec.rowPaddingHorizontal)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PluginIconTile(
+                    name = name,
+                    iconName = candidateEntry?.iconName ?: manifest?.pages?.firstOrNull()?.icon.orEmpty(),
+                    type = type,
+                    size = 52.dp,
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PluginTypeBadge(type)
+                        val displayVersion = if (record != null) {
+                            record.versionName.ifBlank { record.versionCode.toString() }
+                        } else {
+                            candidateEntry?.version.orEmpty()
+                        }
+                        Text(
+                            text = strings.pluginVersionPrefix(displayVersion),
+                            style = DzhzTheme.type.small,
+                            color = DzhzTheme.colors.ink,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    PluginDetailStatusText(
+                        record = record,
+                        broken = broken,
+                        candidateEntry = candidateEntry,
+                        offer = offer,
+                    )
+                }
+            }
+            candidateEntry?.downloadCount?.let { count ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = strings.pluginDownloadsNote(strings.pluginDownloadCount(formatCount(count))),
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+            val summary = manifest?.summary?.ifBlank { null } ?: candidateEntry?.summary.orEmpty()
+            if (summary.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                Text(text = summary, style = DzhzTheme.type.small, color = DzhzTheme.colors.muted)
+            }
+            candidateEntry?.tags?.takeIf { it.isNotEmpty() }?.let { entryTags ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = entryTags.joinToString("  ") { "#$it" },
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailStatusText(
+    record: PluginRecord?,
+    broken: Boolean,
+    candidateEntry: MarketEntry?,
+    offer: MarketEntry?,
+) {
+    val strings = CoreStrings.current
+    Text(
+        text = when {
+            record == null -> listOfNotNull(
+                strings.pluginStatusNotInstalled,
+                candidateEntry?.size?.takeIf { it > 0L }?.let(::formatByteSize),
+            ).joinToString(" · ")
+
+            broken -> strings.pluginBrokenDetail
+            offer != null -> strings.pluginNewVersionOffer(
+                offer.version.ifBlank { offer.versionCode.toString() },
+            )
+
+            !record.enabled -> strings.pluginStatusDisabled
+            else -> strings.pluginStatusEnabled
+        },
+        style = DzhzTheme.type.note,
+        color = when {
+            broken -> DzhzTheme.colors.danger
+            record != null && offer != null -> DzhzTheme.colors.accent
+            else -> DzhzTheme.colors.muted
+        },
+    )
+}
+
+@Composable
+private fun PluginDetailInstallAction(
+    offer: MarketEntry?,
+    record: PluginRecord?,
+    host: MobilePluginHost,
+    uninstalling: Boolean,
+    onStartInstall: (MarketEntry) -> Unit,
+) {
+    offer ?: return
+    val strings = CoreStrings.current
+    val unsupportedReason = host.unsupportedReason(offer)
+    val hostTooOld = offer.minAppVersionCode > host.hostVersion
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PillButton(
+            text = if (record == null) {
+                strings.pluginActionInstall
+            } else {
+                strings.pluginUpdateTo(offer.version.ifBlank { offer.versionCode.toString() })
+            },
+            onClick = { onStartInstall(offer) },
+            modifier = Modifier.fillMaxWidth(),
+            primary = true,
+            enabled = !uninstalling && !hostTooOld && unsupportedReason == null,
+        )
+        Text(
+            text = when {
+                unsupportedReason != null -> unsupportedReason
+                hostTooOld -> strings.pluginInstallHostTooOld
+                else -> strings.pluginInstallVerifyHint +
+                    if (offer.size > 0L) " · ${formatByteSize(offer.size)}" else ""
+            },
+            modifier = Modifier.padding(top = 6.dp),
+            color = if (unsupportedReason != null || hostTooOld) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+            style = DzhzTheme.type.note,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun PluginDetailReleaseNotesSection(
+    notes: String?,
+    notesUrl: String?,
+    hasUpdate: Boolean,
+    onOpenUrl: (String) -> Unit,
+) {
+    if (notes == null && notesUrl == null) return
+    val strings = CoreStrings.current
+    SmallTitle(if (hasUpdate) strings.pluginNotesNewTitle else strings.pluginNotesTitle)
+    SettingsCard {
+        if (notes != null) {
+            Text(
+                text = notes,
+                style = DzhzTheme.type.small,
+                color = DzhzTheme.colors.ink,
+                modifier = Modifier.padding(PreferenceSpec.rowPaddingHorizontal),
+            )
+        }
+        if (notesUrl != null) {
+            ArrowPreference(
+                title = strings.pluginViewSource,
+                summary = urlHostOf(notesUrl),
+                onClick = { onOpenUrl(notesUrl) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailInstalledSections(
+    record: PluginRecord?,
+    manifest: PluginManifest?,
+    host: MobilePluginHost,
+    type: String,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    broken: Boolean,
+    usable: Boolean,
+    uninstalling: Boolean,
+    savingEnabled: Boolean,
+    onRequestEnableWebUi: () -> Unit,
+    onSaveEnabled: (Boolean) -> Unit,
+) {
+    if (record == null || manifest == null) return
+    PluginDetailTogglesSection(
+        record = record,
+        manifest = manifest,
+        host = host,
+        isWeb = isWeb,
+        isWebUi = isWebUi,
+        broken = broken,
+        usable = usable,
+        uninstalling = uninstalling,
+        savingEnabled = savingEnabled,
+        onRequestEnableWebUi = onRequestEnableWebUi,
+        onSaveEnabled = onSaveEnabled,
+    )
+    PluginDetailPagesSection(
+        record = record,
+        manifest = manifest,
+        type = type,
+        isWeb = isWeb,
+        isWebUi = isWebUi,
+        usable = usable,
+        host = host,
+    )
+}
+
+@Composable
+private fun PluginDetailTogglesSection(
+    record: PluginRecord,
+    manifest: PluginManifest,
+    host: MobilePluginHost,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    broken: Boolean,
+    usable: Boolean,
+    uninstalling: Boolean,
+    savingEnabled: Boolean,
+    onRequestEnableWebUi: () -> Unit,
+    onSaveEnabled: (Boolean) -> Unit,
+) {
+    val strings = CoreStrings.current
+    SmallTitle(strings.pluginGroupToggles)
+    SettingsCard {
+        SwitchPreference(
+            title = strings.pluginEnableTitle,
+            summary = when {
+                broken -> strings.pluginEnableBroken
+                isWebUi -> strings.pluginEnableWebui
+                else -> strings.pluginEnableDefault
+            },
+            checked = usable,
+            enabled = !broken && !uninstalling,
+            loading = savingEnabled,
+            onCheckedChange = { on ->
+                if (on && isWebUi && !record.enabled) onRequestEnableWebUi() else onSaveEnabled(on)
+            },
+        )
+        if (isWeb) {
+            PluginDetailWebVpnSwitch(
+                record = record,
+                manifest = manifest,
+                host = host,
+                usable = usable,
+            )
+        }
+        if (manifest.tools.isNotEmpty()) {
+            ArrowPreference(
+                title = strings.pluginAllowAgentTitle,
+                summary = strings.pluginToolsSummary(record.enabledToolCount(), manifest.tools.size),
+                enabled = usable,
+                onClick = { host.open(AppRoute.PluginTools(record.id)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailWebVpnSwitch(
+    record: PluginRecord,
+    manifest: PluginManifest,
+    host: MobilePluginHost,
+    usable: Boolean,
+) {
+    val strings = CoreStrings.current
+    val scope = rememberCoroutineScope()
+    SwitchPreference(
+        title = strings.pluginWebvpnTitle,
+        summary = when (manifest.webVpn) {
+            "required" -> strings.pluginWebvpnRequired
+            "off" -> strings.pluginWebvpnOff
+            else -> strings.pluginWebvpnOpt
+        },
+        checked = record.webVpnEnabled(),
+        enabled = !record.webVpnLocked() && usable,
+        onCheckedChange = { on ->
+            scope.launch {
+                runCatching { host.setVpnEnabled(record.id, on) }
+                    .onFailure { showFailure(it.message ?: strings.pluginWebvpnSaveFailed) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun PluginDetailPagesSection(
+    record: PluginRecord,
+    manifest: PluginManifest,
+    type: String,
+    isWeb: Boolean,
+    isWebUi: Boolean,
+    usable: Boolean,
+    host: MobilePluginHost,
+) {
+    val strings = CoreStrings.current
+    SmallTitle(if (isWebUi) strings.pluginGroupTargetPage else strings.pluginGroupPages)
+    SettingsCard {
+        when {
+            isWebUi -> PreferenceItem(
+                title = manifest.webUiTarget.ifBlank { strings.pluginTagWebui },
+                summary = strings.pluginRunsOnPage,
+            )
+
+            isWeb -> ArrowPreference(
+                title = strings.pluginOpenWeb,
+                summary = urlHostOf(manifest.webStartUrl) +
+                    if (record.webVpnEnabled()) strings.pluginViaWebvpnDot else "",
+                enabled = usable,
+                onClick = { host.open(AppRoute.PluginWeb(record.id)) },
+            )
+
+            manifest.pages.isEmpty() -> PreferenceItem(
+                title = strings.pluginNoPagesTitle,
+                summary = strings.pluginNoPagesSub,
+            )
+
+            else -> manifest.pages.forEach { p ->
+                val icon = remember(p.icon) {
+                    p.icon.takeIf { it.isNotBlank() }?.let(HomeIcons::semantic)
+                }
+                PreferenceItem(
+                    title = p.title.ifBlank { p.id },
+                    summary = listOfNotNull(
+                        p.group.ifBlank { null },
+                        if (p.shortcut) null else strings.pluginNotOnHome,
+                    ).joinToString(" · ").ifBlank { null },
+                    icon = icon?.let { { SettingsIcon(it, pluginTypeColor(type)) } },
+                    showChevron = true,
+                    enabled = usable,
+                    onClick = { host.openPluginPage(record.id, p.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailCapabilitiesSection(
+    record: PluginRecord?,
+    manifest: PluginManifest?,
+    candidateEntry: MarketEntry?,
+    supportedCaps: Set<String>,
+) {
+    val strings = CoreStrings.current
+    val requiredCaps = (manifest?.requiredCapabilities ?: candidateEntry?.requiredCapabilities.orEmpty()).distinct()
+    val optionalCaps = (manifest?.optionalCapabilities ?: candidateEntry?.optionalCapabilities.orEmpty()).distinct()
+    SmallTitle(strings.pluginGroupCapabilities)
+    SettingsCard {
+        if (requiredCaps.isEmpty() && optionalCaps.isEmpty()) {
+            PreferenceItem(title = strings.pluginCapNone)
+        } else {
+            val grantedSet = record?.grantedCapabilities.orEmpty().toSet()
+            val deniedSet = record?.deniedCapabilities.orEmpty().toSet()
+            requiredCaps.forEach { capId ->
+                CapabilityStatusRow(
+                    capId = capId,
+                    required = true,
+                    supportedCaps = supportedCaps,
+                    isGranted = capId in grantedSet,
+                    isDenied = capId in deniedSet,
+                )
+            }
+            optionalCaps.forEach { capId ->
+                CapabilityStatusRow(
+                    capId = capId,
+                    required = false,
+                    supportedCaps = supportedCaps,
+                    isGranted = capId in grantedSet,
+                    isDenied = capId in deniedSet,
+                )
+            }
+        }
+    }
+}
+
+private fun PluginManifest.hasNoAccessScope(): Boolean =
+    pages.isEmpty() && tools.isEmpty() && webOrigins.isEmpty() && httpDomains.isEmpty() && casSites.isEmpty()
+
+@Composable
+private fun PluginDetailAccessSection(manifest: PluginManifest?) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    SmallTitle(strings.pluginGroupAccess)
+    SettingsCard {
+        if (manifest != null) {
+            val sep = common.listSeparator
+            if (manifest.pages.isNotEmpty()) {
+                PreferenceItem(
+                    title = strings.pluginAccessPagesCount(manifest.pages.size),
+                    summary = manifest.pages.joinToString(sep) { it.title.ifBlank { it.id } },
+                )
+            }
+            if (manifest.tools.isNotEmpty()) {
+                PreferenceItem(
+                    title = strings.pluginAccessToolsCount(manifest.tools.size),
+                    summary = manifest.tools.joinToString(sep) { it.name },
+                )
+            }
+            if (manifest.webOrigins.isNotEmpty()) {
+                PreferenceItem(
+                    title = strings.pluginAccessOrigins,
+                    summary = manifest.webOrigins.joinToString(sep) +
+                        if (manifest.webAllowSubdomains) strings.pluginAccessSubdomains else "",
+                )
+            }
+            if (manifest.httpDomains.isNotEmpty()) {
+                PreferenceItem(
+                    title = strings.pluginAccessHttpDomains,
+                    summary = manifest.httpDomains.joinToString(sep),
+                )
+            }
+            manifest.casSites.forEach { site ->
+                val hostName = urlHostOf(site.entryUrl)
+                PreferenceItem(
+                    title = strings.pluginAccessSsoSite(hostName),
+                    summary = listOfNotNull(
+                        site.domains.takeIf { it.isNotEmpty() }?.joinToString(sep),
+                        if (site.mustUseWebVpn) strings.pluginAccessSsoVpn else null,
+                    ).joinToString(" · ").ifBlank { null },
+                )
+            }
+            if (manifest.hasNoAccessScope()) {
+                PreferenceItem(title = strings.pluginCapNone)
+            }
+        } else {
+            PreferenceItem(
+                title = strings.pluginAccessOnInstallTitle,
+                summary = strings.pluginAccessOnInstallSub,
+            )
+        }
+    }
+}
+
+@Composable
+private fun resolvePluginSourceLabel(
+    binding: PluginUpdateSource?,
+    recordedSource: String,
+    candidateSource: PluginUpdateSource,
+): String {
+    val strings = CoreStrings.current
+    return when (binding) {
+        is PluginUpdateSource.RepoSubscription -> strings.pluginSourceRepo(binding.canonicalUrl)
+        PluginUpdateSource.Market -> strings.pluginSourceMarket
+        null -> when {
+            recordedSource == "market" -> strings.pluginSourceMarket
+            recordedSource.startsWith("repo:") ->
+                strings.pluginSourceRepo(recordedSource.removePrefix("repo:"))
+            recordedSource == "local" -> strings.pluginSourceLocal
+            candidateSource is PluginUpdateSource.RepoSubscription ->
+                strings.pluginSourceRepo(candidateSource.canonicalUrl)
+            else -> strings.pluginSourceMarket
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailAboutSection(
+    host: MobilePluginHost,
+    record: PluginRecord?,
+    manifest: PluginManifest?,
+    candidateEntry: MarketEntry?,
+    binding: PluginUpdateSource?,
+    candidateSource: PluginUpdateSource,
+    installedSizeBytes: Long?,
+    onOpenUrl: (String) -> Unit,
+) {
+    val strings = CoreStrings.current
+    SmallTitle(strings.pluginGroupAbout)
+    SettingsCard {
+        val sourceLabel = resolvePluginSourceLabel(binding, record?.updateSource.orEmpty(), candidateSource)
+        PreferenceItem(
+            title = strings.pluginSourceTitle,
+            summary = sourceLabel,
+            trailing = if (binding != null) {
+                { Tag(text = strings.pluginSourcePinned, color = DzhzTheme.colors.accent) }
+            } else {
+                null
+            },
+        )
+
+        val author = manifest?.author?.ifBlank { null } ?: candidateEntry?.author?.ifBlank { null }
+        val authorUrl = manifest?.authorUrl?.ifBlank { null } ?: candidateEntry?.authorUrl?.ifBlank { null }
+        if (author != null) {
+            PluginDetailAuthorRow(
+                author = author,
+                authorUrl = authorUrl,
+                record = record,
+                manifest = manifest,
+                host = host,
+                onOpenUrl = onOpenUrl,
+            )
+        }
+
+        val projectUrl = manifest?.projectUrl?.ifBlank { null } ?: candidateEntry?.projectUrl?.ifBlank { null }
+        if (projectUrl != null) {
+            ArrowPreference(
+                title = strings.pluginAboutProject,
+                summary = urlHostOf(projectUrl),
+                onClick = { onOpenUrl(projectUrl) },
+            )
+        }
+
+        PreferenceItem(title = strings.pluginAboutPackage, value = record?.id ?: candidateEntry?.id)
+
+        if (record != null && record.installedAt > 0L) {
+            PreferenceItem(
+                title = strings.pluginAboutInstalledAt,
+                value = host.formatDate(record.installedAt),
+            )
+        }
+        installedSizeBytes?.let { size ->
+            PreferenceItem(title = strings.pluginAboutSize, value = formatByteSize(size))
+        }
+        if (record != null && record.signerSha256.isNotBlank()) {
+            PreferenceItem(
+                title = strings.pluginAboutSig,
+                summary = record.signerSha256.take(32).chunked(4).joinToString(" "),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginDetailAuthorRow(
+    author: String,
+    authorUrl: String?,
+    record: PluginRecord?,
+    manifest: PluginManifest?,
+    host: MobilePluginHost,
+    onOpenUrl: (String) -> Unit,
+) {
+    val strings = CoreStrings.current
+    val avatarBitmap = remember(record?.id, record?.versionCode, manifest?.authorAvatar) {
+        if (record != null && manifest != null && manifest.authorAvatar.isNotBlank()) {
+            host.avatar(record, manifest.authorAvatar)
+        } else {
+            null
+        }
+    }
+    val avatarSlot: (@Composable () -> Unit)? = record?.let {
+        {
+            Avatar(
+                name = author.trim().take(1).ifBlank { "?" },
+                size = 30.dp,
+                image = avatarBitmap?.let { bmp ->
+                    {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                },
+            )
+        }
+    }
+    if (authorUrl != null) {
+        ArrowPreference(
+            title = strings.pluginAboutAuthor,
+            summary = author,
+            startAction = avatarSlot,
+            onClick = { onOpenUrl(authorUrl) },
+        )
+    } else {
+        PreferenceItem(title = strings.pluginAboutAuthor, summary = author, icon = avatarSlot)
+    }
+}
+
+@Composable
+private fun PluginDetailUninstallSection(
+    record: PluginRecord?,
+    uninstalling: Boolean,
+    onRequestUninstall: () -> Unit,
+) {
+    record ?: return
+    val strings = CoreStrings.current
+    Spacer(Modifier.height(14.dp))
+    SettingsCard {
+        PreferenceItem(
+            title = if (uninstalling) strings.pluginUninstalling else strings.pluginUninstallBtn,
+            icon = { SettingsIcon(Icons.Default.Delete, DzhzTheme.colors.danger) },
+            danger = true,
+            enabled = !uninstalling,
+            onClick = onRequestUninstall,
+        )
+    }
+    Text(
+        text = strings.pluginUninstallNote,
+        style = DzhzTheme.type.note,
+        color = DzhzTheme.colors.muted,
+        modifier = Modifier.padding(
+            horizontal = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal,
+            vertical = 6.dp,
+        ),
+    )
+}
+
+@Composable
+private fun PluginDetailDialogs(
+    record: PluginRecord?,
+    name: String,
+    host: MobilePluginHost,
+    scope: CoroutineScope,
+    onScreen: BooleanArray,
+    onBack: () -> Unit,
+    confirmUninstall: Boolean,
+    confirmEnableWebUi: Boolean,
+    enabledError: String?,
+    onDismissUninstall: () -> Unit,
+    onStartUninstall: () -> Unit,
+    onUninstallFailed: () -> Unit,
+    onDismissEnableWebUi: () -> Unit,
+    onConfirmEnableWebUi: () -> Unit,
+    onDismissEnabledError: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    if (confirmUninstall && record != null) {
+        RoundDialog(
+            show = true,
+            onDismissRequest = onDismissUninstall,
+            title = strings.pluginUninstallDialogTitle(name),
+            summary = strings.pluginUninstallDialogBody,
+        ) {
+            DialogButtons(
+                confirm = strings.pluginUninstallConfirm,
+                onConfirm = {
+                    onStartUninstall()
+                    scope.launch {
+                        try {
+                            host.uninstall(record.id)
+                            showBriefMessage(strings.pluginUninstalledToast(name))
+                            if (onScreen[0]) onBack()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            onUninstallFailed()
+                            showFailure(e.message ?: strings.pluginUninstallFailed)
+                        }
+                    }
+                },
+                cancel = common.cancel,
+                onCancel = onDismissUninstall,
+                danger = true,
+            )
+        }
+    }
+
+    if (confirmEnableWebUi) {
+        RoundDialog(
+            show = true,
+            onDismissRequest = onDismissEnableWebUi,
+            title = strings.pluginEnableWebuiTitle(name),
+            summary = strings.pluginEnableWebuiBody,
+        ) {
+            DialogButtons(
+                confirm = strings.pluginEnableConfirm,
+                onConfirm = onConfirmEnableWebUi,
+                cancel = common.cancel,
+                onCancel = onDismissEnableWebUi,
+            )
+        }
+    }
+
+    RoundDialog(
+        item = enabledError,
+        onDismissRequest = onDismissEnabledError,
+        title = { strings.pluginToggleSaveFailed },
+        summary = { it },
+    ) {
+        DialogButtons(
+            confirm = common.ok,
+            onConfirm = onDismissEnabledError,
         )
     }
 }
@@ -1899,39 +2359,18 @@ private fun MobileInstallDialogHost(
     val type = manifest?.type ?: entry?.type ?: "dex"
 
     val supportedCaps = host.effectiveSupportedCapabilities()
-    val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
-    val missingRequired = remember(ready, supportedCaps) {
-        if (ready == null || supportedCaps.isEmpty()) emptyList()
-        else ready.missingRequiredCapabilities(supportedCaps)
+    val capState = remember(ready, manifest, supportedCaps) {
+        computeInstallCapabilityState(ready, manifest, supportedCaps)
     }
-    val degradedOptional = remember(ready, supportedCaps) {
-        if (ready == null || supportedCaps.isEmpty()) emptyList()
-        else ready.degradedOptionalCapabilities(supportedCaps)
-    }
-    val newSensitive = remember(ready) {
-        ready?.newSensitiveCapabilities(sensitiveSet).orEmpty()
-    }
-    val declaredCaps = remember(manifest) {
-        if (manifest == null) emptyList()
-        else (manifest.requiredCapabilities + manifest.optionalCapabilities).distinct()
-    }
-    val consentTargets = remember(ready, declaredCaps, newSensitive) {
-        when {
-            ready == null -> emptyList()
-            ready.isUpdate -> newSensitive
-            else -> declaredCaps.filter { it in sensitiveSet || PluginCapabilityMatrix.canonicalId(it) in sensitiveSet }
-        }
-    }
-    val consentDecisions = remember(ready, consentTargets) {
+    val consentDecisions = remember(ready, capState.consentTargets) {
         mutableStateMapOf<String, Boolean>().apply {
-            consentTargets.forEach { put(it, false) }
+            capState.consentTargets.forEach { put(it, false) }
         }
     }
 
     fun dismissIfIdle() {
         if (!flow.committing) {
-            flow.job?.cancel()
-            flow.ready?.let(host::cancel)
+            cancelInstallFlowIfIdle(flow, host)
             onClose()
         }
     }
@@ -1947,152 +2386,35 @@ private fun MobileInstallDialogHost(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (name != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PluginIconTile(name, entry?.iconName.orEmpty(), type, 44.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = name,
-                                style = DzhzTheme.type.body,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DzhzTheme.colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            PluginTypeBadge(type)
-                        }
-                        Text(
-                            text = listOfNotNull(
-                                (manifest?.author ?: entry?.author)?.takeIf { it.isNotBlank() },
-                                version?.takeIf { it.isNotBlank() }?.let {
-                                    if (oldVersion != null) "v$oldVersion -> v$it" else "v$it"
-                                },
-                            ).joinToString(" · "),
-                            style = DzhzTheme.type.note,
-                            color = DzhzTheme.colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                InstallDialogHeader(
+                    name = name,
+                    iconName = entry?.iconName.orEmpty(),
+                    type = type,
+                    author = manifest?.author ?: entry?.author,
+                    version = version,
+                    oldVersion = oldVersion,
+                )
             }
 
             when {
                 flow.error != null -> NoticeBar(text = flow.error.orEmpty(), tone = NoticeTone.Danger)
 
-                flow.committing || ready == null || manifest == null -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LoadingArc(size = 20.dp, color = DzhzTheme.colors.accent)
-                    Text(
-                        text = when {
-                            flow.committing -> strings.pluginInstallCommitting(verb)
-                            entry != null -> strings.pluginInstallVerifying
-                            else -> strings.pluginInstallReading
-                        },
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                }
+                flow.committing || ready == null || manifest == null -> InstallDialogProgressRow(
+                    committing = flow.committing,
+                    hasEntry = entry != null,
+                    verb = verb,
+                )
 
-                else -> Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    manifest.summary.takeIf { it.isNotBlank() }?.let {
-                        Text(text = it, style = DzhzTheme.type.small, color = DzhzTheme.colors.ink)
-                    }
-
-                    val sourceLabel = when (val src = flow.source) {
-                        PluginUpdateSource.Market -> strings.pluginSourceMarket
-                        is PluginUpdateSource.RepoSubscription -> strings.pluginSourceRepo(src.canonicalUrl)
-                        null -> strings.pluginSourceLocal
-                    }
-                    Text(
-                        text = strings.pluginInstallSourceLabel(sourceLabel),
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-
-                    if (missingRequired.isNotEmpty()) {
-                        NoticeBar(
-                            text = strings.pluginInstallMissingRequired(missingRequired.joinToString(common.listSeparator)),
-                            tone = NoticeTone.Danger,
-                        )
-                    }
-                    if (degradedOptional.isNotEmpty()) {
-                        NoticeBar(
-                            text = strings.pluginInstallDegradedOptional(degradedOptional.joinToString(common.listSeparator)),
-                            tone = NoticeTone.Warning,
-                        )
-                    }
-
-                    if (ready.isUpdate && newSensitive.isNotEmpty()) {
-                        NoticeBar(
-                            text = strings.pluginInstallNewSensitiveTitle,
-                            tone = NoticeTone.Warning,
-                        )
-                    }
-
-                    if (consentTargets.isNotEmpty()) {
-                        Text(
-                            text = strings.pluginInstallSensitiveGroup,
-                            style = DzhzTheme.type.small,
-                            fontWeight = FontWeight.Medium,
-                            color = DzhzTheme.colors.ink,
-                        )
-                        val requiredSet = manifest.requiredCapabilities.toSet()
-                        consentTargets.forEach { capId ->
-                            val isReq = capId in requiredSet
-                            val spec = PluginCapabilityMatrix.specOf(capId)
-                            val labelSuffix = if (isReq) strings.pluginInstallCapRequiredTag else strings.pluginInstallCapOptionalTag
-                            SwitchPreference(
-                                title = "$capId ($labelSuffix)",
-                                summary = spec?.notes?.takeIf { it.isNotBlank() } ?: strings.pluginInstallSensitiveSummary,
-                                checked = consentDecisions[capId] == true,
-                                onCheckedChange = { checked -> consentDecisions[capId] = checked },
-                            )
-                        }
-                    }
-
-                    val catalogUrl = PluginCatalogSettings.url
-                    if (flow.source == PluginUpdateSource.Market && !manifest.isWeb &&
-                        catalogUrl != PluginCatalogSettings.DEFAULT_INDEX_URL
-                    ) {
-                        NoticeBar(
-                            text = strings.pluginInstallThirdPartyWarn(urlHostOf(catalogUrl)),
-                            tone = NoticeTone.Danger,
-                        )
-                    }
-
-                    val notes = entry?.notes?.takeIf { it.isNotBlank() }
-                    val notesUrl = entry?.notesUrl?.takeIf { it.isNotBlank() }
-                    if (notes != null || notesUrl != null) {
-                        Text(
-                            text = if (isUpdate) strings.pluginInstallNotesNew else strings.pluginInstallNotesDesc,
-                            style = DzhzTheme.type.small,
-                            fontWeight = FontWeight.Medium,
-                            color = DzhzTheme.colors.ink,
-                        )
-                        notes?.let { Text(text = it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) }
-                        notesUrl?.let { url ->
-                            TextLink(
-                                text = strings.pluginViewSource,
-                                onClick = { runCatching { uriHandler.openUri(url) } },
-                                chevron = true,
-                            )
-                        }
-                    }
-                }
+                else -> InstallDialogReviewBody(
+                    flow = flow,
+                    ready = ready,
+                    manifest = manifest,
+                    entry = entry,
+                    isUpdate = isUpdate,
+                    capState = capState,
+                    consentDecisions = consentDecisions,
+                    onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+                )
             }
 
             if (flow.error != null) {
@@ -2106,65 +2428,341 @@ private fun MobileInstallDialogHost(
                     confirm = verb,
                     onConfirm = {
                         val pending = flow.ready ?: return@DialogButtons
-                        val previousGranted = pending.previousRecord?.grantedCapabilities.orEmpty().toSet()
-                        val previousDenied = pending.previousRecord?.deniedCapabilities.orEmpty().toSet()
-                        val targetSet = consentTargets.toSet()
-                        val autoGranted = declaredCaps.filter { cap ->
-                            cap !in sensitiveSet &&
-                                PluginCapabilityMatrix.canonicalId(cap) !in sensitiveSet &&
-                                (supportedCaps.isEmpty() || cap in supportedCaps ||
-                                    PluginCapabilityMatrix.canonicalId(cap) in supportedCaps)
-                        }
-                        val keptGranted = previousGranted.filter { it in declaredCaps && it !in targetSet }
-                        val chosenGranted = consentTargets.filter { consentDecisions[it] == true }
-                        val chosenDenied = consentTargets.filter { consentDecisions[it] != true }
-                        val keptDenied = previousDenied.filter { it in declaredCaps && it !in targetSet }
-                        val granted = (autoGranted + keptGranted + chosenGranted).distinct()
-                        val grantedSet = granted.toSet()
-                        val denied = (chosenDenied + keptDenied).distinct().filterNot { it in grantedSet }
-                        val committedSource = flow.source
-                        val sourceWire = updateSourceWireValue(
-                            committedSource,
-                            pending.previousRecord?.updateSource.orEmpty(),
+                        val (granted, denied) = computeInstallCapabilityDecisions(
+                            pending = pending,
+                            capState = capState,
+                            supportedCaps = supportedCaps,
+                            consentDecisions = consentDecisions,
                         )
-                        flow.committing = true
-                        host.work.launch {
-                            val result = try {
-                                host.commitWithCapabilities(pending, granted, denied, sourceWire)
-                                committedSource?.let { src ->
-                                    runCatching { host.subscriptionStore?.bindPluginSource(pending.manifest.id, src) }
-                                }
-                                runCatching { host.refresh() }
-                                Result.success(Unit)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Result.failure(e)
-                            }
-                            withContext(Dispatchers.Main.immediate) {
-                                flow.committing = false
-                                result
-                                    .onSuccess {
-                                        onClose()
-                                        val hint = if (pending.manifest.isWebUi && !pending.isUpdate) {
-                                            strings.pluginWebuiEnableHint
-                                        } else {
-                                            ""
-                                        }
-                                        showBriefMessage(strings.pluginInstalledToast(verb, pending.manifest.name) + hint)
-                                    }
-                                    .onFailure { err ->
-                                        flow.ready = null
-                                        flow.error = err.message?.takeIf { it.isNotBlank() } ?: strings.pluginInstallFailed
-                                    }
-                            }
-                        }
+                        commitInstallFlow(
+                            flow = flow,
+                            pending = pending,
+                            granted = granted,
+                            denied = denied,
+                            host = host,
+                            webUiHint = strings.pluginWebuiEnableHint,
+                            fallbackError = strings.pluginInstallFailed,
+                            formatInstalledToast = { pluginName -> strings.pluginInstalledToast(verb, pluginName) },
+                            onClose = onClose,
+                        )
                     },
                     cancel = common.cancel,
                     onCancel = ::dismissIfIdle,
-                    enabled = ready != null && !flow.committing && missingRequired.isEmpty(),
+                    enabled = ready != null && !flow.committing && capState.missingRequired.isEmpty(),
                 )
             }
+        }
+    }
+}
+
+private data class InstallCapabilityState(
+    val missingRequired: List<String>,
+    val degradedOptional: List<String>,
+    val newSensitive: List<String>,
+    val declaredCaps: List<String>,
+    val consentTargets: List<String>,
+)
+
+private fun computeInstallCapabilityState(
+    ready: PluginInstallReview?,
+    manifest: PluginManifest?,
+    supportedCaps: Set<String>,
+): InstallCapabilityState {
+    val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
+    val (missingRequired, degradedOptional) = if (ready == null || supportedCaps.isEmpty()) {
+        emptyList<String>() to emptyList()
+    } else {
+        ready.missingRequiredCapabilities(supportedCaps) to ready.degradedOptionalCapabilities(supportedCaps)
+    }
+    val newSensitive = ready?.newSensitiveCapabilities(sensitiveSet).orEmpty()
+    val declaredCaps = if (manifest == null) {
+        emptyList()
+    } else {
+        (manifest.requiredCapabilities + manifest.optionalCapabilities).distinct()
+    }
+    val consentTargets = when {
+        ready == null -> emptyList()
+        ready.isUpdate -> newSensitive
+        else -> declaredCaps.filter { it in sensitiveSet || PluginCapabilityMatrix.canonicalId(it) in sensitiveSet }
+    }
+    return InstallCapabilityState(
+        missingRequired = missingRequired,
+        degradedOptional = degradedOptional,
+        newSensitive = newSensitive,
+        declaredCaps = declaredCaps,
+        consentTargets = consentTargets,
+    )
+}
+
+@Composable
+private fun InstallDialogHeader(
+    name: String,
+    iconName: String,
+    type: String,
+    author: String?,
+    version: String?,
+    oldVersion: String?,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        PluginIconTile(name, iconName, type, 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = name,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DzhzTheme.colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                PluginTypeBadge(type)
+            }
+            Text(
+                text = listOfNotNull(
+                    author?.takeIf { it.isNotBlank() },
+                    version?.takeIf { it.isNotBlank() }?.let {
+                        if (oldVersion != null) "v$oldVersion -> v$it" else "v$it"
+                    },
+                ).joinToString(" · "),
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InstallDialogProgressRow(
+    committing: Boolean,
+    hasEntry: Boolean,
+    verb: String,
+) {
+    val strings = CoreStrings.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LoadingArc(size = 20.dp, color = DzhzTheme.colors.accent)
+        Text(
+            text = when {
+                committing -> strings.pluginInstallCommitting(verb)
+                hasEntry -> strings.pluginInstallVerifying
+                else -> strings.pluginInstallReading
+            },
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun InstallDialogReviewBody(
+    flow: MobileInstallFlow,
+    ready: PluginInstallReview,
+    manifest: PluginManifest,
+    entry: MarketEntry?,
+    isUpdate: Boolean,
+    capState: InstallCapabilityState,
+    consentDecisions: MutableMap<String, Boolean>,
+    onOpenUrl: (String) -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        manifest.summary.takeIf { it.isNotBlank() }?.let {
+            Text(text = it, style = DzhzTheme.type.small, color = DzhzTheme.colors.ink)
+        }
+
+        val sourceLabel = when (val src = flow.source) {
+            PluginUpdateSource.Market -> strings.pluginSourceMarket
+            is PluginUpdateSource.RepoSubscription -> strings.pluginSourceRepo(src.canonicalUrl)
+            null -> strings.pluginSourceLocal
+        }
+        Text(
+            text = strings.pluginInstallSourceLabel(sourceLabel),
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+        )
+
+        if (capState.missingRequired.isNotEmpty()) {
+            NoticeBar(
+                text = strings.pluginInstallMissingRequired(capState.missingRequired.joinToString(common.listSeparator)),
+                tone = NoticeTone.Danger,
+            )
+        }
+        if (capState.degradedOptional.isNotEmpty()) {
+            NoticeBar(
+                text = strings.pluginInstallDegradedOptional(capState.degradedOptional.joinToString(common.listSeparator)),
+                tone = NoticeTone.Warning,
+            )
+        }
+
+        if (ready.isUpdate && capState.newSensitive.isNotEmpty()) {
+            NoticeBar(
+                text = strings.pluginInstallNewSensitiveTitle,
+                tone = NoticeTone.Warning,
+            )
+        }
+
+        InstallDialogConsentSection(
+            manifest = manifest,
+            consentTargets = capState.consentTargets,
+            consentDecisions = consentDecisions,
+        )
+
+        val catalogUrl = PluginCatalogSettings.url
+        if (flow.source == PluginUpdateSource.Market && !manifest.isWeb &&
+            catalogUrl != PluginCatalogSettings.DEFAULT_INDEX_URL
+        ) {
+            NoticeBar(
+                text = strings.pluginInstallThirdPartyWarn(urlHostOf(catalogUrl)),
+                tone = NoticeTone.Danger,
+            )
+        }
+
+        InstallDialogNotesSection(
+            notes = entry?.notes?.takeIf { it.isNotBlank() },
+            notesUrl = entry?.notesUrl?.takeIf { it.isNotBlank() },
+            isUpdate = isUpdate,
+            onOpenUrl = onOpenUrl,
+        )
+    }
+}
+
+@Composable
+private fun InstallDialogConsentSection(
+    manifest: PluginManifest,
+    consentTargets: List<String>,
+    consentDecisions: MutableMap<String, Boolean>,
+) {
+    if (consentTargets.isEmpty()) return
+    val strings = CoreStrings.current
+    Text(
+        text = strings.pluginInstallSensitiveGroup,
+        style = DzhzTheme.type.small,
+        fontWeight = FontWeight.Medium,
+        color = DzhzTheme.colors.ink,
+    )
+    val requiredSet = manifest.requiredCapabilities.toSet()
+    consentTargets.forEach { capId ->
+        val isReq = capId in requiredSet
+        val spec = PluginCapabilityMatrix.specOf(capId)
+        val labelSuffix = if (isReq) strings.pluginInstallCapRequiredTag else strings.pluginInstallCapOptionalTag
+        SwitchPreference(
+            title = "$capId ($labelSuffix)",
+            summary = spec?.notes?.takeIf { it.isNotBlank() } ?: strings.pluginInstallSensitiveSummary,
+            checked = consentDecisions[capId] == true,
+            onCheckedChange = { checked -> consentDecisions[capId] = checked },
+        )
+    }
+}
+
+@Composable
+private fun InstallDialogNotesSection(
+    notes: String?,
+    notesUrl: String?,
+    isUpdate: Boolean,
+    onOpenUrl: (String) -> Unit,
+) {
+    if (notes == null && notesUrl == null) return
+    val strings = CoreStrings.current
+    Text(
+        text = if (isUpdate) strings.pluginInstallNotesNew else strings.pluginInstallNotesDesc,
+        style = DzhzTheme.type.small,
+        fontWeight = FontWeight.Medium,
+        color = DzhzTheme.colors.ink,
+    )
+    notes?.let { Text(text = it, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted) }
+    notesUrl?.let { url ->
+        TextLink(
+            text = strings.pluginViewSource,
+            onClick = { onOpenUrl(url) },
+            chevron = true,
+        )
+    }
+}
+
+private fun computeInstallCapabilityDecisions(
+    pending: PluginInstallReview,
+    capState: InstallCapabilityState,
+    supportedCaps: Set<String>,
+    consentDecisions: Map<String, Boolean>,
+): Pair<List<String>, List<String>> {
+    val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
+    val previousGranted = pending.previousRecord?.grantedCapabilities.orEmpty().toSet()
+    val previousDenied = pending.previousRecord?.deniedCapabilities.orEmpty().toSet()
+    val targetSet = capState.consentTargets.toSet()
+    val autoGranted = capState.declaredCaps.filter { cap ->
+        cap !in sensitiveSet &&
+            PluginCapabilityMatrix.canonicalId(cap) !in sensitiveSet &&
+            (supportedCaps.isEmpty() || cap in supportedCaps ||
+                PluginCapabilityMatrix.canonicalId(cap) in supportedCaps)
+    }
+    val keptGranted = previousGranted.filter { it in capState.declaredCaps && it !in targetSet }
+    val chosenGranted = capState.consentTargets.filter { consentDecisions[it] == true }
+    val chosenDenied = capState.consentTargets.filter { consentDecisions[it] != true }
+    val keptDenied = previousDenied.filter { it in capState.declaredCaps && it !in targetSet }
+    val granted = (autoGranted + keptGranted + chosenGranted).distinct()
+    val grantedSet = granted.toSet()
+    val denied = (chosenDenied + keptDenied).distinct().filterNot { it in grantedSet }
+    return granted to denied
+}
+
+private fun commitInstallFlow(
+    flow: MobileInstallFlow,
+    pending: PluginInstallReview,
+    granted: List<String>,
+    denied: List<String>,
+    host: MobilePluginHost,
+    webUiHint: String,
+    fallbackError: String,
+    formatInstalledToast: (String) -> String,
+    onClose: () -> Unit,
+) {
+    val committedSource = flow.source
+    val sourceWire = updateSourceWireValue(
+        committedSource,
+        pending.previousRecord?.updateSource.orEmpty(),
+    )
+    flow.committing = true
+    host.work.launch {
+        val result = try {
+            host.commitWithCapabilities(pending, granted, denied, sourceWire)
+            committedSource?.let { src ->
+                runCatching { host.subscriptionStore?.bindPluginSource(pending.manifest.id, src) }
+            }
+            runCatching { host.refresh() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            flow.committing = false
+            result
+                .onSuccess {
+                    onClose()
+                    val hint = if (pending.manifest.isWebUi && !pending.isUpdate) webUiHint else ""
+                    showBriefMessage(formatInstalledToast(pending.manifest.name) + hint)
+                }
+                .onFailure { err ->
+                    flow.ready = null
+                    flow.error = err.message?.takeIf { it.isNotBlank() } ?: fallbackError
+                }
         }
     }
 }

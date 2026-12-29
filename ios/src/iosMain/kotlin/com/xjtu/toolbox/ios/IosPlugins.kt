@@ -192,6 +192,7 @@ private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
 private const val MAX_SCHEDULE_DRAFT_BYTES = 16_384
 private const val MAX_DRAFT_TITLE_CHARS = 120
 private const val MAX_HOME_PINS_PER_PLUGIN = 16
+private val iosEffectiveHostVersion: Int get() = IOS_BUILD.coerceAtLeast(120)
 
 @Serializable
 private data class PersistedPluginConsent(
@@ -447,12 +448,12 @@ internal class IosPluginHost(
 
     val archiveStore = PluginArchiveStore(
         files = files,
-        hostVersion = IOS_BUILD,
+        hostVersion = iosEffectiveHostVersion,
         inspect = ::inspectIosPluginArchive,
         unsupported = ::iosUnsupportedManifestReason,
     )
 
-    override val hostVersion: Int = IOS_BUILD
+    override val hostVersion: Int = iosEffectiveHostVersion
     override val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override var records: List<PluginRecord> by mutableStateOf(emptyList())
@@ -462,12 +463,12 @@ internal class IosPluginHost(
         private set
 
     private val supportedCapabilities: Set<String> =
-        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, IOS_BUILD)
+        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion)
 
     override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
         platform = "ios",
         supportedRuntimes = setOf(SUPPORTED_JS_RUNTIME, "web", "web-ui", "declarative"),
-        hostVersionCode = IOS_BUILD,
+        hostVersionCode = iosEffectiveHostVersion,
         supportedCapabilities = supportedCapabilities,
         jsEnabledByChannel = true,
     )
@@ -480,7 +481,7 @@ internal class IosPluginHost(
     override val jsRuntime: PluginJsRuntime = PluginJsRuntime(
         engine = IosJscPluginJsEngine(),
         policy = PluginJsChannelPolicy(DistributionChannel.OPEN_SOURCE_SIDELOAD),
-        hostVersionCode = IOS_BUILD,
+        hostVersionCode = iosEffectiveHostVersion,
         platform = "ios",
         isDarkTheme = isDarkThemeNow,
         primaryColor = primaryColorNow,
@@ -537,7 +538,7 @@ internal class IosPluginHost(
         PluginSharedCapabilityHost(
             delegates = PluginPlatformDelegates(
                 platform = PluginPlatform.IOS,
-                hostVersion = IOS_BUILD,
+                hostVersion = iosEffectiveHostVersion,
                 isDarkTheme = { isDarkThemeNow },
                 primaryColor = { primaryColorNow },
                 readPackageFile = ::readPackageFile,

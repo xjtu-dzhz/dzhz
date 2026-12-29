@@ -81,6 +81,52 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
           fc-list :lang=zh | grep -q . || { echo "::error::fonts-noto-cjk not found"; exit 1; }
 
+      - name: Pre-build app and plugin androidTest APKs
+        run: |
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -PdebugSuffix :app:assembleDebug :app:assembleDebugAndroidTest
+          ./gradlew --stop || true
+          free -m
+          ls -la app/build/outputs/apk/debug/ app/build/outputs/apk/androidTest/debug/
+          cat << 'EOF' > /tmp/run-emu-test.sh
+          set -uo pipefail
+          mkdir -p build/emulator-screenshots
+          echo "=== host memory before tests ==="
+          free -m
+          adb wait-for-device
+          adb devices -l
+          adb logcat -c || true
+          APP_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          TEST_APK=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          echo "Installing APP_APK=$APP_APK TEST_APK=$TEST_APK"
+          adb install -r -t "$APP_APK" || { echo "::error::Failed to install app APK"; adb devices -l; exit 1; }
+          adb install -r -t "$TEST_APK" || { echo "::error::Failed to install androidTest APK"; adb devices -l; exit 1; }
+          INSTRUMENT_RC=0
+          adb shell am instrument -w -e class com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest com.xjtu.toolbox.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee build/emulator-screenshots/instrumentation.log || INSTRUMENT_RC=$?
+          adb logcat -d > build/emulator-screenshots/logcat.txt || true
+          adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
+          adb pull /sdcard/Download/dzhz-plugin-screenshots/. build/emulator-screenshots/ || true
+          ls -la build/emulator-screenshots/
+          echo "=== host memory after tests ==="
+          free -m
+          if [ "$INSTRUMENT_RC" -ne 0 ]; then
+            echo "::error::am instrument exited with $INSTRUMENT_RC"
+            sudo dmesg | tail -n 30 || true
+            exit "$INSTRUMENT_RC"
+          fi
+          if ! grep -qE '^OK \([0-9]+ tests?\)' build/emulator-screenshots/instrumentation.log; then
+            echo "::error::PluginEmulatorInstrumentedTest did not report OK"
+            cat build/emulator-screenshots/instrumentation.log
+            sudo dmesg | tail -n 30 || true
+            exit 1
+          fi
+          if grep -qE 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' build/emulator-screenshots/instrumentation.log; then
+            echo "::error::PluginEmulatorInstrumentedTest reported failure"
+            cat build/emulator-screenshots/instrumentation.log
+            exit 1
+          fi
+          EOF
+          chmod +x /tmp/run-emu-test.sh
+
       - name: Run plugin emulator instrumented tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -89,14 +135,9 @@ jobs:
           target: default
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -euo pipefail
-            mkdir -p build/emulator-screenshots
-            ./gradlew --continue -PdebugSuffix :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest
-            adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
-            adb pull /sdcard/Download/dzhz-plugin-screenshots/. build/emulator-screenshots/ || true
-            ls -la build/emulator-screenshots/
+          disable-spellchecker: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 2048 -cores 2
+          script: bash /tmp/run-emu-test.sh
 
       - name: Upload emulator screenshots
         if: always()
