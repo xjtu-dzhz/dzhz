@@ -28,6 +28,7 @@ class L10nGuardTest {
         "feature/library",
         "feature/notice",
         "feature/score",
+        "feature/home",
     )
 
     @Test
