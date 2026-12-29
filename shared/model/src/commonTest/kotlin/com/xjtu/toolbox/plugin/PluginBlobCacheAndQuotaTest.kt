@@ -196,7 +196,7 @@ class PluginBlobCacheAndQuotaTest {
             override fun getStringSet(key: String): Set<String>? = null
             override fun putStringSet(key: String, value: Set<String>) = Unit
             override fun remove(key: String) { localStorage.remove(pfx + key) }
-            override fun contains(key: String): Boolean = (pfx + key) in localStorage
+            override fun contains(key: String): Boolean = pfx + key in localStorage
             override fun keys(): Set<String> = localStorage.keys
                 .filter { it.startsWith(pfx) }
                 .map { it.removePrefix(pfx) }
