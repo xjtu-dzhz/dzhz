@@ -183,7 +183,7 @@ private fun RunRecordCheck(
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(reason, style = DzhzTheme.type.small)
-                Text(AppStrings.current.sportsOvWeek1Label(page.start), style = DzhzTheme.type.small)
+                Text(AppStrings.current.sportsOvWeek1Label(page.start?.toString().orEmpty()), style = DzhzTheme.type.small)
                 page.records?.items.orEmpty().filter { row ->
                     row.count == null || row.kind == null || page.start?.let { sportsRunDate(row.monthLabel, row.dayLabel, it) } == null
                 }.forEach { row ->

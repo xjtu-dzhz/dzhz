@@ -57,16 +57,16 @@ import io.github.dzhz.ui.feedback.overScrollVertical
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 「自动识别剪贴板」卡片的主说明：效果 + 不阻塞启动。 */
-internal const val CLIPBOARD_LINK_EFFECT =
-    AppStrings.current.schoolLinksClipboardDescOn
+internal val CLIPBOARD_LINK_EFFECT: String
+    get() = AppStrings.current.schoolLinksClipboardDescOn
 
 /** 开关打开时的状态说明。 */
-internal const val CLIPBOARD_LINK_EFFECT_ON =
-    AppStrings.current.schoolLinksClipboardNoteOn
+internal val CLIPBOARD_LINK_EFFECT_ON: String
+    get() = AppStrings.current.schoolLinksClipboardNoteOn
 
 /** 开关关闭时的状态说明（默认关）。 */
-internal const val CLIPBOARD_LINK_EFFECT_OFF =
-    AppStrings.current.schoolLinksClipboardNoteOff
+internal val CLIPBOARD_LINK_EFFECT_OFF: String
+    get() = AppStrings.current.schoolLinksClipboardNoteOff
 
 /**
  * 「校园链接」（#1056）独立功能页：不是设置页里的一行。

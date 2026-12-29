@@ -649,7 +649,7 @@ object HomeStatsRefresher {
                 soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { day ->
                     OwnInbox.todo(
                         InboxCategories.COUPON, "coupon:expiring", AppStrings.current.homeCouponTitle,
-                        if (daysLeft == 0) AppStrings.current.homeCouponExpiringToday else AppStrings.current.homeCouponExpiringDays(daysLeft), AppRoute.Coupon.id,
+                        if (daysLeft == 0) AppStrings.current.homeCouponExpiringToday else AppStrings.current.homeCouponExpiringDays(daysLeft ?: 0), AppRoute.Coupon.id,
                         expiresAt = day.plusDays(1).atStartOfDay(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli(),
                     )
                 },
