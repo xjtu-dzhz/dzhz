@@ -37,6 +37,7 @@ class L10nGuardTest {
         "feature/schedule",
         "feature/campus",
         "ios",
+        "desktop",
     )
 
     @Test
