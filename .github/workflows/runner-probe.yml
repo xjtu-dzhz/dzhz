@@ -1,0 +1,13 @@
+name: Runner probe
+on: workflow_dispatch
+jobs:
+  m15:
+    runs-on: macos-15
+    timeout-minutes: 2
+    steps:
+      - run: sw_vers && uname -m
+  m14:
+    runs-on: macos-14
+    timeout-minutes: 2
+    steps:
+      - run: sw_vers && uname -m
