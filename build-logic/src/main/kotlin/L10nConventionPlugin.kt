@@ -1,3 +1,4 @@
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -91,6 +92,12 @@ class L10nConventionPlugin : Plugin<Project> {
         } else {
             val kotlinExt = target.extensions.findByType(KotlinProjectExtension::class.java)
             kotlinExt?.sourceSets?.findByName("main")?.kotlin?.srcDir(generateTask.flatMap { it.outputDir })
+            target.pluginManager.withPlugin("com.android.application") {
+                val androidComponents = target.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+                androidComponents.onVariants { variant ->
+                    variant.sources.kotlin?.addGeneratedSourceDirectory(generateTask, GenerateL10nTask::outputDir)
+                }
+            }
         }
     }
 }

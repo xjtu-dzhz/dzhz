@@ -41,6 +41,7 @@ class L10nGuardTest {
         "server",
         "web",
         "shared/data",
+        "app",
     )
 
     @Test
