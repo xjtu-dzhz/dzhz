@@ -178,6 +178,9 @@ internal class WebScheduleSession(override val source: JwxtScheduleSource?) : Sc
 
     override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = ensureLogin(userInitiated)
 
+    private val changes = mutableMapOf<String, List<com.xjtu.toolbox.schedule.ScheduleChangeEvent>>()
+    override fun changeEvents(termCode: String) = changes[termCode].orEmpty()
+
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,
         termCode: String,
@@ -185,6 +188,7 @@ internal class WebScheduleSession(override val source: JwxtScheduleSource?) : Sc
     ): ServedSchedule {
         val result = source.schedule(termCode)
         if (result.changesMissing) throw ScheduleChangesMissing(result.courses)
+        changes[termCode] = result.changes
         return ServedSchedule(courses = result.courses, sourceKey = SettingsStore.SCHEDULE_SOURCE_JWXT)
     }
 }
