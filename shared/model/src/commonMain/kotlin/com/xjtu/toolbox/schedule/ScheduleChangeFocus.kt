@@ -12,5 +12,6 @@ object ScheduleChangeFocus {
 
     fun request(summaryHash: Int) = request(summaryHash.toString())
     fun request(key: String) { pending.value = Request(key) }
+    fun clear() { pending.value = null }
     fun consume(request: Request) = pending.compareAndSet(request, null)
 }

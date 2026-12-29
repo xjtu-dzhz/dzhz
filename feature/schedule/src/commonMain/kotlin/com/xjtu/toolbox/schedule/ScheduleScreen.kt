@@ -168,15 +168,18 @@ fun ScheduleScreen(
         ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
     }
     val request by ScheduleChangeFocus.requests.collectAsState()
-    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching) {
+    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
         val focus = request ?: return@LaunchedEffect
         if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
         val owner = vm.accountId
         val target = if (host.trackScheduleSource) withContext(host.io) {
             ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
         } else null
+        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
+        if (target == null && vm.initialLoadPending) return@LaunchedEffect
         if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
         s.unifiedSelectedCourse = null
+        s.unifiedSheets.close { true }
         if (target != null) {
             s.historyFocus = target.time
             s.showChangeHistory = true

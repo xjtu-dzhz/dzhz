@@ -242,6 +242,8 @@ class MainActivity : AppWindowActivity() {
         }
         if (route == com.xjtu.toolbox.nav.AppRoute.Schedule && extras?.hasExtra(com.xjtu.toolbox.schedule.ScheduleChangeFocus.EXTRA) == true) {
             com.xjtu.toolbox.schedule.ScheduleChangeFocus.request(extras.getLongExtra(com.xjtu.toolbox.schedule.ScheduleChangeFocus.EXTRA, 0L).toInt())
+        } else {
+            com.xjtu.toolbox.schedule.ScheduleChangeFocus.clear()
         }
         extras?.getLongExtra(com.xjtu.toolbox.agent.AgentPushFocus.EXTRA_PUSH_AT, 0L)?.takeIf { it > 0 }
             ?.let(com.xjtu.toolbox.agent.AgentPushFocus::set)
