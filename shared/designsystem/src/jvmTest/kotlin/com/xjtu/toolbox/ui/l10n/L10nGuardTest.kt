@@ -18,6 +18,7 @@ class L10nGuardTest {
 
     private val guardedModules = listOf(
         "feature/attendance",
+        "shared/data",
         "shared/navigation",
         "shared/network",
     )
