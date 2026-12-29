@@ -304,8 +304,9 @@ private fun PlanChooser(name: String, onClick: () -> Unit) {
 /** 标题只算已修学分，图例的灰色段还扣除了在修学分。 */
 internal class DegreeCreditSummary(p: DegreeProgress, browsing: Boolean) {
     private val current = (p.required - p.counted).coerceAtLeast(0.0)
-    val pending = p.inProgressCredits.coerceIn(0.0, current)
-    private val afterPending = current - pending
+    // 图例保留实际在修学分，只有进度条的色段受剩余长度限制。
+    val pending = p.inProgressCredits.coerceAtLeast(0.0)
+    private val afterPending = (current - pending).coerceAtLeast(0.0)
 
     val headline = when {
         current > 0 -> if (browsing) "当前预计还差 ${credits(current)}" else "当前还差 ${credits(current)}"
@@ -316,7 +317,7 @@ internal class DegreeCreditSummary(p: DegreeProgress, browsing: Boolean) {
         }
     }
     val remainingLegend = when {
-        afterPending <= 0 -> null
+        current <= 0 -> null
         pending > 0 -> "计入在修后还差 ${credits(afterPending)}"
         else -> "待修"
     }

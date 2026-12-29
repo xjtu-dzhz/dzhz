@@ -42,17 +42,20 @@ class DegreeCreditSummaryTest {
     }
 
     @Test
-    fun 在修覆盖缺口时仍显示当前差额且不显示负数() {
-        val summary = DegreeCreditSummary(progress.copy(counted = 145.0), browsing = false)
-        assertEquals("当前还差 5", summary.headline)
-        assertEquals(5.0, summary.pending)
-        assertNull(summary.remainingLegend)
+    fun 在修等于或超过缺口时保留实际在修学分并显示零缺口() {
+        for (pending in listOf(5.0, 10.0)) {
+            val summary = DegreeCreditSummary(progress.copy(counted = 145.0, inProgressCredits = pending), browsing = false)
+            assertEquals("当前还差 5", summary.headline)
+            assertEquals(pending, summary.pending)
+            assertEquals("计入在修后还差 0", summary.remainingLegend)
+        }
     }
 
     @Test
     fun 总学分已满时仍提示未达标课组() {
         val full = progress.copy(counted = 150.0)
         assertEquals("1 组没达标", DegreeCreditSummary(full, browsing = false).headline)
+        assertNull(DegreeCreditSummary(full, browsing = false).remainingLegend)
         assertEquals("已修满", DegreeCreditSummary(full.copy(nodes = emptyList()), browsing = false).headline)
         assertEquals("预计已修满", DegreeCreditSummary(full, browsing = true).headline)
     }
