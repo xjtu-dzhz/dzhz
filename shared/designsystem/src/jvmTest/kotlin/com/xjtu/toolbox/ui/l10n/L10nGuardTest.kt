@@ -32,6 +32,7 @@ class L10nGuardTest {
         "shared/designsystem",
         "feature/community",
         "feature/lms",
+        "data",
     )
 
     @Test
