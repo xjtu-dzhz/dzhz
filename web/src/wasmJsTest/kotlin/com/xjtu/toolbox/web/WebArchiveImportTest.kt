@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.archive.ArchiveFixture
 import com.xjtu.toolbox.archive.ExportOptions
 import com.xjtu.toolbox.archive.ImportResult
@@ -20,6 +25,12 @@ import kotlin.test.assertTrue
 
 /** Web 端导入写侧接到 [StoreArchive.import] 后该成立的几条。 */
 class WebArchiveImportTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     /** 与 `ArchiveInteropTest` 同参：同一份夹具、同一个 `export` 调用。 */
     private fun archiveFromFixture(): Map<String, String> = StoreArchive.export(

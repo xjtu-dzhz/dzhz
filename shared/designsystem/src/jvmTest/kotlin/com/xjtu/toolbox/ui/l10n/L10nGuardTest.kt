@@ -39,6 +39,7 @@ class L10nGuardTest {
         "ios",
         "desktop",
         "server",
+        "web",
     )
 
     @Test

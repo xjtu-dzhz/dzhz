@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
@@ -37,6 +42,12 @@ import kotlin.test.assertTrue
  *  - **导入 = 端内已有主键整行保留、只追加新主键**；另外两族本端没有落点 ⇒ 一条都不假装写。
  */
 class WebArchiveRowsTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     // ── 导出 ──────────────────────────────────────────────────────────────────
 

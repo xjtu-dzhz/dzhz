@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+
 import com.xjtu.toolbox.archive.ArchiveAccount
 import com.xjtu.toolbox.archive.ArchiveBinaryFile
 import com.xjtu.toolbox.archive.ArchiveBinaryPaths
@@ -30,6 +35,12 @@ import kotlinx.coroutines.test.runTest
 
 /** 网页端 WebDAV 纯 Kotlin ZIP32 编码、内存凭据与默认导出排除单测。 */
 class WebRemoteBackupTest {
+
+    @BeforeTest
+    fun pinZhLocale() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun clearLocale() = AppLocale.overrideForTest(null)
 
     @Test
     fun `zipBytes 确定性输出并可通过 BoundedZip CRC32 校验`() {
