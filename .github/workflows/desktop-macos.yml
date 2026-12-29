@@ -39,7 +39,7 @@ permissions:
 jobs:
   package:
     # macos-latest 是 Apple Silicon（arm64）；仓库公开，免费可用
-    runs-on: macos-latest
+    runs-on: macos-15-xlarge
     timeout-minutes: 45
     permissions:
       contents: read
