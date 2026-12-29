@@ -1,20 +1,15 @@
-name: Runner probe 2
+name: Runner probe 3
 on:
   push:
     branches: [feat/macos-sparkle]
 jobs:
-  m13:
-    runs-on: macos-13
+  m15xl:
+    runs-on: macos-15-xlarge
     timeout-minutes: 3
     steps:
       - run: sw_vers && uname -m
-  m15l:
-    runs-on: macos-15-large
-    timeout-minutes: 3
-    steps:
-      - run: sw_vers && uname -m
-  m13x:
-    runs-on: macos-13-xlarge
+  m14xl:
+    runs-on: macos-14-xlarge
     timeout-minutes: 3
     steps:
       - run: sw_vers && uname -m
