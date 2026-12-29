@@ -38,6 +38,7 @@ class L10nGuardTest {
         "feature/campus",
         "ios",
         "desktop",
+        "server",
     )
 
     @Test
