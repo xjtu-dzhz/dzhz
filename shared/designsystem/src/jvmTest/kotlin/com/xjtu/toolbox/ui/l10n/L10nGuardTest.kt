@@ -29,6 +29,7 @@ class L10nGuardTest {
         "feature/notice",
         "feature/score",
         "feature/home",
+        "shared/designsystem",
     )
 
     @Test
