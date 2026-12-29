@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.degree
 
 import com.xjtu.toolbox.agent.AgentTools
@@ -30,7 +31,7 @@ class DegreeAgentTools(
     }
 
 
-    override val toolDefinitions: String = """ // l10n-ignore
+    override val toolDefinitions: String = """
         [{"type":"function","function":{"name":"$TOOL",
         "description":"本人培养方案与毕业进度：各课组学分要求、按课程重算的已修学分、教务原值、没归进方案的课（可能换过课程号）、方案说明。给 plan 用本人成绩对照别的方案（规划转专业），估算能算多少、还差什么。按课程重算的是估算，以教务为准。",
         "parameters":{"type":"object","properties":{
