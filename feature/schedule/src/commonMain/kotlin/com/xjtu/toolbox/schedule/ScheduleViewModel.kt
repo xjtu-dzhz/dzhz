@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import com.xjtu.toolbox.schedule.scheduleDiffStore
 import androidx.compose.runtime.derivedStateOf
