@@ -296,11 +296,11 @@ private fun BrowsePanel(map: CampusMapData, kind: PlaceKind?, here: CampusPlace?
     val strings = CampusStrings.current
     val common = CommonStrings.current
     val kinds = remember(map) { PlaceKind.entries.filter { k -> k != PlaceKind.OTHER && map.places.any { it.kind == k } } }
-    AppChipTabRow<PlaceKind?>(
-        options = listOf(null) + kinds,
-        selected = kind,
-        onSelect = onKind,
-        label = { it?.localizedLabel(strings) ?: common.all },
+    AppChipTabRow(
+        options = listOf("") + kinds.map { it.name },
+        selected = kind?.name ?: "",
+        onSelect = { name -> onKind(kinds.firstOrNull { it.name == name }) },
+        label = { name -> kinds.firstOrNull { it.name == name }?.localizedLabel(strings) ?: common.all },
         containerColor = DzhzTheme.colors.card,
     )
     if (kind == null) {
