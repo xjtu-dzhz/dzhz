@@ -26,6 +26,7 @@ class L10nGuardTest {
         "core",
         "feature/webvpn",
         "feature/library",
+        "feature/notice",
     )
 
     @Test
