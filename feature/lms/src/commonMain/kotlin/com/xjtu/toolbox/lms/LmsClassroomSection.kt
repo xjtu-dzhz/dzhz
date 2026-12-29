@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.lms.l10n.LmsStrings
-import com.xjtu.toolbox.ui.l10n.AppLocale
+import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.ui.l10n.CommonStrings
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.TextLink
