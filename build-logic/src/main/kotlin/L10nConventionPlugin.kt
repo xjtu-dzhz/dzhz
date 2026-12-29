@@ -81,7 +81,12 @@ class L10nConventionPlugin : Plugin<Project> {
         // 将生成目录挂进对应的 Kotlin sourceSet，Gradle 自动建立任务依赖
         val kmp = target.extensions.findByType(KotlinMultiplatformExtension::class.java)
         if (kmp != null) {
-            val targetSet = if (kmp.sourceSets.findByName("commonMain") != null) "commonMain" else "wasmJsMain"
+            val hasCommonKt = target.layout.projectDirectory.dir("src/commonMain/kotlin").asFile.exists()
+            val targetSet = if (hasCommonKt || kmp.sourceSets.findByName("wasmJsMain") == null) {
+                "commonMain"
+            } else {
+                "wasmJsMain"
+            }
             kmp.sourceSets.getByName(targetSet).kotlin.srcDir(generateTask.flatMap { it.outputDir })
         } else {
             val kotlinExt = target.extensions.findByType(KotlinProjectExtension::class.java)
