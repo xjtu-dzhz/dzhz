@@ -3,7 +3,7 @@ name: Desktop macOS Packaging
 # 出 .dmg（Apple Silicon / arm64；jpackage 不能交叉构建，只能在 macOS 上打）。PR 上在打包配置、图标、版本目录、
 # JVM 平台存储 / 通知或桌面端代码变动时跑：桌面端有不少「默认值跟本机系统走」的分支（更新包后缀、数据目录、通知通道），
 # 在 Linux 的 pr-gate 上测不到 macOS 那一支，所以这里在真 macOS 上再跑一遍桌面测试，并验钥匙串凭据保护；正式发版时由 build.yml 在安卓 Release 发完后调用，
-# 把产物挂到同一个 Release。包没有签名与公证（需要 Apple Developer 账号，暂不做），见 docs/desktop.md。
+# 把产物挂到同一个 Release。包用 ad-hoc 签名（需要 Apple Developer 账号才能正式签名与公证，暂不做），内置 Sparkle 自动更新（Ed25519 签名校验），见 docs/desktop.md。
 
 on:
   pull_request:
@@ -95,12 +95,50 @@ jobs:
           # 只出 arm64
           [ "$(lipo -archs "$app/Contents/MacOS/xjtu-dzhz")" = "arm64" ]
 
+          # Sparkle 框架已嵌入且签名链完整（内嵌框架 + 外层 app）
+          [ -d "$app/Contents/Frameworks/Sparkle.framework" ]
+          [ -f "$app/Contents/Frameworks/libdzhzsparkle.dylib" ]
+          [ ! -e "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" ]
+          [ -n "$(plutil -extract SUPublicEDKey raw "$plist")" ]
+          [ -n "$(plutil -extract SUFeedURL raw "$plist")" ]
+          codesign --verify --deep --strict --verbose=2 "$app"
+
           "$app/Contents/MacOS/xjtu-dzhz" --quit
+
+      # 正式发版时生成并签名 Sparkle appcast.xml（私钥从 secret 经 stdin 喂给 generate_appcast，不落盘）
+      - name: 生成 Sparkle appcast（仅正式发版）
+        if: inputs.release_tag != ''
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          set -eux
+          if [ -z "${SPARKLE_ED_PRIVATE_KEY:-}" ]; then
+            echo "缺少 secret SPARKLE_ED_PRIVATE_KEY，无法生成 Sparkle 更新源" >&2
+            exit 1
+          fi
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          dmg_dir="desktop/build/compose/binaries/main-release/dmg"
+          cp "$dmg_dir"/xjtu-dzhz-*.dmg "$work/"
+          dmg_name=$(basename "$(ls "$dmg_dir"/xjtu-dzhz-*.dmg | head -n1)" .dmg)
+          gh release view "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --json body --jq .body > "$work/$dmg_name.md" || true
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | desktop/build/sparkle/extracted/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/${{ github.repository }}/releases/download/${{ inputs.release_tag }}/" \
+            --maximum-deltas 0 \
+            --disable-signing-warning \
+            --embed-release-notes \
+            -o "$work/appcast.xml" \
+            "$work"
+          grep -q 'sparkle:edSignature=' "$work/appcast.xml"
+          cp "$work/appcast.xml" "$dmg_dir/appcast.xml"
 
       - uses: actions/upload-artifact@v4
         with:
           name: xjtu-dzhz-macos
-          path: desktop/build/compose/binaries/main-release/dmg/*.dmg
+          path: |
+            desktop/build/compose/binaries/main-release/dmg/*.dmg
+            desktop/build/compose/binaries/main-release/dmg/appcast.xml
           # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
           if-no-files-found: error
 
@@ -137,4 +175,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber
-          artifacts/*.dmg
+          artifacts/*.dmg artifacts/appcast.xml
