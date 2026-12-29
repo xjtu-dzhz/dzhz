@@ -416,15 +416,15 @@ object PluginCryptoOps {
         var vLo = yLo
         for (i in 0 until 128) {
             val bit = if (i < 64) {
-                (xHi ushr (63 - i)) and 1L
+                (xHi ushr 63 - i) and 1L
             } else {
-                (xLo ushr (127 - i)) and 1L
+                (xLo ushr 127 - i) and 1L
             }
             if (bit != 0L) {
                 zHi = zHi xor vHi
                 zLo = zLo xor vLo
             }
-            val lsb = (vLo and 1L) != 0L
+            val lsb = vLo and 1L != 0L
             vLo = (vLo ushr 1) or ((vHi and 1L) shl 63)
             vHi = vHi ushr 1
             if (lsb) {
@@ -436,7 +436,7 @@ object PluginCryptoOps {
 
     private fun xtime(value: Int): Int {
         val shifted = (value shl 1) and 0xFF
-        return if ((value and 0x80) != 0) shifted xor 0x1B else shifted
+        return if (value and 0x80 != 0) shifted xor 0x1B else shifted
     }
 
     private fun gf256Mul(a: Int, b: Int): Int {
@@ -444,7 +444,7 @@ object PluginCryptoOps {
         var aa = a and 0xFF
         var bb = b and 0xFF
         repeat(8) {
-            if ((bb and 1) != 0) p = p xor aa
+            if (bb and 1 != 0) p = p xor aa
             aa = xtime(aa)
             bb = bb ushr 1
         }
@@ -456,7 +456,7 @@ object PluginCryptoOps {
         var b = base and 0xFF
         var e = exponent
         while (e > 0) {
-            if ((e and 1) != 0) result = gf256Mul(result, b)
+            if (e and 1 != 0) result = gf256Mul(result, b)
             b = gf256Mul(b, b)
             e = e ushr 1
         }
@@ -464,7 +464,7 @@ object PluginCryptoOps {
     }
 
     private fun rotl8(value: Int, shift: Int): Int =
-        ((value shl shift) or (value ushr (8 - shift))) and 0xFF
+        ((value shl shift) or (value ushr 8 - shift)) and 0xFF
 
     private fun readIntBE(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 24) or
@@ -499,7 +499,7 @@ object PluginCryptoOps {
 
     private fun writeLongBE(data: ByteArray, offset: Int, value: Long) {
         for (i in 0 until 8) {
-            data[offset + i] = (value ushr (56 - i * 8)).toByte()
+            data[offset + i] = (value ushr 56 - i * 8).toByte()
         }
     }
 }

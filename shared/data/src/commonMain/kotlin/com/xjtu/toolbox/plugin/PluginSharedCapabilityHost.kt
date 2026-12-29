@@ -2,13 +2,6 @@ package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.auth.webVpnAesCfb128
-import com.xjtu.toolbox.campusmap.CampusMaps
-import com.xjtu.toolbox.campusmap.CampusRoads
-import com.xjtu.toolbox.campusmap.PlaceKind
-import com.xjtu.toolbox.home.SolarTerms
-import com.xjtu.toolbox.html.dom.HtmlDom
-import com.xjtu.toolbox.html.dom.HtmlElement
-import com.xjtu.toolbox.l10n.AppLocale
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
@@ -28,26 +21,14 @@ import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.wipeSecureStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
-import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.tips.Tips
-import com.xjtu.toolbox.util.CAMPUS_TIME_ZONE_ID
-import com.xjtu.toolbox.util.TermYears
-import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.util.campusDateTimeOf
-import com.xjtu.toolbox.util.formatByteSize
-import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
-import com.xjtu.toolbox.util.isDeviceOnCampusTime
-import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.toHex
-import com.xjtu.toolbox.weather.CampusWeatherStore
-import com.xjtu.toolbox.weather.isRain
-import com.xjtu.toolbox.weather.weatherDescription
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnUrl
-import io.github.xjtudzhz.pinyin.Pinyin
 import io.github.xjtudzhz.pinyin.PinyinSearch
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
@@ -191,6 +172,12 @@ data class PluginPlatformDelegates(
     val campusWeather: (suspend (argsJson: String) -> String)? = null,
     val campusMap: (suspend (method: String, argsJson: String) -> String)? = null,
     val zipCodec: BoundedZip.Codec? = null,
+    val dzpzRead: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val iclassfaceRead: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val inboxRead: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val ywtbPortal: (suspend (method: String, argsJson: String) -> String)? = null,
+    val ebookShelf: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val termStats: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
 )
 
 /**
@@ -279,38 +266,21 @@ class PluginSharedCapabilityHost(
         method: String,
         argsJson: String,
     ): String {
-        if (!PLUGIN_ID_PATTERN.matches(call.pluginId)) return err("session_expired")
-        val grant = synchronizedBlock(lock) { grants[call.pluginId] } ?: return err("session_expired")
-        if (!grant.active || grant.versionCode != call.versionCode || grant.generation != call.generation) {
-            return err("session_expired")
+        val authorized = when (val result = resolveAuthorizedCall(call, capId, method)) {
+            is AuthorizedCall.Denied -> return err(result.error)
+            is AuthorizedCall.Ready -> result
         }
-
-        val canonical = PluginCapabilityMatrix.canonicalId(capId.trim())
-        if (canonical in PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES) {
-            return err("capability_reserved")
-        }
-        if (canonical == PluginCapabilityMatrix.CAP_SCREEN_GUARD) {
-            return err("capability_unsupported")
-        }
-        val spec = PluginCapabilityMatrix.specOf(canonical) ?: return err("capability_not_declared")
-        authorizationError(grant, spec, canonical)?.let { return err(it) }
-        if (!isSupportedOnHost(spec)) return err("capability_unsupported")
-
-        val methodTrimmed = method.trim()
-        val methodLower = methodTrimmed.lowercase()
-
-        // Enforce clipboard write-only policy before gesture check so read attempts always report write_only_capability.
-        if (canonical == "cap.clipboard" && methodLower in CLIPBOARD_READ_METHODS) {
-            return err("write_only_capability")
-        }
-        if (canonical in USER_GESTURE_CAPABILITIES && !call.inUserGesture) {
-            return err("user_gesture_required")
-        }
-
         val args = parseArgs(argsJson) ?: return err("invalid_arguments")
-
         return try {
-            dispatch(grant, call, canonical, methodTrimmed, methodLower, args, argsJson)
+            dispatch(
+                authorized.grant,
+                call,
+                authorized.canonicalId,
+                authorized.methodTrimmed,
+                authorized.methodLower,
+                args,
+                argsJson,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: IllegalArgumentException) {
@@ -318,6 +288,57 @@ class PluginSharedCapabilityHost(
         } catch (_: Exception) {
             err("internal_error")
         }
+    }
+
+    private sealed class AuthorizedCall {
+        data class Ready(
+            val grant: PluginCapabilityGrant,
+            val canonicalId: String,
+            val methodTrimmed: String,
+            val methodLower: String,
+        ) : AuthorizedCall()
+
+        data class Denied(val error: String) : AuthorizedCall()
+    }
+
+    private fun resolveAuthorizedCall(
+        call: PluginCapabilityCall,
+        capId: String,
+        method: String,
+    ): AuthorizedCall {
+        val grant = activeGrantForCall(call) ?: return AuthorizedCall.Denied("session_expired")
+        val canonical = PluginCapabilityMatrix.canonicalId(capId.trim())
+        val methodTrimmed = method.trim()
+        val methodLower = methodTrimmed.lowercase()
+        val error = checkCapabilityPolicy(grant, call, canonical, methodLower)
+        return if (error != null) {
+            AuthorizedCall.Denied(error)
+        } else {
+            AuthorizedCall.Ready(grant, canonical, methodTrimmed, methodLower)
+        }
+    }
+
+    private fun activeGrantForCall(call: PluginCapabilityCall): PluginCapabilityGrant? {
+        if (!PLUGIN_ID_PATTERN.matches(call.pluginId)) return null
+        val grant = synchronizedBlock(lock) { grants[call.pluginId] } ?: return null
+        return grant.takeIf { it.active && it.versionCode == call.versionCode && it.generation == call.generation }
+    }
+
+    private fun checkCapabilityPolicy(
+        grant: PluginCapabilityGrant,
+        call: PluginCapabilityCall,
+        canonical: String,
+        methodLower: String,
+    ): String? {
+        if (canonical in PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES) return "capability_reserved"
+        if (canonical == PluginCapabilityMatrix.CAP_SCREEN_GUARD) return "capability_unsupported"
+        val spec = PluginCapabilityMatrix.specOf(canonical) ?: return "capability_not_declared"
+        authorizationError(grant, spec, canonical)?.let { return it }
+        if (!isSupportedOnHost(spec)) return "capability_unsupported"
+        // Enforce clipboard write-only policy before gesture check so read attempts always report write_only_capability.
+        if (canonical == "cap.clipboard" && methodLower in CLIPBOARD_READ_METHODS) return "write_only_capability"
+        if (canonical in USER_GESTURE_CAPABILITIES && !call.inUserGesture) return "user_gesture_required"
+        return null
     }
 
     private suspend fun dispatch(
@@ -343,11 +364,12 @@ class PluginSharedCapabilityHost(
         "cap.webvpn_url" -> handleWebVpnUrl(methodLower, args)
         "cap.bundled_guide" -> handleBundledGuide(method, methodLower, args, rawArgsJson)
         "cap.home_shortcut" -> handleHomeShortcut(call, method, methodLower, args, rawArgsJson)
-        // Group 3 — Window, Feedback & Dialogs (4)
+        // Group 3 — Window, Feedback & Dialogs (5)
         "cap.feedback" -> handleFeedback(call.pluginId, methodLower, args)
         "cap.haptic" -> handleHaptic(args)
         "cap.screen_ux" -> handleScreenUx(call, methodLower, args)
         "cap.dialog_sheet" -> handleDialogSheet(call.pluginId, method, args, rawArgsJson)
+        "cap.widget_slot" -> handleWidgetSlot(call.pluginId, methodLower, args)
         // Group 4 — Storage, Blob Cache & Backup (4)
         "cap.storage" -> handleStorage(call.pluginId, methodLower, args)
         "cap.secure_storage" -> handleSecureStorage(call.pluginId, methodLower, args)
@@ -378,26 +400,33 @@ class PluginSharedCapabilityHost(
         "cap.share" -> handleShare(call.pluginId, args)
         "cap.external_link" -> handleExternalLink(args)
         "cap.dialer" -> handleDialer(args)
-        // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (5)
+        // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (6)
         "cap.reminder" -> handleReminder(call.pluginId, args)
         "cap.focus_quiet" -> handleFocusQuiet(call.pluginId, args)
         "cap.calendar_draft" -> handleCalendarDraft(call, methodLower, args)
         "cap.self_todo" -> handleSelfTodo(call.pluginId, method, rawArgsJson)
         "cap.custom_schedule_draft" -> handleCustomScheduleDraft(call.pluginId, method, rawArgsJson)
-        // Group 10 — Academic Data (9)
+        "cap.schedule_match" -> handleScheduleMatch(methodLower, args)
+        // Group 10 — Academic Data (11)
         "cap.school_tool" -> handleSchoolTool(call.pluginId, method, args, rawArgsJson)
         "cap.user_profile" -> handleUserProfile()
-        // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (6)
+        "cap.dzpz_read" -> handleDzpzRead(call.pluginId, method, rawArgsJson)
+        "cap.iclassface_read" -> handleIclassfaceRead(call.pluginId, method, rawArgsJson)
+        // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (8)
+        "cap.ebook_shelf" -> handleEbookShelf(call.pluginId, method, rawArgsJson)
+        "cap.term_stats" -> handleTermStats(call.pluginId, method, rawArgsJson)
         "cap.reader_extension" -> handleReaderExtension(call.pluginId)
         "cap.reader_page_grant" -> handleReaderPageGrant(call.pluginId, method, args, rawArgsJson)
         "cap.judge_read" -> handleJudgeRead(call.pluginId, method, rawArgsJson)
-        // Group 12 — Campus Life, Map, Weather & Directory (12)
+        // Group 12 — Campus Life, Map, Weather & Directory (13)
         "cap.campus_map" -> handleCampusMap(method, methodLower, args, rawArgsJson)
-        "cap.campus_weather" -> handleCampusWeather(method, methodLower, args, rawArgsJson)
+        "cap.campus_weather" -> handleCampusWeather(methodLower, args, rawArgsJson)
         "cap.campus_activity" -> handleCampusActivity(call.pluginId, method, rawArgsJson)
-        // Group 13 — Community, Bulletins, Pidai & QR Scan (5)
+        "cap.ywtb_portal" -> handleYwtbPortal(method, methodLower, args, rawArgsJson)
+        // Group 13 — Community, Bulletins, Pidai & QR Scan (6)
         "cap.community_read" -> handleCommunityRead(call.pluginId, method, rawArgsJson)
         "cap.bulletin_read" -> handleBulletinRead(call.pluginId, method, rawArgsJson)
+        "cap.inbox_read" -> handleInboxRead(call.pluginId, method, rawArgsJson)
         "cap.agent_tool" -> handleAgentTool(call.pluginId, method, rawArgsJson)
         "cap.agent_handoff" -> handleAgentHandoff(call.pluginId, args)
         "cap.qr_scan_pick" -> handleQrScanPick(call.pluginId)
@@ -672,25 +701,27 @@ class PluginSharedCapabilityHost(
                 put("bits", bits)
             }.toString()
         }
-        "qrdecode" -> {
-            val width = args["width"].strictIntOrNull() ?: return err("invalid_arguments")
-            val height = args["height"].strictIntOrNull() ?: return err("invalid_arguments")
-            if (width <= 0 || height <= 0 || width.toLong() * height.toLong() > MAX_QR_PIXELS) {
-                return err("invalid_arguments")
-            }
-            val arr = args["pixels"] as? JsonArray ?: return err("invalid_arguments")
-            if (arr.size != width * height) return err("invalid_arguments")
-            val pixels = IntArray(arr.size)
-            for (i in arr.indices) {
-                pixels[i] = arr[i].strictIntOrNull() ?: return err("invalid_arguments")
-            }
-            val text = qrDecodeArgb(pixels, width, height)
-            buildJsonObject {
-                put("ok", true)
-                if (text == null) put("text", JsonNull) else put("text", text)
-            }.toString()
-        }
+        "qrdecode" -> qrDecodeJson(args)
         else -> null
+    }
+
+    private fun qrDecodeJson(args: JsonObject): String {
+        val width = args["width"].strictIntOrNull() ?: return err("invalid_arguments")
+        val height = args["height"].strictIntOrNull() ?: return err("invalid_arguments")
+        if (width <= 0 || height <= 0 || width.toLong() * height.toLong() > MAX_QR_PIXELS) {
+            return err("invalid_arguments")
+        }
+        val arr = args["pixels"] as? JsonArray ?: return err("invalid_arguments")
+        if (arr.size != width * height) return err("invalid_arguments")
+        val pixels = IntArray(arr.size)
+        for (i in arr.indices) {
+            pixels[i] = arr[i].strictIntOrNull() ?: return err("invalid_arguments")
+        }
+        val text = qrDecodeArgb(pixels, width, height)
+        return buildJsonObject {
+            put("ok", true)
+            if (text == null) put("text", JsonNull) else put("text", text)
+        }.toString()
     }
 
     private fun handleCrypto(methodLower: String, args: JsonObject): String = when (methodLower) {
@@ -792,7 +823,7 @@ class PluginSharedCapabilityHost(
         val body = args["body"]?.takeUnless { it is JsonNull }?.let {
             it.pluginStringValue ?: return err("invalid_arguments")
         }
-        val responseToBlob = forceBlob || (args["responseToBlob"].pluginBoolValue == true)
+        val responseToBlob = forceBlob || args["responseToBlob"].pluginBoolValue == true
         val fileName = args["fileName"].pluginStringValue.orEmpty()
         return PluginHttpCapability.execute(
             pluginId = pluginId,
@@ -1077,150 +1108,6 @@ class PluginSharedCapabilityHost(
         return readerFn(pluginId)
     }
 
-    private fun handleCoreI18n(methodLower: String, args: JsonObject): String = when (methodLower) {
-        "locale", "get", "info" -> buildJsonObject {
-            put("ok", true)
-            put("locale", AppLocale.current.tag)
-            put("preference", AppLocale.preference.storageKey)
-        }.toString()
-        "formatbytesize", "bytesize" -> {
-            val bytes = args["bytes"].strictLongOrNull() ?: return err("invalid_arguments")
-            if (bytes < 0L) return err("invalid_arguments")
-            buildJsonObject {
-                put("ok", true)
-                put("bytes", bytes)
-                put("formatted", formatByteSize(bytes))
-            }.toString()
-        }
-        "formatnumber", "number" -> {
-            val value = args["value"].strictDoubleOrNull() ?: return err("invalid_arguments")
-            val digits = (args["digits"].strictIntOrNull() ?: 2).coerceIn(0, 8)
-            buildJsonObject {
-                put("ok", true)
-                put("formatted", formatFixed(value, digits))
-            }.toString()
-        }
-        else -> err("unsupported_method")
-    }
-
-    private fun handleCoreCampusTime(methodLower: String, args: JsonObject): String = when (methodLower) {
-        "now", "get", "info" -> {
-            val epochMs = args["epochMs"]?.takeUnless { it is JsonNull }?.let {
-                it.strictLongOrNull() ?: return err("invalid_arguments")
-            } ?: Clock.System.now().toEpochMilliseconds()
-            val dt = campusDateTimeOf(epochMs)
-            val date = dt.date
-            val month = date.month.ordinal + 1
-            val minuteOfDay = dt.hour * 60 + dt.minute
-            val termCode = XjtuTime.expectedTermCode(date)
-            buildJsonObject {
-                put("ok", true)
-                put("timeZoneId", CAMPUS_TIME_ZONE_ID)
-                put("epochMs", epochMs)
-                put("isoDate", date.toString())
-                put("isoTime", "${formatTwoDigits(dt.hour)}:${formatTwoDigits(dt.minute)}:${formatTwoDigits(dt.second)}")
-                put("isoDateTime", "$date" + "T${formatTwoDigits(dt.hour)}:${formatTwoDigits(dt.minute)}:${formatTwoDigits(dt.second)}+08:00")
-                put("clockText", campusClockText(epochMs))
-                put("minuteOfDay", minuteOfDay)
-                put("minuteOfDayText", minuteOfDayText(minuteOfDay))
-                put("weekdayIso", date.dayOfWeek.ordinal + 1)
-                put("year", date.year)
-                put("month", month)
-                put("day", date.day)
-                put("hour", dt.hour)
-                put("minute", dt.minute)
-                put("second", dt.second)
-                put("isSummerTime", XjtuTime.isSummerTime(month))
-                put("academicYear", XjtuTime.currentAcademicYear(date))
-                if (termCode == null) put("expectedTermCode", JsonNull) else put("expectedTermCode", termCode)
-                val solarTerm = SolarTerms.of(date)
-                if (solarTerm == null) put("solarTerm", JsonNull) else put("solarTerm", solarTerm)
-                put("isDeviceOnCampusTime", isDeviceOnCampusTime())
-            }.toString()
-        }
-        "periods", "schedule", "classtimes" -> {
-            val summer = args["summer"].pluginBoolValue ?: XjtuTime.isSummerTime()
-            buildJsonObject {
-                put("ok", true)
-                put("isSummerTime", summer)
-                put("periods", buildJsonArray {
-                    for ((section, t) in XjtuTime.getAllTimes(summer)) {
-                        add(buildJsonObject {
-                            put("section", section)
-                            put("start", t.start.toString())
-                            put("end", t.end.toString())
-                            put("attendanceStart", t.attendanceStart.toString())
-                            put("attendanceEnd", t.attendanceEnd.toString())
-                        })
-                    }
-                })
-            }.toString()
-        }
-        "term", "academicterm" -> {
-            val label = args["label"].pluginStringValue
-            if (label != null) {
-                val startYear = TermYears.academicStartYear(label)
-                return buildJsonObject {
-                    put("ok", true)
-                    put("label", label)
-                    if (startYear == null) put("academicYear", JsonNull) else put("academicYear", startYear)
-                    put("displayTerm", XjtuTime.displayTerm(label))
-                }.toString()
-            }
-            val date = parseOptionalLocalDate(args["date"]) ?: return err("invalid_arguments")
-            val termCode = XjtuTime.expectedTermCode(date)
-            buildJsonObject {
-                put("ok", true)
-                put("date", date.toString())
-                put("academicYear", XjtuTime.currentAcademicYear(date))
-                if (termCode == null) {
-                    put("expectedTermCode", JsonNull)
-                    put("displayTerm", JsonNull)
-                } else {
-                    put("expectedTermCode", termCode)
-                    put("displayTerm", XjtuTime.displayTerm(termCode))
-                }
-            }.toString()
-        }
-        "solarterm" -> {
-            val date = parseOptionalLocalDate(args["date"]) ?: return err("invalid_arguments")
-            val term = SolarTerms.of(date)
-            buildJsonObject {
-                put("ok", true)
-                put("date", date.toString())
-                if (term == null) put("solarTerm", JsonNull) else put("solarTerm", term)
-            }.toString()
-        }
-        "sectionscale" -> {
-            val minuteOfDay = args["minuteOfDay"].strictIntOrNull() ?: return err("invalid_arguments")
-            val summer = args["summer"].pluginBoolValue ?: XjtuTime.isSummerTime()
-            buildJsonObject {
-                put("ok", true)
-                put("minuteOfDay", minuteOfDay)
-                put("isSummerTime", summer)
-                put("scale", XjtuTime.sectionScaleOf(minuteOfDay, summer).toDouble())
-            }.toString()
-        }
-        else -> err("unsupported_method")
-    }
-
-    private fun handleCoreThemeSkin(): String {
-        delegates.themeSkin?.let { return it() }
-        val isDark = delegates.isDarkTheme()
-        val primary = delegates.primaryColor()
-        val primaryHex = formatArgbHex(primary)
-        return buildJsonObject {
-            put("ok", true)
-            put("skinId", "default")
-            put("isDark", isDark)
-            put("primaryColor", primary)
-            put("primaryHex", primaryHex)
-            put("backgroundHex", if (isDark) "#FF121212" else "#FFFFFFFF")
-            put("surfaceHex", if (isDark) "#FF1E1E1E" else "#FFF7F7F7")
-            put("onSurfaceHex", if (isDark) "#FFEAEAEA" else "#FF1C1C1C")
-        }.toString()
-    }
-
     private fun handleNavPage(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
         if (methodLower == "listopenablepages" || methodLower == "list" || methodLower == "listpages") {
             return buildJsonObject {
@@ -1321,85 +1208,84 @@ class PluginSharedCapabilityHost(
     ): String {
         delegates.bundledGuide?.let { return it(method, rawArgsJson) }
         return when (methodLower) {
-            "tips", "listtips" -> {
-                val query = args["query"].pluginStringValue?.trim().orEmpty()
-                val safeOnly = args["safeOnly"].pluginBoolValue ?: true
-                val tips = Tips.all.filter { tip ->
-                    val routeOk = !safeOnly || tip.route?.id?.let(::isSafeOpenableRoute) != false
-                    val queryOk = query.isEmpty() || PinyinSearch.bestMatch(listOf(tip.title, tip.body), query) != null
-                    routeOk && queryOk
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("tips", buildJsonArray {
-                        tips.forEach { tip ->
-                            add(buildJsonObject {
-                                put("id", tip.id)
-                                put("kind", tip.kind.name.lowercase())
-                                put("title", tip.title)
-                                put("body", tip.body)
-                                val routeId = tip.route?.id?.takeIf { !safeOnly || isSafeOpenableRoute(it) }
-                                if (routeId == null) put("route", JsonNull) else put("route", routeId)
-                            })
-                        }
-                    })
-                }.toString()
-            }
-            "read", "get" -> {
-                val name = args["name"].pluginStringValue?.trim()?.ifEmpty { "campus-guide.md" } ?: "campus-guide.md"
-                if (name !in ALLOWED_BUNDLED_GUIDES) return err("file_not_found")
-                val text = runCatching { readBundledText(name) }.getOrNull() ?: return err("guide_unavailable")
-                buildJsonObject {
-                    put("ok", true)
-                    put("name", name)
-                    put("size", text.encodeToByteArray().size)
-                    put("text", text)
-                }.toString()
-            }
-            "search" -> {
-                val query = args["query"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: return err("invalid_arguments")
-                val matchedTips = Tips.all.mapNotNull { tip ->
-                    PinyinSearch.bestMatch(listOf(tip.title, tip.body), query)?.let { kind -> Triple(tip, kind, tip.route?.id) }
-                }.sortedBy { it.second }.take(20)
-                val guideText = runCatching { readBundledText("campus-guide.md") }.getOrNull()
-                val sections = if (guideText != null) {
-                    guideText.split("\n#").mapNotNull { block ->
-                        val trimmed = block.trim()
-                        if (trimmed.isEmpty()) return@mapNotNull null
-                        if (trimmed.contains(query, ignoreCase = true) ||
-                            PinyinSearch.match(trimmed.lineSequence().firstOrNull().orEmpty(), query) != null
-                        ) {
-                            trimmed.take(500)
-                        } else {
-                            null
-                        }
-                    }.take(10)
-                } else {
-                    emptyList()
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("tips", buildJsonArray {
-                        matchedTips.forEach { (tip, kind, routeId) ->
-                            add(buildJsonObject {
-                                put("id", tip.id)
-                                put("title", tip.title)
-                                put("body", tip.body)
-                                put("kind", kind.name.lowercase())
-                                val safeRoute = routeId?.takeIf { isSafeOpenableRoute(it) }
-                                if (safeRoute == null) put("route", JsonNull) else put("route", safeRoute)
-                            })
-                        }
-                    })
-                    put("guideSections", buildJsonArray {
-                        sections.forEach { add(JsonPrimitive(it)) }
-                    })
-                }.toString()
-            }
+            "tips", "listtips" -> handleBundledGuideTips(args)
+            "read", "get" -> handleBundledGuideRead(args)
+            "search" -> handleBundledGuideSearch(args)
             else -> err("unsupported_method")
         }
     }
+
+    private fun handleBundledGuideTips(args: JsonObject): String {
+        val query = args["query"].pluginStringValue?.trim().orEmpty()
+        val safeOnly = args["safeOnly"].pluginBoolValue ?: true
+        val tips = Tips.all.filter { tip ->
+            val routeOk = !safeOnly || tip.route?.id?.let(::isSafeOpenableRoute) != false
+            val queryOk = query.isEmpty() || PinyinSearch.bestMatch(listOf(tip.title, tip.body), query) != null
+            routeOk && queryOk
+        }
+        return buildJsonObject {
+            put("ok", true)
+            put("tips", buildJsonArray {
+                tips.forEach { tip ->
+                    val routeId = tip.route?.id?.takeIf { !safeOnly || isSafeOpenableRoute(it) }
+                    add(buildJsonObject {
+                        put("id", tip.id)
+                        put("kind", tip.kind.name.lowercase())
+                        put("title", tip.title)
+                        put("body", tip.body)
+                        if (routeId == null) put("route", JsonNull) else put("route", routeId)
+                    })
+                }
+            })
+        }.toString()
+    }
+
+    private suspend fun handleBundledGuideRead(args: JsonObject): String {
+        val name = args["name"].pluginStringValue?.trim()?.ifEmpty { "campus-guide.md" } ?: "campus-guide.md"
+        if (name !in ALLOWED_BUNDLED_GUIDES) return err("file_not_found")
+        val text = runCatching { readBundledText(name) }.getOrNull() ?: return err("guide_unavailable")
+        return buildJsonObject {
+            put("ok", true)
+            put("name", name)
+            put("size", text.encodeToByteArray().size)
+            put("text", text)
+        }.toString()
+    }
+
+    private suspend fun handleBundledGuideSearch(args: JsonObject): String {
+        val query = args["query"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return err("invalid_arguments")
+        val matchedTips = Tips.all.mapNotNull { tip ->
+            PinyinSearch.bestMatch(listOf(tip.title, tip.body), query)?.let { kind -> Triple(tip, kind, tip.route?.id) }
+        }.sortedBy { it.second }.take(20)
+        val guideText = runCatching { readBundledText("campus-guide.md") }.getOrNull()
+        val sections = guideText?.let { extractGuideSections(it, query) }.orEmpty()
+        return buildJsonObject {
+            put("ok", true)
+            put("tips", buildJsonArray {
+                matchedTips.forEach { (tip, kind, routeId) ->
+                    val safeRoute = routeId?.takeIf(::isSafeOpenableRoute)
+                    add(buildJsonObject {
+                        put("id", tip.id)
+                        put("title", tip.title)
+                        put("body", tip.body)
+                        put("kind", kind.name.lowercase())
+                        if (safeRoute == null) put("route", JsonNull) else put("route", safeRoute)
+                    })
+                }
+            })
+            put("guideSections", buildJsonArray { sections.forEach { add(JsonPrimitive(it)) } })
+        }.toString()
+    }
+
+    private fun extractGuideSections(guideText: String, query: String): List<String> =
+        guideText.split("\n#").mapNotNull { block ->
+            val trimmed = block.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val header = trimmed.lineSequence().firstOrNull().orEmpty()
+            val matches = trimmed.contains(query, ignoreCase = true) || PinyinSearch.match(header, query) != null
+            if (matches) trimmed.take(500) else null
+        }.take(10)
 
     private fun handleHomeShortcut(
         call: PluginCapabilityCall,
@@ -1445,247 +1331,109 @@ class PluginSharedCapabilityHost(
     private fun handleStateBackup(pluginId: String, methodLower: String, args: JsonObject): String {
         val store = storageStoreFor(pluginId)
         return when (methodLower) {
-            "exportsnapshot", "export", "backup" -> {
-                val keys = store.keys().sorted()
-                val snapshotJson = buildJsonObject {
-                    put("formatVersion", STATE_BACKUP_VERSION)
-                    put("pluginId", pluginId)
-                    put("entries", buildJsonObject {
-                        for (key in keys) {
-                            store.read(key)?.let { put(key, it) }
-                        }
-                    })
-                }.toString()
-                val bytes = snapshotJson.encodeToByteArray()
-                if (bytes.size.toLong() > blobCache.maxBytesPerPlugin) return err("quota_exceeded")
-                val stat = try {
-                    blobCache.put(pluginId, bytes, "application/json", "state-backup.json")
-                } catch (_: IllegalArgumentException) {
-                    return err("quota_exceeded")
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("formatVersion", STATE_BACKUP_VERSION)
-                    put("entryCount", keys.size)
-                    put("sizeBytes", bytes.size)
-                    put("blob", stat.toJson())
-                    put("json", snapshotJson)
-                }.toString()
-            }
-            "importsnapshot", "import", "restore" -> {
-                val rawJson = args["blobId"].pluginStringValue?.let { blobId ->
-                    val stat = blobCache.stat(pluginId, blobId) ?: return err("blob_not_found")
-                    val bytes = readFullOwnedBlob(pluginId, blobId, stat.size) ?: return err("blob_not_found")
-                    runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
-                        ?: return err("decode_failed")
-                } ?: args["json"].pluginStringValue ?: return err("invalid_arguments")
-                if (rawJson.encodeToByteArray().size > MAX_STATE_BACKUP_BYTES) return err("quota_exceeded")
-                val root = runCatching { Json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
-                    ?: return err("invalid_arguments")
-                val version = root["formatVersion"].strictIntOrNull() ?: return err("invalid_arguments")
-                if (version != STATE_BACKUP_VERSION) return err("invalid_arguments")
-                val sourcePluginId = root["pluginId"].pluginStringValue
-                if (sourcePluginId != null && sourcePluginId != pluginId) return err("plugin_mismatch")
-                val entriesObj = root["entries"] as? JsonObject ?: return err("invalid_arguments")
-                val incoming = LinkedHashMap<String, String>(entriesObj.size)
-                for ((k, v) in entriesObj) {
-                    if (validateSecureKey(k) == null) return err("invalid_arguments")
-                    val str = v.pluginStringValue ?: return err("invalid_arguments")
-                    incoming[k] = str
-                }
-                val replace = args["replace"].pluginBoolValue ?: true
-                val projected = LinkedHashMap<String, String>()
-                if (!replace) {
-                    for (existingKey in store.keys()) {
-                        store.read(existingKey)?.let { projected[existingKey] = it }
-                    }
-                }
-                projected.putAll(incoming)
-                var totalBytes = 0L
-                for ((k, v) in projected) {
-                    totalBytes += k.encodeToByteArray().size.toLong() + v.encodeToByteArray().size.toLong()
-                    if (totalBytes > store.maxTotalBytes.toLong()) return err("quota_exceeded")
-                }
-                if (replace) store.clear()
-                for ((k, v) in incoming) {
-                    store.write(k, v)
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("importedCount", incoming.size)
-                    put("usedBytes", store.usedBytes())
-                }.toString()
-            }
+            "exportsnapshot", "export", "backup" -> exportStateSnapshot(pluginId, store)
+            "importsnapshot", "import", "restore" -> importStateSnapshot(pluginId, store, args)
             else -> err("unsupported_method")
         }
     }
 
-    private fun handlePinyinSearch(methodLower: String, args: JsonObject): String = when (methodLower) {
-        "match", "matches" -> {
-            val text = args["text"].pluginStringValue ?: return err("invalid_arguments")
-            val query = args["query"].pluginStringValue ?: return err("invalid_arguments")
-            val fuzzy = args["fuzzy"].pluginBoolValue ?: true
-            val kind = PinyinSearch.match(text, query, fuzzy)
-            buildJsonObject {
-                put("ok", true)
-                put("matched", kind != null)
-                if (kind == null) put("kind", JsonNull) else put("kind", kind.name.lowercase())
-            }.toString()
-        }
-        "search", "rank", "searchranked" -> {
-            val query = args["query"].pluginStringValue ?: return err("invalid_arguments")
-            val items = args["items"] as? JsonArray ?: return err("invalid_arguments")
-            val fuzzy = args["fuzzy"].pluginBoolValue ?: true
-            if (query.isBlank()) {
-                return buildJsonObject {
-                    put("ok", true)
-                    put("results", buildJsonArray {})
-                }.toString()
-            }
-            val ranked = items.mapIndexedNotNull { idx, elem ->
-                val fields = when (elem) {
-                    is JsonPrimitive -> if (elem.isString) listOf(elem.content) else return err("invalid_arguments")
-                    is JsonObject -> {
-                        val list = mutableListOf<String>()
-                        (elem["fields"] as? JsonArray)?.forEach { f -> f.pluginStringValue?.let(list::add) }
-                        elem["text"].pluginStringValue?.let(list::add)
-                        elem["title"].pluginStringValue?.let(list::add)
-                        elem["name"].pluginStringValue?.let(list::add)
-                        list
-                    }
-                    else -> return err("invalid_arguments")
+    private fun exportStateSnapshot(pluginId: String, store: PluginStorageQuotaStore): String {
+        val keys = store.keys().sorted()
+        val snapshotJson = buildJsonObject {
+            put("formatVersion", STATE_BACKUP_VERSION)
+            put("pluginId", pluginId)
+            put("entries", buildJsonObject {
+                for (key in keys) {
+                    store.read(key)?.let { put(key, it) }
                 }
-                val kind = PinyinSearch.bestMatch(fields, query, fuzzy) ?: return@mapIndexedNotNull null
-                Triple(idx, kind, elem)
-            }.sortedBy { it.second }
-            buildJsonObject {
-                put("ok", true)
-                put("results", buildJsonArray {
-                    for ((idx, kind, elem) in ranked) {
-                        add(buildJsonObject {
-                            put("index", idx)
-                            put("kind", kind.name.lowercase())
-                            put("item", elem)
-                        })
-                    }
-                })
-            }.toString()
+            })
+        }.toString()
+        val bytes = snapshotJson.encodeToByteArray()
+        if (bytes.size.toLong() > blobCache.maxBytesPerPlugin) return err("quota_exceeded")
+        val stat = try {
+            blobCache.put(pluginId, bytes, "application/json", "state-backup.json")
+        } catch (_: IllegalArgumentException) {
+            return err("quota_exceeded")
         }
-        "readings" -> {
-            val text = args["text"].pluginStringValue ?: args["char"].pluginStringValue ?: return err("invalid_arguments")
-            if (text.length > MAX_PINYIN_TEXT_CHARS) return err("invalid_arguments")
-            buildJsonObject {
-                put("ok", true)
-                put("readings", buildJsonArray {
-                    for (ch in text) {
-                        add(buildJsonObject {
-                            put("char", ch.toString())
-                            put("isHan", Pinyin.isHan(ch))
-                            put("readings", buildJsonArray {
-                                Pinyin.readingsOf(ch).forEach { add(JsonPrimitive(it)) }
-                            })
-                        })
-                    }
-                })
-            }.toString()
-        }
-        else -> err("unsupported_method")
+        return buildJsonObject {
+            put("ok", true)
+            put("formatVersion", STATE_BACKUP_VERSION)
+            put("entryCount", keys.size)
+            put("sizeBytes", bytes.size)
+            put("blob", stat.toJson())
+            put("json", snapshotJson)
+        }.toString()
     }
 
-    private fun handleHtmlParse(methodLower: String, args: JsonObject): String {
-        val html = args["html"].pluginStringValue ?: return err("invalid_arguments")
-        if (html.length > MAX_HTML_CHARS) return err("input_too_large")
-        return when (methodLower) {
-            "extracttext", "text" -> {
-                val body = HtmlDom.parseBody(html)
-                buildJsonObject {
-                    put("ok", true)
-                    put("text", body.text())
-                    put("wholeText", body.wholeText())
-                }.toString()
-            }
-            "links" -> {
-                val limit = (args["limit"].strictIntOrNull() ?: 200).coerceIn(1, MAX_PARSE_ITEMS)
-                val body = HtmlDom.parseBody(html)
-                val links = body.elements().filter { it.tag == "a" && it.hasAttr("href") }.take(limit).toList()
-                buildJsonObject {
-                    put("ok", true)
-                    put("links", buildJsonArray {
-                        links.forEach { a ->
-                            add(buildJsonObject {
-                                put("href", a.attr("href"))
-                                put("text", a.text())
-                            })
-                        }
-                    })
-                }.toString()
-            }
-            "query", "select" -> {
-                val selector = args["selector"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: return err("invalid_arguments")
-                val limit = (args["limit"].strictIntOrNull() ?: 100).coerceIn(1, MAX_PARSE_ITEMS)
-                val parsedSelector = parseSimpleSelector(selector) ?: return err("invalid_arguments")
-                val root = if (parsedSelector.tag in HEAD_SELECTOR_TAGS) {
-                    HtmlDom.parseDocument(html)
-                } else {
-                    HtmlDom.parseBody(html)
-                }
-                val matched = root.elements().filter { matchesSimpleSelector(it, parsedSelector) }.take(limit).toList()
-                buildJsonObject {
-                    put("ok", true)
-                    put("elements", buildJsonArray {
-                        matched.forEach { el ->
-                            add(buildJsonObject {
-                                put("tag", el.tag)
-                                put("text", el.text())
-                                put("attrs", buildJsonObject {
-                                    for (attrName in SAFE_HTML_ATTRS) {
-                                        if (el.hasAttr(attrName)) put(attrName, el.attr(attrName))
-                                    }
-                                })
-                            })
-                        }
-                    })
-                }.toString()
-            }
-            else -> err("unsupported_method")
-        }
-    }
-
-    private fun handleMarkdown(methodLower: String, args: JsonObject): String {
-        val markdown = args["markdown"].pluginStringValue ?: args["text"].pluginStringValue
+    private fun importStateSnapshot(
+        pluginId: String,
+        store: PluginStorageQuotaStore,
+        args: JsonObject,
+    ): String {
+        val rawJson = readBackupJsonArg(pluginId, args) ?: return err(lastBackupError(pluginId, args))
+        if (rawJson.encodeToByteArray().size > MAX_STATE_BACKUP_BYTES) return err("quota_exceeded")
+        val root = runCatching { Json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
             ?: return err("invalid_arguments")
-        if (markdown.length > MAX_MARKDOWN_CHARS) return err("input_too_large")
-        val maxLength = args["maxLength"]?.takeUnless { it is JsonNull }?.let {
-            (it.strictIntOrNull() ?: return err("invalid_arguments")).coerceIn(1, MAX_MARKDOWN_CHARS)
+        if (root["formatVersion"].strictIntOrNull() != STATE_BACKUP_VERSION) return err("invalid_arguments")
+        val sourcePluginId = root["pluginId"].pluginStringValue
+        if (sourcePluginId != null && sourcePluginId != pluginId) return err("plugin_mismatch")
+        val incoming = parseBackupEntries(root["entries"]) ?: return err("invalid_arguments")
+        val replace = args["replace"].pluginBoolValue ?: true
+        if (!backupFitsQuota(store, incoming, replace)) return err("quota_exceeded")
+        if (replace) store.clear()
+        for ((k, v) in incoming) {
+            store.write(k, v)
         }
-        return when (methodLower) {
-            "plaintext", "strip", "summary" -> {
-                val plain = markdownToPlainText(markdown).let { if (maxLength != null && it.length > maxLength) it.take(maxLength) else it }
-                buildJsonObject {
-                    put("ok", true)
-                    put("text", plain)
-                }.toString()
-            }
-            "headings" -> buildJsonObject {
-                put("ok", true)
-                put("headings", buildMarkdownHeadingsJson(markdown))
-            }.toString()
-            "links" -> buildJsonObject {
-                put("ok", true)
-                put("links", buildMarkdownLinksJson(markdown))
-            }.toString()
-            "analyze", "parse" -> {
-                val plain = markdownToPlainText(markdown).let { if (maxLength != null && it.length > maxLength) it.take(maxLength) else it }
-                buildJsonObject {
-                    put("ok", true)
-                    put("text", plain)
-                    put("headings", buildMarkdownHeadingsJson(markdown))
-                    put("links", buildMarkdownLinksJson(markdown))
-                }.toString()
-            }
-            else -> err("unsupported_method")
+        return buildJsonObject {
+            put("ok", true)
+            put("importedCount", incoming.size)
+            put("usedBytes", store.usedBytes())
+        }.toString()
+    }
+
+    private fun readBackupJsonArg(pluginId: String, args: JsonObject): String? {
+        val blobId = args["blobId"].pluginStringValue ?: return args["json"].pluginStringValue
+        val stat = blobCache.stat(pluginId, blobId) ?: return null
+        val bytes = readFullOwnedBlob(pluginId, blobId, stat.size) ?: return null
+        return runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+    }
+
+    private fun lastBackupError(pluginId: String, args: JsonObject): String {
+        val blobId = args["blobId"].pluginStringValue ?: return "invalid_arguments"
+        val stat = blobCache.stat(pluginId, blobId) ?: return "blob_not_found"
+        readFullOwnedBlob(pluginId, blobId, stat.size) ?: return "blob_not_found"
+        return "decode_failed"
+    }
+
+    private fun parseBackupEntries(element: JsonElement?): Map<String, String>? {
+        val entriesObj = element as? JsonObject ?: return null
+        val incoming = LinkedHashMap<String, String>(entriesObj.size)
+        for ((k, v) in entriesObj) {
+            if (validateSecureKey(k) == null) return null
+            val str = v.pluginStringValue ?: return null
+            incoming[k] = str
         }
+        return incoming
+    }
+
+    private fun backupFitsQuota(
+        store: PluginStorageQuotaStore,
+        incoming: Map<String, String>,
+        replace: Boolean,
+    ): Boolean {
+        val projected = LinkedHashMap<String, String>()
+        if (!replace) {
+            for (existingKey in store.keys()) {
+                store.read(existingKey)?.let { projected[existingKey] = it }
+            }
+        }
+        projected.putAll(incoming)
+        var totalBytes = 0L
+        for ((k, v) in projected) {
+            totalBytes += k.encodeToByteArray().size.toLong() + v.encodeToByteArray().size.toLong()
+            if (totalBytes > store.maxTotalBytes.toLong()) return false
+        }
+        return true
     }
 
     private fun handleNetworkStatus(): String {
@@ -1708,94 +1456,138 @@ class PluginSharedCapabilityHost(
     }
 
     private fun handleArchiveRead(pluginId: String, methodLower: String, args: JsonObject): String {
-        if (methodLower != "list" && methodLower != "entries" && methodLower != "readentry" && methodLower != "read") {
-            return err("unsupported_method")
-        }
-        val requestedName = if (methodLower == "readentry" || methodLower == "read") {
+        val isList = methodLower == "list" || methodLower == "entries"
+        val isRead = methodLower == "readentry" || methodLower == "read"
+        if (!isList && !isRead) return err("unsupported_method")
+        val requestedName = if (isRead) {
             val name = args["path"].pluginStringValue ?: args["name"].pluginStringValue ?: return err("invalid_arguments")
             if (!ArchivePaths.isSafeRelativePath(name)) return err("bad_path")
             name
         } else {
             null
         }
-        val zipBytes = args["blobId"].pluginStringValue?.let { blobId ->
-            val stat = blobCache.stat(pluginId, blobId) ?: return err("blob_not_found")
-            readFullOwnedBlob(pluginId, blobId, stat.size) ?: return err("blob_not_found")
-        } ?: decodeBase64Arg(args, "dataBase64")?.also {
-            if (it.size > PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES) return err("response_too_large")
-        } ?: return err("invalid_arguments")
-
-        val codec = delegates.zipCodec ?: DEFAULT_ZIP_CODEC
-        val zip = try {
-            BoundedZip(zipBytes, MAX_ZIP_ENTRIES, MAX_ZIP_ENTRY_BYTES, codec)
-        } catch (_: IllegalArgumentException) {
-            return err("archive_invalid")
+        val zipBytes = resolveArchiveBytes(pluginId, args) ?: return err(archiveBytesError(args))
+        val zip = openValidatedZip(zipBytes) ?: return err("archive_invalid")
+        validateArchiveEntries(zip)?.let { return err(it) }
+        return if (requestedName == null) {
+            listArchiveEntriesJson(zip)
+        } else {
+            readArchiveEntry(pluginId, zip, requestedName, args)
         }
+    }
+
+    private fun resolveArchiveBytes(pluginId: String, args: JsonObject): ByteArray? {
+        val blobId = args["blobId"].pluginStringValue
+        if (blobId != null) {
+            val stat = blobCache.stat(pluginId, blobId) ?: return null
+            return readFullOwnedBlob(pluginId, blobId, stat.size)
+        }
+        return decodeBase64Arg(args, "dataBase64")?.takeIf { it.size <= PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES }
+    }
+
+    private fun archiveBytesError(args: JsonObject): String {
+        val blobId = args["blobId"].pluginStringValue
+        if (blobId != null) {
+            return "blob_not_found"
+        }
+        val decoded = decodeBase64Arg(args, "dataBase64") ?: return "invalid_arguments"
+        return if (decoded.size > PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES) "response_too_large" else "invalid_arguments"
+    }
+
+    private fun openValidatedZip(zipBytes: ByteArray): BoundedZip? = try {
+        BoundedZip(zipBytes, MAX_ZIP_ENTRIES, MAX_ZIP_ENTRY_BYTES, delegates.zipCodec ?: DEFAULT_ZIP_CODEC)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun validateArchiveEntries(zip: BoundedZip): String? {
         var totalUncompressed = 0L
         for (entryName in zip.names) {
-            if (!ArchivePaths.isSafeRelativePath(entryName.removeSuffix("/"))) return err("bad_path")
+            if (!ArchivePaths.isSafeRelativePath(entryName.removeSuffix("/"))) return "bad_path"
             totalUncompressed += zip.size(entryName).toLong()
-            if (totalUncompressed > MAX_ZIP_TOTAL_BYTES) return err("archive_too_large")
+            if (totalUncompressed > MAX_ZIP_TOTAL_BYTES) return "archive_too_large"
         }
-        if (requestedName == null) {
-            return buildJsonObject {
-                put("ok", true)
-                put("entries", buildJsonArray {
-                    for (entryName in zip.names) {
-                        add(buildJsonObject {
-                            put("name", entryName)
-                            put("size", zip.size(entryName))
-                            put("isDirectory", entryName.endsWith('/'))
-                        })
-                    }
+        return null
+    }
+
+    private fun listArchiveEntriesJson(zip: BoundedZip): String = buildJsonObject {
+        put("ok", true)
+        put("entries", buildJsonArray {
+            for (entryName in zip.names) {
+                add(buildJsonObject {
+                    put("name", entryName)
+                    put("size", zip.size(entryName))
+                    put("isDirectory", entryName.endsWith('/'))
                 })
-            }.toString()
-        }
+            }
+        })
+    }.toString()
+
+    private fun readArchiveEntry(
+        pluginId: String,
+        zip: BoundedZip,
+        requestedName: String,
+        args: JsonObject,
+    ): String {
         if (requestedName !in zip.names) return err("file_not_found")
         val entrySize = zip.size(requestedName)
         val asBlob = args["asBlob"].pluginBoolValue ?: false
         val asBase64 = args["asBase64"].pluginBoolValue ?: false
         if (!asBlob && !asBase64 && entrySize > MAX_ARCHIVE_TEXT_BYTES) return err("response_too_large")
+        val out = readZipEntryBytes(zip, requestedName, entrySize) ?: return err("archive_invalid")
+        return formatArchiveEntry(pluginId, requestedName, out, asBlob, asBase64, args)
+    }
+
+    private fun readZipEntryBytes(zip: BoundedZip, entryName: String, entrySize: Int): ByteArray? {
         val out = ByteArray(entrySize)
         var offset = 0
-        try {
-            zip.read(requestedName) { chunk, count ->
+        return try {
+            zip.read(entryName) { chunk, count ->
                 chunk.copyInto(out, destinationOffset = offset, startIndex = 0, endIndex = count)
                 offset += count
             }
+            out
         } catch (_: IllegalArgumentException) {
-            return err("archive_invalid")
+            null
         }
-        return when {
-            asBlob -> {
-                val stat = try {
-                    blobCache.put(pluginId, out, args["mimeType"].pluginStringValue.orEmpty(), requestedName.substringAfterLast('/'))
-                } catch (_: IllegalArgumentException) {
-                    return err("quota_exceeded")
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("name", requestedName)
-                    put("size", out.size)
-                    put("blob", stat.toJson())
-                }.toString()
+    }
+
+    private fun formatArchiveEntry(
+        pluginId: String,
+        requestedName: String,
+        out: ByteArray,
+        asBlob: Boolean,
+        asBase64: Boolean,
+        args: JsonObject,
+    ): String = when {
+        asBlob -> {
+            val stat = try {
+                blobCache.put(pluginId, out, args["mimeType"].pluginStringValue.orEmpty(), requestedName.substringAfterLast('/'))
+            } catch (_: IllegalArgumentException) {
+                return err("quota_exceeded")
             }
-            asBase64 -> buildJsonObject {
+            buildJsonObject {
                 put("ok", true)
                 put("name", requestedName)
                 put("size", out.size)
-                put("base64", Base64.encode(out))
+                put("blob", stat.toJson())
             }.toString()
-            else -> {
-                val text = runCatching { out.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
-                    ?: return err("decode_failed")
-                buildJsonObject {
-                    put("ok", true)
-                    put("name", requestedName)
-                    put("size", out.size)
-                    put("text", text)
-                }.toString()
-            }
+        }
+        asBase64 -> buildJsonObject {
+            put("ok", true)
+            put("name", requestedName)
+            put("size", out.size)
+            put("base64", Base64.encode(out))
+        }.toString()
+        else -> {
+            val text = runCatching { out.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+                ?: return err("decode_failed")
+            buildJsonObject {
+                put("ok", true)
+                put("name", requestedName)
+                put("size", out.size)
+                put("text", text)
+            }.toString()
         }
     }
 
@@ -1902,183 +1694,6 @@ class PluginSharedCapabilityHost(
         return toolFn(pluginId, resolved, toolArgsJson)
     }
 
-    private suspend fun handleCampusMap(
-        method: String,
-        methodLower: String,
-        args: JsonObject,
-        rawArgsJson: String,
-    ): String {
-        val explicitTool = args["tool"].pluginStringValue?.trim() ?: args["name"].pluginStringValue?.trim()
-        if (explicitTool != null && explicitTool != "campus_map") return err("tool_not_allowed")
-        delegates.campusMap?.let { return it(method, rawArgsJson) }
-        val effectiveArgs = (args["args"] as? JsonObject) ?: args
-        return when (methodLower) {
-            "campuses", "listcampuses", "list" -> buildJsonObject {
-                put("ok", true)
-                put("attribution", CampusMaps.ATTRIBUTION)
-                put("campuses", buildJsonArray {
-                    CampusMaps.all.forEach { m ->
-                        add(buildJsonObject {
-                            put("campus", m.campus)
-                            put("placeCount", m.places.size)
-                            put("minLat", m.minLat)
-                            put("minLon", m.minLon)
-                            put("maxLat", m.maxLat)
-                            put("maxLon", m.maxLon)
-                        })
-                    }
-                })
-            }.toString()
-            "find", "lookup" -> {
-                val query = effectiveArgs["query"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: effectiveArgs["place"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: effectiveArgs["from"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: return err("invalid_arguments")
-                val campus = effectiveArgs["campus"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                val hit = CampusMaps.find(query, campus)
-                buildJsonObject {
-                    put("ok", true)
-                    put("attribution", CampusMaps.ATTRIBUTION)
-                    put("found", hit != null)
-                    if (hit != null) {
-                        val (map, place) = hit
-                        put("place", buildJsonObject {
-                            put("campus", map.campus)
-                            put("name", place.name)
-                            put("kind", place.kind.name.lowercase())
-                            put("label", place.kind.label)
-                            put("lat", place.lat)
-                            put("lon", place.lon)
-                        })
-                    } else {
-                        put("place", JsonNull)
-                    }
-                }.toString()
-            }
-            "route", "walk" -> computeCampusRouteJson(effectiveArgs)
-            "nearest", "near" -> computeCampusNearestJson(effectiveArgs)
-            "call", "execute", "invoke", "campus_map" -> when {
-                effectiveArgs["to"].pluginStringValue?.isNotBlank() == true -> computeCampusRouteJson(effectiveArgs)
-                effectiveArgs["near"].pluginStringValue?.isNotBlank() == true ||
-                    effectiveArgs["kind"].pluginStringValue?.isNotBlank() == true -> computeCampusNearestJson(effectiveArgs)
-                else -> {
-                    val query = effectiveArgs["from"].pluginStringValue?.trim()
-                        ?: effectiveArgs["query"].pluginStringValue?.trim()
-                        ?: effectiveArgs["place"].pluginStringValue?.trim()
-                        ?: return err("invalid_arguments")
-                    val campus = effectiveArgs["campus"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-                    val hit = CampusMaps.find(query, campus) ?: return err("place_not_found")
-                    buildJsonObject {
-                        put("ok", true)
-                        put("attribution", CampusMaps.ATTRIBUTION)
-                        put("campus", hit.first.campus)
-                        put("name", hit.second.name)
-                        put("kind", hit.second.kind.name.lowercase())
-                        put("lat", hit.second.lat)
-                        put("lon", hit.second.lon)
-                    }.toString()
-                }
-            }
-            else -> err("unsupported_method")
-        }
-    }
-
-    private fun computeCampusRouteJson(args: JsonObject): String {
-        val fromQ = args["from"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() } ?: return err("invalid_arguments")
-        val toQ = args["to"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() } ?: return err("invalid_arguments")
-        val campus = args["campus"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-        val (map, from) = CampusMaps.find(fromQ, campus) ?: return err("place_not_found")
-        val to = CampusMaps.find(toQ, map.campus)?.second ?: return err("place_not_found")
-        val roadRoute = CampusRoads.route(map, from, to)
-        val distanceMeters = roadRoute?.meters ?: CampusMaps.distanceMeters(from, to).toInt()
-        val walkMinutes = roadRoute?.minutes ?: CampusMaps.walkMinutes(from, to)
-        return buildJsonObject {
-            put("ok", true)
-            put("attribution", CampusMaps.ATTRIBUTION)
-            put("campus", map.campus)
-            put("from", from.name)
-            put("to", to.name)
-            put("distanceMeters", distanceMeters)
-            put("walkMinutes", walkMinutes)
-            put("bearing", CampusMaps.bearing(from, to))
-            put("onRoad", roadRoute != null)
-            put("points", buildJsonArray {
-                roadRoute?.points?.forEach { (lat, lon) ->
-                    add(buildJsonArray {
-                        add(JsonPrimitive(lat))
-                        add(JsonPrimitive(lon))
-                    })
-                }
-            })
-        }.toString()
-    }
-
-    private fun computeCampusNearestJson(args: JsonObject): String {
-        val fromQ = args["from"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() } ?: return err("invalid_arguments")
-        val kindKey = (args["near"].pluginStringValue ?: args["kind"].pluginStringValue)?.trim()?.lowercase()
-            ?: return err("invalid_arguments")
-        val kind = CAMPUS_PLACE_KINDS[kindKey] ?: return err("invalid_arguments")
-        val campus = args["campus"].pluginStringValue?.trim()?.takeIf { it.isNotEmpty() }
-        val count = (args["count"].strictIntOrNull() ?: 3).coerceIn(1, 20)
-        val (map, from) = CampusMaps.find(fromQ, campus) ?: return err("place_not_found")
-        val nearest = CampusMaps.nearest(from, map, kind, count)
-        return buildJsonObject {
-            put("ok", true)
-            put("attribution", CampusMaps.ATTRIBUTION)
-            put("campus", map.campus)
-            put("from", from.name)
-            put("kind", kindKey)
-            put("results", buildJsonArray {
-                nearest.forEach { (place, minutes) ->
-                    add(buildJsonObject {
-                        put("name", place.name)
-                        put("kind", place.kind.name.lowercase())
-                        put("lat", place.lat)
-                        put("lon", place.lon)
-                        put("walkMinutes", minutes)
-                        put("bearing", CampusMaps.bearing(from, place))
-                    })
-                }
-            })
-        }.toString()
-    }
-
-    private suspend fun handleCampusWeather(
-        method: String,
-        methodLower: String,
-        args: JsonObject,
-        rawArgsJson: String,
-    ): String {
-        val explicitTool = args["tool"].pluginStringValue?.trim() ?: args["name"].pluginStringValue?.trim()
-        if (explicitTool != null && explicitTool != "get_campus_weather") return err("tool_not_allowed")
-        if (methodLower !in DEFAULT_TOOL_QUERY_METHODS && methodLower !in GENERIC_CALL_METHODS && methodLower != "get_campus_weather") {
-            return err("unsupported_method")
-        }
-        delegates.campusWeather?.let { return it(rawArgsJson) }
-        val cached = CampusWeatherStore.cached()
-        return buildJsonObject {
-            put("ok", true)
-            put("available", cached != null)
-            if (cached == null) {
-                put("weather", JsonNull)
-            } else {
-                put("weather", buildJsonObject {
-                    put("fetchedAt", cached.fetchedAt)
-                    put("hasSnowCover", cached.hasSnowCover ?: false)
-                    put("current", buildJsonObject {
-                        put("time", cached.current.time)
-                        put("code", cached.current.code)
-                        put("temperature", cached.current.temperature)
-                        put("isRain", cached.current.isRain)
-                        val desc = weatherDescription(cached.current.code)
-                        if (desc == null) put("description", JsonNull) else put("description", desc)
-                    })
-                    put("hourlyCount", cached.hourly.size)
-                })
-            }
-        }.toString()
-    }
-
     private fun authorizationError(
         grant: PluginCapabilityGrant,
         spec: PluginCapabilitySpec,
@@ -2134,6 +1749,7 @@ class PluginSharedCapabilityHost(
             }
         }
         blobCache.clearPlugin(pluginId)
+        runCatching { delegates.keyValueFactory(widgetStoreNameFor(pluginId)).clear() }
     }
 
     private fun readFullOwnedBlob(pluginId: String, blobId: String, size: Long): ByteArray? {
@@ -2210,29 +1826,29 @@ class PluginSharedCapabilityHost(
         put("createdAtMs", createdAtMs)
     }
 
-    private fun JsonElement?.strictLongOrNull(): Long? {
+    internal fun JsonElement?.strictLongOrNull(): Long? {
         val primitive = (this as? JsonPrimitive)?.takeUnless { it is JsonNull || it.isString } ?: return null
         return primitive.content.toLongOrNull()
     }
 
-    private fun JsonElement?.strictIntOrNull(): Int? {
+    internal fun JsonElement?.strictIntOrNull(): Int? {
         val value = strictLongOrNull() ?: return null
         return if (value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) value.toInt() else null
     }
 
-    private fun JsonElement?.strictDoubleOrNull(): Double? {
+    internal fun JsonElement?.strictDoubleOrNull(): Double? {
         val primitive = (this as? JsonPrimitive)?.takeUnless { it is JsonNull || it.isString } ?: return null
         return primitive.content.toDoubleOrNull()
     }
 
     private fun okEmpty(): String = """{"ok":true}"""
 
-    private fun err(reason: String): String = buildJsonObject {
+    internal fun err(reason: String): String = buildJsonObject {
         put("ok", false)
         put("error", reason)
     }.toString()
 
-    private fun isSafeOpenableRoute(route: String): Boolean {
+    internal fun isSafeOpenableRoute(route: String): Boolean {
         if (route.isEmpty() || route.any { it.isISOControl() || it == '\\' }) return false
         val baseId = route.substringBefore('?').substringBefore('/')
         return baseId in PluginCapabilityMatrix.SAFE_OPENABLE_ROUTE_IDS
@@ -2245,211 +1861,14 @@ class PluginSharedCapabilityHost(
         return if (pathStart == url.lastIndex) url.dropLast(1) else url
     }
 
-    private fun parseOptionalLocalDate(element: JsonElement?): LocalDate? {
+    internal fun parseOptionalLocalDate(element: JsonElement?): LocalDate? {
         if (element == null || element is JsonNull) return nowOnCampus().date
         val raw = element.pluginStringValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return runCatching { LocalDate.parse(raw) }.getOrNull()
     }
 
-    private fun formatArgbHex(argb: Int): String =
+    internal fun formatArgbHex(argb: Int): String =
         "#" + argb.toUInt().toString(16).uppercase().padStart(8, '0')
-
-    private data class SimpleHtmlSelector(
-        val tag: String?,
-        val id: String?,
-        val classes: List<String>,
-    )
-
-    private fun parseSimpleSelector(raw: String): SimpleHtmlSelector? {
-        val s = raw.trim()
-        if (s.isEmpty() || s.any { it.isWhitespace() || it in ",>+~[]" }) return null
-        var tag: String? = null
-        var id: String? = null
-        val classes = mutableListOf<String>()
-        var i = 0
-        while (i < s.length) {
-            when (s[i]) {
-                '#' -> {
-                    val start = ++i
-                    while (i < s.length && s[i] != '#' && s[i] != '.') i++
-                    val part = s.substring(start, i)
-                    if (part.isEmpty() || id != null) return null
-                    id = part
-                }
-                '.' -> {
-                    val start = ++i
-                    while (i < s.length && s[i] != '#' && s[i] != '.') i++
-                    val part = s.substring(start, i)
-                    if (part.isEmpty()) return null
-                    classes += part
-                }
-                else -> {
-                    if (tag != null || id != null || classes.isNotEmpty()) return null
-                    val start = i
-                    while (i < s.length && s[i] != '#' && s[i] != '.') i++
-                    val part = s.substring(start, i).lowercase()
-                    if (part.isEmpty()) return null
-                    tag = part
-                }
-            }
-        }
-        return if (tag == null && id == null && classes.isEmpty()) null else SimpleHtmlSelector(tag, id, classes)
-    }
-
-    private fun matchesSimpleSelector(el: HtmlElement, selector: SimpleHtmlSelector): Boolean {
-        if (selector.tag != null && selector.tag != "*" && el.tag != selector.tag) return false
-        if (selector.id != null && el.attr("id") != selector.id) return false
-        return selector.classes.all { el.hasClass(it) }
-    }
-
-    private fun isFenceLine(trimmed: String): Boolean =
-        trimmed.startsWith("```") || trimmed.startsWith("~~~")
-
-    private fun parseAtxHeading(trimmed: String): Pair<Int, String>? {
-        var level = 0
-        while (level < trimmed.length && trimmed[level] == '#') level++
-        if (level !in 1..6) return null
-        if (level < trimmed.length && trimmed[level] != ' ' && trimmed[level] != '\t') return null
-        val text = trimmed.substring(level).trim().trimEnd('#').trim()
-        return level to text
-    }
-
-    private fun extractInlineLinksFromLine(line: String): List<Triple<String, String, Boolean>> {
-        val out = mutableListOf<Triple<String, String, Boolean>>()
-        var i = 0
-        while (i < line.length && out.size < MAX_PARSE_ITEMS) {
-            val isImage = line[i] == '!' && i + 1 < line.length && line[i + 1] == '['
-            if (!isImage && line[i] != '[') {
-                i++
-                continue
-            }
-            val labelStart = if (isImage) i + 2 else i + 1
-            val labelEnd = line.indexOf(']', labelStart)
-            if (labelEnd < 0 || labelEnd + 1 >= line.length || line[labelEnd + 1] != '(') {
-                i++
-                continue
-            }
-            val urlEnd = line.indexOf(')', labelEnd + 2)
-            if (urlEnd < 0) {
-                i++
-                continue
-            }
-            val label = line.substring(labelStart, labelEnd).trim()
-            val url = line.substring(labelEnd + 2, urlEnd).trim().substringBefore(' ')
-            if (url.isNotEmpty()) {
-                out += Triple(label, url, isImage)
-            }
-            i = urlEnd + 1
-        }
-        return out
-    }
-
-    private fun stripInlineMarkdown(line: String): String {
-        val sb = StringBuilder(line.length)
-        var i = 0
-        while (i < line.length) {
-            val isImage = line[i] == '!' && i + 1 < line.length && line[i + 1] == '['
-            if (isImage || line[i] == '[') {
-                val labelStart = if (isImage) i + 2 else i + 1
-                val labelEnd = line.indexOf(']', labelStart)
-                if (labelEnd >= 0 && labelEnd + 1 < line.length && line[labelEnd + 1] == '(') {
-                    val urlEnd = line.indexOf(')', labelEnd + 2)
-                    if (urlEnd >= 0) {
-                        sb.append(stripInlineMarkdown(line.substring(labelStart, labelEnd)))
-                        i = urlEnd + 1
-                        continue
-                    }
-                }
-            }
-            when {
-                line.startsWith("**", i) || line.startsWith("__", i) || line.startsWith("~~", i) -> i += 2
-                line[i] == '`' || line[i] == '*' -> i++
-                line[i] == '_' && (i == 0 || line[i - 1].isWhitespace() || i == line.lastIndex || line[i + 1].isWhitespace()) -> i++
-                else -> {
-                    sb.append(line[i])
-                    i++
-                }
-            }
-        }
-        return sb.toString()
-    }
-
-    private fun markdownToPlainText(markdown: String): String {
-        val out = mutableListOf<String>()
-        var inFence = false
-        for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
-            val trimmed = rawLine.trim()
-            if (isFenceLine(trimmed)) {
-                inFence = !inFence
-                continue
-            }
-            if (inFence) {
-                out += rawLine
-                continue
-            }
-            if (trimmed.isEmpty()) {
-                if (out.isNotEmpty() && out.last().isNotEmpty()) out += ""
-                continue
-            }
-            if (HORIZONTAL_RULE_PATTERN.matches(trimmed)) continue
-            val heading = parseAtxHeading(trimmed)
-            val content = when {
-                heading != null -> heading.second
-                trimmed.startsWith(">") -> trimmed.removePrefix(">").trimStart()
-                UNORDERED_LIST_PATTERN.containsMatchIn(trimmed) -> trimmed.replaceFirst(UNORDERED_LIST_PATTERN, "")
-                ORDERED_LIST_PATTERN.containsMatchIn(trimmed) -> trimmed.replaceFirst(ORDERED_LIST_PATTERN, "")
-                else -> trimmed
-            }
-            val stripped = stripInlineMarkdown(content).trim()
-            if (stripped.isNotEmpty()) out += stripped
-        }
-        while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
-        return out.joinToString("\n")
-    }
-
-    private fun buildMarkdownHeadingsJson(markdown: String): JsonArray = buildJsonArray {
-        var inFence = false
-        var count = 0
-        val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-        for ((index, rawLine) in lines.withIndex()) {
-            val trimmed = rawLine.trim()
-            if (isFenceLine(trimmed)) {
-                inFence = !inFence
-                continue
-            }
-            if (inFence) continue
-            val heading = parseAtxHeading(trimmed) ?: continue
-            add(buildJsonObject {
-                put("level", heading.first)
-                put("text", stripInlineMarkdown(heading.second))
-                put("line", index + 1)
-            })
-            count++
-            if (count >= MAX_PARSE_ITEMS) break
-        }
-    }
-
-    private fun buildMarkdownLinksJson(markdown: String): JsonArray = buildJsonArray {
-        var inFence = false
-        var count = 0
-        for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
-            val trimmed = rawLine.trim()
-            if (isFenceLine(trimmed)) {
-                inFence = !inFence
-                continue
-            }
-            if (inFence) continue
-            for ((text, url, isImage) in extractInlineLinksFromLine(rawLine)) {
-                add(buildJsonObject {
-                    put("text", text)
-                    put("url", url)
-                    put("isImage", isImage)
-                })
-                count++
-                if (count >= MAX_PARSE_ITEMS) return@buildJsonArray
-            }
-        }
-    }
 
     private fun buildCalendarIcs(
         uid: String,
@@ -2543,10 +1962,6 @@ class PluginSharedCapabilityHost(
         private const val MAX_QR_PIXELS: Long = 4_096L * 4_096L
         private const val STATE_BACKUP_VERSION: Int = 1
         private const val MAX_STATE_BACKUP_BYTES: Int = 2 * 1024 * 1024
-        private const val MAX_PINYIN_TEXT_CHARS: Int = 256
-        private const val MAX_HTML_CHARS: Int = 1024 * 1024
-        private const val MAX_MARKDOWN_CHARS: Int = 512 * 1024
-        private const val MAX_PARSE_ITEMS: Int = 500
         private const val MAX_ZIP_ENTRIES: Int = 2_000
         private const val MAX_ZIP_ENTRY_BYTES: Long = 16L * 1024 * 1024
         private const val MAX_ZIP_TOTAL_BYTES: Long = 32L * 1024 * 1024
@@ -2571,25 +1986,9 @@ class PluginSharedCapabilityHost(
         private val IMAGE_SAVE_METHODS = setOf("save", "savetoalbum", "exporttoalbum")
         private val CLIPBOARD_READ_METHODS = setOf("read", "get", "paste", "readtext", "gettext")
         private val CLIPBOARD_WRITE_METHODS = setOf("write", "set", "copy", "writetext")
-        private val GENERIC_CALL_METHODS = setOf("call", "execute", "invoke")
-        private val DEFAULT_TOOL_QUERY_METHODS = setOf("get", "query", "list", "read", "fetch", "search")
+        internal val GENERIC_CALL_METHODS = setOf("call", "execute", "invoke")
+        internal val DEFAULT_TOOL_QUERY_METHODS = setOf("get", "query", "list", "read", "fetch", "search")
         private val ALLOWED_BUNDLED_GUIDES = setOf("campus-guide.md", "changelog.json", "library-plans.json")
-        private val HEAD_SELECTOR_TAGS = setOf("head", "title", "meta", "link")
-        private val SAFE_HTML_ATTRS = listOf("id", "class", "href", "src", "alt", "title", "name", "content", "type", "value", "role", "data-id")
-        private val CAMPUS_PLACE_KINDS = mapOf(
-            "building" to PlaceKind.BUILDING,
-            "canteen" to PlaceKind.CANTEEN,
-            "library" to PlaceKind.LIBRARY,
-            "dorm" to PlaceKind.DORM,
-            "gate" to PlaceKind.GATE,
-            "sport" to PlaceKind.SPORT,
-            "shop" to PlaceKind.SHOP,
-            "landmark" to PlaceKind.LANDMARK,
-            "other" to PlaceKind.OTHER,
-        )
-        private val HORIZONTAL_RULE_PATTERN = Regex("^([-*_])(\\s*\\1){2,}$")
-        private val UNORDERED_LIST_PATTERN = Regex("^[-*+]\\s+")
-        private val ORDERED_LIST_PATTERN = Regex("^\\d+\\.\\s+")
         private val TEL_LINK_PATTERN = Regex("^[0-9+*#().,;\\- ]+$")
 
         private val DEFAULT_ZIP_CODEC: BoundedZip.Codec = object : BoundedZip.Codec {
@@ -2611,7 +2010,7 @@ class PluginSharedCapabilityHost(
                 for (i in 0 until count) {
                     crc = crc xor (chunk[i].toInt() and 0xFF).toUInt()
                     repeat(8) {
-                        val mask = if ((crc and 1u) != 0u) 0xEDB88320u else 0u
+                        val mask = if (crc and 1u != 0u) 0xEDB88320u else 0u
                         crc = (crc shr 1) xor mask
                     }
                 }
@@ -2619,7 +2018,7 @@ class PluginSharedCapabilityHost(
             }
         }
 
-        private val HOST_STORE_NAMES = setOf(
+        internal val HOST_STORE_NAMES = setOf(
             "webdav_credentials",
             "webdav_sync",
             "data_cache_meta",

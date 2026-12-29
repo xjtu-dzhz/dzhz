@@ -46,7 +46,7 @@ data class PluginCapabilitySpec(
 /**
  * Canonical cross-platform plugin capability registry (#1431).
  *
- * Defines all 80 canonical shared-layer capabilities across 14 groups, alias mappings, the
+ * Defines all 88 canonical shared-layer capabilities across 14 groups, alias mappings, the
  * reserved `cap.screen_guard` placeholder, the 12 host-reserved denylist entries, the 29
  * read-only school tools, the 21 granular school-tool capability mappings, and the safe
  * openable route IDs.
@@ -224,7 +224,7 @@ object PluginCapabilityMatrix {
         PluginPlatform.WEB to web,
     )
 
-    /** Reserved placeholder (not part of the 80 canonical capabilities). */
+    /** Reserved placeholder (not part of the 88 canonical capabilities). */
     val SCREEN_GUARD_SPEC: PluginCapabilitySpec = PluginCapabilitySpec(
         id = CAP_SCREEN_GUARD,
         group = "ui",
@@ -234,7 +234,7 @@ object PluginCapabilityMatrix {
         notes = "Reserved screenshot/recording guard capability; unsupported across all platforms in v1",
     )
 
-    /** All 80 canonical shared-layer capability specifications across 14 groups. */
+    /** All 88 canonical shared-layer capability specifications across 14 groups. */
     val specs: List<PluginCapabilitySpec> = listOf(
         // Group 1 — Core & Host (6)
         PluginCapabilitySpec(
@@ -674,7 +674,7 @@ object PluginCapabilityMatrix {
 
     val specsById: Map<String, PluginCapabilitySpec> = specs.associateBy { it.id }
 
-    /** Exact set of all 80 canonical capability IDs. */
+    /** Exact set of all 88 canonical capability IDs. */
     val ALL_CAPABILITY_IDS: Set<String> = specsById.keys
 
     /** Capability IDs marked as sensitive and requiring explicit consent. */

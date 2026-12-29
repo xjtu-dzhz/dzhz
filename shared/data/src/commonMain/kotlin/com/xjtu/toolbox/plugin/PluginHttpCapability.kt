@@ -81,31 +81,42 @@ object PluginHttpCapability {
     /** Parses an `https://` URL with no userinfo, control chars, or backslashes. */
     internal fun parseHttpsUrl(rawUrl: String): ParsedHttpsUrl? {
         val url = rawUrl.trim()
-        if (url.length <= 8) return null
-        if (url.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return null
+        if (url.length <= 8 || hasUnsafeUrlChars(url)) return null
         if (!url.substring(0, 8).equals("https://", ignoreCase = true)) return null
         val rest = url.substring(8)
         val authorityEnd = rest.indexOfFirst { it == '/' || it == '?' || it == '#' }
             .let { if (it < 0) rest.length else it }
         val authority = rest.substring(0, authorityEnd)
-        if (authority.isEmpty() || '@' in authority || '%' in authority || '[' in authority || ']' in authority) {
-            return null
-        }
+        val host = parseAuthorityHost(authority) ?: return null
+        return ParsedHttpsUrl(host = host, normalizedUrl = "https://$authority${rest.substring(authorityEnd)}")
+    }
+
+    private fun hasUnsafeUrlChars(url: String): Boolean =
+        url.any { it.isISOControl() || it.isWhitespace() || it == '\\' }
+
+    private fun parseAuthorityHost(authority: String): String? {
+        if (authority.isEmpty() || authority.any { it in "@%[]" }) return null
         val colon = authority.indexOf(':')
         val host = if (colon >= 0) {
-            if (authority.indexOf(':', colon + 1) >= 0) return null
-            val portStr = authority.substring(colon + 1)
-            val port = portStr.toIntOrNull()
-            if (portStr.isEmpty() || portStr.any { !it.isDigit() } || port == null || port !in 1..65535) {
-                return null
-            }
+            if (!isValidPortSuffix(authority, colon)) return null
             authority.substring(0, colon).lowercase()
         } else {
             authority.lowercase()
         }
-        if (!DOMAIN_PATTERN.matches(host)) return null
-        val suffix = rest.substring(authorityEnd)
-        return ParsedHttpsUrl(host = host, normalizedUrl = "https://$authority$suffix")
+        return host.takeIf { DOMAIN_PATTERN.matches(it) }
+    }
+
+    private fun isValidPortSuffix(authority: String, colon: Int): Boolean {
+        if (authority.indexOf(':', colon + 1) >= 0) return false
+        val portStr = authority.substring(colon + 1)
+        if (portStr.isEmpty() || portStr.any { !it.isDigit() }) return false
+        val port = portStr.toIntOrNull() ?: return false
+        return port in 1..65535
+    }
+
+    private sealed class PreparedHttpRequest {
+        data class Ready(val request: PluginHttpRequest, val limit: Int) : PreparedHttpRequest()
+        data class Rejected(val reason: String) : PreparedHttpRequest()
     }
 
     /** Validates and executes an HTTPS request, returning a protocol JSON envelope string. */
@@ -121,14 +132,30 @@ object PluginHttpCapability {
         blobCache: PluginBlobCache,
         transport: suspend (PluginHttpRequest) -> PluginHttpResponse,
     ): String {
-        val parsed = parseHttpsUrl(url) ?: return errorJson("bad_url")
-        if (!isHostAllowed(parsed.host, allowedDomains)) return errorJson("domain_not_allowed")
+        val ready = when (val prepared = prepareRequest(allowedDomains, method, url, headers, body, responseToBlob)) {
+            is PreparedHttpRequest.Rejected -> return errorJson(prepared.reason)
+            is PreparedHttpRequest.Ready -> prepared
+        }
+        val response = invokeTransport(ready.request, transport) ?: return errorJson("network_error")
+        if (isDisallowedResponseRedirect(response, allowedDomains)) return errorJson("redirect_not_allowed")
+        if (response.bodyBytes.size > ready.limit) return errorJson("response_too_large")
+        return formatResponse(pluginId, response, responseToBlob, fileName, blobCache)
+    }
 
+    private fun prepareRequest(
+        allowedDomains: Set<String>,
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String?,
+        responseToBlob: Boolean,
+    ): PreparedHttpRequest {
+        val parsed = parseHttpsUrl(url) ?: return PreparedHttpRequest.Rejected("bad_url")
+        if (!isHostAllowed(parsed.host, allowedDomains)) return PreparedHttpRequest.Rejected("domain_not_allowed")
         val methodUpper = method.trim().uppercase()
-        if (methodUpper !in ALLOWED_METHODS) return errorJson("bad_method")
-        if (body != null && methodUpper in BODYLESS_METHODS) return errorJson("bad_request")
-
-        val normalizedHeaders = validateHeaders(headers) ?: return errorJson("bad_headers")
+        if (methodUpper !in ALLOWED_METHODS) return PreparedHttpRequest.Rejected("bad_method")
+        if (body != null && methodUpper in BODYLESS_METHODS) return PreparedHttpRequest.Rejected("bad_request")
+        val normalizedHeaders = validateHeaders(headers) ?: return PreparedHttpRequest.Rejected("bad_headers")
         val limit = if (responseToBlob) MAX_BLOB_RESPONSE_BYTES else MAX_TEXT_RESPONSE_BYTES
         val request = PluginHttpRequest(
             method = methodUpper,
@@ -138,57 +165,43 @@ object PluginHttpCapability {
             maxResponseBytes = limit,
             followRedirects = false,
         )
-        val response = try {
-            transport(request)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return errorJson("network_error")
-        }
+        return PreparedHttpRequest.Ready(request, limit)
+    }
 
-        if (response.status in 300..399) {
-            val location = response.headers.entries
-                .firstOrNull { it.key.equals("location", ignoreCase = true) }
-                ?.value
-                ?.trim()
-            if (!location.isNullOrEmpty() && isDisallowedRedirect(location, allowedDomains)) {
-                return errorJson("redirect_not_allowed")
-            }
-        }
+    private suspend fun invokeTransport(
+        request: PluginHttpRequest,
+        transport: suspend (PluginHttpRequest) -> PluginHttpResponse,
+    ): PluginHttpResponse? = try {
+        transport(request)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
+    private fun isDisallowedResponseRedirect(
+        response: PluginHttpResponse,
+        allowedDomains: Set<String>,
+    ): Boolean {
+        if (response.status !in 300..399) return false
+        val location = headerValueIgnoreCase(response.headers, "location")?.trim()
+        return !location.isNullOrEmpty() && isDisallowedRedirect(location, allowedDomains)
+    }
+
+    private fun formatResponse(
+        pluginId: String,
+        response: PluginHttpResponse,
+        responseToBlob: Boolean,
+        fileName: String,
+        blobCache: PluginBlobCache,
+    ): String {
         val responseHeadersJson = buildJsonObject {
             for ((k, v) in response.headers) {
                 put(k, v)
             }
         }
-
-        if (response.bodyBytes.size > limit) {
-            return errorJson("response_too_large")
-        }
-
         return if (responseToBlob) {
-            val mime = response.mimeType.ifBlank {
-                response.headers.entries
-                    .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
-                    ?.value
-                    ?.substringBefore(';')
-                    ?.trim()
-                    .orEmpty()
-                    .ifBlank { "application/octet-stream" }
-            }
-            val stat = try {
-                blobCache.put(pluginId, response.bodyBytes, mimeType = mime, name = fileName)
-            } catch (_: IllegalArgumentException) {
-                return errorJson("quota_exceeded")
-            }
-            buildJsonObject {
-                put("ok", true)
-                put("status", response.status)
-                put("headers", responseHeadersJson)
-                put("blobId", stat.blobId)
-                put("size", stat.size)
-                put("mimeType", stat.mimeType)
-            }.toString()
+            formatBlobResponse(pluginId, response, responseHeadersJson, fileName, blobCache)
         } else {
             buildJsonObject {
                 put("ok", true)
@@ -199,20 +212,59 @@ object PluginHttpCapability {
         }
     }
 
+    private fun formatBlobResponse(
+        pluginId: String,
+        response: PluginHttpResponse,
+        responseHeadersJson: kotlinx.serialization.json.JsonObject,
+        fileName: String,
+        blobCache: PluginBlobCache,
+    ): String {
+        val mime = resolveMimeType(response)
+        val stat = try {
+            blobCache.put(pluginId, response.bodyBytes, mimeType = mime, name = fileName)
+        } catch (_: IllegalArgumentException) {
+            return errorJson("quota_exceeded")
+        }
+        return buildJsonObject {
+            put("ok", true)
+            put("status", response.status)
+            put("headers", responseHeadersJson)
+            put("blobId", stat.blobId)
+            put("size", stat.size)
+            put("mimeType", stat.mimeType)
+        }.toString()
+    }
+
+    private fun resolveMimeType(response: PluginHttpResponse): String =
+        response.mimeType.ifBlank {
+            headerValueIgnoreCase(response.headers, "content-type")
+                ?.substringBefore(';')
+                ?.trim()
+                .orEmpty()
+                .ifBlank { "application/octet-stream" }
+        }
+
+    private fun headerValueIgnoreCase(headers: Map<String, String>, name: String): String? =
+        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
     private fun validateHeaders(headers: Map<String, String>): Map<String, String>? {
         if (headers.size > MAX_HEADER_COUNT) return null
         val out = LinkedHashMap<String, String>(headers.size)
         for ((rawName, rawValue) in headers) {
             val name = rawName.trim()
-            if (name.isEmpty()) return null
-            if (name.any { it.isISOControl() || it.isWhitespace() || it == ':' }) return null
-            if (rawValue.any { it == '\r' || it == '\n' || it == '\u0000' }) return null
-            val lower = name.lowercase()
-            if (lower in FORBIDDEN_HEADERS || lower.startsWith("proxy-")) return null
-            if (lower == "range" && !isValidRangeHeader(rawValue.trim())) return null
+            if (!isValidHeaderEntry(name, rawValue)) return null
             out[name] = rawValue
         }
         return out
+    }
+
+    private fun isValidHeaderEntry(name: String, rawValue: String): Boolean {
+        if (name.isEmpty()) return false
+        if (name.any { it.isISOControl() || it.isWhitespace() || it == ':' }) return false
+        if (rawValue.any { it == '\r' || it == '\n' || it == '\u0000' }) return false
+        val lower = name.lowercase()
+        if (lower in FORBIDDEN_HEADERS || lower.startsWith("proxy-")) return false
+        return lower != "range" || isValidRangeHeader(rawValue.trim())
     }
 
     private fun isValidRangeHeader(value: String): Boolean {

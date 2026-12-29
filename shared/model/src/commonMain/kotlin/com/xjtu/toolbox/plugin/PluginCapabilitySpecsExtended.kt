@@ -28,7 +28,7 @@ private fun specMatrix(
 
 /** Groups 10–14 of [PluginCapabilityMatrix.specs] (split to keep per-file literal totals under HardcodedDataGuardTest limits). */
 internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
-    // Group 10 — Academic Data (9)
+    // Group 10 — Academic Data (11)
     PluginCapabilitySpec(
         id = "cap.school_tool",
         group = "academic",
@@ -117,7 +117,27 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
         ),
         notes = "Granular read-only access to get_attendance",
     ),
-    // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (6)
+    PluginCapabilitySpec(
+        id = "cap.dzpz_read",
+        group = "academic",
+        auth = CapabilityAuthPolicy.USER_CONSENT,
+        sensitive = true,
+        platforms = specMatrix(
+            web = specDegraded("Requires host backend proxy for electronic credential records"),
+        ),
+        notes = "Read-only electronic credential application status and list summary (no unconsented stamped PDF export)",
+    ),
+    PluginCapabilitySpec(
+        id = "cap.iclassface_read",
+        group = "academic",
+        auth = CapabilityAuthPolicy.USER_CONSENT,
+        sensitive = true,
+        platforms = specMatrix(
+            web = specDegraded("Requires host backend proxy for classroom check-in records"),
+        ),
+        notes = "Read-only iclassface classroom check-in attendance course summary and records",
+    ),
+    // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (8)
     PluginCapabilitySpec(
         id = "cap.lms_read",
         group = "learning",
@@ -149,6 +169,24 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
         notes = "Granular read-only access to get_textbooks",
     ),
     PluginCapabilitySpec(
+        id = "cap.ebook_shelf",
+        group = "learning",
+        auth = CapabilityAuthPolicy.USER_CONSENT,
+        sensitive = false,
+        platforms = specMatrix(
+            web = specDegraded("Requires host backend proxy for online textbook catalog"),
+        ),
+        notes = "Read-only jiaocai1 online textbook e-book catalog search and shelf metadata",
+    ),
+    PluginCapabilitySpec(
+        id = "cap.term_stats",
+        group = "learning",
+        auth = CapabilityAuthPolicy.USER_CONSENT,
+        sensitive = false,
+        platforms = specAllPlatforms(specSupported()),
+        notes = "Read-only anonymized term and local feature usage aggregate summary",
+    ),
+    PluginCapabilitySpec(
         id = "cap.reader_extension",
         group = "learning",
         auth = CapabilityAuthPolicy.DECLARED,
@@ -178,7 +216,7 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
         ),
         notes = "Read-only teaching evaluation pending/completion status",
     ),
-    // Group 12 — Campus Life, Map, Weather & Directory (12)
+    // Group 12 — Campus Life, Map, Weather & Directory (13)
     PluginCapabilitySpec(
         id = "cap.campus_card",
         group = "campus_life",
@@ -295,7 +333,15 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
         ),
         notes = "Granular read-only access to get_coupons",
     ),
-    // Group 13 — Community, Bulletins, Pidai & QR Scan (5)
+    PluginCapabilitySpec(
+        id = "cap.ywtb_portal",
+        group = "campus_life",
+        auth = CapabilityAuthPolicy.DECLARED,
+        sensitive = false,
+        platforms = specAllPlatforms(specSupported()),
+        notes = "Read-only XJTU ywtb one-stop service portal catalog and curated official campus links",
+    ),
+    // Group 13 — Community, Bulletins, Pidai & QR Scan (6)
     PluginCapabilitySpec(
         id = "cap.community_read",
         group = "community",
@@ -313,6 +359,16 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
         sensitive = false,
         platforms = specAllPlatforms(specSupported()),
         notes = "Read-only access to in-app host bulletins and service status notices",
+    ),
+    PluginCapabilitySpec(
+        id = "cap.inbox_read",
+        group = "community",
+        auth = CapabilityAuthPolicy.USER_CONSENT,
+        sensitive = true,
+        platforms = specMatrix(
+            web = specDegraded("Requires host backend proxy for campus inbox messages"),
+        ),
+        notes = "Read-only campus message center / inbox summary",
     ),
     PluginCapabilitySpec(
         id = "cap.agent_tool",
@@ -367,5 +423,25 @@ internal val extendedPluginCapabilitySpecs: List<PluginCapabilitySpec> = listOf(
             web = specUnsupported("Offline speech recognition unavailable on web"),
         ),
         notes = "On-device speech-to-text over a plugin-owned audio blob or microphone session",
+    ),
+    // Extended Schedule & UI capabilities (2)
+    PluginCapabilitySpec(
+        id = "cap.schedule_match",
+        group = "schedule",
+        auth = CapabilityAuthPolicy.DECLARED,
+        sensitive = false,
+        platforms = specAllPlatforms(specSupported()),
+        notes = "Pure-Kotlin free-slot and common-availability intersection calculator over 7x11 XJTU period grids",
+    ),
+    PluginCapabilitySpec(
+        id = "cap.widget_slot",
+        group = "ui",
+        auth = CapabilityAuthPolicy.DECLARED,
+        sensitive = false,
+        platforms = specMatrix(
+            desktop = specDegraded("In-app widget slot storage only; OS home widget unavailable"),
+            web = specDegraded("In-app widget slot storage only; OS home widget unavailable"),
+        ),
+        notes = "Publish, read, or clear a bounded plugin widget summary card in isolated plugin storage",
     ),
 )
