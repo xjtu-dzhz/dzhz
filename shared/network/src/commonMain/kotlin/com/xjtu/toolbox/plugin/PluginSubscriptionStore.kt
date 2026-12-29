@@ -324,7 +324,7 @@ class PluginSubscriptionStore(
     }
 
     private fun subscriptionIdFor(target: RepoSubscriptionTarget): String =
-        "${target.forge.name.lowercase()}:${target.projectPath.lowercase()}"
+        "${target.host.lowercase()}:${target.projectPath.lowercase()}"
 
     companion object {
         private const val STATE_KEY = "state_v1"

@@ -89,7 +89,53 @@ class PluginRepoSubscriptionTest {
     }
 
     @Test
-    fun rejectsUnsafeOrUnsupportedUrls() {
+    fun parsesCustomForgesSelfHostedGitLabCodebergAndDirectManifest() {
+        val codeberg = PluginRepoUrlParser.parse("https://codeberg.org/dzhz/pomodoro")
+        assertEquals(RepoForge.CODEBERG, codeberg.forge)
+        assertEquals(RepoApiProtocol.GITEA_V1, codeberg.protocol)
+        assertEquals("https://codeberg.org/api/v1/repos/dzhz/pomodoro/releases?limit=15", PluginRepoAdapters.releasesApiUrl(codeberg))
+
+        val selfHostedGitLab = PluginRepoUrlParser.parse("https://git.xjtu.edu.cn/clubs/dzhz/pomodoro/-/releases/v1.0.0")
+        assertEquals(RepoForge.CUSTOM_FORGE, selfHostedGitLab.forge)
+        assertEquals(RepoApiProtocol.AUTO, selfHostedGitLab.protocol)
+        assertEquals("clubs/dzhz/pomodoro", selfHostedGitLab.projectPath)
+        assertEquals("git.xjtu.edu.cn", selfHostedGitLab.displayBadge)
+        assertEquals(
+            "https://git.xjtu.edu.cn/api/v4/projects/clubs%2Fdzhz%2Fpomodoro/releases?per_page=15",
+            PluginRepoAdapters.candidateEndpoints(selfHostedGitLab).first().url,
+        )
+
+        val direct = PluginRepoUrlParser.parse("https://plugins.example.org/dzhz/dzhz.plugin-release.json")
+        assertEquals(RepoForge.DIRECT_MANIFEST, direct.forge)
+        assertEquals(RepoApiProtocol.DIRECT_MANIFEST, direct.protocol)
+        assertEquals("https://plugins.example.org/dzhz/dzhz.plugin-release.json", PluginRepoAdapters.releasesApiUrl(direct))
+    }
+
+    @Test
+    fun autoProbesSelfHostedForgejoAndDirectManifest() = runTest {
+        val target = PluginRepoUrlParser.parse("https://forge.example.org/dzhz/pomodoro")
+        val manifest = releaseManifestJson("1.2.0", 120, "stable", shaV1)
+        val discovered = PluginRepoAdapters.discoverLatest(target, trackBeta = false, env = harmonyEnv) { url, _ ->
+            when (url) {
+                "https://forge.example.org/api/v1/repos/dzhz/pomodoro/releases?limit=15" ->
+                    singleReleaseJson("v1.2.0", "https://forge.example.org/dzhz/pomodoro/releases/download/v1.2.0/dzhz.plugin-release.json")
+                "https://forge.example.org/dzhz/pomodoro/releases/download/v1.2.0/dzhz.plugin-release.json" -> manifest
+                else -> throw IOException("404: $url")
+            }
+        }
+        assertEquals("v1.2.0", discovered.releaseTag)
+        assertEquals(120, discovered.entry.versionCode)
+
+        val directTarget = PluginRepoUrlParser.parse("https://plugins.example.org/dzhz/dzhz.plugin-release.json")
+        val directFound = PluginRepoAdapters.discoverLatest(directTarget, trackBeta = false, env = harmonyEnv) { url, _ ->
+            assertEquals("https://plugins.example.org/dzhz/dzhz.plugin-release.json", url)
+            manifest
+        }
+        assertEquals("v1.2.0", directFound.releaseTag)
+    }
+
+    @Test
+    fun rejectsUnsafeOrSsrfUrls() {
         val invalidUrls = listOf(
             "",
             "   ",
@@ -98,9 +144,14 @@ class PluginRepoSubscriptionTest {
             "github.com/owner/repo",
             "https://user:pass@github.com/owner/repo",
             "https://localhost/owner/repo",
+            "https://foo.local/owner/repo",
             "https://127.0.0.1/owner/repo",
+            "https://10.0.0.1/owner/repo",
+            "https://172.16.5.4/owner/repo",
+            "https://192.168.1.1/owner/repo",
+            "https://169.254.169.254/owner/repo",
+            "https://100.64.0.1/owner/repo",
             "https://[::1]/owner/repo",
-            "https://evil.example.com/owner/repo",
             "https://github.com/only-owner",
             "https://github.com/owner/../evil",
             "https://github.com/owner/%2e%2e/evil",

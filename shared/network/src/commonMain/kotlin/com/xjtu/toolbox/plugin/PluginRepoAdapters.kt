@@ -1,14 +1,21 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.network.l10n.NetworkStrings
+import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+
+data class ProtocolEndpoint(
+    val protocol: RepoApiProtocol,
+    val url: String,
+)
 
 data class RepoReleaseAsset(
     val name: String,
@@ -36,30 +43,37 @@ data class DiscoveredRepoRelease(
     val selection: ArtifactSelectionResult,
 )
 
-/** GitHub / Gitee / GitCode / GitLab Release 列表适配与发现逻辑。 */
+/**
+ * Protocol-driven release discovery across GitHub/GHE REST v3, Gitea/Forgejo/Codeberg v1,
+ * Gitee/GitCode v5, GitLab v4 (including self-hosted nested subgroups), and direct HTTPS
+ * `dzhz.plugin-release.json` manifest URLs.
+ */
 object PluginRepoAdapters {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val VERSION_CODE_COMMENT_REGEX = Regex("<!--\\s*versionCode\\s*:\\s*(\\d+)\\s*-->")
     private val SHA256_SUMS_NAMES = setOf("sha256sums", "sha256sums.txt")
 
-    fun releasesApiUrl(target: RepoSubscriptionTarget): String = when (target.forge) {
-        RepoForge.GITHUB -> "https://api.github.com/repos/${target.projectPath}/releases?per_page=15"
-        RepoForge.GITEE -> "https://gitee.com/api/v5/repos/${target.projectPath}/releases?per_page=15"
-        RepoForge.GITCODE -> "https://api.gitcode.com/api/v5/repos/${target.projectPath}/releases?per_page=15"
-        RepoForge.GITLAB ->
-            "https://gitlab.com/api/v4/projects/${PluginRepoUrlParser.percentEncodePath(target.projectPath)}/releases?per_page=15"
+    fun candidateEndpoints(target: RepoSubscriptionTarget): List<ProtocolEndpoint> {
+        val protocol = resolveProtocol(target)
+        return when (protocol) {
+            RepoApiProtocol.GITHUB_REST -> listOf(githubEndpoint(target))
+            RepoApiProtocol.GITEA_V1 -> listOf(giteaEndpoint(target))
+            RepoApiProtocol.GITEE_V5 -> listOf(giteeEndpoint(target))
+            RepoApiProtocol.GITLAB_V4 -> listOf(gitlabEndpoint(target))
+            RepoApiProtocol.DIRECT_MANIFEST -> listOf(ProtocolEndpoint(protocol, target.canonicalUrl))
+            RepoApiProtocol.AUTO -> autoEndpoints(target)
+        }
     }
 
-    fun parseReleases(forge: RepoForge, jsonText: String): List<RepoRelease> {
+    fun releasesApiUrl(target: RepoSubscriptionTarget): String = candidateEndpoints(target).first().url
+
+    fun parseReleases(forge: RepoForge, jsonText: String): List<RepoRelease> =
+        parseReleasesByProtocol(protocolForForge(forge), jsonText)
+
+    fun parseReleasesByProtocol(protocol: RepoApiProtocol, jsonText: String): List<RepoRelease> {
         val array = runCatching { json.parseToJsonElement(jsonText) as? JsonArray }.getOrNull()
             ?: throw IOException(NetworkStrings.current.repoReleaseInvalidJson)
-        return array.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            when (forge) {
-                RepoForge.GITLAB -> parseGitLabRelease(obj)
-                RepoForge.GITHUB, RepoForge.GITEE, RepoForge.GITCODE -> parseStandardRelease(obj)
-            }
-        }
+        return array.mapNotNull { element -> parseReleaseElement(protocol, element) }
     }
 
     suspend fun discoverLatest(
@@ -68,64 +82,183 @@ object PluginRepoAdapters {
         env: PluginHostEnvironment,
         fetchJson: suspend (url: String, accept: String) -> String,
     ): DiscoveredRepoRelease {
-        val rawReleases = fetchJson(releasesApiUrl(target), "application/json")
-        val releases = parseReleases(target.forge, rawReleases)
-        val nonDraft = releases.filterNot { it.draft }
-        if (nonDraft.isEmpty()) {
-            throw IOException(NetworkStrings.current.repoReleaseNoneAvailable)
+        val endpoints = candidateEndpoints(target)
+        var lastError: Throwable? = null
+        for (endpoint in endpoints) {
+            val result = tryDiscoverFromEndpoint(target, endpoint, trackBeta, env, fetchJson)
+            if (result.isSuccess) return result.getOrThrow()
+            val failure = result.exceptionOrNull()
+            if (failure is CancellationException) throw failure
+            lastError = failure
         }
+        throw (lastError as? IOException)
+            ?: IOException(lastError?.message ?: NetworkStrings.current.repoReleaseNoneAvailable, lastError)
+    }
 
-        val channelFiltered = if (trackBeta) {
-            nonDraft
+    private fun resolveProtocol(target: RepoSubscriptionTarget): RepoApiProtocol {
+        if (target.protocol != RepoApiProtocol.AUTO) return target.protocol
+        return protocolForForge(target.forge)
+    }
+
+    private fun protocolForForge(forge: RepoForge): RepoApiProtocol = when (forge) {
+        RepoForge.GITHUB -> RepoApiProtocol.GITHUB_REST
+        RepoForge.GITEE, RepoForge.GITCODE -> RepoApiProtocol.GITEE_V5
+        RepoForge.GITLAB -> RepoApiProtocol.GITLAB_V4
+        RepoForge.CODEBERG, RepoForge.FORGEJO_GITEA -> RepoApiProtocol.GITEA_V1
+        RepoForge.DIRECT_MANIFEST -> RepoApiProtocol.DIRECT_MANIFEST
+        RepoForge.CUSTOM_FORGE -> RepoApiProtocol.AUTO
+    }
+
+    private fun githubEndpoint(target: RepoSubscriptionTarget): ProtocolEndpoint {
+        val url = if (target.host == "github.com") {
+            "https://api.github.com/repos/${target.projectPath}/releases?per_page=15"
         } else {
-            nonDraft.filterNot { it.prerelease || PluginSemVer.isPrereleaseTag(it.tag) }
+            "https://${target.host}/api/v3/repos/${target.projectPath}/releases?per_page=15"
         }
-        if (channelFiltered.isEmpty()) {
-            val channelLabel = if (trackBeta) {
-                NetworkStrings.current.repoChannelBeta
-            } else {
-                NetworkStrings.current.repoChannelStable
-            }
-            throw IOException(NetworkStrings.current.repoReleaseNoMatchingChannel(channelLabel))
-        }
+        return ProtocolEndpoint(RepoApiProtocol.GITHUB_REST, url)
+    }
 
-        val sorted = channelFiltered.sortedWith { a, b ->
-            PluginSemVer.compare(b.tag, a.tag).takeIf { it != 0 }
-                ?: b.publishedAt.compareTo(a.publishedAt)
+    private fun giteeEndpoint(target: RepoSubscriptionTarget): ProtocolEndpoint {
+        val url = if (target.host == "gitcode.com") {
+            "https://api.gitcode.com/api/v5/repos/${target.projectPath}/releases?per_page=15"
+        } else {
+            "https://${target.host}/api/v5/repos/${target.projectPath}/releases?per_page=15"
         }
+        return ProtocolEndpoint(RepoApiProtocol.GITEE_V5, url)
+    }
 
+    private fun giteaEndpoint(target: RepoSubscriptionTarget): ProtocolEndpoint =
+        ProtocolEndpoint(
+            RepoApiProtocol.GITEA_V1,
+            "https://${target.host}/api/v1/repos/${target.projectPath}/releases?limit=15",
+        )
+
+    private fun gitlabEndpoint(target: RepoSubscriptionTarget): ProtocolEndpoint {
+        val encoded = PluginRepoUrlParser.percentEncodePath(target.projectPath)
+        return ProtocolEndpoint(
+            RepoApiProtocol.GITLAB_V4,
+            "https://${target.host}/api/v4/projects/$encoded/releases?per_page=15",
+        )
+    }
+
+    private fun autoEndpoints(target: RepoSubscriptionTarget): List<ProtocolEndpoint> {
+        val isNested = target.projectPath.count { it == '/' } >= 2
+        val latestStd = "https://${target.host}/${target.projectPath}/releases/latest/download/dzhz.plugin-release.json"
+        if (isNested) {
+            val latestGl = "https://${target.host}/${target.projectPath}/-/releases/permalink/latest/downloads/dzhz.plugin-release.json"
+            return listOf(
+                gitlabEndpoint(target),
+                ProtocolEndpoint(RepoApiProtocol.DIRECT_MANIFEST, latestGl),
+                ProtocolEndpoint(RepoApiProtocol.DIRECT_MANIFEST, latestStd),
+            )
+        }
+        return listOf(
+            giteaEndpoint(target),
+            gitlabEndpoint(target),
+            githubEndpoint(target),
+            giteeEndpoint(target),
+            ProtocolEndpoint(RepoApiProtocol.DIRECT_MANIFEST, latestStd),
+        )
+    }
+
+    private suspend fun tryDiscoverFromEndpoint(
+        target: RepoSubscriptionTarget,
+        endpoint: ProtocolEndpoint,
+        trackBeta: Boolean,
+        env: PluginHostEnvironment,
+        fetchJson: suspend (url: String, accept: String) -> String,
+    ): Result<DiscoveredRepoRelease> = runCatching {
+        val raw = fetchJson(endpoint.url, "application/json")
+        if (endpoint.protocol == RepoApiProtocol.DIRECT_MANIFEST) {
+            return@runCatching discoverFromDirectManifest(target, endpoint.url, raw, env)
+        }
+        val releases = parseReleasesByProtocol(endpoint.protocol, raw)
+        discoverFromReleases(target, releases, trackBeta, env, fetchJson)
+    }
+
+    private fun discoverFromDirectManifest(
+        target: RepoSubscriptionTarget,
+        manifestUrl: String,
+        manifestText: String,
+        env: PluginHostEnvironment,
+    ): DiscoveredRepoRelease {
+        val manifest = PluginReleaseManifestParser.parse(manifestText)
+        val baseEntry = manifest.toMarketEntry()
+        val entry = baseEntry.copy(
+            notesUrl = baseEntry.notesUrl.ifBlank { manifestUrl },
+            projectUrl = baseEntry.projectUrl.ifBlank { target.canonicalUrl },
+        )
+        return DiscoveredRepoRelease(
+            target = target,
+            entry = entry,
+            releaseTag = "v${manifest.version}",
+            releaseNotes = entry.notes,
+            releaseUrl = entry.notesUrl,
+            selection = MarketArtifactSelector.select(entry, env),
+        )
+    }
+
+    private suspend fun discoverFromReleases(
+        target: RepoSubscriptionTarget,
+        releases: List<RepoRelease>,
+        trackBeta: Boolean,
+        env: PluginHostEnvironment,
+        fetchJson: suspend (url: String, accept: String) -> String,
+    ): DiscoveredRepoRelease {
+        val sorted = selectChannelReleases(releases, trackBeta)
         for (release in sorted) {
             val manifestAsset = release.assets.firstOrNull { PluginReleaseManifestParser.isManifestAssetName(it.name) }
             if (manifestAsset != null) {
-                val manifestText = fetchJson(manifestAsset.downloadUrl, "application/json")
-                val manifest = PluginReleaseManifestParser.parse(manifestText)
-                if (!trackBeta && manifest.channel == "beta") {
-                    continue
-                }
-                val baseEntry = manifest.toMarketEntry()
-                val resolvedNotes = baseEntry.notes.ifBlank { release.body.take(2000) }
-                val resolvedUrl = release.htmlUrl.ifBlank { target.canonicalUrl }
-                val entry = baseEntry.copy(
-                    notes = resolvedNotes,
-                    notesUrl = baseEntry.notesUrl.ifBlank { release.htmlUrl },
-                    projectUrl = baseEntry.projectUrl.ifBlank { target.canonicalUrl },
-                )
-                val selection = MarketArtifactSelector.select(entry, env)
-                return DiscoveredRepoRelease(
-                    target = target,
-                    entry = entry,
-                    releaseTag = release.tag,
-                    releaseNotes = resolvedNotes,
-                    releaseUrl = resolvedUrl,
-                    selection = selection,
-                )
+                val found = resolveManifestRelease(target, release, manifestAsset, trackBeta, env, fetchJson)
+                if (found != null) return found
+                continue
             }
-
             return discoverFromAssetsFallback(target, release, env, fetchJson)
         }
+        throw IOException(NetworkStrings.current.repoReleaseNoMatchingChannel(NetworkStrings.current.repoChannelStable))
+    }
 
-        throw IOException(
-            NetworkStrings.current.repoReleaseNoMatchingChannel(NetworkStrings.current.repoChannelStable),
+    private fun selectChannelReleases(releases: List<RepoRelease>, trackBeta: Boolean): List<RepoRelease> {
+        val nonDraft = releases.filterNot { it.draft }
+        if (nonDraft.isEmpty()) throw IOException(NetworkStrings.current.repoReleaseNoneAvailable)
+        val filtered = if (trackBeta) nonDraft else nonDraft.filterNot {
+            it.prerelease || PluginSemVer.isPrereleaseTag(it.tag)
+        }
+        if (filtered.isEmpty()) {
+            val label = if (trackBeta) NetworkStrings.current.repoChannelBeta else NetworkStrings.current.repoChannelStable
+            throw IOException(NetworkStrings.current.repoReleaseNoMatchingChannel(label))
+        }
+        return filtered.sortedWith { a, b ->
+            PluginSemVer.compare(b.tag, a.tag).takeIf { it != 0 } ?: b.publishedAt.compareTo(a.publishedAt)
+        }
+    }
+
+    private suspend fun resolveManifestRelease(
+        target: RepoSubscriptionTarget,
+        release: RepoRelease,
+        manifestAsset: RepoReleaseAsset,
+        trackBeta: Boolean,
+        env: PluginHostEnvironment,
+        fetchJson: suspend (url: String, accept: String) -> String,
+    ): DiscoveredRepoRelease? {
+        val manifestText = fetchJson(manifestAsset.downloadUrl, "application/json")
+        val manifest = PluginReleaseManifestParser.parse(manifestText)
+        if (!trackBeta && manifest.channel == "beta") return null
+        val baseEntry = manifest.toMarketEntry()
+        val resolvedNotes = baseEntry.notes.ifBlank { release.body.take(2000) }
+        val resolvedUrl = release.htmlUrl.ifBlank { target.canonicalUrl }
+        val entry = baseEntry.copy(
+            notes = resolvedNotes,
+            notesUrl = baseEntry.notesUrl.ifBlank { release.htmlUrl },
+            projectUrl = baseEntry.projectUrl.ifBlank { target.canonicalUrl },
+        )
+        return DiscoveredRepoRelease(
+            target = target,
+            entry = entry,
+            releaseTag = release.tag,
+            releaseNotes = resolvedNotes,
+            releaseUrl = resolvedUrl,
+            selection = MarketArtifactSelector.select(entry, env),
         )
     }
 
@@ -136,39 +269,23 @@ object PluginRepoAdapters {
         fetchJson: suspend (url: String, accept: String) -> String,
     ): DiscoveredRepoRelease {
         val zipAssets = release.assets.filter { it.name.endsWith(".zip", ignoreCase = true) }
-        if (zipAssets.isEmpty()) {
-            throw IOException(NetworkStrings.current.repoReleaseNoZipAsset)
-        }
-
+        if (zipAssets.isEmpty()) throw IOException(NetworkStrings.current.repoReleaseNoZipAsset)
         val sumsMap = collectSha256Sums(release, fetchJson)
         val artifacts = zipAssets.mapNotNull { zip ->
             val sha256 = resolveZipChecksum(zip, release, sumsMap, fetchJson)
             if (sha256 == null || !MarketIndexParser.isValidSha256(sha256)) return@mapNotNull null
             val (platform, runtime) = inferPlatformAndRuntime(zip.name)
-            MarketArtifact(
-                platform = platform,
-                runtime = runtime,
-                download = zip.downloadUrl,
-                sha256 = sha256,
-                size = zip.size,
-            )
+            MarketArtifact(platform = platform, runtime = runtime, download = zip.downloadUrl, sha256 = sha256, size = zip.size)
         }
-
-        if (artifacts.isEmpty()) {
-            throw IOException(NetworkStrings.current.repoReleaseNoChecksum)
-        }
-
+        if (artifacts.isEmpty()) throw IOException(NetworkStrings.current.repoReleaseNoChecksum)
         val entry = buildFallbackEntry(target, release, artifacts)
-        val resolvedNotes = release.body.take(2000)
-        val resolvedUrl = release.htmlUrl.ifBlank { target.canonicalUrl }
-        val selection = MarketArtifactSelector.select(entry, env)
         return DiscoveredRepoRelease(
             target = target,
             entry = entry,
             releaseTag = release.tag,
-            releaseNotes = resolvedNotes,
-            releaseUrl = resolvedUrl,
-            selection = selection,
+            releaseNotes = release.body.take(2000),
+            releaseUrl = release.htmlUrl.ifBlank { target.canonicalUrl },
+            selection = MarketArtifactSelector.select(entry, env),
         )
     }
 
@@ -179,8 +296,7 @@ object PluginRepoAdapters {
         val sumsMap = linkedMapOf<String, String>()
         val sumsAssets = release.assets.filter { it.name.lowercase() in SHA256_SUMS_NAMES }
         for (sumsAsset in sumsAssets) {
-            val text = fetchJson(sumsAsset.downloadUrl, "text/plain")
-            mergeSha256Entries(sumsMap, parseSha256Sums(text))
+            mergeSha256Entries(sumsMap, parseSha256Sums(fetchJson(sumsAsset.downloadUrl, "text/plain")))
         }
         return sumsMap
     }
@@ -205,8 +321,7 @@ object PluginRepoAdapters {
         val sidecar = release.assets.firstOrNull {
             it.name.equals("${zip.name}.sha256", ignoreCase = true)
         } ?: return null
-        val sidecarText = fetchJson(sidecar.downloadUrl, "text/plain")
-        val parsed = parseSha256Sums(sidecarText)
+        val parsed = parseSha256Sums(fetchJson(sidecar.downloadUrl, "text/plain"))
         return parsed[zip.name] ?: parsed[zip.name.lowercase()] ?: parsed[""]
     }
 
@@ -219,7 +334,8 @@ object PluginRepoAdapters {
         val commentVersionCode = VERSION_CODE_COMMENT_REGEX.find(release.body)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val versionCode = commentVersionCode?.takeIf { it > 0 } ?: PluginSemVer.syntheticVersionCode(version)
         val entryType = artifacts.first().runtime
-        val syntheticId = "repo.${target.forge.name.lowercase()}.${target.projectPath.lowercase().replace('/', '.')}"
+        val hostKey = target.host.lowercase().replace('.', '_')
+        val syntheticId = "repo.$hostKey.${target.projectPath.lowercase().replace('/', '.')}"
         val isBeta = release.prerelease || PluginSemVer.isPrereleaseTag(release.tag)
         return MarketEntry(
             id = syntheticId,
@@ -252,20 +368,19 @@ object PluginRepoAdapters {
         }
     }
 
+    private fun parseReleaseElement(protocol: RepoApiProtocol, element: JsonElement): RepoRelease? {
+        val obj = element as? JsonObject ?: return null
+        return when {
+            protocol == RepoApiProtocol.GITLAB_V4 -> parseGitLabRelease(obj)
+            obj["_links"] is JsonObject && (obj["assets"] as? JsonObject)?.get("links") is JsonArray -> parseGitLabRelease(obj)
+            else -> parseStandardRelease(obj)
+        }
+    }
+
     private fun parseStandardRelease(obj: JsonObject): RepoRelease? {
         val tag = obj.str("tag_name")
         if (tag.isBlank()) return null
-        val assets = (obj["assets"] as? JsonArray)?.mapNotNull { item ->
-            val assetObj = item as? JsonObject ?: return@mapNotNull null
-            val name = assetObj.str("name")
-            val url = assetObj.str("browser_download_url")
-            if (name.isBlank() || !url.startsWith("https://")) return@mapNotNull null
-            RepoReleaseAsset(
-                name = name,
-                downloadUrl = url,
-                size = (assetObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L,
-            )
-        }.orEmpty()
+        val assets = (obj["assets"] as? JsonArray)?.mapNotNull(::parseStandardAsset).orEmpty()
         return RepoRelease(
             tag = tag,
             name = obj.str("name").ifBlank { tag },
@@ -278,23 +393,20 @@ object PluginRepoAdapters {
         )
     }
 
+    private fun parseStandardAsset(item: JsonElement): RepoReleaseAsset? {
+        val assetObj = item as? JsonObject ?: return null
+        val name = assetObj.str("name")
+        val url = assetObj.str("browser_download_url")
+        if (name.isBlank() || !url.startsWith("https://")) return null
+        val size = (assetObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L
+        return RepoReleaseAsset(name = name, downloadUrl = url, size = size)
+    }
+
     private fun parseGitLabRelease(obj: JsonObject): RepoRelease? {
         val tag = obj.str("tag_name")
         if (tag.isBlank()) return null
-        val links = ((obj["assets"] as? JsonObject)?.get("links") as? JsonArray)?.mapNotNull { item ->
-            val linkObj = item as? JsonObject ?: return@mapNotNull null
-            val url = linkObj.str("direct_asset_url").ifBlank { linkObj.str("url") }
-            if (!url.startsWith("https://")) return@mapNotNull null
-            val name = linkObj.str("name").ifBlank {
-                url.substringBefore('?').substringBefore('#').substringAfterLast('/')
-            }
-            if (name.isBlank()) return@mapNotNull null
-            RepoReleaseAsset(
-                name = name,
-                downloadUrl = url,
-                size = (linkObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L,
-            )
-        }.orEmpty()
+        val links = ((obj["assets"] as? JsonObject)?.get("links") as? JsonArray)
+            ?.mapNotNull(::parseGitLabLink).orEmpty()
         val selfLink = (obj["_links"] as? JsonObject)?.str("self").orEmpty()
             .takeIf { it.startsWith("https://") }.orEmpty()
         return RepoRelease(
@@ -307,6 +419,18 @@ object PluginRepoAdapters {
             publishedAt = obj.str("released_at").ifBlank { obj.str("created_at") },
             assets = links,
         )
+    }
+
+    private fun parseGitLabLink(item: JsonElement): RepoReleaseAsset? {
+        val linkObj = item as? JsonObject ?: return null
+        val url = linkObj.str("direct_asset_url").ifBlank { linkObj.str("url") }
+        if (!url.startsWith("https://")) return null
+        val name = linkObj.str("name").ifBlank {
+            url.substringBefore('?').substringBefore('#').substringAfterLast('/')
+        }
+        if (name.isBlank()) return null
+        val size = (linkObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L
+        return RepoReleaseAsset(name = name, downloadUrl = url, size = size)
     }
 
     private fun JsonObject.str(key: String): String =
