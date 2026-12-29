@@ -9,7 +9,6 @@
   "action_query_score": "query grades",
   "action_load_score": "load grades",
   "action_load_score_report": "load grade report",
-
   "degree_title": "Degree Progress",
   "degree_pidai_hint": "Want me to check which credits you still need?",
   "degree_pidai_filter_plan": "Plan",
@@ -106,7 +105,6 @@
   "degree_plan_search_empty": "No matching plans found",
   "degree_plan_default_badge": "Default",
   "degree_plan_results_truncated": "Showing first {count} results",
-
   "transcript_title": "Official Transcript",
   "transcript_connecting": "Connecting to transcript service…",
   "transcript_type_title": "Transcript Type",
@@ -128,7 +126,6 @@
   "transcript_progress_download_info": "Fetching download link…",
   "transcript_progress_downloading": "Downloading transcript…",
   "transcript_progress_done": "Transcript generated",
-
   "judge_pidai_filter_tab": "Tab",
   "judge_pidai_summary": "{unfinished} pending, {finished} completed",
   "judge_pidai_unfinished_section": "Pending Evaluations",
@@ -155,7 +152,6 @@
   "judge_all_done": "All evaluations submitted!",
   "judge_partial_done": "{succeeded} succeeded, {failed} failed ({error})",
   "judge_undo_failed": "Undo failed: {error}",
-
   "score_title": "Grades",
   "score_title_select_gpa": "Select Courses for GPA",
   "score_pidai_hint": "Want me to review your grades this term?",
