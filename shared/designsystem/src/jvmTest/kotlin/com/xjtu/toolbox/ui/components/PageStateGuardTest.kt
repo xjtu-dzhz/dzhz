@@ -56,7 +56,6 @@ class PageStateGuardTest {
                 "pay/PaymentCodeScreen.kt" to "代金券卡片里的一行",
                 "venue/VenueScreen.kt" to "订单卡片里的一行",
                 "lms/LmsLearningRecordsView.kt" to "记录列表里的一行",
-                "community/DiscussionsScreen.kt" to "置顶帖下面的一行",
             ),
         ),
     )
