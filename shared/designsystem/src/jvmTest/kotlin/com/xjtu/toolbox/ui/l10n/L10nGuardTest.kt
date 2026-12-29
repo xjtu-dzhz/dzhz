@@ -17,6 +17,7 @@ import kotlin.test.assertTrue
 class L10nGuardTest {
 
     private val guardedModules = listOf(
+        "desktop",
         "feature/attendance",
         "shared/navigation",
         "shared/network",
