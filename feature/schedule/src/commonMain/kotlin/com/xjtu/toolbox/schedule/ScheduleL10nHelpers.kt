@@ -12,7 +12,7 @@ import kotlin.time.Instant
 internal fun remainingDueLabel(now: Instant, deadline: Instant, strings: ScheduleStringsTable = ScheduleStrings.current): String {
     val totalMinutes = (deadline - now).inWholeMinutes.coerceAtLeast(0)
     val days = (totalMinutes / (24 * 60)).toInt()
-    val hours = ((totalMinutes % (24 * 60)) / 60).toInt()
+    val hours = (totalMinutes % (24 * 60) / 60).toInt()
     return when {
         days > 0 && hours > 0 -> strings.upcomingRemainingDaysHours(days.toString(), hours.toString())
         days > 0 -> strings.upcomingRemainingDays(days)

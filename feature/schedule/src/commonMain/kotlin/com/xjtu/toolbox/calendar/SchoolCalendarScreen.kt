@@ -99,7 +99,7 @@ fun SchoolCalendarScreen(
             filter(strings.scTerm, term.termName) // l10n-ignore
             val week = term.currentWeek(today)
             note("${term.startDate} 至 ${term.endDate}，共 ${term.totalWeeks} 周" + // l10n-ignore
-                (if (week > 0) "；今天第 $week 周，距结束还有 ${term.daysRemaining(today)} 天" else "")) // l10n-ignore
+                if (week > 0) "；今天第 $week 周，距结束还有 ${term.daysRemaining(today)} 天" else "") // l10n-ignore
             if (term.events.isNotEmpty()) {
                 section("校历安排", term.events, max = 25) { "${it.name}：${it.startDate} ~ ${it.endDate}（${it.days}天）" } // l10n-ignore
             }
