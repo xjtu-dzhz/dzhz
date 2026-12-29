@@ -6,6 +6,7 @@ import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
+import com.xjtu.toolbox.score.l10n.ScoreStrings
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.xjtu.toolbox.util.AppJson
@@ -29,7 +30,7 @@ class DegreeAgentTools(
     }
 
 
-    override val toolDefinitions: String = """
+    override val toolDefinitions: String = """ // l10n-ignore
         [{"type":"function","function":{"name":"$TOOL",
         "description":"本人培养方案与毕业进度：各课组学分要求、按课程重算的已修学分、教务原值、没归进方案的课（可能换过课程号）、方案说明。给 plan 用本人成绩对照别的方案（规划转专业），估算能算多少、还差什么。按课程重算的是估算，以教务为准。",
         "parameters":{"type":"object","properties":{
@@ -57,7 +58,7 @@ class DegreeAgentTools(
         } catch (e: Exception) {
             if (e is AccountSwitchedFailure || e is SessionExpiredFailure) throw e
             checkOwner()
-            ToolReply.failed(TOOL, com.xjtu.toolbox.error.FriendlyError.of(e, "查询培养方案"))
+            ToolReply.failed(TOOL, com.xjtu.toolbox.error.FriendlyError.of(e, ScoreStrings.current.actionQueryDegreePlan))
         }
     }
 
