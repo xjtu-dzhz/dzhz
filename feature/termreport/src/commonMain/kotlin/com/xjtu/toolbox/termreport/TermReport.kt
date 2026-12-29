@@ -474,7 +474,12 @@ internal fun companionTermCount(all: List<KnownTerm>, term: KnownTerm, installed
 }
 
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(
+    env: TermReportEnv,
+    term: KnownTerm,
+    refreshProjectStory: Boolean = true,
+    refreshCalendar: Boolean = true,
+): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
     val start = term.startDate
     val end = term.endDate
@@ -499,7 +504,12 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
         project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
-        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTermsWithHistory(), term, d) }.getOrNull() },
+        companionTerms = env.installDate()?.let { d ->
+            runCatching {
+                val calendar = knownTermsWithHistory(if (refreshCalendar) null else rememberedTerms())
+                companionTermCount(calendar, term, d)
+            }.getOrNull()
+        },
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
