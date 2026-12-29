@@ -40,7 +40,7 @@
   "course_color_dialog_title_agenda": "Event Color",
   "course_color_dialog_title_course": "Course Color",
   "course_color_dialog_summary_agenda": "Applies to all \"{courseName}\" events in your schedule",
-  "course_color_dialog_summary_course": "Applies to \"{courseName}\" in both Schedule and Siyuan LMS",
+  "course_color_dialog_summary_course": "Applies to \"{courseName}\" in both Schedule and Siyuan Learning Space",
   "hex_color_label": "Hex Color (#RRGGBB)",
   "restore_default": "Reset to Default",
   "ask_agent_summary": "Ask [?Xiaodai?]: {summary}",

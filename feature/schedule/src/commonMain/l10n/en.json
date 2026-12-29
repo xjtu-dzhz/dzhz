@@ -313,7 +313,7 @@
   "ics_preview_skipped": "\n\n{count, plural, one {# all-day, multi-day, or existing event skipped} other {# all-day, multi-day, or existing events skipped}}",
   "ics_preview_title": "{count, plural, one {Import # event} other {Import # events}}",
   "lms_subtitle_default": "Activities, assignments & courseware",
-  "lms_title": "Siyuan LMS",
+  "lms_title": "Siyuan Learning Space",
   "loading_schedule_cd": "Loading schedule",
   "menu_auto_dnd": "Auto DND in Class & Library",
   "menu_calendar_io": "System Calendar & Import/Export",

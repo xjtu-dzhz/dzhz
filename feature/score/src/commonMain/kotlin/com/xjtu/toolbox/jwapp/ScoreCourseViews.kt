@@ -74,10 +74,41 @@ private fun scoreSubline(scoreItem: ScoreItem, strings: ScoreStringsTable): Stri
 private fun scoreMeta(scoreItem: ScoreItem, strings: ScoreStringsTable): String = buildList {
     add(strings.scoreCreditsValue(scoreItem.coursePoint.toString()))
     scoreItem.courseGroup?.let { add(it.localizedLabel(strings)) }
-        ?: scoreItem.majorFlag?.takeIf { it.isNotBlank() }?.let { add(it) }
-    if (scoreItem.examProp.isNotEmpty() && scoreItem.examProp != "初修") add(scoreItem.examProp) // l10n-ignore
-    if (scoreItem.examType.isNotEmpty()) add(scoreItem.examType)
+        ?: scoreItem.majorFlag?.takeIf { it.isNotBlank() }?.let { add(localizeMajorFlag(it, strings)) }
+    if (scoreItem.examProp.isNotEmpty() && scoreItem.examProp != "初修") add(localizeExamProp(scoreItem.examProp, strings)) // l10n-ignore
+    if (scoreItem.examType.isNotEmpty()) add(localizeExamType(scoreItem.examType, strings))
 }.joinToString(" · ")
+
+private fun localizeMajorFlag(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "必修" -> strings.scoreMajorRequired // l10n-ignore
+    "选修" -> strings.scoreMajorElective // l10n-ignore
+    "限选" -> strings.scoreMajorLimitedElective // l10n-ignore
+    "任选" -> strings.scoreMajorFreeElective // l10n-ignore
+    "公选" -> strings.scoreMajorPublicElective // l10n-ignore
+    else -> raw
+}
+
+private fun localizeExamProp(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "重修" -> strings.scoreExamPropRetake // l10n-ignore
+    "补考" -> strings.scoreExamPropMakeup // l10n-ignore
+    "缓考" -> strings.scoreExamPropDeferred // l10n-ignore
+    "旷考" -> strings.scoreExamPropAbsent // l10n-ignore
+    "免修" -> strings.scoreExamPropExempt // l10n-ignore
+    else -> raw
+}
+
+private fun localizeExamType(raw: String, strings: ScoreStringsTable): String = when (raw) {
+    "闭卷" -> strings.scoreExamTypeClosedBook // l10n-ignore
+    "开卷" -> strings.scoreExamTypeOpenBook // l10n-ignore
+    "考查" -> strings.scoreExamTypeAssessment // l10n-ignore
+    "考试" -> strings.scoreExamTypeExam // l10n-ignore
+    "实验" -> strings.scoreExamTypeLab // l10n-ignore
+    "论文" -> strings.scoreExamTypePaper // l10n-ignore
+    "口试" -> strings.scoreExamTypeOral // l10n-ignore
+    "答辩" -> strings.scoreExamTypeDefense // l10n-ignore
+    "其他" -> strings.scoreExamTypeOther // l10n-ignore
+    else -> raw
+}
 
 /**
  * 一个学期一块面板：上沿是学期名、门数、学分、学期 GPA（和兜底的「报表」胶囊），
