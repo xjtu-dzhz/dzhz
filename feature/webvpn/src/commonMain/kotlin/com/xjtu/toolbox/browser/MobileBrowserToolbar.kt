@@ -127,7 +127,7 @@ fun MobileBrowserToolbar(
                         if (isWeb) {
                             option(strings.actionShare, icon = Icons.Default.Share, onClick = onShare)
                             if (onAskAgent != null) option(strings.askAgent, icon = Icons.Default.SmartToy, onClick = onAskAgent)
-                            if (onUseWebVpn != null) option(strings.openViaWebVpn, icon = Icons.Default.VpnKey, onClick = onUseWebVpn)
+                            if (onUseWebVpn != null) option(strings.openViaWebvpn, icon = Icons.Default.VpnKey, onClick = onUseWebVpn)
                             option(
                                 if (opensOriginalEntry) strings.openOriginalInSystemBrowser else strings.openInExternalBrowser,
                                 icon = Icons.AutoMirrored.Filled.OpenInNew,
