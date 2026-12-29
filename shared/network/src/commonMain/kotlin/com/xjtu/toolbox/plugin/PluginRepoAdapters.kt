@@ -91,7 +91,7 @@ object PluginRepoAdapters {
             if (failure is CancellationException) throw failure
             lastError = failure
         }
-        throw (lastError as? IOException)
+        throw lastError as? IOException
             ?: IOException(lastError?.message ?: NetworkStrings.current.repoReleaseNoneAvailable, lastError)
     }
 
