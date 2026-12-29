@@ -21,11 +21,13 @@ data class BlobStat(
  */
 class PluginBlobCache(
     val maxBytesPerPlugin: Long = DEFAULT_MAX_BYTES_PER_PLUGIN,
+    val maxEntriesPerPlugin: Int = DEFAULT_MAX_ENTRIES_PER_PLUGIN,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val idGenerator: () -> String = { ByteArray(16) { secureRandomInt(256).toByte() }.toHex() },
 ) {
     init {
         require(maxBytesPerPlugin > 0L) { "maxBytesPerPlugin must be positive" }
+        require(maxEntriesPerPlugin > 0) { "maxEntriesPerPlugin must be positive" }
     }
 
     private class Entry(
@@ -63,10 +65,11 @@ class PluginBlobCache(
         require(size <= maxBytesPerPlugin) {
             "Blob size $size exceeds per-plugin quota $maxBytesPerPlugin"
         }
-        val safeMime = mimeType.ifBlank { DEFAULT_MIME_TYPE }
+        require(isValidMetadata(mimeType, name)) { "Invalid blob metadata" }
+        val safeMime = mimeType.trim().ifBlank { DEFAULT_MIME_TYPE }
         return synchronizedBlock(lock) {
             val ns = namespaces.getOrPut(pluginId) { Namespace() }
-            evictUntilFits(ns, additionalBytes = size, protectBlobId = null)
+            evictUntilFits(ns, additionalBytes = size, additionalEntries = 1, protectBlobId = null)
             var blobId = idGenerator()
             while (blobId.isBlank() || blobId in ns.entries) {
                 blobId = idGenerator()
@@ -96,7 +99,7 @@ class PluginBlobCache(
             require(newSize <= maxBytesPerPlugin) {
                 "Blob size $newSize exceeds per-plugin quota $maxBytesPerPlugin"
             }
-            evictUntilFits(ns, additionalBytes = chunkSize, protectBlobId = blobId)
+            evictUntilFits(ns, additionalBytes = chunkSize, additionalEntries = 0, protectBlobId = blobId)
             val combined = ByteArray(newSize.toInt())
             entry.data.copyInto(combined, destinationOffset = 0)
             chunk.copyInto(combined, destinationOffset = entry.data.size)
@@ -158,8 +161,15 @@ class PluginBlobCache(
         }
     }
 
-    private fun evictUntilFits(ns: Namespace, additionalBytes: Long, protectBlobId: String?) {
-        while (ns.usedBytes + additionalBytes > maxBytesPerPlugin) {
+    private fun evictUntilFits(
+        ns: Namespace,
+        additionalBytes: Long,
+        additionalEntries: Int,
+        protectBlobId: String?,
+    ) {
+        while (ns.usedBytes + additionalBytes > maxBytesPerPlugin ||
+            ns.entries.size + additionalEntries > maxEntriesPerPlugin
+        ) {
             val victim = ns.entries.entries.firstOrNull { it.key != protectBlobId }
                 ?: error("Cannot evict enough space in plugin blob namespace")
             ns.usedBytes -= victim.value.data.size.toLong()
@@ -178,7 +188,19 @@ class PluginBlobCache(
 
     companion object {
         const val DEFAULT_MAX_BYTES_PER_PLUGIN: Long = 32L * 1024 * 1024
+        const val DEFAULT_MAX_ENTRIES_PER_PLUGIN: Int = 512
         const val MAX_RANGE_BYTES: Int = 8 * 1024 * 1024
+        const val MAX_BLOB_NAME_BYTES: Int = 256
+        const val MAX_MIME_TYPE_BYTES: Int = 128
         private const val DEFAULT_MIME_TYPE = "application/octet-stream"
+
+        fun isValidMetadata(mimeType: String, name: String): Boolean {
+            val effectiveMime = mimeType.trim().ifBlank { DEFAULT_MIME_TYPE }
+            return isBoundedText(effectiveMime, MAX_MIME_TYPE_BYTES) &&
+                isBoundedText(name, MAX_BLOB_NAME_BYTES)
+        }
+
+        private fun isBoundedText(value: String, maxBytes: Int): Boolean =
+            value.none { it.isISOControl() } && value.encodeToByteArray().size <= maxBytes
     }
 }

@@ -546,6 +546,7 @@ class PluginSharedCapabilityHost(
             }
             "write", "set", "put" -> {
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
+                if (!PluginStorageQuotaStore.isValidKey(key)) return err("invalid_arguments")
                 val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
                 try {
                     store.write(key, value)
@@ -907,6 +908,7 @@ class PluginSharedCapabilityHost(
                 val data = decodeBase64Arg(args, "dataBase64") ?: return err("invalid_arguments")
                 val mime = args["mimeType"].pluginStringValue.orEmpty()
                 val name = args["name"].pluginStringValue.orEmpty()
+                if (!PluginBlobCache.isValidMetadata(mime, name)) return err("invalid_arguments")
                 val stat = try {
                     blobCache.put(pluginId, data, mime, name)
                 } catch (_: IllegalArgumentException) {
@@ -1379,10 +1381,10 @@ class PluginSharedCapabilityHost(
         if (sourcePluginId != null && sourcePluginId != pluginId) return err("plugin_mismatch")
         val incoming = parseBackupEntries(root["entries"]) ?: return err("invalid_arguments")
         val replace = args["replace"].pluginBoolValue ?: true
-        if (!backupFitsQuota(store, incoming, replace)) return err("quota_exceeded")
-        if (replace) store.clear()
-        for ((k, v) in incoming) {
-            store.write(k, v)
+        try {
+            store.importEntries(incoming, replace = replace)
+        } catch (_: IllegalArgumentException) {
+            return err("quota_exceeded")
         }
         return buildJsonObject {
             put("ok", true)
@@ -1414,26 +1416,6 @@ class PluginSharedCapabilityHost(
             incoming[k] = str
         }
         return incoming
-    }
-
-    private fun backupFitsQuota(
-        store: PluginStorageQuotaStore,
-        incoming: Map<String, String>,
-        replace: Boolean,
-    ): Boolean {
-        val projected = LinkedHashMap<String, String>()
-        if (!replace) {
-            for (existingKey in store.keys()) {
-                store.read(existingKey)?.let { projected[existingKey] = it }
-            }
-        }
-        projected.putAll(incoming)
-        var totalBytes = 0L
-        for ((k, v) in projected) {
-            totalBytes += k.encodeToByteArray().size.toLong() + v.encodeToByteArray().size.toLong()
-            if (totalBytes > store.maxTotalBytes.toLong()) return false
-        }
-        return true
     }
 
     private fun handleNetworkStatus(): String {
@@ -1961,7 +1943,7 @@ class PluginSharedCapabilityHost(
         private const val MAX_INFLATE_BYTES: Int = 8 * 1024 * 1024
         private const val MAX_QR_PIXELS: Long = 4_096L * 4_096L
         private const val STATE_BACKUP_VERSION: Int = 1
-        private const val MAX_STATE_BACKUP_BYTES: Int = 2 * 1024 * 1024
+        private const val MAX_STATE_BACKUP_BYTES: Int = 8 * 1024 * 1024
         private const val MAX_ZIP_ENTRIES: Int = 2_000
         private const val MAX_ZIP_ENTRY_BYTES: Long = 16L * 1024 * 1024
         private const val MAX_ZIP_TOTAL_BYTES: Long = 32L * 1024 * 1024
@@ -2034,7 +2016,7 @@ class PluginSharedCapabilityHost(
 
         fun secureStoreNameFor(pluginId: String): String {
             require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-            val name = "$SECURE_STORE_PREFIX$pluginId"
+            val name = "$SECURE_STORE_PREFIX${pluginId.replace('.', '-')}"
             require(name !in HOST_STORE_NAMES) { "Plugin secure store collides with host store" }
             return name
         }

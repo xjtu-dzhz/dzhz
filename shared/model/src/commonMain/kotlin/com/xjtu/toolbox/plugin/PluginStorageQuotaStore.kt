@@ -23,13 +23,16 @@ class PluginStorageQuotaStore(
     }
 
     val storeName: String = storeNameFor(pluginId)
-    private val store: KeyValueStore = storeFactory(storeName)
+    private val slot0: KeyValueStore = storeFactory(storeName)
+    private val slot1: KeyValueStore = storeFactory("$storeName-s1")
+    private val metaStore: KeyValueStore = storeFactory("$storeName-meta")
     private val lock = Any()
 
     fun read(key: String): String? {
         validateKey(key)
         return synchronizedBlock(lock) {
-            store.withFreshSnapshot { store.getString(key) }
+            val active = activeStoreLocked()
+            active.withFreshSnapshot { active.getString(key) }
         }
     }
 
@@ -37,15 +40,16 @@ class PluginStorageQuotaStore(
         validateKey(key)
         val newEntryBytes = utf8Size(key).toLong() + utf8Size(value).toLong()
         synchronizedBlock(lock) {
-            store.withFreshSnapshot {
-                val currentTotal = usedBytesLocked().toLong()
-                val existing = store.getString(key)
+            val active = activeStoreLocked()
+            active.withFreshSnapshot {
+                val currentTotal = usedBytesLocked(active).toLong()
+                val existing = active.getString(key)
                 val existingBytes = if (existing != null) utf8Size(key).toLong() + utf8Size(existing).toLong() else 0L
                 val projected = currentTotal - existingBytes + newEntryBytes
                 require(projected <= maxTotalBytes.toLong()) {
                     "Plugin storage quota exceeded: $projected > $maxTotalBytes bytes"
                 }
-                store.putStringDurably(key, value)
+                active.putStringDurably(key, value)
             }
         }
     }
@@ -53,31 +57,101 @@ class PluginStorageQuotaStore(
     fun remove(key: String) {
         validateKey(key)
         synchronizedBlock(lock) {
-            store.withFreshSnapshot { store.remove(key) }
+            val active = activeStoreLocked()
+            active.withFreshSnapshot { active.remove(key) }
         }
     }
 
     fun keys(): List<String> = synchronizedBlock(lock) {
-        store.withFreshSnapshot { userKeysLocked().sorted() }
+        val active = activeStoreLocked()
+        active.withFreshSnapshot { userKeysLocked(active).sorted() }
     }
 
     fun usedBytes(): Int = synchronizedBlock(lock) {
-        store.withFreshSnapshot { usedBytesLocked() }
+        val active = activeStoreLocked()
+        active.withFreshSnapshot { usedBytesLocked(active) }
     }
 
-    /** Removes all data for this plugin. Call only when uninstalling, not on disable. */
-    fun clear() {
+    /**
+     * Atomically replaces or merges [entries] using a two-slot staging pointer so the active
+     * snapshot stays untouched if any durable write fails mid-import.
+     */
+    fun importEntries(entries: Map<String, String>, replace: Boolean) {
+        entries.keys.forEach(::validateKey)
         synchronizedBlock(lock) {
-            store.withFreshSnapshot { store.clear() }
+            val currentSlot = currentSlotIndexLocked()
+            val cur = slotStore(currentSlot)
+            val nextSlot = if (currentSlot == 0) 1 else 0
+            val staging = slotStore(nextSlot)
+            val target = buildTargetSnapshot(cur, entries, replace)
+            val totalBytes = snapshotBytes(target)
+            require(totalBytes <= maxTotalBytes.toLong()) {
+                "Plugin storage quota exceeded: $totalBytes > $maxTotalBytes bytes"
+            }
+            stageSnapshot(staging, target)
+            metaStore.withFreshSnapshot { metaStore.putStringDurably(META_SLOT_KEY, nextSlot.toString()) }
+            runCatching { cur.withFreshSnapshot { cur.clear() } }
         }
     }
 
-    private fun userKeysLocked(): Set<String> =
+    /** Removes all data for this plugin across both slots. Call only when uninstalling, not on disable. */
+    fun clear() {
+        synchronizedBlock(lock) {
+            slot0.withFreshSnapshot { slot0.clear() }
+            slot1.withFreshSnapshot { slot1.clear() }
+            metaStore.withFreshSnapshot { metaStore.clear() }
+        }
+    }
+
+    private fun currentSlotIndexLocked(): Int =
+        metaStore.withFreshSnapshot { if (metaStore.getString(META_SLOT_KEY) == "1") 1 else 0 }
+
+    private fun activeStoreLocked(): KeyValueStore = slotStore(currentSlotIndexLocked())
+
+    private fun slotStore(index: Int): KeyValueStore = if (index == 1) slot1 else slot0
+
+    private fun buildTargetSnapshot(
+        cur: KeyValueStore,
+        entries: Map<String, String>,
+        replace: Boolean,
+    ): Map<String, String> {
+        if (replace) return LinkedHashMap(entries)
+        val merged = LinkedHashMap<String, String>()
+        cur.withFreshSnapshot {
+            for (key in userKeysLocked(cur)) {
+                cur.getString(key)?.let { merged[key] = it }
+            }
+        }
+        merged.putAll(entries)
+        return merged
+    }
+
+    private fun snapshotBytes(target: Map<String, String>): Long {
+        var total = 0L
+        for ((k, v) in target) {
+            total += utf8Size(k).toLong() + utf8Size(v).toLong()
+        }
+        return total
+    }
+
+    private fun stageSnapshot(staging: KeyValueStore, target: Map<String, String>) {
+        staging.withFreshSnapshot {
+            staging.clear()
+            for (leftover in staging.keys().toList()) {
+                staging.putStringDurably(leftover, null)
+            }
+            for ((k, v) in target) {
+                staging.putStringDurably(k, v)
+            }
+        }
+    }
+
+    private fun userKeysLocked(store: KeyValueStore): Set<String> =
         store.keys().filterNotTo(mutableSetOf()) { it.endsWith(WRITTEN_AT_SUFFIX) }
 
-    private fun usedBytesLocked(): Int {
+    private fun usedBytesLocked(store: KeyValueStore): Int {
         var total = 0L
-        for (key in userKeysLocked()) {
+        for (key in userKeysLocked(store)) {
             val value = store.getString(key) ?: continue
             total += utf8Size(key).toLong() + utf8Size(value).toLong()
         }
@@ -85,9 +159,7 @@ class PluginStorageQuotaStore(
     }
 
     private fun validateKey(key: String) {
-        require(key.isNotEmpty()) { "Storage key must not be empty" }
-        require(!key.endsWith(WRITTEN_AT_SUFFIX)) { "Storage key uses reserved host suffix" }
-        require(key.none { it.isISOControl() }) { "Storage key must not contain control characters" }
+        require(isValidKey(key)) { "Invalid storage key" }
     }
 
     private fun utf8Size(text: String): Int = text.encodeToByteArray().size
@@ -95,10 +167,15 @@ class PluginStorageQuotaStore(
     companion object {
         const val MAX_TOTAL_BYTES: Int = 1024 * 1024
         const val STORE_PREFIX: String = "plugin_kv_"
+        private const val META_SLOT_KEY: String = "slot"
 
+        fun isValidKey(key: String): Boolean =
+            key.isNotEmpty() && !key.endsWith(WRITTEN_AT_SUFFIX) && key.none { it.isISOControl() }
+
+        /** Encodes `.` as `-` (disallowed by [PLUGIN_ID_PATTERN]) so Web `PREFIX + name + "." + key` is prefix-free. */
         fun storeNameFor(pluginId: String): String {
             require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-            return "$STORE_PREFIX$pluginId"
+            return "$STORE_PREFIX${pluginId.replace('.', '-')}"
         }
     }
 }
