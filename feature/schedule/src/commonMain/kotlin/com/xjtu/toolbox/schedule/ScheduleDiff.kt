@@ -1,10 +1,14 @@
 package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
+import com.xjtu.toolbox.schedule.l10n.ScheduleStringsTable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
@@ -55,11 +59,11 @@ object ScheduleDiff {
     internal fun groupFingerprint(group: List<CourseItem>): String {
         if (group.size == 1) return fingerprintOf(group.single())
         val sorted = group.sortedBy { it.getWeeks().firstOrNull() ?: Int.MAX_VALUE }
-        val location = sorted.joinToString("、") { "${it.location}[${TermWeeks.formatRanges(it.getWeeks())}]" }
+        val location = sorted.joinToString("、") { "${it.location}[${TermWeeks.formatRanges(it.getWeeks())}]" } // l10n-ignore
         val len = group.maxOf { it.weekBits.length }
         val bits = CharArray(len) { i -> if (group.any { it.weekBits.getOrNull(i) == '1' }) '1' else '0' }
         val ends = group.map { it.endSection }.distinct().sorted().joinToString(",")
-        val teachers = group.map { it.teacher }.distinct().sorted().joinToString("、")
+        val teachers = group.map { it.teacher }.distinct().sorted().joinToString("、") // l10n-ignore
         return "$location|${bits.concatToString()}|$ends|$teachers"
     }
 
@@ -76,10 +80,10 @@ object ScheduleDiff {
     ) {
         enum class Kind { ADDED, REMOVED, MOVED }
 
-        fun line(): String = when (kind) {
-            Kind.ADDED -> "新增 $courseName · $after"
-            Kind.REMOVED -> "取消 $courseName · $before"
-            Kind.MOVED -> "调整 $courseName · $before → $after"
+        fun line(strings: ScheduleStringsTable = ScheduleStrings.current): String = when (kind) {
+            Kind.ADDED -> strings.diffLineAdded(courseName, after ?: detail)
+            Kind.REMOVED -> strings.diffLineRemoved(courseName, before ?: detail)
+            Kind.MOVED -> strings.diffLineMoved(courseName, before ?: detail, after ?: detail)
         }
     }
 
@@ -113,35 +117,39 @@ object ScheduleDiff {
             }
         }
 
-    private fun describe(course: CourseItem): String = with(course) {
+    private fun describe(course: CourseItem, strings: ScheduleStringsTable, language: ResolvedLanguage): String = with(course) {
         val weeks = TermWeeks.formatRanges(getWeeks())
-        val day = DAY_NAMES.getOrElse(dayOfWeek) { "?" }
+        val day = localizedWeekdayShort(dayOfWeek, language)
+        val time = if (endSection > startSection) strings.diffDaySectionRange(day, startSection, endSection)
+        else strings.diffDaySection(day, startSection)
         listOfNotNull(
-            weeks.takeIf { it.isNotBlank() }?.let { "第${it}周" },
-            "周${day}第${startSection}" + (if (endSection > startSection) "-$endSection" else "") + "节",
+            weeks.takeIf { it.isNotBlank() }?.let { strings.diffWeekRange(it) },
+            time,
             location.takeIf { it.isNotBlank() },
             teacher.takeIf { it.isNotBlank() },
         ).joinToString(" ")
     }
 
     /** 旧指纹没有课名。升级后首次比较沿用原来的指纹，停课只能回退到课号。 */
-    private fun legacy(prefs: KeyValueStore, suffix: String): Map<String, Slot>? =
-        prefs.getStringSet("snap3_$suffix")?.mapNotNull { entry ->
+    private fun legacy(
+        prefs: KeyValueStore, suffix: String, strings: ScheduleStringsTable, language: ResolvedLanguage,
+    ): Map<String, Slot>? =
+        prefs.getStringSet("$SNAPSHOT_PREFIX$suffix")?.mapNotNull { entry ->
             val key = entry.substringBefore("=>")
             if (key.isBlank() || key == entry) return@mapNotNull null
             val fp = entry.substringAfter("=>")
             val parts = fp.split('|', limit = 4)
             val time = key.split('|')
-            val code = time.first().ifBlank { "未命名课程" }
+            val code = time.first().ifBlank { strings.diffUnnamedCourse }
             val day = time.getOrNull(1)?.toIntOrNull()
             val start = time.getOrNull(2)?.toIntOrNull()
             val end = parts.getOrNull(2).orEmpty()
-            val arrangement = if (day == null || start == null) describeKey(key) else {
+            val arrangement = if (day == null || start == null) describeKey(key, strings, language) else {
                 val course = CourseItem(
                     dayOfWeek = day, startSection = start, endSection = end.toIntOrNull() ?: start,
                     location = parts.first(), weekBits = parts.getOrNull(1).orEmpty(), teacher = parts.getOrNull(3).orEmpty(),
                 )
-                describe(course) + if (',' in end) "（结束节次 $end）" else ""
+                describe(course, strings, language) + if (',' in end) strings.diffLegacyEndSections(end) else ""
             }
             key to Slot(code, fp, arrangement)
         }?.toMap()
@@ -155,12 +163,15 @@ object ScheduleDiff {
         now: Long = Clock.System.now().toEpochMilliseconds(),
     ): List<Change> {
         if (termCode.isBlank() || courses.isEmpty()) return emptyList()
+        val language = AppLocale.current
+        val strings = ScheduleStrings.of(language)
         val slots = courses.groupBy(::keyOf).mapValues { (_, group) ->
             val c = group.first()
             Slot(
-                c.courseName.ifBlank { c.courseCode.ifBlank { "未命名课程" } },
+                c.courseName.ifBlank { c.courseCode.ifBlank { strings.diffUnnamedCourse } },
                 groupFingerprint(group),
-                group.sortedBy { it.getWeeks().firstOrNull() ?: Int.MAX_VALUE }.joinToString("、") { describe(it) },
+                group.sortedBy { it.getWeeks().firstOrNull() ?: Int.MAX_VALUE }
+                    .joinToString(strings.diffCommaSep) { describe(it, strings, language) },
             )
         }
         // 教务和考勤返回的教室、周次格式不同，切换来源时不能互相比对。
@@ -169,24 +180,26 @@ object ScheduleDiff {
             prefs.withFreshSnapshot {
                 val state = read(prefs)
                 // 旧版写过的快照只迁移一次。若用户退回旧版又更新，以旧版最近一次比对为准。
-                val legacy = legacy(prefs, suffix)
+                val legacy = legacy(prefs, suffix, strings, language)
                 val old = legacy ?: state.snapshots[suffix]
-                val changes = if (old == null) emptyList() else compare(old, slots)
+                val changes = if (old == null) emptyList() else compare(old, slots, strings, language)
                 val recent = state.records.filter { it.time >= now - KEEP_MS }
                 val records = if (changes.isEmpty()) recent else
                     listOf(Record(now, termCode, servedSourceKey, changes)) + recent
                 if (legacy != null || old != slots || records.size != state.records.size) {
                     val next = State(state.snapshots + (suffix to slots), records)
                     prefs.putString(STATE, Json.encodeToString(next))
-                    if (legacy != null) prefs.remove("snap3_$suffix")
+                    if (legacy != null) prefs.remove("$SNAPSHOT_PREFIX$suffix")
                 }
-                if (changes.isNotEmpty()) Log.d(TAG, "$termCode 检出 ${changes.size} 处变更")
+                if (changes.isNotEmpty()) Log.d(TAG, "$termCode detected ${changes.size} schedule changes")
                 changes
             }
         }
     }
 
-    private fun compare(old: Map<String, Slot>, slots: Map<String, Slot>): List<Change> = buildList {
+    private fun compare(
+        old: Map<String, Slot>, slots: Map<String, Slot>, strings: ScheduleStringsTable, language: ResolvedLanguage,
+    ): List<Change> = buildList {
         val removed = (old.keys - slots.keys).toMutableSet()
         val added = slots.keys - old.keys
         // 同一门课仅有一进一出才合并为调课，多组同时变动不猜配对。
@@ -200,20 +213,21 @@ object ScheduleDiff {
             }
             when {
                 prev != null -> if (prev.fingerprint != slot.fingerprint) {
-                    add(Change(Change.Kind.MOVED, slot.name, describeDelta(prev.fingerprint, slot.fingerprint),
+                    add(Change(Change.Kind.MOVED, slot.name, describeDelta(prev.fingerprint, slot.fingerprint, strings),
                         prev.arrangement, slot.arrangement))
                 }
                 movedFrom != null -> {
                     removed.remove(movedFrom)
-                    add(Change(Change.Kind.MOVED, slot.name, "${describeKey(movedFrom)} → ${describeKey(key)}",
+                    add(Change(Change.Kind.MOVED, slot.name,
+                        "${describeKey(movedFrom, strings, language)} → ${describeKey(key, strings, language)}",
                         old.getValue(movedFrom).arrangement, slot.arrangement))
                 }
-                else -> add(Change(Change.Kind.ADDED, slot.name, describeKey(key), after = slot.arrangement))
+                else -> add(Change(Change.Kind.ADDED, slot.name, describeKey(key, strings, language), after = slot.arrangement))
             }
         }
         for (key in removed) {
             val slot = old.getValue(key)
-            add(Change(Change.Kind.REMOVED, slot.name, describeKey(key), before = slot.arrangement))
+            add(Change(Change.Kind.REMOVED, slot.name, describeKey(key, strings, language), before = slot.arrangement))
         }
     }
 
@@ -226,7 +240,7 @@ object ScheduleDiff {
         prefs.getString("pending")?.takeIf { it.isNotBlank() }
 
     /** 把一串变更压成一句人话。多于一条只报最要紧的那条加个计数，气泡塞不下更多。 */
-    fun summarize(changes: List<Change>): String? {
+    fun summarize(changes: List<Change>, strings: ScheduleStringsTable = ScheduleStrings.current): String? {
         if (changes.isEmpty()) return null
         // 停课最要紧（白跑一趟），其次换教室/调时间，最后新增。
         val first = changes.minByOrNull {
@@ -237,52 +251,53 @@ object ScheduleDiff {
             }
         }!!
         val head = when (first.kind) {
-            Change.Kind.REMOVED -> "${first.courseName}被取消了（${first.detail}）"
-            Change.Kind.MOVED -> "${first.courseName}变了：${first.detail}"
-            Change.Kind.ADDED -> "课表新增了${first.courseName}（${first.detail}）"
+            Change.Kind.REMOVED -> strings.diffSummaryNamedRemoved(first.courseName, first.detail)
+            Change.Kind.MOVED -> strings.diffSummaryMoved(first.courseName, first.detail)
+            Change.Kind.ADDED -> strings.diffSummaryAdded(first.courseName, first.detail)
         }
-        return if (changes.size > 1) "$head，共 ${changes.size} 处改动" else head
+        return if (changes.size > 1) strings.diffSummaryMulti(head, changes.size) else head
     }
 
-    private val DAY_NAMES = listOf("", "一", "二", "三", "四", "五", "六", "日")
+    private const val SNAPSHOT_PREFIX = "snap3_"
     private val ROOM_WEEKS = Regex("""^(.*)\[([0-9,\-]+)]$""")
 
-    private fun describeKey(k: String): String {
+    private fun describeKey(k: String, strings: ScheduleStringsTable, language: ResolvedLanguage): String {
         val p = k.split('|')
-        val day = p.getOrNull(1)?.toIntOrNull() ?: return "时间未知"
-        val sec = p.getOrNull(2)?.toIntOrNull() ?: return "周${DAY_NAMES.getOrElse(day) { "?" }}"
-        return "周${DAY_NAMES.getOrElse(day) { "?" }}第${sec}节"
+        val day = p.getOrNull(1)?.toIntOrNull() ?: return strings.diffTimeUnknown
+        val weekday = localizedWeekdayShort(day, language)
+        val sec = p.getOrNull(2)?.toIntOrNull() ?: return strings.diffDayOnly(weekday)
+        return strings.diffDaySection(weekday, sec)
     }
 
     /** 只说变了哪一项，别把整串指纹丢给用户。 */
-    private fun describeDelta(oldFp: String, newFp: String): String {
+    private fun describeDelta(oldFp: String, newFp: String, strings: ScheduleStringsTable): String {
         val a = oldFp.split('|')
         val b = newFp.split('|')
         val parts = buildList {
-            if (a.getOrNull(0) != b.getOrNull(0)) add(describeRooms(a.getOrNull(0).orEmpty(), b.getOrNull(0).orEmpty()))
-            if (a.getOrNull(1) != b.getOrNull(1)) add("上课周次有调整")
-            if (a.getOrNull(2) != b.getOrNull(2)) add("下课节次变了")
+            if (a.getOrNull(0) != b.getOrNull(0)) add(describeRooms(a.getOrNull(0).orEmpty(), b.getOrNull(0).orEmpty(), strings))
+            if (a.getOrNull(1) != b.getOrNull(1)) add(strings.diffWeeksChanged)
+            if (a.getOrNull(2) != b.getOrNull(2)) add(strings.diffEndSectionChanged)
             if (a.getOrNull(3) != b.getOrNull(3)) {
-                add("教师 ${a.getOrNull(3).orEmpty().ifBlank { "?" }} → ${b.getOrNull(3).orEmpty().ifBlank { "?" }}")
+                add(strings.diffTeacherChanged(a.getOrNull(3).orEmpty().ifBlank { "?" }, b.getOrNull(3).orEmpty().ifBlank { "?" }))
             }
         }
-        return parts.joinToString("；").ifBlank { "有改动" }
+        return parts.joinToString(strings.diffListSep).ifBlank { strings.diffChangedGeneric }
     }
 
     /**
      * 教室那一段的变化。拆成几条的课，教室写成 `主楼A-101[1-4]、主楼B-202[5]`；
      * 整串甩给用户看不懂，只报新出现的那几段："第5周改在主楼B-202"。
      */
-    private fun describeRooms(old: String, new: String): String {
-        fun parts(s: String) = s.split("、").filter { it.isNotBlank() }
+    private fun describeRooms(old: String, new: String, strings: ScheduleStringsTable): String {
+        fun parts(s: String) = s.split("、").filter { it.isNotBlank() } // l10n-ignore
         val oldParts = parts(old).toSet()
         val added = parts(new).filter { it !in oldParts }
-        if ('[' !in old && '[' !in new) return "教室 ${old.ifBlank { "?" }} → ${new.ifBlank { "?" }}"
+        if ('[' !in old && '[' !in new) return strings.diffRoomChanged(old.ifBlank { "?" }, new.ifBlank { "?" })
         val described = added.map { part ->
             ROOM_WEEKS.find(part)?.destructured
-                ?.let { (room, weeks) -> "第${weeks.replace(",", "、")}周改在${room.ifBlank { "?" }}" }
-                ?: "教室改为$part"
+                ?.let { (room, weeks) -> strings.diffRoomMovedWeek(weeks.replace(",", strings.weeksListSep), room.ifBlank { "?" }) }
+                ?: strings.diffRoomChangedTo(part)
         }
-        return described.joinToString("，").ifBlank { "教室安排有调整" }
+        return described.joinToString(strings.diffCommaSep).ifBlank { strings.diffRoomAdjusted }
     }
 }

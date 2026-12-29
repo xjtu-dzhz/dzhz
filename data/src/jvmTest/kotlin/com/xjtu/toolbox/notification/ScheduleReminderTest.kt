@@ -2,12 +2,16 @@ package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.*
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,6 +20,12 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class ScheduleReminderTest {
+    @BeforeTest
+    fun useChinese() = AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
+
+    @AfterTest
+    fun restoreLanguage() = AppLocale.overrideForTest(null)
+
     private val term = "2026-2027-1"
     private val owner = "fixtureReminderSchedule123"
     private val exam = ExamItem("概率论", "MATH", "2026-12-20", "09:00-11:00", "A101", "12")
@@ -30,6 +40,22 @@ class ScheduleReminderTest {
         override fun readJsonStale(key: String) = values[key]
         override fun dropJson(key: String) { values.remove(key) }
         override fun ageMsOfJson(key: String): Long? = null
+    }
+
+    @Test fun scheduleChangeDetailsUseEnglishWhenSelected() {
+        AppLocale.overrideForTest(ResolvedLanguage.EN)
+        val prefs = scheduleDiffStore(owner)
+        prefs.clear()
+        try {
+            assertTrue(ScheduleDiff.diffAndStore(prefs, term, listOf(course), "jwxt").isEmpty())
+            val moved = course.copy(dayOfWeek = 3, location = "B201")
+            val changes = ScheduleDiff.diffAndStore(prefs, term, listOf(moved), "jwxt")
+            val line = changes.single().line()
+            assertTrue(line.startsWith("Changed "), line)
+            assertTrue("Mon Periods 1–2 A101" in line && "Wed Periods 1–2 B201" in line, line)
+        } finally {
+            prefs.clear()
+        }
     }
 
     @Test fun historyKeepsBothArrangementsAndExpiresWithoutMixingAccountsOrSources() {
