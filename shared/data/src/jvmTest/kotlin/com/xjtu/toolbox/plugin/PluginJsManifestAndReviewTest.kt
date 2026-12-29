@@ -170,7 +170,7 @@ class PluginJsManifestAndReviewTest {
             mapOf(
                 PACKAGE_MANIFEST_NAME to manifestBytes,
                 PACKAGE_SIGNATURE_NAME to sign(manifestBytes),
-                "plugin.mjs" to (script + "/*x*/".encodeToByteArray()),
+                "plugin.mjs" to script + "/*x*/".encodeToByteArray(),
             ),
         )
         assertFailsWith<IllegalArgumentException> { inspect(tamperedArchive) }

@@ -14,7 +14,7 @@ export interface HostMeta {
 }
 
 /**
- * Canonical capability identifiers (80 across 14 groups) accepted by
+ * Canonical capability identifiers (88 across 14 groups) accepted by
  * `__host_has_capability`, `__host_invoke`, `requiredCapabilities`, and `optionalCapabilities`.
  *
  * Notes:
@@ -115,7 +115,16 @@ export type PluginCapabilityId =
   | "cap.qr_scan_pick"
   // Group 14 (2)
   | "cap.offline_ocr"
-  | "cap.offline_speech";
+  | "cap.offline_speech"
+  // Extended (within existing 14 groups) (8)
+  | "cap.dzpz_read"
+  | "cap.iclassface_read"
+  | "cap.ebook_shelf"
+  | "cap.term_stats"
+  | "cap.ywtb_portal"
+  | "cap.inbox_read"
+  | "cap.schedule_match"
+  | "cap.widget_slot";
 
 declare global {
   /** Immutable host metadata snapshot for the loaded plugin instance. */
@@ -385,12 +394,12 @@ export interface UiEmptyNode {
 export interface UiCountdownNode {
   type: "countdown";
   endsAtMs: number;
-  running?: boolean;
+  durationMs: number;
+  pausedRemainingMs?: number | null;
   label?: string;
-  style?: UiTextStyle;
-  secondary?: boolean;
-  finishedText?: string;
-  actionId?: string;
+  countUp?: boolean;
+  showProgress?: boolean;
+  dueActionId?: string;
 }
 
 export interface UiDebouncedFieldNode {
@@ -400,29 +409,27 @@ export interface UiDebouncedFieldNode {
   actionId: string;
   hint?: string;
   debounceMs?: number;
+  submitActionId?: string;
+  secret?: boolean;
+  multiline?: boolean;
 }
 
 export interface UiCollapsibleNode {
   type: "collapsible";
   title: string;
-  expanded: boolean;
   child: UiNode;
-  actionId?: string;
   summary?: string;
+  expandedByDefault?: boolean;
 }
 
 export interface UiConfirmActionNode {
   type: "confirm_action";
-  label: string;
+  child: UiNode;
   actionId: string;
-  confirmTitle: string;
-  confirmMessage?: string;
+  title: string;
+  message?: string;
   confirmLabel?: string;
-  cancelLabel?: string;
   destructive?: boolean;
-  style?: UiButtonStyle;
-  enabled?: boolean;
-  fillWidth?: boolean;
 }
 
 export interface UiKeyedNode {
@@ -435,12 +442,12 @@ export interface UiSliderNode {
   type: "slider";
   label: string;
   value: number;
-  actionId: string;
   min?: number;
   max?: number;
-  steps?: number;
+  step?: number;
+  actionId: string;
+  unit?: string;
   enabled?: boolean;
-  summary?: string;
 }
 
 /** Complete discriminated union of all 31 supported v3 UiNode JSON objects. */
