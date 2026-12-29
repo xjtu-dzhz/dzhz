@@ -58,7 +58,6 @@ class PageStateGuardTest {
                 "jiaocai/JiaocaiSearchContent.kt" to "搜索结果上方的一行说明",
                 "lms/LmsLearningRecordsView.kt" to "记录列表里的一行",
                 "notification/NoticeSourcePicker.kt" to "来源选择弹层里的一行",
-                "community/DiscussionsScreen.kt" to "置顶帖下面的一行",
             ),
         ),
     )
