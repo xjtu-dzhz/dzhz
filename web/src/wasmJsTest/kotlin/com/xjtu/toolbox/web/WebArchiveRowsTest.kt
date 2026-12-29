@@ -5,6 +5,8 @@ import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.archiveStoreBackend
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
@@ -166,6 +168,7 @@ class WebArchiveRowsTest {
     @Test
     fun `导入 另两族在本端没有落点 一条都不假装写 未落地数如实报`() {
         clearCustomCourses()
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
         try {
             val archive = WebArchiveHost.buildArchive(
                 stores = emptyList(),
@@ -205,6 +208,7 @@ class WebArchiveRowsTest {
             assertTrue(text.contains("新增 1 条日程"), text)
             assertTrue(text.contains("3 项网页版用不上"), text)
         } finally {
+            AppLocale.overrideForTest(null)
             clearCustomCourses()
         }
     }

@@ -16,6 +16,8 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -111,6 +113,7 @@ class WebRemoteBackupTest {
         val scoreStore = keyValueStore(ArchiveScoreReport.WEB_STORE)
         settingsStore.clear()
         scoreStore.clear()
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
         try {
             val avatarPath = "accounts/_2253415556/files/${ArchiveBinaryPaths.CUSTOM_AVATAR_REL}"
             val archiveBytes = StoreArchive.exportBinary(
@@ -164,6 +167,7 @@ class WebRemoteBackupTest {
             assertEquals("dark", settingsStore.getString("dark_mode"))
             assertEquals("""{"at":1760000000000,"grades":[]}""", scoreStore.getString(ArchiveScoreReport.WEB_KEY))
         } finally {
+            AppLocale.overrideForTest(null)
             settingsStore.clear()
             scoreStore.clear()
         }

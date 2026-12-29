@@ -6,6 +6,8 @@ import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
@@ -170,6 +172,7 @@ class WebArchiveImportTest {
     @Test
     fun `状态文本：导成功如实报几笔，files 条目如实说未落地`() {
         cleanup()
+        AppLocale.overrideForTest(ResolvedLanguage.ZH_CN)
         try {
             val text = WebArchiveHost.importStatusText(
                 PickedArchive.Entries("fixture.zip", archiveFromFixture()),
@@ -180,6 +183,7 @@ class WebArchiveImportTest {
             // 夹具里有 2 条 `files/`：自建日程那一族是空数组（没有可合并的行），`agent_sessions/index.json` 没有落点
             assertTrue(text.contains("1 项网页版用不上"), text)
         } finally {
+            AppLocale.overrideForTest(null)
             cleanup()
         }
     }
