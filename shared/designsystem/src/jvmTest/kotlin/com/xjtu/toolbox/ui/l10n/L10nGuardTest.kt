@@ -22,6 +22,7 @@ class L10nGuardTest {
         "shared/navigation",
         "shared/network",
         "feature/account",
+        "core",
     )
 
     @Test
