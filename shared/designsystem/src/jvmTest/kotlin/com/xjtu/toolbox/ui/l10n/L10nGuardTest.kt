@@ -40,6 +40,7 @@ class L10nGuardTest {
         "desktop",
         "server",
         "web",
+        "shared/data",
     )
 
     @Test
