@@ -1,0 +1,162 @@
+package com.xjtu.toolbox.plugin
+
+import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Page-scoped session bound to a single JS plugin generation.
+ * Enforces monotonic input sequence fencing, tree size limits, and 16 ms invalidate coalescing.
+ */
+class PluginJsPageSession internal constructor(
+    private val runtime: PluginJsRuntime,
+    private val loaded: PluginJsRuntime.LoadedPlugin,
+    val sessionId: String,
+    val pluginId: String,
+    val pageId: String,
+    val generation: Long,
+    private val onTreeJson: (String) -> Unit,
+    private val onFault: (String) -> Unit = {},
+) {
+    private val lock = Any()
+    private var closed = false
+    private var faultNotified = false
+    private var latestInputSeq: Long = 0L
+    private var latestAppliedSeq: Long = 0L
+    private var pendingInvalidateSeq: Long = -1L
+    private var coalesceJob: Job? = null
+
+    suspend fun start() {
+        val initialSeq = synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+            latestInputSeq
+        } ?: return
+        val tree = runtime.runUiOpenAndRender(loaded, pageId, sessionId)
+        applyRender(initialSeq, tree)
+    }
+
+    suspend fun dispatchAction(actionId: String, value: String?) {
+        val seq = synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+            ++latestInputSeq
+        } ?: return
+        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value)
+        if (updatedTree != null) {
+            applyRender(seq, updatedTree)
+        }
+    }
+
+    suspend fun dispatchBack(): Boolean {
+        val active = synchronizedBlock(lock) {
+            !closed && runtime.activeGeneration(pluginId) == generation
+        }
+        if (!active) return false
+        return runtime.runUiBack(loaded, sessionId)
+    }
+
+    suspend fun onLifecycle(event: String) {
+        val active = synchronizedBlock(lock) {
+            !closed && runtime.activeGeneration(pluginId) == generation
+        }
+        if (!active) return
+        if (event == "destroy") {
+            try {
+                runtime.runUiLifecycle(loaded, sessionId, event)
+            } finally {
+                close()
+            }
+        } else {
+            runtime.runUiLifecycle(loaded, sessionId, event)
+        }
+    }
+
+    /**
+     * Applies a rendered UiNode JSON tree if the session is still open, bound to the active
+     * plugin generation, within the tree byte budget, and not older than the latest input/applied seq.
+     */
+    fun applyRender(appliedSeq: Long, treeJson: String): Boolean {
+        if (treeJson.encodeToByteArray().size > runtime.limits.maxTreeJsonBytes) return false
+        val accepted = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock false
+            if (runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock false
+            val minAcceptedSeq = maxOf(latestAppliedSeq, latestInputSeq)
+            if (appliedSeq < minAcceptedSeq) return@synchronizedBlock false
+            latestAppliedSeq = appliedSeq
+            true
+        }
+        if (accepted) {
+            onTreeJson(treeJson)
+        }
+        return accepted
+    }
+
+    internal fun scheduleInvalidate(appliedSeq: Long) {
+        synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock
+            val minAcceptedSeq = maxOf(latestAppliedSeq, latestInputSeq)
+            if (appliedSeq < minAcceptedSeq) return@synchronizedBlock
+            if (appliedSeq > pendingInvalidateSeq) {
+                pendingInvalidateSeq = appliedSeq
+            }
+            if (coalesceJob?.isActive == true) return@synchronizedBlock
+            coalesceJob = loaded.scope.launch(runtime.dispatcher) {
+                delay(runtime.limits.invalidateCoalesceMs)
+                val seqToRender = synchronizedBlock(lock) {
+                    coalesceJob = null
+                    if (closed || runtime.activeGeneration(pluginId) != generation) {
+                        pendingInvalidateSeq = -1L
+                        return@synchronizedBlock null
+                    }
+                    val seq = pendingInvalidateSeq
+                    pendingInvalidateSeq = -1L
+                    val minSeq = maxOf(latestAppliedSeq, latestInputSeq)
+                    if (seq < minSeq) null else seq
+                } ?: return@launch
+                try {
+                    val tree = runtime.runUiRender(loaded, sessionId)
+                    applyRender(seqToRender, tree)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: PluginJsTimeoutException) {
+                    // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
+                } catch (_: PluginJsFaultException) {
+                    // Fault or retirement already notified and closed this session.
+                }
+            }
+        }
+    }
+
+    fun close() {
+        val jobToCancel = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock null
+            closed = true
+            pendingInvalidateSeq = -1L
+            coalesceJob.also { coalesceJob = null }
+        }
+        jobToCancel?.cancel()
+        runtime.unregisterSession(loaded, sessionId)
+    }
+
+    internal fun closeFromRuntime() {
+        val jobToCancel = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock null
+            closed = true
+            pendingInvalidateSeq = -1L
+            coalesceJob.also { coalesceJob = null }
+        }
+        jobToCancel?.cancel()
+    }
+
+    internal fun notifyFault(reason: String) {
+        val shouldNotify = synchronizedBlock(lock) {
+            if (faultNotified) return@synchronizedBlock false
+            faultNotified = true
+            true
+        }
+        if (shouldNotify) {
+            onFault(reason)
+        }
+    }
+}
