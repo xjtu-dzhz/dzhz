@@ -11,8 +11,6 @@ import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.archive.StoreSnapshot
 import com.xjtu.toolbox.archive.StoreValue
-import com.xjtu.toolbox.l10n.AppLocale
-import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.archive.archiveStoreBackend
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore

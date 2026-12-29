@@ -21,8 +21,6 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsStore
-import com.xjtu.toolbox.l10n.AppLocale
-import com.xjtu.toolbox.l10n.ResolvedLanguage
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

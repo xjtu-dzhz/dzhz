@@ -10,8 +10,6 @@ import com.xjtu.toolbox.archive.ArchivePaths
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
 import com.xjtu.toolbox.archive.ImportResult
 import com.xjtu.toolbox.archive.archiveStoreBackend
-import com.xjtu.toolbox.l10n.AppLocale
-import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
