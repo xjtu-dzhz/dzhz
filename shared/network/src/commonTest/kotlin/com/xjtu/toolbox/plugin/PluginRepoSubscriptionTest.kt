@@ -1,0 +1,408 @@
+package com.xjtu.toolbox.plugin
+
+import com.xjtu.toolbox.platform.KeyValueStore
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PluginRepoSubscriptionTest {
+    private val shaV1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private val shaV2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    private val shaBeta = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+    private val androidEnv = PluginHostEnvironment(
+        platform = "android",
+        supportedRuntimes = setOf("dex", "js-v1"),
+        hostVersionCode = 120,
+        supportedCapabilities = setOf("ui.render"),
+    )
+
+    private val harmonyEnv = PluginHostEnvironment(
+        platform = "harmonyos",
+        supportedRuntimes = setOf("js-v1"),
+        hostVersionCode = 120,
+        supportedCapabilities = setOf("ui.render"),
+    )
+
+    private class InMemoryKeyValueStore : KeyValueStore {
+        private val data = linkedMapOf<String, Any?>()
+        override fun getString(key: String): String? = data[key] as? String
+        override fun putString(key: String, value: String?) {
+            if (value == null) data.remove(key) else data[key] = value
+        }
+        override fun getBoolean(key: String, default: Boolean): Boolean = data[key] as? Boolean ?: default
+        override fun putBoolean(key: String, value: Boolean) { data[key] = value }
+        override fun getInt(key: String, default: Int): Int = data[key] as? Int ?: default
+        override fun putInt(key: String, value: Int) { data[key] = value }
+        override fun getStringSet(key: String): Set<String>? {
+            @Suppress("UNCHECKED_CAST")
+            return data[key] as? Set<String>
+        }
+        override fun putStringSet(key: String, value: Set<String>) { data[key] = value }
+        override fun remove(key: String) { data.remove(key) }
+        override fun contains(key: String): Boolean = key in data
+        override fun keys(): Set<String> = data.keys.toSet()
+        override fun clear() { data.clear() }
+    }
+
+    @Test
+    fun parsesAllFourForgesIncludingNestedGitLabSubgroup() {
+        val gh = PluginRepoUrlParser.parse("https://github.com/xjtu-dzhz/dzhz-plugin-template/releases/tag/v1.0.0?tab=1#top")
+        assertEquals(RepoForge.GITHUB, gh.forge)
+        assertEquals("xjtu-dzhz/dzhz-plugin-template", gh.projectPath)
+        assertEquals("https://github.com/xjtu-dzhz/dzhz-plugin-template", gh.canonicalUrl)
+        assertEquals(
+            "https://api.github.com/repos/xjtu-dzhz/dzhz-plugin-template/releases?per_page=15",
+            PluginRepoAdapters.releasesApiUrl(gh),
+        )
+
+        val gitee = PluginRepoUrlParser.parse("https://gitee.com/alice/my-plugin.git/")
+        assertEquals(RepoForge.GITEE, gitee.forge)
+        assertEquals("alice/my-plugin", gitee.projectPath)
+        assertEquals(
+            "https://gitee.com/api/v5/repos/alice/my-plugin/releases?per_page=15",
+            PluginRepoAdapters.releasesApiUrl(gitee),
+        )
+
+        val gitcode = PluginRepoUrlParser.parse("https://gitcode.com/alice/my-plugin/tree/main/src")
+        assertEquals(RepoForge.GITCODE, gitcode.forge)
+        assertEquals("alice/my-plugin", gitcode.projectPath)
+        assertEquals(
+            "https://api.gitcode.com/api/v5/repos/alice/my-plugin/releases?per_page=15",
+            PluginRepoAdapters.releasesApiUrl(gitcode),
+        )
+
+        val gitlab = PluginRepoUrlParser.parse("https://gitlab.com/xjtu/clubs/dzhz/pomodoro/-/releases/v1.0.0")
+        assertEquals(RepoForge.GITLAB, gitlab.forge)
+        assertEquals("xjtu/clubs/dzhz/pomodoro", gitlab.projectPath)
+        assertEquals("https://gitlab.com/xjtu/clubs/dzhz/pomodoro", gitlab.canonicalUrl)
+        assertEquals(
+            "https://gitlab.com/api/v4/projects/xjtu%2Fclubs%2Fdzhz%2Fpomodoro/releases?per_page=15",
+            PluginRepoAdapters.releasesApiUrl(gitlab),
+        )
+    }
+
+    @Test
+    fun rejectsUnsafeOrUnsupportedUrls() {
+        val invalidUrls = listOf(
+            "",
+            "   ",
+            "http://github.com/owner/repo",
+            "ftp://github.com/owner/repo",
+            "github.com/owner/repo",
+            "https://user:pass@github.com/owner/repo",
+            "https://localhost/owner/repo",
+            "https://127.0.0.1/owner/repo",
+            "https://[::1]/owner/repo",
+            "https://evil.example.com/owner/repo",
+            "https://github.com/only-owner",
+            "https://github.com/owner/../evil",
+            "https://github.com/owner/%2e%2e/evil",
+            "https://github.com:8443/owner/repo",
+        )
+        for (url in invalidUrls) {
+            assertNull(PluginRepoUrlParser.parseOrNull(url), "Should reject: $url")
+            assertFailsWith<IllegalArgumentException>("Should throw for: $url") {
+                PluginRepoUrlParser.parse(url)
+            }
+        }
+    }
+
+    @Test
+    fun semVerOrderingMatchesContributingRules() {
+        val ordered = listOf(
+            "1.0.0-beta.1",
+            "1.0.0-beta.2",
+            "1.0.0-beta.10",
+            "1.0.0",
+            "1.0.1-beta.1",
+            "1.0.1",
+        )
+        for (i in 0 until ordered.lastIndex) {
+            assertTrue(
+                PluginSemVer.compare(ordered[i], ordered[i + 1]) < 0,
+                "Expected ${ordered[i]} < ${ordered[i + 1]}",
+            )
+        }
+        assertEquals(0, PluginSemVer.compare("v1.0.0", "1.0.0"))
+        assertTrue(PluginSemVer.isPrereleaseTag("v1.0.1-beta.1"))
+        assertTrue(PluginSemVer.isPrereleaseTag("1.0.0-dev.3"))
+        assertTrue(PluginSemVer.isPrereleaseTag("1.0.0-rc.1"))
+        assertTrue(!PluginSemVer.isPrereleaseTag("v1.0.0"))
+    }
+
+    @Test
+    fun parsesGitLabReleasesAndFiltersStableVsBeta() = runTest {
+        val gitlabReleasesJson = """
+            [
+              {
+                "tag_name": "v1.0.1-beta.1",
+                "name": "Beta 1",
+                "description": "Beta notes",
+                "upcoming_release": true,
+                "released_at": "2026-12-02T00:00:00Z",
+                "_links": {"self": "https://gitlab.com/xjtu/clubs/dzhz/pomodoro/-/releases/v1.0.1-beta.1"},
+                "assets": {
+                  "links": [
+                    {
+                      "name": "dzhz.plugin-release.json",
+                      "direct_asset_url": "https://gitlab.com/assets/beta/dzhz.plugin-release.json"
+                    }
+                  ]
+                }
+              },
+              {
+                "tag_name": "v1.0.0",
+                "name": "Stable 1.0.0",
+                "description": "Stable notes",
+                "upcoming_release": false,
+                "released_at": "2026-12-01T00:00:00Z",
+                "_links": {"self": "https://gitlab.com/xjtu/clubs/dzhz/pomodoro/-/releases/v1.0.0"},
+                "assets": {
+                  "links": [
+                    {
+                      "name": "dzhz.plugin-release.json",
+                      "direct_asset_url": "https://gitlab.com/assets/stable/dzhz.plugin-release.json"
+                    }
+                  ]
+                }
+              }
+            ]
+        """.trimIndent()
+        val stableManifest = releaseManifestJson("1.0.0", 100, "stable", shaV1)
+        val betaManifest = releaseManifestJson("1.0.1-beta.1", 101, "beta", shaBeta)
+
+        val responses = mapOf(
+            "https://gitlab.com/api/v4/projects/xjtu%2Fclubs%2Fdzhz%2Fpomodoro/releases?per_page=15" to gitlabReleasesJson,
+            "https://gitlab.com/assets/stable/dzhz.plugin-release.json" to stableManifest,
+            "https://gitlab.com/assets/beta/dzhz.plugin-release.json" to betaManifest,
+        )
+        val store = PluginSubscriptionStore(
+            store = InMemoryKeyValueStore(),
+            fetchJson = { url, _ -> responses[url] ?: error("Unexpected URL: $url") },
+            clockMs = { 1000L },
+        )
+
+        val stablePreview = store.previewRepository(
+            "https://gitlab.com/xjtu/clubs/dzhz/pomodoro",
+            trackBeta = false,
+            env = harmonyEnv,
+        )
+        assertEquals("v1.0.0", stablePreview.releaseTag)
+        assertEquals(100, stablePreview.entry.versionCode)
+        assertIs<ArtifactSelectionResult.Selected>(stablePreview.selection)
+
+        val sub = store.subscribe(stablePreview)
+        // Re-subscribing to same canonicalUrl deduplicates.
+        val deduped = store.subscribe(stablePreview)
+        assertEquals(sub.id, deduped.id)
+        assertEquals(1, store.subscriptions().size)
+
+        store.setBetaChannel(sub.id, true)
+        val refreshedBeta = store.refreshOne(sub.id, harmonyEnv)
+        assertEquals("v1.0.1-beta.1", refreshedBeta.releaseTag)
+        assertEquals(101, refreshedBeta.cachedEntry?.versionCode)
+    }
+
+    @Test
+    fun fallbackUsesSha256SumsAndSidecarAndRejectsMissingChecksums() = runTest {
+        val releasesWithSums = """
+            [
+              {
+                "tag_name": "v1.0.0",
+                "name": "Initial",
+                "body": "<!-- versionCode: 42 -->\nRelease notes",
+                "html_url": "https://github.com/alice/tool/releases/tag/v1.0.0",
+                "prerelease": false,
+                "draft": false,
+                "assets": [
+                  {"name": "tool-js-v1.zip", "browser_download_url": "https://github.com/alice/tool/releases/download/v1.0.0/tool-js-v1.zip", "size": 500},
+                  {"name": "tool-android.zip", "browser_download_url": "https://github.com/alice/tool/releases/download/v1.0.0/tool-android.zip", "size": 800},
+                  {"name": "SHA256SUMS", "browser_download_url": "https://github.com/alice/tool/releases/download/v1.0.0/SHA256SUMS"},
+                  {"name": "tool-android.zip.sha256", "browser_download_url": "https://github.com/alice/tool/releases/download/v1.0.0/tool-android.zip.sha256"}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val sumsText = "${shaV1.uppercase()}  tool-js-v1.zip\n"
+        val sidecarText = "$shaV2 *tool-android.zip\n"
+
+        val target = PluginRepoUrlParser.parse("https://github.com/alice/tool")
+        val discovered = PluginRepoAdapters.discoverLatest(target, trackBeta = false, env = androidEnv) { url, _ ->
+            when (url) {
+                "https://api.github.com/repos/alice/tool/releases?per_page=15" -> releasesWithSums
+                "https://github.com/alice/tool/releases/download/v1.0.0/SHA256SUMS" -> sumsText
+                "https://github.com/alice/tool/releases/download/v1.0.0/tool-android.zip.sha256" -> sidecarText
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        assertEquals(42, discovered.entry.versionCode)
+        assertEquals(2, discovered.entry.artifacts.size)
+        val selected = assertIs<ArtifactSelectionResult.Selected>(discovered.selection)
+        assertEquals("dex", selected.artifact.runtime)
+        assertEquals(shaV2, selected.artifact.sha256)
+
+        val noChecksumReleases = """
+            [
+              {
+                "tag_name": "v1.0.0",
+                "name": "NoChecksum",
+                "body": "",
+                "html_url": "https://github.com/alice/tool/releases/tag/v1.0.0",
+                "prerelease": false,
+                "draft": false,
+                "assets": [
+                  {"name": "tool-js-v1.zip", "browser_download_url": "https://github.com/alice/tool/releases/download/v1.0.0/tool-js-v1.zip", "size": 500}
+                ]
+              }
+            ]
+        """.trimIndent()
+        assertFailsWith<IOException> {
+            PluginRepoAdapters.discoverLatest(target, trackBeta = false, env = harmonyEnv) { _, _ -> noChecksumReleases }
+        }
+    }
+
+    @Test
+    fun sourcePinningResilienceConsecutiveReleasesAndUnsubscribe() = runTest {
+        val kv = InMemoryKeyValueStore()
+        var currentTime = 100L
+        var repoAReleaseJson = singleReleaseJson("v1.0.0", "https://github.com/alice/pomodoro/releases/download/v1.0.0/dzhz.plugin-release.json")
+        var repoAManifestJson = releaseManifestJson("1.0.0", 100, "stable", shaV1)
+        var failRepoB = false
+
+        val store = PluginSubscriptionStore(
+            store = kv,
+            fetchJson = { url, _ ->
+                when (url) {
+                    "https://api.github.com/repos/alice/pomodoro/releases?per_page=15" -> repoAReleaseJson
+                    "https://github.com/alice/pomodoro/releases/download/v1.0.0/dzhz.plugin-release.json" -> repoAManifestJson
+                    "https://github.com/alice/pomodoro/releases/download/v2.0.0/dzhz.plugin-release.json" -> repoAManifestJson
+                    "https://gitee.com/api/v5/repos/bob/broken/releases?per_page=15" -> {
+                        if (failRepoB) throw IOException("network timeout")
+                        singleReleaseJson("v1.0.0", "https://gitee.com/bob/broken/releases/download/v1.0.0/dzhz.plugin-release.json")
+                    }
+                    "https://gitee.com/bob/broken/releases/download/v1.0.0/dzhz.plugin-release.json" ->
+                        releaseManifestJson("1.0.0", 100, "stable", shaV1, id = "top.dzhz.plugin.broken")
+                    else -> error("Unexpected URL: $url")
+                }
+            },
+            clockMs = { ++currentTime },
+        )
+
+        val previewA = store.previewRepository("https://github.com/alice/pomodoro", false, androidEnv)
+        val subA = store.subscribe(previewA)
+        val previewB = store.previewRepository("https://gitee.com/bob/broken", false, androidEnv)
+        val subB = store.subscribe(previewB)
+
+        val pinnedSource = PluginUpdateSource.RepoSubscription(subA.id, subA.target.canonicalUrl)
+        store.bindPluginSource("top.dzhz.plugin.pomodoro", pinnedSource)
+
+        // Market has a higher versionCode (999), but plugin is strictly pinned to subA (100).
+        val higherMarketEntry = MarketEntry(
+            id = "top.dzhz.plugin.pomodoro",
+            name = "Pomodoro",
+            summary = "Market",
+            isWeb = false,
+            version = "9.9.9",
+            author = "Market",
+            versionCode = 999,
+            download = "https://dzhz.top/pomodoro-999.zip",
+            sha256 = shaV2,
+        )
+        assertIs<UpdateResolution.UpToDate>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.pomodoro", 100, "signer-abc", listOf(higherMarketEntry), androidEnv),
+        )
+
+        // Consecutive release v1 -> v2 on subA; repoB fails concurrently without blocking subA or wiping repoB cache.
+        repoAReleaseJson = singleReleaseJson("v2.0.0", "https://github.com/alice/pomodoro/releases/download/v2.0.0/dzhz.plugin-release.json")
+        repoAManifestJson = releaseManifestJson("2.0.0", 200, "stable", shaV2)
+        failRepoB = true
+
+        val refreshedAll = store.refreshAll(androidEnv)
+        val refreshedA = refreshedAll.first { it.id == subA.id }
+        val refreshedB = refreshedAll.first { it.id == subB.id }
+        assertEquals("v2.0.0", refreshedA.releaseTag)
+        assertNull(refreshedA.lastError)
+        assertNotNull(refreshedB.lastError)
+        assertEquals(100, refreshedB.cachedEntry?.versionCode)
+
+        val available = assertIs<UpdateResolution.UpdateAvailable>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.pomodoro", 100, "signer-abc", listOf(higherMarketEntry), androidEnv),
+        )
+        assertEquals(pinnedSource, available.source)
+        assertEquals(200, available.entry.versionCode)
+        assertEquals(shaV2, available.artifact.sha256)
+
+        // Switch back to Market -> now Market's 999 entry wins.
+        store.switchPluginSource("top.dzhz.plugin.pomodoro", PluginUpdateSource.Market)
+        val fromMarket = assertIs<UpdateResolution.UpdateAvailable>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.pomodoro", 100, "signer-abc", listOf(higherMarketEntry), androidEnv),
+        )
+        assertEquals(PluginUpdateSource.Market, fromMarket.source)
+        assertEquals(999, fromMarket.entry.versionCode)
+
+        // Unsubscribing clears subscription and binding to it, preserving unrelated subscriptions.
+        store.bindPluginSource("top.dzhz.plugin.pomodoro", pinnedSource)
+        store.unsubscribe(subA.id)
+        assertEquals(listOf(subB.id), store.subscriptions().map { it.id })
+        assertNull(store.sourceBindings()["top.dzhz.plugin.pomodoro"])
+    }
+
+    private fun singleReleaseJson(tag: String, manifestUrl: String): String = """
+        [
+          {
+            "tag_name": "$tag",
+            "name": "Release $tag",
+            "body": "Notes for $tag",
+            "html_url": "https://example.com/releases/$tag",
+            "prerelease": false,
+            "draft": false,
+            "published_at": "2026-12-01T00:00:00Z",
+            "assets": [
+              {"name": "dzhz.plugin-release.json", "browser_download_url": "$manifestUrl", "size": 512}
+            ]
+          }
+        ]
+    """.trimIndent()
+
+    private fun releaseManifestJson(
+        version: String,
+        versionCode: Int,
+        channel: String,
+        sha256: String,
+        id: String = "top.dzhz.plugin.pomodoro",
+    ): String = """
+        {
+          "schema": 1,
+          "id": "$id",
+          "name": "Pomodoro",
+          "version": "$version",
+          "versionCode": $versionCode,
+          "channel": "$channel",
+          "type": "dex",
+          "author": "Alice",
+          "artifacts": [
+            {
+              "platform": "android",
+              "runtime": "dex",
+              "download": "https://example.com/pomodoro-dex-$version.zip",
+              "sha256": "$sha256",
+              "size": 1000
+            },
+            {
+              "platform": "all",
+              "runtime": "js-v1",
+              "download": "https://example.com/pomodoro-js-$version.zip",
+              "sha256": "$sha256",
+              "size": 600
+            }
+          ]
+        }
+    """.trimIndent()
+}

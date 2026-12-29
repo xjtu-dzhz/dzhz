@@ -1,0 +1,183 @@
+package com.xjtu.toolbox.plugin
+
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.WRITTEN_AT_SUFFIX
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PluginBlobCacheAndQuotaTest {
+    private class MapPrefs : KeyValueStore {
+        val data = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = data[key]
+        override fun putString(key: String, value: String?) {
+            if (value == null) data.remove(key) else data[key] = value
+        }
+        override fun getBoolean(key: String, default: Boolean): Boolean = data[key]?.toBooleanStrictOrNull() ?: default
+        override fun putBoolean(key: String, value: Boolean) { data[key] = value.toString() }
+        override fun getInt(key: String, default: Int): Int = data[key]?.toIntOrNull() ?: default
+        override fun putInt(key: String, value: Int) { data[key] = value.toString() }
+        override fun getStringSet(key: String): Set<String>? = null
+        override fun putStringSet(key: String, value: Set<String>) = Unit
+        override fun remove(key: String) { data.remove(key) }
+        override fun contains(key: String): Boolean = key in data
+        override fun keys(): Set<String> = data.keys.toSet()
+        override fun clear() { data.clear() }
+    }
+
+    @Test fun matrixContainsExactEightyCapabilitiesAliasesAndDenylist() {
+        assertEquals(80, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
+        assertEquals(80, PluginCapabilityMatrix.specs.size)
+        assertEquals(14, PluginCapabilityMatrix.specs.map { it.group }.toSet().size)
+        assertEquals("core.ui", PluginCapabilityMatrix.canonicalId("cap.back_handler"))
+        assertEquals("cap.crypto", PluginCapabilityMatrix.canonicalId("cap.crypto"))
+        assertEquals(29, PluginCapabilityMatrix.READ_ONLY_SCHOOL_TOOLS.size)
+        assertEquals(12, PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES.size)
+        assertTrue("host.payment_code" in PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES)
+        assertTrue("host.academic_mutation" in PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES)
+        assertEquals(21, PluginCapabilityMatrix.GRANULAR_SCHOOL_TOOL_CAPABILITIES.size)
+        for ((capId, tools) in PluginCapabilityMatrix.GRANULAR_SCHOOL_TOOL_CAPABILITIES) {
+            assertTrue(capId in PluginCapabilityMatrix.ALL_CAPABILITY_IDS, "Missing granular capability $capId")
+            assertTrue(tools.isNotEmpty(), "Empty tool subset for $capId")
+            assertTrue(tools.all { it in PluginCapabilityMatrix.READ_ONLY_SCHOOL_TOOLS }, "Unexpected tool in $capId: $tools")
+        }
+        val forbiddenRoutes = setOf(
+            "payment_code", "accounts", "settings", "plugins", "plugin-detail",
+            "plugin-web", "plugin-tools", "plugin", "browser", "qr_scan", "main",
+        )
+        for (bad in forbiddenRoutes) {
+            assertFalse(bad in PluginCapabilityMatrix.SAFE_OPENABLE_ROUTE_IDS, "Route $bad must be excluded")
+        }
+        assertTrue(PluginCapabilityMatrix.CAP_SCREEN_GUARD !in PluginCapabilityMatrix.ALL_CAPABILITY_IDS)
+        assertEquals(CapabilityAuthPolicy.RESERVED, PluginCapabilityMatrix.SCREEN_GUARD_SPEC.auth)
+        PluginPlatform.entries.forEach { platform ->
+            assertEquals(
+                CapabilitySupport.UNSUPPORTED,
+                PluginCapabilityMatrix.SCREEN_GUARD_SPEC.platforms[platform]?.status,
+            )
+        }
+        assertTrue(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS.all { it in PluginCapabilityMatrix.ALL_CAPABILITY_IDS })
+        val webSupported = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.WEB, hostVersion = 999)
+        assertFalse("cap.cas_site" in webSupported)
+        assertFalse("cap.http_wifi_bind" in webSupported)
+        assertFalse("cap.campus_browser" in webSupported)
+        assertFalse("cap.qr_scan_pick" in webSupported)
+        assertFalse("cap.reader_page_grant" in webSupported)
+        assertTrue("core.ui" in webSupported)
+        assertTrue("core.campus_time" in webSupported)
+        assertTrue("cap.campus_map" in webSupported)
+        assertTrue("cap.pinyin_search" in webSupported)
+        assertTrue("cap.archive_read" in webSupported)
+    }
+
+    @Test fun blobCacheEnforcesOwnershipIsolationAndDefensiveCopies() {
+        var seq = 0
+        val cache = PluginBlobCache(
+            maxBytesPerPlugin = 100L,
+            nowMs = { 1234L },
+            idGenerator = { "blob_${++seq}" },
+        )
+        val raw = byteArrayOf(1, 2, 3, 4, 5)
+        val stat = cache.put("plugin.alpha", raw, mimeType = "application/octet-stream", name = "data.bin")
+        raw[0] = 99 // Mutating caller buffer must not mutate cache.
+
+        assertEquals(5L, stat.size)
+        assertEquals(1234L, stat.createdAtMs)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4, 5), cache.readRange("plugin.alpha", stat.blobId, 0L, 10))
+        assertContentEquals(byteArrayOf(2, 3), cache.readRange("plugin.alpha", stat.blobId, 1L, 2))
+        assertContentEquals(ByteArray(0), cache.readRange("plugin.alpha", stat.blobId, 10L, 2))
+
+        // Plugin B cannot inspect, append, read, or release Plugin A's blob.
+        assertNull(cache.stat("plugin.beta", stat.blobId))
+        assertNull(cache.readRange("plugin.beta", stat.blobId, 0L, 5))
+        assertNull(cache.append("plugin.beta", stat.blobId, byteArrayOf(6)))
+        assertFalse(cache.release("plugin.beta", stat.blobId))
+        assertEquals(5L, cache.usedBytes("plugin.alpha"))
+        assertEquals(0L, cache.usedBytes("plugin.beta"))
+
+        assertTrue(cache.release("plugin.alpha", stat.blobId))
+        assertFalse(cache.release("plugin.alpha", stat.blobId))
+        assertEquals(0L, cache.usedBytes("plugin.alpha"))
+    }
+
+    @Test fun blobCacheEvictsLruWithinOwnNamespaceOnly() {
+        var seq = 0
+        val cache = PluginBlobCache(
+            maxBytesPerPlugin = 10L,
+            nowMs = { 100L },
+            idGenerator = { "b_${++seq}" },
+        )
+        val a1 = cache.put("plugin.alpha", ByteArray(4) { 1 })
+        val a2 = cache.put("plugin.alpha", ByteArray(4) { 2 })
+        val b1 = cache.put("plugin.beta", ByteArray(8) { 9 })
+
+        // Access a1 so a2 becomes the LRU victim.
+        assertNotNull(cache.readRange("plugin.alpha", a1.blobId, 0L, 1))
+        val a3 = cache.put("plugin.alpha", ByteArray(4) { 3 })
+
+        assertNotNull(cache.stat("plugin.alpha", a1.blobId))
+        assertNull(cache.stat("plugin.alpha", a2.blobId))
+        assertNotNull(cache.stat("plugin.alpha", a3.blobId))
+        assertNotNull(cache.stat("plugin.beta", b1.blobId))
+        assertEquals(8L, cache.usedBytes("plugin.alpha"))
+
+        // Append protects target blob while evicting oldest sibling.
+        val appended = cache.append("plugin.alpha", a3.blobId, ByteArray(4) { 4 })
+        assertEquals(8L, appended?.size)
+        assertNull(cache.stat("plugin.alpha", a1.blobId))
+        assertEquals(8L, cache.usedBytes("plugin.alpha"))
+
+        assertFailsWith<IllegalArgumentException> { cache.put("plugin.alpha", ByteArray(11)) }
+        assertFailsWith<IllegalArgumentException> { cache.append("plugin.alpha", a3.blobId, ByteArray(3)) }
+        assertFailsWith<IllegalArgumentException> { cache.put("../bad", ByteArray(1)) }
+        assertFailsWith<IllegalArgumentException> {
+            cache.readRange("plugin.alpha", a3.blobId, 0L, PluginBlobCache.MAX_RANGE_BYTES + 1)
+        }
+    }
+
+    @Test fun storageQuotaStoreCountsUtf8IsolatesNamespacesAndPreservesExistingOnOverflow() {
+        val backing = mutableMapOf<String, MapPrefs>()
+        val factory: (String) -> KeyValueStore = { name -> backing.getOrPut(name) { MapPrefs() } }
+
+        val alpha = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory, maxTotalBytes = 20)
+        val beta = PluginStorageQuotaStore("plugin.beta", storeFactory = factory, maxTotalBytes = 20)
+        assertEquals("plugin_kv_plugin.alpha", alpha.storeName)
+        assertEquals("plugin_kv_plugin.beta", beta.storeName)
+
+        // "k1" (2) + "你好" (6 UTF-8 bytes) = 8 bytes.
+        alpha.write("k1", "你好")
+        assertEquals(8, alpha.usedBytes())
+        assertEquals("你好", alpha.read("k1"))
+        assertNull(beta.read("k1"))
+
+        // Simulate sidecar timestamp key injected by platform backend.
+        backing.getValue(alpha.storeName).data["k1$WRITTEN_AT_SUFFIX"] = "999"
+        assertEquals(listOf("k1"), alpha.keys())
+        assertEquals(8, alpha.usedBytes())
+
+        // Overwrite exceeding 20 bytes must fail without corrupting existing value.
+        assertFailsWith<IllegalArgumentException> { alpha.write("k1", "1234567890123456789") }
+        assertEquals("你好", alpha.read("k1"))
+        assertEquals(8, alpha.usedBytes())
+
+        // Valid overwrite succeeds.
+        alpha.write("k1", "123456789012345678") // 2 + 18 = 20 bytes exact.
+        assertEquals(20, alpha.usedBytes())
+
+        // Reserved suffix and empty/control keys rejected.
+        assertFailsWith<IllegalArgumentException> { alpha.write("", "v") }
+        assertFailsWith<IllegalArgumentException> { alpha.write("x$WRITTEN_AT_SUFFIX", "v") }
+        assertFailsWith<IllegalArgumentException> { alpha.write("a\nb", "v") }
+
+        beta.write("b", "ok")
+        alpha.clear()
+        assertNull(alpha.read("k1"))
+        assertEquals(0, alpha.usedBytes())
+        assertEquals("ok", beta.read("b"))
+    }
+}

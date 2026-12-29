@@ -29,6 +29,44 @@ fun PluginInstallReview.installRecord(signerSha256: String, installedAt: Long): 
         manifest = manifest,
     )
 
+/** Returns sensitive capabilities newly introduced compared with the previous declaration or grants. */
+fun PluginInstallReview.newSensitiveCapabilities(sensitiveSet: Set<String>): List<String> {
+    val previouslyKnown = (
+        previousRecord?.manifest?.requiredCapabilities.orEmpty() +
+            previousRecord?.manifest?.optionalCapabilities.orEmpty() +
+            previousRecord?.grantedCapabilities.orEmpty()
+        ).toSet()
+    return (manifest.requiredCapabilities + manifest.optionalCapabilities)
+        .distinct()
+        .filter { it in sensitiveSet && it !in previouslyKnown }
+}
+
+/** Returns required capabilities not supported by the current host runtime. */
+fun PluginInstallReview.missingRequiredCapabilities(supportedSet: Set<String>): List<String> =
+    manifest.requiredCapabilities.distinct().filter { it !in supportedSet }
+
+/** Returns optional capabilities not supported by the current host runtime (graceful degradation). */
+fun PluginInstallReview.degradedOptionalCapabilities(supportedSet: Set<String>): List<String> =
+    manifest.optionalCapabilities.distinct().filter { it !in supportedSet }
+
+/** Builds a PluginRecord capturing explicit capability decisions and update provenance. */
+fun PluginInstallReview.installRecordWithCapabilities(
+    signerSha256: String,
+    installedAt: Long,
+    grantedCapabilities: List<String>,
+    deniedCapabilities: List<String>,
+    updateSource: String = previousRecord?.updateSource.orEmpty(),
+): PluginRecord {
+    val granted = grantedCapabilities.distinct()
+    val grantedSet = granted.toSet()
+    val denied = deniedCapabilities.distinct().filterNot { it in grantedSet }
+    return installRecord(signerSha256, installedAt).copy(
+        grantedCapabilities = granted,
+        deniedCapabilities = denied,
+        updateSource = updateSource,
+    )
+}
+
 /** 新装界面扩展默认关闭；更新仅在同目标下继承开关，跨类型更新则默认关闭。 */
 fun pluginShouldStartEnabled(manifest: PluginManifest, previous: PluginRecord?): Boolean = when {
     manifest.isWebUi -> previous?.manifest?.isWebUi == true &&

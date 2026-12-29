@@ -1,0 +1,77 @@
+package com.xjtu.toolbox.plugin
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class PluginScreenUxLeasesTest {
+    @Test fun aggregatesAcrossSessionsAndPluginsWithDeterministicBrightnessAndClamping() {
+        val emissions = mutableListOf<ScreenUxState>()
+        val leases = PluginScreenUxLeases(onStateChanged = { emissions += it })
+
+        // First lease clamps brightness below 0.05f.
+        val s1 = leases.acquireOrUpdate("plugin.alpha", "page-1", keepScreenOn = true, brightness = 0.01f)
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.05f, sensitiveContent = false), s1)
+
+        // Updating same session preserves unspecified fields and clamps > 1.0f.
+        val s2 = leases.acquireOrUpdate("plugin.alpha", "page-1", sensitiveContent = true)
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.05f, sensitiveContent = true), s2)
+
+        // Second plugin lease overrides brightness (most recently updated non-null wins).
+        val s3 = leases.acquireOrUpdate("plugin.beta", "page-2", brightness = 1.5f)
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 1.0f, sensitiveContent = true), s3)
+
+        // Releasing plugin.beta restores plugin.alpha's brightness.
+        val s4 = leases.releaseSession("plugin.beta", "page-2")
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.05f, sensitiveContent = true), s4)
+
+        // No-op release does not emit duplicate state change.
+        val countBeforeNoOp = emissions.size
+        assertEquals(s4, leases.releaseSession("plugin.beta", "missing"))
+        assertEquals(countBeforeNoOp, emissions.size)
+
+        // Releasing plugin.alpha clears everything.
+        val s5 = leases.releasePlugin("plugin.alpha")
+        assertEquals(ScreenUxState(), s5)
+        assertNull(leases.currentState().brightness)
+        assertEquals(listOf(s1, s2, s3, s4, s5), emissions)
+    }
+
+    @Test fun rejectsInvalidPluginSessionAndNaNBrightness() {
+        val leases = PluginScreenUxLeases()
+        assertFailsWith<IllegalArgumentException> { leases.acquireOrUpdate("../bad", "s1") }
+        assertFailsWith<IllegalArgumentException> { leases.acquireOrUpdate("plugin.alpha", " ") }
+        assertFailsWith<IllegalArgumentException> {
+            leases.acquireOrUpdate("plugin.alpha", "s1", brightness = Float.NaN)
+        }
+    }
+
+    @Test fun releasePluginRemovesAllSessionsForThatPluginOnly() {
+        val leases = PluginScreenUxLeases()
+        leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true, brightness = 0.4f)
+        leases.acquireOrUpdate("plugin.alpha", "p2", sensitiveContent = true, brightness = 0.9f)
+        leases.acquireOrUpdate("plugin.beta", "p3", keepScreenOn = false, brightness = 0.6f)
+
+        val after = leases.releasePlugin("plugin.alpha")
+        assertEquals(ScreenUxState(keepScreenOn = false, brightness = 0.6f, sensitiveContent = false), after)
+    }
+
+    @Test fun hostBindingsSupportsConfigurableV3StateLimit() {
+        val files = mutableMapOf<String, ByteArray>()
+        val bindings = PluginHostBindings(
+            read = { key, limit -> files[key]?.also { check(it.size <= limit) } },
+            replace = { key, data -> files[key] = data.copyOf() },
+            remove = { files.remove(it) },
+            focus = { _, _ -> },
+            reminder = { _, _, _, _ -> },
+            stateLimit = PluginHostBindings.V3_STATE_LIMIT,
+        )
+        val session = bindings.bind("plugin.vthree", 0x500010)
+        val payload = ByteArray(1024 * 1024) { 7 }
+        session.writeState(payload)
+        assertContentEquals(payload, session.readState())
+        assertFailsWith<IllegalArgumentException> { session.writeState(ByteArray(1024 * 1024 + 1)) }
+    }
+}

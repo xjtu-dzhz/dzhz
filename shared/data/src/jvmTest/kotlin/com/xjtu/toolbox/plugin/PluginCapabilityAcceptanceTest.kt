@@ -1,0 +1,866 @@
+package com.xjtu.toolbox.plugin
+
+import com.xjtu.toolbox.platform.KeyValueStore
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+
+class PluginCapabilityAcceptanceTest {
+    private class MapPrefs : KeyValueStore {
+        val data = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = data[key]
+        override fun putString(key: String, value: String?) {
+            if (value == null) data.remove(key) else data[key] = value
+        }
+        override fun getBoolean(key: String, default: Boolean): Boolean = data[key]?.toBooleanStrictOrNull() ?: default
+        override fun putBoolean(key: String, value: Boolean) { data[key] = value.toString() }
+        override fun getInt(key: String, default: Int): Int = data[key]?.toIntOrNull() ?: default
+        override fun putInt(key: String, value: Int) { data[key] = value.toString() }
+        override fun getStringSet(key: String): Set<String>? = null
+        override fun putStringSet(key: String, value: Set<String>) = Unit
+        override fun remove(key: String) { data.remove(key) }
+        override fun contains(key: String): Boolean = key in data
+        override fun keys(): Set<String> = data.keys.toSet()
+        override fun clear() { data.clear() }
+    }
+
+    private fun parse(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
+
+    private fun buildZipBase64(entries: Map<String, ByteArray>): String {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for ((name, bytes) in entries) {
+                val entry = ZipEntry(name)
+                zos.putNextEntry(entry)
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+        }
+        return Base64.getEncoder().encodeToString(baos.toByteArray())
+    }
+
+    private fun allCapabilitiesGrant(
+        pluginId: String = "plugin.test",
+        versionCode: Int = 1,
+        generation: Long = 1L,
+        httpDomains: Set<String> = setOf("api.example.com", "*.sub.example.com"),
+        casSiteIds: Set<String> = setOf("campus"),
+    ): PluginCapabilityGrant = PluginCapabilityGrant(
+        pluginId = pluginId,
+        versionCode = versionCode,
+        generation = generation,
+        requiredCapabilities = PluginCapabilityMatrix.ALL_CAPABILITY_IDS,
+        optionalCapabilities = emptySet(),
+        grantedCapabilities = PluginCapabilityMatrix.ALL_CAPABILITY_IDS,
+        deniedCapabilities = emptySet(),
+        httpDomains = httpDomains,
+        casSiteIds = casSiteIds,
+    )
+
+    private fun createHost(
+        platform: PluginPlatform = PluginPlatform.ANDROID,
+        kvStores: MutableMap<String, MapPrefs> = mutableMapOf(),
+        secStores: MutableMap<String, MapPrefs> = mutableMapOf(),
+        httpHandler: suspend (PluginHttpRequest) -> PluginHttpResponse = {
+            PluginHttpResponse(status = 200, headers = mapOf("Content-Type" to "text/plain"), bodyBytes = "ok".encodeToByteArray(), mimeType = "text/plain")
+        },
+        releasedPlugins: MutableList<String> = mutableListOf(),
+        focusUpdates: MutableList<Pair<String, Long?>> = mutableListOf(),
+        reminderDismissals: MutableList<String> = mutableListOf(),
+        omitOptionalDelegates: Boolean = false,
+        bundledGuideOverride: (suspend (String, String) -> String)? = null,
+    ): PluginSharedCapabilityHost {
+        val blobCache = PluginBlobCache(maxBytesPerPlugin = 32L * 1024 * 1024)
+        val delegates = PluginPlatformDelegates(
+            platform = platform,
+            hostVersion = 100,
+            isDarkTheme = { true },
+            primaryColor = { 0xFF1565C0.toInt() },
+            readPackageFile = { _, path -> if (path == "res/hello.txt") "hello".encodeToByteArray() else null },
+            httpTransport = if (omitOptionalDelegates) null else httpHandler,
+            wifi = if (omitOptionalDelegates) null else object : PluginWifiDelegate {
+                override fun info(): String = """{"connected":true}"""
+                override suspend fun requestWifiBound(request: PluginHttpRequest): PluginHttpResponse =
+                    PluginHttpResponse(status = 200, bodyBytes = "wifi-ok".encodeToByteArray(), mimeType = "text/plain")
+            },
+            siteRequest = if (omitOptionalDelegates) null else { _, siteId, _, _, _, _ ->
+                """{"ok":true,"siteId":"$siteId"}"""
+            },
+            feedback = object : PluginFeedbackDelegate {
+                override fun toast(message: String) = Unit
+                override fun log(level: String, tag: String, message: String) = Unit
+                override fun haptic(style: String): Boolean = true
+            },
+            screenUx = if (omitOptionalDelegates) null else object : PluginScreenUxDelegate {
+                override fun update(
+                    pluginId: String,
+                    sessionId: String,
+                    keepScreenOn: Boolean?,
+                    brightness: Float?,
+                    sensitiveContent: Boolean?,
+                ): String = """{"ok":true,"keepScreenOn":${keepScreenOn ?: false}}"""
+                override fun releaseSession(pluginId: String, sessionId: String) = Unit
+                override fun releasePlugin(pluginId: String) { releasedPlugins += pluginId }
+            },
+            filePick = if (omitOptionalDelegates) null else { _, _ ->
+                listOf(blobCache.put("plugin.test", "picked".encodeToByteArray(), "text/plain", "a.txt"))
+            },
+            fileExport = if (omitOptionalDelegates) null else { _, _, _ -> true },
+            pdfRead = if (omitOptionalDelegates) null else { _, _, page -> """{"ok":true,"page":${page ?: 0}}""" },
+            clipboardWrite = if (omitOptionalDelegates) null else { _ -> true },
+            share = if (omitOptionalDelegates) null else { _, _, _ -> true },
+            externalLink = if (omitOptionalDelegates) null else { _ -> true },
+            reminderSync = if (omitOptionalDelegates) null else { id, _, _, dismiss ->
+                if (dismiss) reminderDismissals += id
+                true
+            },
+            focusQuietSet = if (omitOptionalDelegates) null else { id, untilMs ->
+                focusUpdates += id to untilMs
+                true
+            },
+            calendarDraft = if (omitOptionalDelegates) null else { _, _, _, _, _ -> true },
+            offlineOcr = if (omitOptionalDelegates) null else { _, _ -> """{"ok":true,"text":"ocr"}""" },
+            offlineSpeech = if (omitOptionalDelegates) null else { _, _ -> """{"ok":true,"text":"speech"}""" },
+            schoolTool = if (omitOptionalDelegates) null else { _, tool, _ -> """{"ok":true,"tool":"$tool"}""" },
+            userProfile = if (omitOptionalDelegates) null else { -> """{"ok":true,"profile":{"name":"Demo"}}""" },
+            readerExtension = if (omitOptionalDelegates) null else { _ -> """{"ok":true,"hook":"reader"}""" },
+            secureStoreFactory = if (omitOptionalDelegates) null else { name -> secStores.getOrPut(name) { MapPrefs() } },
+            keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
+            agentTool = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            openRoute = if (omitOptionalDelegates) null else { _ -> true },
+            openPluginPage = if (omitOptionalDelegates) null else { _, _ -> true },
+            openCampusBrowser = if (omitOptionalDelegates) null else { _ -> true },
+            homeShortcut = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            haptic = if (omitOptionalDelegates) null else { _ -> true },
+            dialogSheet = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            networkStatus = if (omitOptionalDelegates) null else { -> """{"ok":true,"online":true,"transport":"wifi"}""" },
+            imageOps = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            dialer = if (omitOptionalDelegates) null else { _ -> true },
+            selfTodo = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            customScheduleDraft = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            judgeRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            campusActivity = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            communityRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            bulletinRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            agentHandoff = if (omitOptionalDelegates) null else { _, _, _ -> true },
+            qrScanPick = if (omitOptionalDelegates) null else { _ -> "qr-result" },
+            readerPageGrant = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+            bundledGuide = bundledGuideOverride,
+        )
+        return PluginSharedCapabilityHost(delegates, blobCache)
+    }
+
+    @Test fun invokesAllEightyCapabilitiesAndAliasSuccessfully() = runTest {
+        val host = createHost(
+            bundledGuideOverride = { method, _ -> """{"ok":true,"method":"$method"}""" },
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L, sessionId = "s1", inUserGesture = true)
+
+        // Alias cap.back_handler resolves to core.ui.
+        assertTrue(host.hasCapability("plugin.test", "cap.back_handler"))
+        assertTrue(parse(host.invoke(call, "cap.back_handler", "back", "{}")).getValue("ok").jsonPrimitive.boolean)
+
+        val blobPut = parse(
+            host.invoke(
+                call,
+                "cap.blob_cache",
+                "put",
+                """{"dataBase64":"${Base64.getEncoder().encodeToString("hello".encodeToByteArray())}","mimeType":"text/plain","name":"f.txt"}""",
+            ),
+        )
+        val blobId = blobPut.getValue("blob").jsonObject.getValue("blobId").jsonPrimitive.content
+        val zipB64 = buildZipBase64(mapOf("hello.txt" to "zip-ok".encodeToByteArray()))
+
+        val calls = listOf(
+            // Group 1 — Core & Host (6)
+            Triple("core.ui", "theme", "{}"),
+            Triple("core.meta", "info", "{}"),
+            Triple("core.pkg_file", "read", """{"path":"res/hello.txt"}"""),
+            Triple("core.i18n", "locale", "{}"),
+            Triple("core.campus_time", "now", "{}"),
+            Triple("core.theme_skin", "get", "{}"),
+            // Group 2 — Navigation & Shared Content Pages (6)
+            Triple("cap.nav_page", "open", """{"route":"schedule"}"""),
+            Triple("cap.nav_plugin", "open", """{"pluginId":"plugin.test","page":"index.html"}"""),
+            Triple("cap.campus_browser", "open", """{"url":"https://ehall.xjtu.edu.cn/"}"""),
+            Triple("cap.webvpn_url", "encode", """{"url":"https://ehall.xjtu.edu.cn/index"}"""),
+            Triple("cap.bundled_guide", "tips", "{}"),
+            Triple("cap.home_shortcut", "pinPage", """{"route":"schedule"}"""),
+            // Group 3 — Window, Feedback & Dialogs (4)
+            Triple("cap.feedback", "toast", """{"message":"hi"}"""),
+            Triple("cap.haptic", "trigger", """{"style":"light"}"""),
+            Triple("cap.screen_ux", "update", """{"keepScreenOn":true,"brightness":0.7}"""),
+            Triple("cap.dialog_sheet", "alert", """{"title":"Notice","message":"Body"}"""),
+            // Group 4 — Storage, Blob Cache & Backup (4)
+            Triple("cap.storage", "write", """{"key":"k","value":"v"}"""),
+            Triple("cap.secure_storage", "write", """{"key":"tok","value":"secret"}"""),
+            Triple("cap.blob_cache", "stat", """{"blobId":"$blobId"}"""),
+            Triple("cap.state_backup", "exportSnapshot", "{}"),
+            // Group 5 — Codec, Barcode, Crypto, Pinyin, HTML & Markdown (6)
+            Triple("cap.codec", "base64UrlEncode", """{"text":"abc"}"""),
+            Triple("cap.barcode", "qrEncode", """{"text":"https://xjtu.edu.cn"}"""),
+            Triple("cap.crypto", "sha1", """{"text":"abc"}"""),
+            Triple("cap.pinyin_search", "match", """{"text":"成绩查询","query":"cjcx"}"""),
+            Triple("cap.html_parse", "extractText", """{"html":"<p>Hello <b>XJTU</b></p>"}"""),
+            Triple("cap.markdown", "plainText", """{"markdown":"# Title\n\nBody"}"""),
+            // Group 6 — Network, CAS & Campus Wi-Fi (6)
+            Triple("cap.http", "request", """{"method":"GET","url":"https://api.example.com/v1"}"""),
+            Triple("cap.bg_download", "download", """{"url":"https://api.example.com/big.bin","fileName":"big.bin"}"""),
+            Triple("cap.cas_site", "request", """{"siteId":"campus","method":"GET","url":"https://ehall.xjtu.edu.cn/a"}"""),
+            Triple("cap.network_status", "get", "{}"),
+            Triple("cap.http_wifi_bind", "request", """{"method":"GET","url":"https://api.example.com/w"}"""),
+            Triple("cap.wifi_info", "get", "{}"),
+            // Group 7 — Files, PDF, Images & Archives (5)
+            Triple("cap.file_pick", "pick", """{"mimeTypes":["text/plain"],"multiple":false}"""),
+            Triple("cap.file_export", "export", """{"name":"out.txt","mimeType":"text/plain","blobId":"$blobId"}"""),
+            Triple("cap.pdf_read", "read", """{"blobId":"$blobId","pageIndex":1}"""),
+            Triple("cap.image_ops", "inspect", """{"blobId":"$blobId"}"""),
+            Triple("cap.archive_read", "list", """{"dataBase64":"$zipB64"}"""),
+            // Group 8 — System Handoffs (4)
+            Triple("cap.clipboard", "write", """{"text":"copied"}"""),
+            Triple("cap.share", "share", """{"title":"t","text":"body","blobId":"$blobId"}"""),
+            Triple("cap.external_link", "open", """{"url":"https://xjtu.edu.cn"}"""),
+            Triple("cap.dialer", "dial", """{"phone":"029-8266 8888"}"""),
+            // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (5)
+            Triple("cap.reminder", "sync", """{"dismiss":false}"""),
+            Triple("cap.focus_quiet", "set", """{"untilMs":9999}"""),
+            Triple("cap.calendar_draft", "create", """{"title":"Exam","startMs":100,"endMs":200}"""),
+            Triple("cap.self_todo", "list", "{}"),
+            Triple("cap.custom_schedule_draft", "propose", """{"title":"Lab"}"""),
+            // Group 10 — Academic Data (9)
+            Triple("cap.school_tool", "call", """{"tool":"get_grades","args":{}}"""),
+            Triple("cap.user_profile", "get", "{}"),
+            Triple("cap.academic_calendar", "get", "{}"),
+            Triple("cap.academic_schedule", "get", "{}"),
+            Triple("cap.academic_exams", "get", "{}"),
+            Triple("cap.academic_courses", "get", "{}"),
+            Triple("cap.academic_grades", "get", "{}"),
+            Triple("cap.academic_degree", "get", "{}"),
+            Triple("cap.academic_attendance", "get", "{}"),
+            // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (6)
+            Triple("cap.lms_read", "call", """{"tool":"get_lms","args":{}}"""),
+            Triple("cap.zyxf_read", "call", """{"tool":"list_zyxf","args":{}}"""),
+            Triple("cap.textbook_catalog", "get", "{}"),
+            Triple("cap.reader_extension", "info", "{}"),
+            Triple("cap.reader_page_grant", "read", """{"blobId":"$blobId"}"""),
+            Triple("cap.judge_read", "list", "{}"),
+            // Group 12 — Campus Life, Map, Weather & Directory (12)
+            Triple("cap.campus_card", "get", "{}"),
+            Triple("cap.campus_library", "get", "{}"),
+            Triple("cap.campus_empty_room", "get", "{}"),
+            Triple("cap.campus_venue", "get", "{}"),
+            Triple("cap.campus_bus", "get", "{}"),
+            Triple("cap.campus_map", "find", """{"query":"主楼A"}"""),
+            Triple("cap.campus_weather", "get", "{}"),
+            Triple("cap.campus_notices", "get", "{}"),
+            Triple("cap.campus_directory", "call", """{"tool":"search_yellow_page","args":{}}"""),
+            Triple("cap.campus_sports", "get", "{}"),
+            Triple("cap.campus_activity", "list", "{}"),
+            Triple("cap.campus_coupons", "get", "{}"),
+            // Group 13 — Community, Bulletins, Pidai & QR Scan (5)
+            Triple("cap.community_read", "list", "{}"),
+            Triple("cap.bulletin_read", "list", "{}"),
+            Triple("cap.agent_tool", "invoke", "{}"),
+            Triple("cap.agent_handoff", "send", """{"prompt":"Help me check schedule"}"""),
+            Triple("cap.qr_scan_pick", "scan", "{}"),
+            // Group 14 — Offline Recognition (2)
+            Triple("cap.offline_ocr", "recognize", """{"blobId":"$blobId"}"""),
+            Triple("cap.offline_speech", "transcribe", """{"blobId":"$blobId"}"""),
+        )
+
+        assertEquals(80, calls.size)
+        val coveredIds = calls.map { it.first }.toSet()
+        assertEquals(PluginCapabilityMatrix.ALL_CAPABILITY_IDS, coveredIds)
+        for ((cap, method, args) in calls) {
+            val res = parse(host.invoke(call, cap, method, args))
+            assertTrue(res.getValue("ok").jsonPrimitive.boolean, "Expected ok for $cap.$method, got $res")
+        }
+    }
+
+    @Test fun enforcesReservedDenylistUndeclaredDeniedAndUnsupportedDegradation() = runTest {
+        val host = createHost(omitOptionalDelegates = true)
+        host.registerPlugin(
+            PluginCapabilityGrant(
+                pluginId = "plugin.policy",
+                versionCode = 1,
+                generation = 1L,
+                requiredCapabilities = setOf("cap.storage", "cap.wifi_info", "cap.school_tool"),
+                optionalCapabilities = setOf("cap.pdf_read", "cap.crypto"),
+                grantedCapabilities = setOf("cap.wifi_info"),
+                deniedCapabilities = setOf("cap.pdf_read"),
+            ),
+        )
+        val call = PluginCapabilityCall("plugin.policy", 1, 1L, inUserGesture = true)
+
+        // All 12 host-reserved capabilities rejected with capability_reserved.
+        assertEquals(12, PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES.size)
+        for (reserved in PluginCapabilityMatrix.HOST_RESERVED_CAPABILITIES) {
+            assertFalse(host.hasCapability("plugin.policy", reserved))
+            val res = parse(host.invoke(call, reserved, "get", "{}"))
+            assertEquals("capability_reserved", res.getValue("error").jsonPrimitive.content)
+        }
+
+        // Reserved cap.screen_guard always unsupported.
+        assertFalse(host.hasCapability("plugin.policy", PluginCapabilityMatrix.CAP_SCREEN_GUARD))
+        assertEquals(
+            "capability_unsupported",
+            parse(host.invoke(call, PluginCapabilityMatrix.CAP_SCREEN_GUARD, "enable", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Undeclared capability rejected.
+        assertEquals(
+            "capability_not_declared",
+            parse(host.invoke(call, "cap.clipboard", "write", """{"text":"x"}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Denied optional capability rejected.
+        assertEquals(
+            "permission_denied",
+            parse(host.invoke(call, "cap.pdf_read", "read", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Unconsented optional capability rejected.
+        assertEquals(
+            "permission_denied",
+            parse(host.invoke(call, "cap.crypto", "sha1", """{"text":"abc"}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Unconsented sensitive required capability rejected.
+        assertEquals(
+            "permission_denied",
+            parse(host.invoke(call, "cap.school_tool", "get_grades", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Missing platform delegate degrades cleanly to capability_unsupported.
+        assertEquals(
+            "capability_unsupported",
+            parse(host.invoke(call, "cap.wifi_info", "get", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Implicit core works without being listed in requiredCapabilities.
+        assertTrue(parse(host.invoke(call, "core.meta", "info", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "core.campus_time", "now", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "core.i18n", "locale", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "core.theme_skin", "get", "{}")).getValue("ok").jsonPrimitive.boolean)
+
+        // Package path traversal blocked.
+        assertEquals(
+            "bad_path",
+            parse(host.invoke(call, "core.pkg_file", "read", """{"path":"../secret"}""")).getValue("error").jsonPrimitive.content,
+        )
+    }
+
+    @Test fun enforcesUserGesturesClipboardWriteOnlyAndExternalLinkSchemes() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val noGesture = PluginCapabilityCall("plugin.test", 1, 1L, inUserGesture = false)
+        val withGesture = noGesture.copy(inUserGesture = true)
+
+        val gestureCalls = listOf(
+            Triple("cap.clipboard", "write", """{"text":"x"}"""),
+            Triple("cap.share", "share", """{"text":"x"}"""),
+            Triple("cap.external_link", "open", """{"url":"https://xjtu.edu.cn"}"""),
+            Triple("cap.calendar_draft", "openDraft", """{"title":"t","startMs":1,"endMs":2}"""),
+            Triple("cap.calendar_draft", "create", """{"title":"t","startMs":1,"endMs":2}"""),
+            Triple("cap.file_pick", "pick", "{}"),
+            Triple("cap.file_export", "export", """{"name":"a.txt","dataBase64":"aGk="}"""),
+            Triple("cap.nav_page", "open", """{"route":"schedule"}"""),
+            Triple("cap.nav_plugin", "open", """{"pluginId":"plugin.test"}"""),
+            Triple("cap.campus_browser", "open", """{"url":"https://ehall.xjtu.edu.cn/"}"""),
+            Triple("cap.haptic", "trigger", """{"style":"light"}"""),
+            Triple("cap.dialog_sheet", "alert", """{"title":"t"}"""),
+            Triple("cap.dialer", "dial", """{"phone":"029-82668888"}"""),
+            Triple("cap.agent_handoff", "send", """{"prompt":"hi"}"""),
+            Triple("cap.qr_scan_pick", "scan", "{}"),
+            Triple("cap.custom_schedule_draft", "propose", """{"title":"Study"}"""),
+            Triple("cap.home_shortcut", "pinPage", """{"route":"schedule"}"""),
+            Triple("cap.image_ops", "saveToAlbum", "{}"),
+        )
+        for ((cap, method, args) in gestureCalls) {
+            assertEquals(
+                "user_gesture_required",
+                parse(host.invoke(noGesture, cap, method, args)).getValue("error").jsonPrimitive.content,
+                "Expected gesture check for $cap.$method",
+            )
+        }
+
+        // Pure read-only / generator methods on gesture-bearing capabilities work without gesture.
+        assertTrue(parse(host.invoke(noGesture, "cap.nav_page", "listOpenablePages", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(noGesture, "cap.calendar_draft", "buildIcs", """{"title":"t","startMs":1000,"endMs":2000}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(noGesture, "cap.home_shortcut", "status", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(noGesture, "cap.image_ops", "inspect", "{}")).getValue("ok").jsonPrimitive.boolean)
+
+        // Clipboard read/get/paste always rejected with write_only_capability.
+        for (method in listOf("read", "get", "paste")) {
+            assertEquals(
+                "write_only_capability",
+                parse(host.invoke(withGesture, "cap.clipboard", method, "{}")).getValue("error").jsonPrimitive.content,
+            )
+            assertEquals(
+                "write_only_capability",
+                parse(host.invoke(noGesture, "cap.clipboard", method, "{}")).getValue("error").jsonPrimitive.content,
+            )
+        }
+
+        // External link allows https:// and tel:, rejects other schemes.
+        assertTrue(parse(host.invoke(withGesture, "cap.external_link", "open", """{"url":"https://www.xjtu.edu.cn"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(withGesture, "cap.external_link", "open", """{"url":"tel:029-82668888"}""")).getValue("ok").jsonPrimitive.boolean)
+        for (bad in listOf("http://xjtu.edu.cn", "javascript:alert(1)", "file:///etc/passwd", "intent://scan")) {
+            assertEquals(
+                "scheme_not_allowed",
+                parse(host.invoke(withGesture, "cap.external_link", "open", """{"url":"$bad"}""")).getValue("error").jsonPrimitive.content,
+            )
+        }
+    }
+
+    @Test fun enforcesHttpAllowlistHeadersRedirectsAndRangeBlobDownloads() = runTest {
+        var transportCalls = 0
+        val host = createHost(
+            httpHandler = { req ->
+                transportCalls++
+                when (req.url) {
+                    "https://api.example.com/redir-evil" -> PluginHttpResponse(
+                        status = 302,
+                        headers = mapOf("Location" to "https://evil.org/steal"),
+                    )
+                    "https://api.example.com/redir-same" -> PluginHttpResponse(
+                        status = 302,
+                        headers = mapOf("Location" to "/next"),
+                    )
+                    "https://a.sub.example.com/file" -> PluginHttpResponse(
+                        status = 206,
+                        headers = mapOf("Content-Range" to "bytes 0-4/10", "Content-Type" to "application/octet-stream"),
+                        bodyBytes = "hello".encodeToByteArray(),
+                        mimeType = "application/octet-stream",
+                    )
+                    "https://api.example.com/huge-text" -> PluginHttpResponse(
+                        status = 200,
+                        bodyBytes = ByteArray(PluginHttpCapability.MAX_TEXT_RESPONSE_BYTES + 1),
+                    )
+                    else -> PluginHttpResponse(status = 200, bodyBytes = "ok".encodeToByteArray())
+                }
+            },
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Reject http://, userinfo, non-allowlisted domain, and suffix spoofing.
+        assertEquals("bad_url", parse(host.invoke(call, "cap.http", "request", """{"url":"http://api.example.com"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("bad_url", parse(host.invoke(call, "cap.http", "request", """{"url":"https://user:pass@api.example.com"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("domain_not_allowed", parse(host.invoke(call, "cap.http", "request", """{"url":"https://evil.com"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("domain_not_allowed", parse(host.invoke(call, "cap.http", "request", """{"url":"https://sub.example.com"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("domain_not_allowed", parse(host.invoke(call, "cap.http", "request", """{"url":"https://notapi.example.com"}""")).getValue("error").jsonPrimitive.content)
+
+        // Reject forbidden headers.
+        for (h in listOf("Cookie", "Host", "Content-Length", "Transfer-Encoding")) {
+            val res = parse(host.invoke(call, "cap.http", "request", """{"url":"https://api.example.com/x","headers":{"$h":"v"}}"""))
+            assertEquals("bad_headers", res.getValue("error").jsonPrimitive.content, "Expected forbidden header $h rejected")
+        }
+
+        // Reject cross-domain redirect without following.
+        transportCalls = 0
+        val redirEvil = parse(host.invoke(call, "cap.http", "request", """{"url":"https://api.example.com/redir-evil"}"""))
+        assertEquals("redirect_not_allowed", redirEvil.getValue("error").jsonPrimitive.content)
+        assertEquals(1, transportCalls)
+
+        // Same-origin relative 302 returned directly without following.
+        transportCalls = 0
+        val redirSame = parse(host.invoke(call, "cap.http", "request", """{"url":"https://api.example.com/redir-same"}"""))
+        assertTrue(redirSame.getValue("ok").jsonPrimitive.boolean)
+        assertEquals(302, redirSame.getValue("status").jsonPrimitive.int)
+        assertEquals(1, transportCalls)
+
+        // Wildcard subdomain Range download -> blobId.
+        val dl = parse(
+            host.invoke(
+                call,
+                "cap.bg_download",
+                "download",
+                """{"url":"https://a.sub.example.com/file","headers":{"Range":"bytes=0-4"},"fileName":"part.bin"}""",
+            ),
+        )
+        assertTrue(dl.getValue("ok").jsonPrimitive.boolean)
+        assertEquals(206, dl.getValue("status").jsonPrimitive.int)
+        assertEquals(5L, dl.getValue("size").jsonPrimitive.long)
+        val blobId = dl.getValue("blobId").jsonPrimitive.content
+        val readBack = parse(host.invoke(call, "cap.blob_cache", "readRange", """{"blobId":"$blobId","offset":0,"length":10}"""))
+        assertEquals("hello", Base64.getDecoder().decode(readBack.getValue("base64").jsonPrimitive.content).decodeToString())
+
+        // Reject oversized text response.
+        val huge = parse(host.invoke(call, "cap.http", "request", """{"url":"https://api.example.com/huge-text"}"""))
+        assertEquals("response_too_large", huge.getValue("error").jsonPrimitive.content)
+    }
+
+    @Test fun enforcesSchoolToolAllowlistGranularSubsetsAndCasSiteAllowlist() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant(casSiteIds = setOf("campus")))
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // All 29 read-only tools succeed.
+        assertEquals(29, PluginCapabilityMatrix.READ_ONLY_SCHOOL_TOOLS.size)
+        for (tool in PluginCapabilityMatrix.READ_ONLY_SCHOOL_TOOLS) {
+            val res = parse(host.invoke(call, "cap.school_tool", "call", """{"tool":"$tool","args":{}}"""))
+            assertTrue(res.getValue("ok").jsonPrimitive.boolean, "Expected $tool allowed")
+        }
+
+        // Write tools denied on cap.school_tool.
+        for (bad in listOf("add_schedule_event", "set_alarm", "preference", "app_setting", "save_file", "activity")) {
+            assertEquals(
+                "tool_not_allowed",
+                parse(host.invoke(call, "cap.school_tool", "call", """{"tool":"$bad","args":{}}""")).getValue("error").jsonPrimitive.content,
+                "Expected write tool $bad denied",
+            )
+        }
+
+        // Granular cap.campus_empty_room allows get_empty_rooms and rejects get_grades.
+        assertTrue(parse(host.invoke(call, "cap.campus_empty_room", "get_empty_rooms", "{}")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "cap.campus_empty_room", "call", """{"tool":"get_empty_rooms"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_empty_room", "call", """{"tool":"get_grades"}""")).getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_empty_room", "get_grades", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Multi-tool granular cap.campus_directory allows advisor_contact and rejects get_grades / missing tool.
+        assertEquals(
+            "advisor_contact",
+            parse(host.invoke(call, "cap.campus_directory", "call", """{"tool":"advisor_contact"}""")).getValue("tool").jsonPrimitive.content,
+        )
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_directory", "call", """{"tool":"get_grades"}""")).getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_directory", "call", "{}")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Built-in granular cap.campus_map and cap.campus_weather also reject foreign explicit tools.
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_map", "call", """{"tool":"get_grades"}""")).getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "tool_not_allowed",
+            parse(host.invoke(call, "cap.campus_weather", "call", """{"tool":"get_grades"}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Undeclared CAS site denied.
+        assertEquals(
+            "unknown_site",
+            parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"other","url":"https://ehall.xjtu.edu.cn/"}""")).getValue("error").jsonPrimitive.content,
+        )
+    }
+
+    @Test fun enforcesDisableVsUninstallLifecycleAndUpdateGenerationInvalidation() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val secStores = mutableMapOf<String, MapPrefs>()
+        val releasedPlugins = mutableListOf<String>()
+        val focusUpdates = mutableListOf<Pair<String, Long?>>()
+        val reminderDismissals = mutableListOf<String>()
+        val host = createHost(
+            kvStores = kvStores,
+            secStores = secStores,
+            releasedPlugins = releasedPlugins,
+            focusUpdates = focusUpdates,
+            reminderDismissals = reminderDismissals,
+        )
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 1, generation = 1L))
+        val gen1 = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L)
+
+        assertTrue(parse(host.invoke(gen1, "cap.storage", "write", """{"key":"k","value":"v1"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(gen1, "cap.secure_storage", "write", """{"key":"s","value":"sec1"}""")).getValue("ok").jsonPrimitive.boolean)
+        val blobId = parse(host.invoke(gen1, "cap.blob_cache", "put", """{"dataBase64":"aGk="}"""))
+            .getValue("blob").jsonObject.getValue("blobId").jsonPrimitive.content
+
+        // Disable keeps storage, secure storage, and blobs while revoking session/focus/reminders.
+        host.revokePlugin("plugin.test", uninstall = false)
+        assertEquals("session_expired", parse(host.invoke(gen1, "cap.storage", "read", """{"key":"k"}""")).getValue("error").jsonPrimitive.content)
+        assertTrue("plugin.test" in releasedPlugins)
+        assertTrue(("plugin.test" to null) in focusUpdates)
+        assertTrue("plugin.test" in reminderDismissals)
+
+        // Update to version 2 / generation 2 invalidates generation 1 call.
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 2, generation = 2L))
+        val gen2 = PluginCapabilityCall("plugin.test", versionCode = 2, generation = 2L)
+        assertEquals("session_expired", parse(host.invoke(gen1, "cap.storage", "read", """{"key":"k"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("v1", parse(host.invoke(gen2, "cap.storage", "read", """{"key":"k"}""")).getValue("value").jsonPrimitive.content)
+        assertEquals("sec1", parse(host.invoke(gen2, "cap.secure_storage", "read", """{"key":"s"}""")).getValue("value").jsonPrimitive.content)
+        assertTrue(parse(host.invoke(gen2, "cap.blob_cache", "stat", """{"blobId":"$blobId"}""")).getValue("ok").jsonPrimitive.boolean)
+
+        // Uninstall wipes storage, secure storage, and blobs.
+        host.revokePlugin("plugin.test", uninstall = true)
+        assertEquals(0L, host.blobCache.usedBytes("plugin.test"))
+        assertTrue(kvStores.getValue("plugin_kv_plugin.test").data.isEmpty())
+        assertTrue(secStores.getValue("plugin_sec_plugin.test").data.isEmpty())
+    }
+
+    @Test fun codecBarcodeAndCryptoDispatchWorkEndToEnd() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        val deflated = parse(host.invoke(call, "cap.codec", "deflate", """{"text":"hello hello hello"}"""))
+            .getValue("base64").jsonPrimitive.content
+        val inflated = parse(host.invoke(call, "cap.codec", "inflate", """{"dataBase64":"$deflated","maxBytes":1024}"""))
+            .getValue("base64").jsonPrimitive.content
+        assertEquals("hello hello hello", Base64.getDecoder().decode(inflated).decodeToString())
+
+        val qr = parse(host.invoke(call, "cap.codec", "qrEncode", """{"text":"https://xjtu.edu.cn"}"""))
+        assertTrue(qr.getValue("rows").jsonArray.size > 0)
+        val qr2 = parse(host.invoke(call, "cap.barcode", "qrEncode", """{"text":"https://xjtu.edu.cn"}"""))
+        assertEquals(qr.getValue("rows"), qr2.getValue("rows"))
+
+        val code128 = parse(host.invoke(call, "cap.barcode", "code128Encode", """{"text":"XJTU1234"}"""))
+        assertTrue(code128.getValue("bits").jsonPrimitive.content.isNotEmpty())
+
+        val sha1 = parse(host.invoke(call, "cap.crypto", "sha1", """{"text":"abc"}""")).getValue("hex").jsonPrimitive.content
+        assertEquals("a9993e364706816aba3e25717850c26c9cd0d89d", sha1)
+
+        val keyB64 = Base64.getEncoder().encodeToString(ByteArray(16) { 1 })
+        val ivB64 = Base64.getEncoder().encodeToString(ByteArray(12) { 2 })
+        val ptB64 = Base64.getEncoder().encodeToString("secret".encodeToByteArray())
+        val ctB64 = parse(host.invoke(call, "cap.crypto", "aesGcmEncrypt", """{"keyBase64":"$keyB64","ivBase64":"$ivB64","dataBase64":"$ptB64"}"""))
+            .getValue("base64").jsonPrimitive.content
+        val decB64 = parse(host.invoke(call, "cap.crypto", "aesGcmDecrypt", """{"keyBase64":"$keyB64","ivBase64":"$ivB64","dataBase64":"$ctB64"}"""))
+            .getValue("base64").jsonPrimitive.content
+        assertEquals("secret", Base64.getDecoder().decode(decB64).decodeToString())
+    }
+
+    @Test fun coreCampusTimeI18nAndThemeSkinWorkInCommonMain() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // 2026-06-21T00:00:00Z = 2026-06-21T08:00:00+08:00 (Summer Solstice / 夏至).
+        val solsticeMs = java.time.Instant.parse("2026-06-21T00:00:00Z").toEpochMilli()
+        val timeRes = parse(host.invoke(call, "core.campus_time", "now", """{"epochMs":$solsticeMs}"""))
+        assertEquals("Asia/Shanghai", timeRes.getValue("timeZoneId").jsonPrimitive.content)
+        assertEquals("2026-06-21", timeRes.getValue("isoDate").jsonPrimitive.content)
+        assertEquals(8, timeRes.getValue("hour").jsonPrimitive.int)
+        assertTrue(timeRes.getValue("isSummerTime").jsonPrimitive.boolean)
+        assertEquals("2025-2026-2", timeRes.getValue("expectedTermCode").jsonPrimitive.content)
+        assertEquals("夏至", timeRes.getValue("solarTerm").jsonPrimitive.content)
+
+        val periods = parse(host.invoke(call, "core.campus_time", "periods", """{"summer":false}"""))
+        assertEquals(11, periods.getValue("periods").jsonArray.size)
+        val term = parse(host.invoke(call, "core.campus_time", "term", """{"label":"2025-2026-1"}"""))
+        assertEquals(2025, term.getValue("academicYear").jsonPrimitive.int)
+
+        val byteFmt = parse(host.invoke(call, "core.i18n", "formatByteSize", """{"bytes":1536}"""))
+        assertEquals("1 KB", byteFmt.getValue("formatted").jsonPrimitive.content)
+        val numFmt = parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":3.14159,"digits":2}"""))
+        assertEquals("3.14", numFmt.getValue("formatted").jsonPrimitive.content)
+
+        val skin = parse(host.invoke(call, "core.theme_skin", "get", "{}"))
+        assertTrue(skin.getValue("isDark").jsonPrimitive.boolean)
+        assertEquals("#FF1565C0", skin.getValue("primaryHex").jsonPrimitive.content)
+    }
+
+    @Test fun navigationWebVpnDialerAndStateBackupWorkEndToEnd() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L, inUserGesture = true)
+
+        // Safe route listing and opening vs forbidden routes.
+        val listed = parse(host.invoke(call, "cap.nav_page", "listOpenablePages", "{}"))
+            .getValue("routes").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue("schedule" in listed)
+        assertFalse("payment_code" in listed)
+        assertFalse("accounts" in listed)
+        assertFalse("settings" in listed)
+
+        assertTrue(parse(host.invoke(call, "cap.nav_page", "open", """{"route":"campus_map?place=main"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "cap.nav_page", "open", """{"route":"community/42"}""")).getValue("ok").jsonPrimitive.boolean)
+        for (badRoute in listOf("payment_code", "accounts", "settings", "plugin-detail/foo", "plugin-web/foo", "browser?url=https://evil.com")) {
+            assertEquals(
+                "route_not_allowed",
+                parse(host.invoke(call, "cap.nav_page", "open", """{"route":"$badRoute"}""")).getValue("error").jsonPrimitive.content,
+                "Expected route $badRoute blocked",
+            )
+        }
+
+        // Campus browser allows *.xjtu.edu.cn and declared domains, rejects unrelated hosts & http://.
+        assertTrue(parse(host.invoke(call, "cap.campus_browser", "open", """{"url":"https://jwxt.xjtu.edu.cn/path"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "cap.campus_browser", "open", """{"url":"https://api.example.com/ok"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertEquals("domain_not_allowed", parse(host.invoke(call, "cap.campus_browser", "open", """{"url":"https://evil.org/phish"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("bad_url", parse(host.invoke(call, "cap.campus_browser", "open", """{"url":"http://jwxt.xjtu.edu.cn/"}""")).getValue("error").jsonPrimitive.content)
+
+        // WebVPN URL encode/decode round-trip.
+        val originalUrl = "https://ehall.xjtu.edu.cn/new/index.html?a=1"
+        val encoded = parse(host.invoke(call, "cap.webvpn_url", "encode", """{"url":"$originalUrl"}""")).getValue("url").jsonPrimitive.content
+        assertTrue(encoded.startsWith("https://webvpn.xjtu.edu.cn/"))
+        assertTrue(parse(host.invoke(call, "cap.webvpn_url", "isWebVpnUrl", """{"url":"$encoded"}""")).getValue("isWebVpn").jsonPrimitive.boolean)
+        val decoded = parse(host.invoke(call, "cap.webvpn_url", "decode", """{"url":"$encoded"}""")).getValue("url").jsonPrimitive.content
+        assertEquals(originalUrl, decoded)
+
+        // Dialer normalizes valid numbers and rejects non-dialable text.
+        val dialed = parse(host.invoke(call, "cap.dialer", "dial", """{"phone":"82668888"}"""))
+        assertEquals("02982668888", dialed.getValue("phone").jsonPrimitive.content)
+        assertEquals("invalid_arguments", parse(host.invoke(call, "cap.dialer", "dial", """{"phone":"no phone here"}""")).getValue("error").jsonPrimitive.content)
+
+        // State backup round-trip + pluginId mismatch guard.
+        assertTrue(parse(host.invoke(call, "cap.storage", "write", """{"key":"alpha","value":"one"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "cap.storage", "write", """{"key":"beta","value":"two"}""")).getValue("ok").jsonPrimitive.boolean)
+        val exported = parse(host.invoke(call, "cap.state_backup", "exportSnapshot", "{}"))
+        assertEquals(2, exported.getValue("entryCount").jsonPrimitive.int)
+        val backupBlobId = exported.getValue("blob").jsonObject.getValue("blobId").jsonPrimitive.content
+
+        assertTrue(parse(host.invoke(call, "cap.storage", "remove", """{"key":"alpha"}""")).getValue("ok").jsonPrimitive.boolean)
+        val imported = parse(host.invoke(call, "cap.state_backup", "importSnapshot", """{"blobId":"$backupBlobId","replace":true}"""))
+        assertEquals(2, imported.getValue("importedCount").jsonPrimitive.int)
+        assertEquals("one", parse(host.invoke(call, "cap.storage", "read", """{"key":"alpha"}""")).getValue("value").jsonPrimitive.content)
+
+        val mismatch = parse(
+            host.invoke(
+                call,
+                "cap.state_backup",
+                "importSnapshot",
+                """{"json":"{\"formatVersion\":1,\"pluginId\":\"plugin.other\",\"entries\":{\"x\":\"y\"}}"}""",
+            ),
+        )
+        assertEquals("plugin_mismatch", mismatch.getValue("error").jsonPrimitive.content)
+        assertEquals("one", parse(host.invoke(call, "cap.storage", "read", """{"key":"alpha"}""")).getValue("value").jsonPrimitive.content)
+    }
+
+    @Test fun pinyinHtmlMarkdownArchiveCalendarAndCampusMapWorkEndToEnd() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Pinyin search matching, ranking, and character readings.
+        val matchRes = parse(host.invoke(call, "cap.pinyin_search", "match", """{"text":"成绩查询","query":"cjcx"}"""))
+        assertTrue(matchRes.getValue("matched").jsonPrimitive.boolean)
+        assertEquals("initials", matchRes.getValue("kind").jsonPrimitive.content)
+
+        val rankRes = parse(
+            host.invoke(
+                call,
+                "cap.pinyin_search",
+                "search",
+                """{"query":"kb","items":["课表","kb助手","kebiao"]}""",
+            ),
+        ).getValue("results").jsonArray
+        assertEquals(2, rankRes.size)
+        assertEquals("kb助手", rankRes[0].jsonObject.getValue("item").jsonPrimitive.content)
+        assertEquals("literal", rankRes[0].jsonObject.getValue("kind").jsonPrimitive.content)
+        assertEquals("课表", rankRes[1].jsonObject.getValue("item").jsonPrimitive.content)
+        assertEquals("initials", rankRes[1].jsonObject.getValue("kind").jsonPrimitive.content)
+
+        val pinyinTier = parse(
+            host.invoke(
+                call,
+                "cap.pinyin_search",
+                "search",
+                """{"query":"kebiao","items":["课表","kebiao"]}""",
+            ),
+        ).getValue("results").jsonArray
+        assertEquals("kebiao", pinyinTier[0].jsonObject.getValue("item").jsonPrimitive.content)
+        assertEquals("literal", pinyinTier[0].jsonObject.getValue("kind").jsonPrimitive.content)
+        assertEquals("课表", pinyinTier[1].jsonObject.getValue("item").jsonPrimitive.content)
+        assertEquals("pinyin", pinyinTier[1].jsonObject.getValue("kind").jsonPrimitive.content)
+
+        val readings = parse(host.invoke(call, "cap.pinyin_search", "readings", """{"text":"行"}"""))
+            .getValue("readings").jsonArray[0].jsonObject.getValue("readings").jsonArray.map { it.jsonPrimitive.content }
+        assertTrue("xing" in readings && "hang" in readings)
+
+        // HTML parsing strips scripts, extracts text, links, and selectors.
+        val sampleHtml = """<div><script>alert(1)</script><p class="lead">Hello &amp; Welcome</p><a id="home" href="https://xjtu.edu.cn">XJTU</a></div>"""
+        val htmlText = parse(host.invoke(call, "cap.html_parse", "extractText", Json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("html" to kotlinx.serialization.json.JsonPrimitive(sampleHtml))))))
+        assertEquals("Hello & Welcome XJTU", htmlText.getValue("text").jsonPrimitive.content)
+        val htmlLinks = parse(host.invoke(call, "cap.html_parse", "links", Json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("html" to kotlinx.serialization.json.JsonPrimitive(sampleHtml))))))
+            .getValue("links").jsonArray
+        assertEquals("https://xjtu.edu.cn", htmlLinks[0].jsonObject.getValue("href").jsonPrimitive.content)
+        val htmlQuery = parse(
+            host.invoke(
+                call,
+                "cap.html_parse",
+                "query",
+                Json.encodeToString(
+                    JsonObject.serializer(),
+                    JsonObject(
+                        mapOf(
+                            "html" to kotlinx.serialization.json.JsonPrimitive(sampleHtml),
+                            "selector" to kotlinx.serialization.json.JsonPrimitive("a#home"),
+                        ),
+                    ),
+                ),
+            ),
+        ).getValue("elements").jsonArray
+        assertEquals(1, htmlQuery.size)
+        assertEquals("XJTU", htmlQuery[0].jsonObject.getValue("text").jsonPrimitive.content)
+
+        // Markdown plainText, headings, and links (ignoring fenced code blocks).
+        val sampleMd = "# Main Heading\n\nSee [XJTU](https://xjtu.edu.cn) and **bold**.\n\n```md\n# Ignored\n[No](https://ignore.test)\n```\n"
+        val mdArgs = Json.encodeToString(JsonObject.serializer(), JsonObject(mapOf("markdown" to kotlinx.serialization.json.JsonPrimitive(sampleMd))))
+        val mdRes = parse(host.invoke(call, "cap.markdown", "analyze", mdArgs))
+        assertEquals(1, mdRes.getValue("headings").jsonArray.size)
+        assertEquals("Main Heading", mdRes.getValue("headings").jsonArray[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals(1, mdRes.getValue("links").jsonArray.size)
+        assertEquals("https://xjtu.edu.cn", mdRes.getValue("links").jsonArray[0].jsonObject.getValue("url").jsonPrimitive.content)
+        assertTrue(mdRes.getValue("text").jsonPrimitive.content.contains("See XJTU and bold."))
+
+        // Archive read: real DEFLATE ZIP listing + readEntry + reject zip-slip ../evil.
+        val safeZip = buildZipBase64(mapOf("docs/note.txt" to "Hello Archive".encodeToByteArray()))
+        val entries = parse(host.invoke(call, "cap.archive_read", "list", """{"dataBase64":"$safeZip"}"""))
+            .getValue("entries").jsonArray
+        assertEquals(1, entries.size)
+        assertEquals("docs/note.txt", entries[0].jsonObject.getValue("name").jsonPrimitive.content)
+        val readText = parse(host.invoke(call, "cap.archive_read", "readEntry", """{"dataBase64":"$safeZip","path":"docs/note.txt"}"""))
+        assertEquals("Hello Archive", readText.getValue("text").jsonPrimitive.content)
+        assertEquals("bad_path", parse(host.invoke(call, "cap.archive_read", "readEntry", """{"dataBase64":"$safeZip","path":"../evil"}""")).getValue("error").jsonPrimitive.content)
+
+        val evilZip = buildZipBase64(mapOf("../evil.txt" to "nope".encodeToByteArray()))
+        assertEquals("bad_path", parse(host.invoke(call, "cap.archive_read", "list", """{"dataBase64":"$evilZip"}""")).getValue("error").jsonPrimitive.content)
+
+        // Calendar buildIcs works without gesture and emits RFC 5545 VEVENT.
+        val startMs = java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
+        val endMs = java.time.Instant.parse("2026-01-01T01:00:00Z").toEpochMilli()
+        val ics = parse(
+            host.invoke(
+                call,
+                "cap.calendar_draft",
+                "buildIcs",
+                """{"title":"Exam; Room, A","startMs":$startMs,"endMs":$endMs,"notes":"L1\nL2"}""",
+            ),
+        ).getValue("ics").jsonPrimitive.content
+        assertTrue(ics.contains("BEGIN:VCALENDAR\r\n"))
+        assertTrue(ics.contains("BEGIN:VEVENT\r\n"))
+        assertTrue(ics.contains("DTSTART:20260101T000000Z\r\n"))
+        assertTrue(ics.contains("DTEND:20260101T010000Z\r\n"))
+        assertTrue(ics.contains("SUMMARY:Exam\\; Room\\, A\r\n"))
+        assertTrue(ics.contains("DESCRIPTION:L1\\nL2\r\n"))
+
+        // Offline campus map lookup, road route, and nearest canteen.
+        val found = parse(host.invoke(call, "cap.campus_map", "find", """{"query":"主楼A"}"""))
+        assertTrue(found.getValue("found").jsonPrimitive.boolean)
+        assertEquals("主楼A座", found.getValue("place").jsonObject.getValue("name").jsonPrimitive.content)
+        val route = parse(host.invoke(call, "cap.campus_map", "route", """{"from":"主楼A","to":"钱学森图书馆"}"""))
+        assertTrue(route.getValue("distanceMeters").jsonPrimitive.int > 0)
+        assertTrue(route.getValue("walkMinutes").jsonPrimitive.int >= 1)
+        val near = parse(host.invoke(call, "cap.campus_map", "nearest", """{"from":"主楼A","near":"canteen","count":2}"""))
+        assertTrue(near.getValue("results").jsonArray.isNotEmpty())
+
+        // Weather reads cache gracefully without triggering network.
+        val weather = parse(host.invoke(call, "cap.campus_weather", "get", "{}"))
+        assertTrue(weather.getValue("ok").jsonPrimitive.boolean)
+    }
+}
