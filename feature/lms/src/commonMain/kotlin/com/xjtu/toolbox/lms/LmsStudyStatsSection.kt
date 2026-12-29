@@ -6,27 +6,29 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import com.xjtu.toolbox.lms.l10n.LmsStrings
 import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun LmsStudyStatsSection(source: LmsSource, courseId: Int) {
     val stats = source.studyStats ?: return
     if (courseId <= 0) return
+    val strings = LmsStrings.current
     key(stats, courseId) {
         LearningRecordCard {
-            StatsResult("个人统计", { stats.studentStats(courseId) }) { record ->
-                StatsLine("个人完成度", record.completeness)
-                StatsLine("作业比例", record.homeworkRatio)
-                StatsLine("考试比例", record.examRatio)
-                StatsLine("课程平均", record.courseAverage)
-                StatsLine("班级人数", record.studentCount?.toString())
+            StatsResult(strings.statsPersonal, { stats.studentStats(courseId) }) { record ->
+                StatsLine(strings.statsCompleteness, record.completeness)
+                StatsLine(strings.statsHomeworkRatio, record.homeworkRatio)
+                StatsLine(strings.statsExamRatio, record.examRatio)
+                StatsLine(strings.statsCourseAverage, record.courseAverage)
+                StatsLine(strings.statsStudentCount, record.studentCount?.toString())
             }
-            StatsResult("课程完成度", { stats.myCompleteness(courseId) }) { value ->
-                StatsLine("课程页显示的个人完成度", value)
+            StatsResult(strings.statsCourseCompleteness, { stats.myCompleteness(courseId) }) { value ->
+                StatsLine(strings.statsPageCompleteness, value)
             }
         }
         Text(
-            "数值和单位按学堂原样显示，— 表示未提供。",
+            strings.statsFootnote,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
         )
@@ -39,6 +41,7 @@ private fun StatsLine(name: String, value: String?) = FieldRow(name, value ?: "�
 /** 两个接口分开加载、重试，任一失败仍然可以查看另一项。 */
 @Composable
 private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Composable (T) -> Unit) {
+    val strings = LmsStrings.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -52,11 +55,15 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
     }
     val current = result
     when {
-        current == null -> RecordLine("正在加载$label…", DzhzTheme.colors.muted)
+        current == null -> RecordLine(strings.loadingItem(label), DzhzTheme.colors.muted)
         current.isSuccess -> content(current.getOrThrow())
         else -> {
-            val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
-            ErrorState("$label$reason", onRetry = { attempt++ }, compact = true)
+            val message = if (current.exceptionOrNull() is UnknownStudyStats) {
+                strings.statsUnknownFormat(label)
+            } else {
+                strings.statsLoadFailed(label)
+            }
+            ErrorState(message, onRetry = { attempt++ }, compact = true)
         }
     }
 }

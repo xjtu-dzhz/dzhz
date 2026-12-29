@@ -16,15 +16,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlin.coroutines.cancellation.CancellationException
 
 @Composable
 internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary) -> Unit) {
     if (!source.supportsLearningRecords) return
+    val strings = LmsStrings.current
     key(source) {
         LearningRecordCard {
             RecordResult(source::recentCourses) { courses ->
-                if (courses.isEmpty()) RecordLine("还没有访问记录")
+                if (courses.isEmpty()) RecordLine(strings.recentCoursesEmpty)
                 for (course in courses) {
                     ListRow(
                         course.name,
@@ -44,22 +47,23 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
 @Composable
 internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
     val online = activity.type == LmsActivityType.ONLINE_VIDEO
+    val strings = LmsStrings.current
     key(source, activity.id, online) {
         LearningRecordCard {
             RecordResult({ source.coursewareQuizzes(activity.id, online) }) { quizzes ->
-                if (quizzes.isEmpty()) RecordLine("暂无课件小测")
+                if (quizzes.isEmpty()) RecordLine(strings.quizzesEmpty)
                 quizzes.forEachIndexed { index, quiz ->
                     key(quiz.id) {
-                        val title = quiz.title.ifBlank { "小测 ${index + 1}" }
+                        val title = quiz.title.ifBlank { strings.quizFallbackTitle(index + 1) }
                         val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
                         Text(time + title, Modifier.padding(top = 8.dp))
-                        RecordSection("我的提交", { source.quizSubmission(quiz.id, online) }) { submission ->
+                        RecordSection(strings.mySubmission, { source.quizSubmission(quiz.id, online) }) { submission ->
                             if (submission == null) {
-                                Text("暂无提交记录")
+                                Text(strings.noSubmissionOpen)
                             } else {
-                                Text(submission.submittedAt?.let { "提交于 ${formatLmsTime(it)}" } ?: "已提交")
-                                submission.score?.let { Text("得分 $it") }
-                                submission.answer?.let { Text("我的回答 · $it") }
+                                Text(submission.submittedAt?.let { strings.submittedAt(formatLmsTime(it)) } ?: strings.tagSubmitted)
+                                submission.score?.let { Text(strings.scoreLabel(it)) }
+                                submission.answer?.let { Text(strings.myAnswer(it)) }
                             }
                         }
                     }
@@ -72,10 +76,11 @@ internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
 /** 在线视频还没看的片段。 */
 @Composable
 internal fun LmsUnplayedSegments(source: LmsSource, activity: LmsActivity) {
+    val strings = LmsStrings.current
     key(source, activity.id) {
         LearningRecordCard {
             RecordResult({ source.unplayedSegments(activity.id) }) { segments ->
-                if (segments.isEmpty()) RecordLine("没有未看片段")
+                if (segments.isEmpty()) RecordLine(strings.unplayedEmpty)
                 for (segment in segments) {
                     RecordLine("${videoTime(segment.startSeconds)} – ${videoTime(segment.endSeconds)}")
                 }
@@ -105,6 +110,8 @@ internal fun <T> RecordSection(title: String, load: suspend () -> T, content: @C
 @Composable
 internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) -> Unit) {
     val colors = DzhzTheme.colors
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember(attempt) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(attempt) {
@@ -118,8 +125,8 @@ internal fun <T> RecordResult(load: suspend () -> T, content: @Composable (T) ->
     }
     val value = result
     when {
-        value == null -> RecordLine("正在加载…", colors.muted)
-        value.isFailure -> ErrorState("加载失败", onRetry = { attempt++ }, compact = true)
+        value == null -> RecordLine(strings.loadingDots, colors.muted)
+        value.isFailure -> ErrorState(common.loadFailed, onRetry = { attempt++ }, compact = true)
         else -> content(value.getOrThrow())
     }
 }
