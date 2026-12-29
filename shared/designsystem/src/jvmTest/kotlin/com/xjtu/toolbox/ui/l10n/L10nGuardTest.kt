@@ -19,6 +19,7 @@ class L10nGuardTest {
     private val guardedModules = listOf(
         "feature/agent-rive",
         "feature/attendance",
+        "feature/jiaocai",
         "shared/navigation",
         "shared/network",
         "feature/account",
