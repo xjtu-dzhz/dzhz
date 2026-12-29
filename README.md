@@ -40,6 +40,47 @@
 
 安装后在「设置 → 更新」检查新版本；想提前体验开发中的功能可以开启「接收预览版更新」，预览版与正式版能互相覆盖安装。
 
+<details>
+<summary>🔐 验证官方签名</summary>
+
+#### 官方包名
+
+- **正式版 / 测试版（Beta）**：`com.xjtu.toolbox`
+- **开发版（独立应用「岱宗盒子 Dev」）**：`com.xjtu.toolbox.dev`
+- 说明：PR 测试包（`com.xjtu.toolbox.pr`）使用仓库公开的测试签名 `app/pr-test.keystore`，**不属于官方正式签名**。
+
+#### 官方签名证书指纹
+
+| 项目 | 值 |
+|---|---|
+| 签名方案 | APK Signature Scheme v3（RSA 2048-bit） |
+| 证书 DN | `CN=XJTUApp, OU=Dev, O=Personal, L=Xian, ST=Shaanxi, C=CN` |
+| 证书 SHA-256（冒号大写） | `FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D` |
+| 证书 SHA-256（连续小写） | `ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d` |
+| 证书 SHA-1 | `02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05` |
+
+#### 手机端验证
+
+- **AppVerifier**：选择已安装应用或下载的 APK 文件，核对包名与签名证书 SHA-256 / SHA-1 指纹与上表完全一致。
+- **MT 管理器**：点击下载的 APK（或通过「安装包提取」定位已安装应用）查看「APK 信息 / 签名」，核对证书 SHA-256、SHA-1 与 DN。
+
+#### 电脑端验证
+
+使用 Android SDK `build-tools` 中的 `apksigner` 校验 APK 签名并打印证书：
+
+```bash
+apksigner verify --print-certs app-release.apk
+```
+
+核对输出中的 `certificate DN`、`certificate SHA-256 digest` 与 `certificate SHA-1 digest` 是否与上表一致（十六进制指纹对比时忽略大小写与冒号分隔即可）。正式版（`main`）每次发布的 GitHub Release 还会附带包含所有平台安装包校验和的 `SHA256SUMS.txt`，以及 GitHub 构建溯源证明（Artifact Attestations，可使用 `gh attestation verify` 校验）。
+
+#### ⚠️ 区分「签名证书 SHA-256」与「安装包文件 SHA-256」
+
+- **APK 签名证书 SHA-256 固定不变**：只要官方未更换签名密钥，所有版本的官方正式版、Beta 与 Dev 安装包都使用同一个证书 SHA-256（`ff178f0a...`），用于确认安装包由官方私钥签发、未被篡改或二次打包。
+- **安装包文件 SHA-256 每个版本都不同**：用于校验单个下载文件的完整性，请与对应 GitHub Release 中的 `SHA256SUMS.txt` 或更新清单里的 `sha256` 字段核对，不要把文件哈希与证书哈希混为一谈。
+
+</details>
+
 > [!NOTE]
 > 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！
 >
