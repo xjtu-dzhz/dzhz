@@ -61,7 +61,7 @@ class CoreL10nTest {
         assertEquals("Schedule", BottomTab.COURSES.label)
         assertEquals("Me", BottomTab.PROFILE.label)
         assertTrue("Xiaodai" in BottomTab.PIDAI.label)
-        assertTrue("Study Hub" in BottomTab.TOOLS.label)
+        assertTrue("Study Support" in BottomTab.TOOLS.label)
         assertTrue("Zhongying" in en.zyxfTitle)
         assertEquals("Inbox", pidaiPageTitle(AppRoute.Inbox) { null })
         assertEquals("SMS verification code required to sign in to JWXT", en.mfaSummary("JWXT"))
@@ -103,6 +103,6 @@ class CoreL10nTest {
     @Test
     fun tbdEntriesAreTrackedPerLanguage() {
         assertEquals(0, CoreStrings.tbdCount(ResolvedLanguage.ZH_CN))
-        assertEquals(4, CoreStrings.tbdCount(ResolvedLanguage.EN))
+        assertEquals(2, CoreStrings.tbdCount(ResolvedLanguage.EN))
     }
 }
