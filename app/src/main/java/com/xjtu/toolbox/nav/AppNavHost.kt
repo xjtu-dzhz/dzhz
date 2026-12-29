@@ -170,7 +170,7 @@ class AppPageDeps(
 fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
     is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
-    is AppRoute.DownloadManager -> true
+    is AppRoute.DownloadManager, is AppRoute.CampusMap -> true
     else -> route in standaloneHostedRoutes
 }
 
@@ -334,23 +334,7 @@ private class PageEnv(
 
         page<AppRoute.EmptyRoom> {
             val context = LocalContext.current
-            // 标记「我坐这儿」时要发提醒，没给通知权限就当场问一次
-            var onPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-            val permission = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-            ) {
-                onPermission?.invoke(com.xjtu.toolbox.notification.NoticeNotifier.canPost(context))
-                onPermission = null
-            }
-            val requestSeatReminder: com.xjtu.toolbox.emptyroom.SeatReminderRequest = remember(permission) {
-                { onResult ->
-                    if (com.xjtu.toolbox.notification.NoticeNotifier.canPost(context)) onResult(true)
-                    else {
-                        onPermission = onResult
-                        permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-            }
+            val requestSeatReminder = rememberNoticePermission()
             EmptyRoomScreen(
                 source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
                 accountType = remember { credentialStore.accountType },
@@ -790,10 +774,24 @@ private class PageEnv(
                 )
             }
         }
+        page<AppRoute.CampusMap> { route ->
+            val mapContext = LocalContext.current
+            com.xjtu.toolbox.campusmap.CampusMapScreen(
+                initialPlace = route.place,
+                onBack = back,
+                locate = { com.xjtu.toolbox.agent.AgentLocation.current(mapContext) },
+            )
+        }
         page<AppRoute.CampusBus> {
+            val busContext = LocalContext.current
             com.xjtu.toolbox.bus.BusScreen(
                 source = if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi,
                 onBack = back,
+                requestReminder = rememberNoticePermission().takeIf { demo == null },
+                cardPin = remember(demo) {
+                    if (demo != null || !com.xjtu.toolbox.widget.StackWidgetUpdater.shows(busContext, com.xjtu.toolbox.widget.StackWidgetCard.BUS)) null
+                    else com.xjtu.toolbox.bus.BusCardPin { com.xjtu.toolbox.widget.StackWidgetUpdater.requestUpdate(busContext) }
+                },
             )
         }
         page<AppRoute.Fitness> {
@@ -1238,4 +1236,26 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         onAskAgent = { sendToPidai(it, router::open) },
         onBack = back,
     )
+}
+
+/** 开「到点提醒」前要通知权限：没给过就当场问一次，回报最后给没给。 */
+@Composable
+private fun rememberNoticePermission(): com.xjtu.toolbox.emptyroom.SeatReminderRequest {
+    val context = LocalContext.current
+    var onPermission by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {
+        onPermission?.invoke(com.xjtu.toolbox.notification.NoticeNotifier.canPost(context))
+        onPermission = null
+    }
+    return remember(permission) {
+        { onResult ->
+            if (com.xjtu.toolbox.notification.NoticeNotifier.canPost(context)) onResult(true)
+            else {
+                onPermission = onResult
+                permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 }

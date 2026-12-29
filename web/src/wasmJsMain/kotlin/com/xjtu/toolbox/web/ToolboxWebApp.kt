@@ -642,6 +642,7 @@ private fun AppPage(
 
         AppRoute.Main -> WebHomeScreen(
             client = client,
+            serveAuthorized = serveAuthorized,
             mode = mode,
             demo = demo,
             insets = insets,
@@ -733,6 +734,7 @@ private fun WebToolsPage(
             onBack = back,
             errorText = { FriendlyError.of(it, "加载黄页") },
         )
+        is AppRoute.CampusMap -> com.xjtu.toolbox.campusmap.CampusMapScreen(initialPlace = route.place, onBack = back)
         AppRoute.CampusBus -> if (demo != null) {
             com.xjtu.toolbox.bus.BusScreen(source = DemoBusSource, onBack = back)
         } else if (mode != ApiMode.SERVE) {
