@@ -93,9 +93,7 @@ jobs:
           script: |
             set -euo pipefail
             mkdir -p build/emulator-screenshots
-            ./gradlew --continue -PdebugSuffix \
-              :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest
+            ./gradlew --continue -PdebugSuffix :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest
             adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
             adb pull /sdcard/Download/dzhz-plugin-screenshots/. build/emulator-screenshots/ || true
             ls -la build/emulator-screenshots/

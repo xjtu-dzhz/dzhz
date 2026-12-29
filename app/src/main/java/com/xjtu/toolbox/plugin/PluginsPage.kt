@@ -1387,7 +1387,7 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
             .distinct()
             .filter { it in PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS }
         if (sensitive.isNotEmpty()) {
-            val prevKnown = (beforeReq + beforeOpt)
+            val prevKnown = beforeReq + beforeOpt
             add(
                 AccessLine(
                     title = AppStrings.current.pluginsAccessSensitiveTitle,

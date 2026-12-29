@@ -112,7 +112,7 @@ private object JvmZipCodec : BoundedZip.Codec {
         for (i in 0 until count) {
             crc = crc xor (chunk[i].toInt() and 0xFF).toUInt()
             repeat(8) {
-                val mask = if ((crc and 1u) != 0u) 0xEDB88320u else 0u
+                val mask = if (crc and 1u != 0u) 0xEDB88320u else 0u
                 crc = (crc shr 1) xor mask
             }
         }

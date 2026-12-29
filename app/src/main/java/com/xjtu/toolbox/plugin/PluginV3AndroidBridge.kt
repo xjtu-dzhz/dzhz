@@ -385,7 +385,7 @@ internal object PluginV3AndroidBridge {
                 val cm = appContext.getSystemService(ConnectivityManager::class.java)
                     ?: throw IOException("capability_unsupported")
                 val network = findWifiNetwork(cm) ?: throw IOException("wifi_unavailable")
-                val connection = (network.openConnection(URL(request.url), Proxy.NO_PROXY) as? HttpsURLConnection)
+                val connection = network.openConnection(URL(request.url), Proxy.NO_PROXY) as? HttpsURLConnection
                     ?: throw IOException("https_required")
                 var status = 0
                 try {
