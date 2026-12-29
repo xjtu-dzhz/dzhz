@@ -151,7 +151,7 @@ internal fun SeatRow(ui: StudySeatUi, room: String, status: List<Int>?) {
 }
 
 private fun RoomStay.localizedText(strings: CampusStringsTable): String = when (this) {
-    is RoomStay.Until -> strings.emptyRoomStayUntil(minuteOfDayText(untilMinute))
+    is RoomStay.Until -> strings.emptyRoomStayUntil(minuteOfDayText(minute))
     RoomStay.RestOfDay -> strings.emptyRoomStayRestOfDay
     RoomStay.InClass -> strings.emptyRoomStayInClass
     RoomStay.Unknown -> strings.emptyRoomStayUnknown

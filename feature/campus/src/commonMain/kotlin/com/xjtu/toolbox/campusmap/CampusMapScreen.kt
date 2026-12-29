@@ -296,7 +296,7 @@ private fun BrowsePanel(map: CampusMapData, kind: PlaceKind?, here: CampusPlace?
     val strings = CampusStrings.current
     val common = CommonStrings.current
     val kinds = remember(map) { PlaceKind.entries.filter { k -> k != PlaceKind.OTHER && map.places.any { it.kind == k } } }
-    AppChipTabRow(
+    AppChipTabRow<PlaceKind?>(
         options = listOf(null) + kinds,
         selected = kind,
         onSelect = onKind,
