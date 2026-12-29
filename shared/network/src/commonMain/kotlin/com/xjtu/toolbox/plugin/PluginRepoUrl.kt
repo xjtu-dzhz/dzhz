@@ -86,9 +86,9 @@ object PluginRepoUrlParser {
         val out = StringBuilder(bytes.size * 2)
         for (rawByte in bytes) {
             val b = rawByte.toInt() and 0xFF
-            val isUnreserved = (b in 'A'.code..'Z'.code) ||
-                (b in 'a'.code..'z'.code) ||
-                (b in '0'.code..'9'.code) ||
+            val isUnreserved = b in 'A'.code..'Z'.code ||
+                b in 'a'.code..'z'.code ||
+                b in '0'.code..'9'.code ||
                 b == '-'.code || b == '.'.code || b == '_'.code || b == '~'.code
             if (isUnreserved) {
                 out.append(b.toChar())
@@ -123,6 +123,16 @@ object PluginRepoUrlParser {
             throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
         }
         val rawSegments = trimmedPath.split('/')
+        validateRawPathSegments(rawSegments)
+
+        val sliced = sliceProjectSegments(forge, rawSegments)
+        if (sliced.size < 2) {
+            throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
+        }
+        return normalizeProjectSegments(sliced)
+    }
+
+    private fun validateRawPathSegments(rawSegments: List<String>) {
         for (segment in rawSegments) {
             if (segment.isEmpty() || segment == "." || segment == "..") {
                 throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
@@ -132,31 +142,34 @@ object PluginRepoUrlParser {
                 throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
             }
         }
+    }
 
-        val sliced = if (forge == RepoForge.GITLAB) {
-            val dashIndex = rawSegments.indexOf("-")
-            when {
-                dashIndex >= 2 -> rawSegments.subList(0, dashIndex)
-                dashIndex in 0..1 -> throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
-                else -> {
-                    val suffixIndex = rawSegments.indexOfFirst { it.lowercase() in GITLAB_STRIP_SEGMENTS }
-                    if (suffixIndex >= 2) rawSegments.subList(0, suffixIndex) else rawSegments
-                }
-            }
-        } else {
-            if (rawSegments.size < 2) {
-                throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
-            }
-            if (rawSegments.size > 2 && rawSegments[2].lowercase() !in SINGLE_LEVEL_STRIP_SEGMENTS) {
-                throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
-            }
-            rawSegments.subList(0, 2)
+    private fun sliceProjectSegments(forge: RepoForge, rawSegments: List<String>): List<String> {
+        if (forge == RepoForge.GITLAB) {
+            return sliceGitLabSegments(rawSegments)
         }
-
-        if (sliced.size < 2) {
+        if (rawSegments.size < 2) {
             throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
         }
+        if (rawSegments.size > 2 && rawSegments[2].lowercase() !in SINGLE_LEVEL_STRIP_SEGMENTS) {
+            throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
+        }
+        return rawSegments.subList(0, 2)
+    }
 
+    private fun sliceGitLabSegments(rawSegments: List<String>): List<String> {
+        val dashIndex = rawSegments.indexOf("-")
+        if (dashIndex in 0..1) {
+            throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)
+        }
+        if (dashIndex >= 2) {
+            return rawSegments.subList(0, dashIndex)
+        }
+        val suffixIndex = rawSegments.indexOfFirst { it.lowercase() in GITLAB_STRIP_SEGMENTS }
+        return if (suffixIndex >= 2) rawSegments.subList(0, suffixIndex) else rawSegments
+    }
+
+    private fun normalizeProjectSegments(sliced: List<String>): List<String> {
         val normalized = sliced.toMutableList()
         val last = normalized.last()
         if (last.endsWith(".git", ignoreCase = true)) {
@@ -166,7 +179,6 @@ object PluginRepoUrlParser {
             }
             normalized[normalized.lastIndex] = stripped
         }
-
         for (segment in normalized) {
             if (!isSafeSegment(segment)) {
                 throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalidPath)

@@ -140,35 +140,12 @@ object PluginRepoAdapters {
             throw IOException(NetworkStrings.current.repoReleaseNoZipAsset)
         }
 
-        val sumsMap = linkedMapOf<String, String>()
-        val sumsAssets = release.assets.filter { it.name.lowercase() in SHA256_SUMS_NAMES }
-        for (sumsAsset in sumsAssets) {
-            val text = fetchJson(sumsAsset.downloadUrl, "text/plain")
-            for ((file, hex) in parseSha256Sums(text)) {
-                if (file.isNotEmpty()) {
-                    sumsMap[file] = hex
-                    val lower = file.lowercase()
-                    if (lower !in sumsMap) sumsMap[lower] = hex
-                }
-            }
-        }
-
-        val artifacts = mutableListOf<MarketArtifact>()
-        for (zip in zipAssets) {
-            var sha256 = sumsMap[zip.name] ?: sumsMap[zip.name.lowercase()]
-            if (sha256 == null) {
-                val sidecar = release.assets.firstOrNull {
-                    it.name.equals("${zip.name}.sha256", ignoreCase = true)
-                }
-                if (sidecar != null) {
-                    val sidecarText = fetchJson(sidecar.downloadUrl, "text/plain")
-                    val parsed = parseSha256Sums(sidecarText)
-                    sha256 = parsed[zip.name] ?: parsed[zip.name.lowercase()] ?: parsed[""]
-                }
-            }
-            if (sha256 == null || !MarketIndexParser.isValidSha256(sha256)) continue
+        val sumsMap = collectSha256Sums(release, fetchJson)
+        val artifacts = zipAssets.mapNotNull { zip ->
+            val sha256 = resolveZipChecksum(zip, release, sumsMap, fetchJson)
+            if (sha256 == null || !MarketIndexParser.isValidSha256(sha256)) return@mapNotNull null
             val (platform, runtime) = inferPlatformAndRuntime(zip.name)
-            artifacts += MarketArtifact(
+            MarketArtifact(
                 platform = platform,
                 runtime = runtime,
                 download = zip.downloadUrl,
@@ -181,32 +158,9 @@ object PluginRepoAdapters {
             throw IOException(NetworkStrings.current.repoReleaseNoChecksum)
         }
 
-        val version = release.tag.trim().let { if (it.startsWith("v", ignoreCase = true)) it.substring(1) else it }
-        val commentVersionCode = VERSION_CODE_COMMENT_REGEX.find(release.body)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val versionCode = commentVersionCode?.takeIf { it > 0 } ?: PluginSemVer.syntheticVersionCode(version)
-        val primary = artifacts.first()
-        val entryType = primary.runtime
+        val entry = buildFallbackEntry(target, release, artifacts)
         val resolvedNotes = release.body.take(2000)
         val resolvedUrl = release.htmlUrl.ifBlank { target.canonicalUrl }
-        val syntheticId = "repo.${target.forge.name.lowercase()}.${target.projectPath.lowercase().replace('/', '.')}"
-        val repoName = target.projectPath.substringAfterLast('/')
-        val ownerName = target.projectPath.substringBefore('/')
-        val entry = MarketEntry(
-            id = syntheticId,
-            name = repoName,
-            summary = release.name.takeIf { it.isNotBlank() && it != release.tag }.orEmpty(),
-            isWeb = entryType == "web",
-            isWebUi = entryType == "web-ui",
-            version = version,
-            author = ownerName,
-            versionCode = versionCode,
-            projectUrl = target.canonicalUrl,
-            notes = resolvedNotes,
-            notesUrl = release.htmlUrl,
-            rawType = entryType,
-            channel = if (release.prerelease || PluginSemVer.isPrereleaseTag(release.tag)) "beta" else "stable",
-            artifacts = artifacts,
-        )
         val selection = MarketArtifactSelector.select(entry, env)
         return DiscoveredRepoRelease(
             target = target,
@@ -215,6 +169,73 @@ object PluginRepoAdapters {
             releaseNotes = resolvedNotes,
             releaseUrl = resolvedUrl,
             selection = selection,
+        )
+    }
+
+    private suspend fun collectSha256Sums(
+        release: RepoRelease,
+        fetchJson: suspend (url: String, accept: String) -> String,
+    ): Map<String, String> {
+        val sumsMap = linkedMapOf<String, String>()
+        val sumsAssets = release.assets.filter { it.name.lowercase() in SHA256_SUMS_NAMES }
+        for (sumsAsset in sumsAssets) {
+            val text = fetchJson(sumsAsset.downloadUrl, "text/plain")
+            mergeSha256Entries(sumsMap, parseSha256Sums(text))
+        }
+        return sumsMap
+    }
+
+    private fun mergeSha256Entries(sumsMap: MutableMap<String, String>, parsed: Map<String, String>) {
+        for ((file, hex) in parsed) {
+            if (file.isEmpty()) continue
+            sumsMap[file] = hex
+            val lower = file.lowercase()
+            if (lower !in sumsMap) sumsMap[lower] = hex
+        }
+    }
+
+    private suspend fun resolveZipChecksum(
+        zip: RepoReleaseAsset,
+        release: RepoRelease,
+        sumsMap: Map<String, String>,
+        fetchJson: suspend (url: String, accept: String) -> String,
+    ): String? {
+        val fromSums = sumsMap[zip.name] ?: sumsMap[zip.name.lowercase()]
+        if (fromSums != null) return fromSums
+        val sidecar = release.assets.firstOrNull {
+            it.name.equals("${zip.name}.sha256", ignoreCase = true)
+        } ?: return null
+        val sidecarText = fetchJson(sidecar.downloadUrl, "text/plain")
+        val parsed = parseSha256Sums(sidecarText)
+        return parsed[zip.name] ?: parsed[zip.name.lowercase()] ?: parsed[""]
+    }
+
+    private fun buildFallbackEntry(
+        target: RepoSubscriptionTarget,
+        release: RepoRelease,
+        artifacts: List<MarketArtifact>,
+    ): MarketEntry {
+        val version = release.tag.trim().let { if (it.startsWith("v", ignoreCase = true)) it.substring(1) else it }
+        val commentVersionCode = VERSION_CODE_COMMENT_REGEX.find(release.body)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val versionCode = commentVersionCode?.takeIf { it > 0 } ?: PluginSemVer.syntheticVersionCode(version)
+        val entryType = artifacts.first().runtime
+        val syntheticId = "repo.${target.forge.name.lowercase()}.${target.projectPath.lowercase().replace('/', '.')}"
+        val isBeta = release.prerelease || PluginSemVer.isPrereleaseTag(release.tag)
+        return MarketEntry(
+            id = syntheticId,
+            name = target.projectPath.substringAfterLast('/'),
+            summary = release.name.takeIf { it.isNotBlank() && it != release.tag }.orEmpty(),
+            isWeb = entryType == "web",
+            isWebUi = entryType == "web-ui",
+            version = version,
+            author = target.projectPath.substringBefore('/'),
+            versionCode = versionCode,
+            projectUrl = target.canonicalUrl,
+            notes = release.body.take(2000),
+            notesUrl = release.htmlUrl,
+            rawType = entryType,
+            channel = if (isBeta) "beta" else "stable",
+            artifacts = artifacts,
         )
     }
 
