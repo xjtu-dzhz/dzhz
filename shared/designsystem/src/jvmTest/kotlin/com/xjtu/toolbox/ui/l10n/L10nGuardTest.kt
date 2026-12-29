@@ -34,6 +34,7 @@ class L10nGuardTest {
         "feature/lms",
         "data",
         "feature/settings",
+        "feature/schedule",
     )
 
     @Test
