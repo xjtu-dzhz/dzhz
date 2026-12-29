@@ -1,0 +1,109 @@
+name: Plugin Emulator Verify
+
+on:
+  pull_request:
+    paths:
+      - 'plugin/**'
+      - 'core/src/**/plugin/**'
+      - 'shared/*/src/**/plugin/**'
+      - 'app/src/**/plugin/**'
+      - '.github/workflows/plugin-emulator-verify.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-emulator-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CACHE_READ_ONLY: >-
+    ${{ github.event_name == 'pull_request' ||
+        (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev') }}
+
+jobs:
+  check-kvm:
+    name: check-kvm
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      available: ${{ steps.kvm.outputs.available }}
+    steps:
+      - name: Check /dev/kvm availability
+        id: kvm
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "KVM acceleration is available."
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::/dev/kvm is not available on this runner; skipping Android Emulator verification."
+          fi
+
+  emulator:
+    name: android-emulator-plugin-tests
+    needs: check-kvm
+    if: needs.check-kvm.outputs.available == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
+          gradle-home-cache-excludes: caches/*/transforms
+
+      - name: Install Android SDK 37.2
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
+
+      - name: Install CJK fonts
+        run: |
+          sudo apt-get update -q \
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+            -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
+          fc-list :lang=zh | grep -q . || { echo "::error::fonts-noto-cjk not found"; exit 1; }
+
+      - name: Run plugin emulator instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            mkdir -p build/emulator-screenshots
+            ./gradlew --continue -PdebugSuffix \
+              :app:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=com.xjtu.toolbox.plugin.PluginEmulatorInstrumentedTest
+            adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
+            adb pull /sdcard/Download/dzhz-plugin-screenshots/. build/emulator-screenshots/ || true
+            ls -la build/emulator-screenshots/
+
+      - name: Upload emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-screenshots
+          path: build/emulator-screenshots/
+          if-no-files-found: warn

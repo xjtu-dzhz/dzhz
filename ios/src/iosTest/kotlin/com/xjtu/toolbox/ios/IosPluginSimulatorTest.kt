@@ -1,0 +1,340 @@
+package com.xjtu.toolbox.ios
+
+import com.xjtu.toolbox.plugin.ArtifactSelectionResult
+import com.xjtu.toolbox.plugin.IosJscPluginJsEngine
+import com.xjtu.toolbox.plugin.MarketArtifact
+import com.xjtu.toolbox.plugin.MarketArtifactSelector
+import com.xjtu.toolbox.plugin.MarketEntry
+import com.xjtu.toolbox.plugin.PluginCapabilityCall
+import com.xjtu.toolbox.plugin.PluginCapabilityGrant
+import com.xjtu.toolbox.plugin.PluginCapabilityMatrix
+import com.xjtu.toolbox.plugin.PluginHostEnvironment
+import com.xjtu.toolbox.plugin.PluginJsHostBridge
+import com.xjtu.toolbox.plugin.PluginJsLimits
+import com.xjtu.toolbox.plugin.PluginJsRuntime
+import com.xjtu.toolbox.plugin.PluginManifest
+import com.xjtu.toolbox.plugin.PluginPageManifest
+import com.xjtu.toolbox.plugin.PluginPlatform
+import com.xjtu.toolbox.plugin.PluginPlatformDelegates
+import com.xjtu.toolbox.plugin.PluginRecord
+import com.xjtu.toolbox.plugin.PluginRepoAdapters
+import com.xjtu.toolbox.plugin.PluginRepoUrlParser
+import com.xjtu.toolbox.plugin.PluginSharedCapabilityHost
+import com.xjtu.toolbox.plugin.RepoApiProtocol
+import com.xjtu.toolbox.plugin.RepoForge
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+
+class IosPluginSimulatorTest {
+    private fun jsRecord(id: String): PluginRecord = PluginRecord(
+        id = id,
+        versionCode = 1,
+        versionName = "1.0.0",
+        enabled = true,
+        manifest = PluginManifest(
+            id = id,
+            name = "JSC Demo",
+            type = "js",
+            version = "1.0.0",
+            versionCode = 1,
+            pages = listOf(
+                PluginPageManifest("search", "Search"),
+                PluginPageManifest("pomodoro", "Pomodoro"),
+            ),
+            jsEntry = "plugin.mjs",
+            jsRuntime = "js-v1",
+            requiredCapabilities = listOf("cap.storage", "cap.reminder"),
+            optionalCapabilities = listOf("cap.focus_quiet"),
+        ),
+        grantedCapabilities = listOf("cap.storage", "cap.reminder"),
+        deniedCapabilities = listOf("cap.focus_quiet"),
+    )
+
+    @Test
+    fun realJscEngineRunsTemplateSearchPomodoroDegradationAndDisableInvalidation() = runTest(timeout = 10.seconds) {
+        val storage = mutableMapOf<String, String>()
+        val syncedReminders = mutableListOf<String>()
+        val pluginSource = """
+            let query = "";
+            let timerState = "idle";
+            let lastSeq = 0;
+            let quietDegraded = false;
+
+            export function openPage(pageId, sessionId) {}
+
+            export function render(sessionId) {
+              const hasProcess = typeof process !== "undefined";
+              const hasFetch = typeof fetch !== "undefined";
+              const hasRequire = typeof require !== "undefined";
+              const hasWindow = typeof window !== "undefined";
+              return JSON.stringify({
+                type: "column",
+                query,
+                timerState,
+                lastSeq,
+                quietDegraded,
+                isolated: !hasProcess && !hasFetch && !hasRequire && !hasWindow,
+                pluginId: __host_meta.pluginId,
+                platform: __host_meta.platform
+              });
+            }
+
+            export async function onAction(sessionId, seq, actionId, value) {
+              lastSeq = seq;
+              if (actionId === "search") {
+                query = value || "";
+              } else if (actionId === "start_pomodoro") {
+                timerState = "pomo:25:00";
+                await __host_invoke("cap.storage", "write", JSON.stringify({ key: "pomo", value: timerState }));
+                if (__host_has_capability("cap.reminder")) {
+                  await __host_invoke("cap.reminder", "sync", JSON.stringify({ endsAtMs: 1500000 }));
+                }
+                if (!__host_has_capability("cap.focus_quiet")) {
+                  quietDegraded = true;
+                }
+              } else if (actionId === "load_pomodoro") {
+                const raw = await __host_invoke("cap.storage", "read", JSON.stringify({ key: "pomo" }));
+                timerState = raw || "empty";
+              }
+              return render(sessionId);
+            }
+
+            export function executeTool(name, argsJson) {
+              return JSON.stringify({ tool: name, echo: JSON.parse(argsJson).q });
+            }
+        """.trimIndent()
+
+        val runtime = PluginJsRuntime(
+            engine = IosJscPluginJsEngine(),
+            limits = PluginJsLimits(uiTimeoutMs = 500L, asyncTimeoutMs = 5_000L),
+            dispatcher = Dispatchers.Default,
+            hostVersionCode = 120,
+            platform = "ios",
+        )
+        val rec = jsRecord("top.dzhz.jscdemo")
+        val rendered = mutableListOf<String>()
+        try {
+            val generation = runtime.loadPlugin(rec, pluginSource, "sha-jsc-demo") {
+                object : PluginJsHostBridge {
+                    override fun hasCapability(capId: String) = capId == "cap.storage" || capId == "cap.reminder"
+
+                    override suspend fun invoke(
+                        capId: String,
+                        method: String,
+                        argsJson: String,
+                        inUserGesture: Boolean,
+                    ): String {
+                        val obj = Json.parseToJsonElement(argsJson).jsonObject
+                        return when (capId) {
+                            "cap.storage" -> {
+                                val key = obj["key"]!!.jsonPrimitive.content
+                                if (method == "write") {
+                                    storage[key] = obj["value"]!!.jsonPrimitive.content
+                                    "ok"
+                                } else {
+                                    storage[key].orEmpty()
+                                }
+                            }
+                            "cap.reminder" -> {
+                                syncedReminders += argsJson
+                                "ok"
+                            }
+                            else -> """{"ok":false,"error":"permission_denied"}"""
+                        }
+                    }
+
+                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                }
+            }
+            assertEquals(generation, runtime.activeGeneration(rec.id))
+
+            val session = runtime.openPageSession(rec.id, "search", onTreeJson = { rendered += it })
+            session.start()
+
+            val initial = Json.parseToJsonElement(rendered.last()).jsonObject
+            assertTrue(initial["isolated"]!!.jsonPrimitive.boolean)
+            assertEquals("top.dzhz.jscdemo", initial["pluginId"]!!.jsonPrimitive.content)
+            assertEquals("ios", initial["platform"]!!.jsonPrimitive.content)
+
+            session.dispatchAction("search", "高等数学")
+            assertEquals("高等数学", Json.parseToJsonElement(rendered.last()).jsonObject["query"]!!.jsonPrimitive.content)
+
+            session.dispatchAction("search", "线性代数")
+            val searchJson = Json.parseToJsonElement(rendered.last()).jsonObject
+            assertEquals("线性代数", searchJson["query"]!!.jsonPrimitive.content)
+            assertEquals(2L, searchJson["lastSeq"]!!.jsonPrimitive.long)
+
+            // Stale out-of-order seq must be dropped without overwriting newer render state.
+            assertFalse(session.applyRender(1L, """{"type":"column","query":"stale"}"""))
+            assertEquals("线性代数", Json.parseToJsonElement(rendered.last()).jsonObject["query"]!!.jsonPrimitive.content)
+
+            // Pomodoro writes storage, syncs reminder, and gracefully degrades denied optional cap.focus_quiet.
+            session.dispatchAction("start_pomodoro", null)
+            assertEquals("pomo:25:00", storage["pomo"])
+            assertEquals(1, syncedReminders.size)
+            val pomoJson = Json.parseToJsonElement(rendered.last()).jsonObject
+            assertTrue(pomoJson["quietDegraded"]!!.jsonPrimitive.boolean)
+
+            session.dispatchAction("load_pomodoro", null)
+            assertEquals("pomo:25:00", Json.parseToJsonElement(rendered.last()).jsonObject["timerState"]!!.jsonPrimitive.content)
+
+            val toolOut = runtime.executeTool(rec.id, "search", """{"q":"高等数学"}""")
+            assertEquals("高等数学", Json.parseToJsonElement(toolOut).jsonObject["echo"]!!.jsonPrimitive.content)
+
+            // Disabling the plugin retires its generation and blocks subsequent renders.
+            runtime.retirePlugin(rec.id, uninstall = false)
+            assertNull(runtime.activeGeneration(rec.id))
+            assertFalse(session.applyRender(99L, """{"type":"column","query":"after-disable"}"""))
+        } finally {
+            runtime.retirePlugin(rec.id, uninstall = true)
+        }
+    }
+
+    @Test
+    fun iosCapabilityHostRoutesMapPinyinAndWebVpnAcross88Capabilities() = runTest {
+        assertEquals(88, PluginCapabilityMatrix.specs.size)
+        val supportedIds = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, hostVersion = 120)
+        assertTrue("cap.campus_map" in supportedIds)
+        assertTrue("cap.pinyin_search" in supportedIds)
+        assertTrue("cap.webvpn_url" in supportedIds)
+
+        val host = PluginSharedCapabilityHost(
+            delegates = PluginPlatformDelegates(
+                platform = PluginPlatform.IOS,
+                hostVersion = 120,
+            ),
+        )
+        val pluginId = "top.dzhz.captest"
+        val grant = PluginCapabilityGrant(
+            pluginId = pluginId,
+            versionCode = 1,
+            generation = 1L,
+            requiredCapabilities = setOf("cap.campus_map", "cap.pinyin_search", "cap.webvpn_url"),
+            optionalCapabilities = emptySet(),
+            grantedCapabilities = setOf("cap.campus_map", "cap.pinyin_search", "cap.webvpn_url"),
+            deniedCapabilities = emptySet(),
+        )
+        host.registerPlugin(grant)
+        val call = PluginCapabilityCall(pluginId = pluginId, versionCode = 1, generation = 1L)
+
+        val routeJson = Json.parseToJsonElement(
+            host.invoke(call, "cap.campus_map", "route", """{"from":"主楼A","to":"钱学森图书馆"}"""),
+        ).jsonObject
+        assertTrue(routeJson["ok"]!!.jsonPrimitive.boolean)
+        assertTrue(routeJson["distanceMeters"]!!.jsonPrimitive.int > 0)
+
+        val pinyinJson = Json.parseToJsonElement(
+            host.invoke(call, "cap.pinyin_search", "match", """{"text":"成绩查询","query":"cjcx"}"""),
+        ).jsonObject
+        assertTrue(pinyinJson["ok"]!!.jsonPrimitive.boolean)
+        assertTrue(pinyinJson["matched"]!!.jsonPrimitive.boolean)
+
+        val originalUrl = "https://ehall.xjtu.edu.cn/new/index.html?a=1"
+        val encodedJson = Json.parseToJsonElement(
+            host.invoke(call, "cap.webvpn_url", "encode", """{"url":"$originalUrl"}"""),
+        ).jsonObject
+        val encodedUrl = encodedJson["url"]!!.jsonPrimitive.content
+        assertTrue(encodedUrl.startsWith("https://webvpn.xjtu.edu.cn/"))
+
+        val decodedJson = Json.parseToJsonElement(
+            host.invoke(call, "cap.webvpn_url", "decode", """{"url":"$encodedUrl"}"""),
+        ).jsonObject
+        assertEquals(originalUrl, decodedJson["url"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun iosSelectsJsV1NeverDexAndParsesAllFourGitForges() {
+        val validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val entry = MarketEntry(
+            id = "top.dzhz.multi",
+            name = "Multi Runtime",
+            summary = "Selects js-v1 on iOS",
+            isWeb = false,
+            version = "1.0.0",
+            author = "XJTU",
+            versionCode = 1,
+            artifacts = listOf(
+                MarketArtifact(
+                    platform = "android",
+                    runtime = "dex",
+                    download = "https://example.com/plugin-android.zip",
+                    sha256 = validSha,
+                ),
+                MarketArtifact(
+                    platform = "all",
+                    runtime = "js-v1",
+                    download = "https://example.com/plugin-js.zip",
+                    sha256 = validSha,
+                ),
+            ),
+        )
+        val iosEnv = PluginHostEnvironment(
+            platform = "ios",
+            supportedRuntimes = setOf("js-v1", "web", "web-ui", "declarative"),
+            hostVersionCode = 120,
+            supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, 120),
+            jsEnabledByChannel = true,
+        )
+        val selected = assertIs<ArtifactSelectionResult.Selected>(MarketArtifactSelector.select(entry, iosEnv))
+        assertEquals("js-v1", selected.artifact.runtime)
+
+        val dexOnly = entry.copy(artifacts = listOf(entry.artifacts.first().copy(platform = "all")))
+        assertIs<ArtifactSelectionResult.Incompatible>(MarketArtifactSelector.select(dexOnly, iosEnv))
+
+        val gh = PluginRepoUrlParser.parse("https://github.com/xjtu-dzhz/dzhz-plugin-template/releases/tag/v1.0.0")
+        assertEquals(RepoForge.GITHUB, gh.forge)
+        assertEquals("xjtu-dzhz/dzhz-plugin-template", gh.projectPath)
+
+        val gitee = PluginRepoUrlParser.parse("https://gitee.com/alice/my-plugin.git/")
+        assertEquals(RepoForge.GITEE, gitee.forge)
+        assertEquals("alice/my-plugin", gitee.projectPath)
+
+        val gitcode = PluginRepoUrlParser.parse("https://gitcode.com/alice/my-plugin/tree/main/src")
+        assertEquals(RepoForge.GITCODE, gitcode.forge)
+        assertEquals("alice/my-plugin", gitcode.projectPath)
+
+        val gitlab = PluginRepoUrlParser.parse("https://gitlab.com/xjtu/clubs/dzhz/pomodoro/-/releases/v1.0.0")
+        assertEquals(RepoForge.GITLAB, gitlab.forge)
+        assertEquals("xjtu/clubs/dzhz/pomodoro", gitlab.projectPath)
+        assertEquals(
+            "https://gitlab.com/api/v4/projects/xjtu%2Fclubs%2Fdzhz%2Fpomodoro/releases?per_page=15",
+            PluginRepoAdapters.releasesApiUrl(gitlab),
+        )
+
+        val codeberg = PluginRepoUrlParser.parse("https://codeberg.org/dzhz/pomodoro")
+        assertEquals(RepoForge.CODEBERG, codeberg.forge)
+        assertEquals(RepoApiProtocol.GITEA_V1, codeberg.protocol)
+        assertEquals("dzhz/pomodoro", codeberg.projectPath)
+
+        val selfHostedGitLab = PluginRepoUrlParser.parse("https://git.xjtu.edu.cn/clubs/dzhz/pomodoro")
+        assertEquals(RepoForge.CUSTOM_FORGE, selfHostedGitLab.forge)
+        assertEquals(RepoApiProtocol.AUTO, selfHostedGitLab.protocol)
+        assertEquals("clubs/dzhz/pomodoro", selfHostedGitLab.projectPath)
+        assertEquals("git.xjtu.edu.cn", selfHostedGitLab.displayBadge)
+        assertEquals(
+            "https://git.xjtu.edu.cn/api/v4/projects/clubs%2Fdzhz%2Fpomodoro/releases?per_page=15",
+            PluginRepoAdapters.candidateEndpoints(selfHostedGitLab).first().url,
+        )
+
+        val direct = PluginRepoUrlParser.parse("https://plugins.example.org/dzhz/dzhz.plugin-release.json")
+        assertEquals(RepoForge.DIRECT_MANIFEST, direct.forge)
+        assertEquals(RepoApiProtocol.DIRECT_MANIFEST, direct.protocol)
+        assertEquals(
+            "https://plugins.example.org/dzhz/dzhz.plugin-release.json",
+            PluginRepoAdapters.releasesApiUrl(direct),
+        )
+    }
+}

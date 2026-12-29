@@ -29,6 +29,21 @@ interface MobilePluginHost {
     suspend fun setVpnEnabled(id: String, enabled: Boolean)
     suspend fun uninstall(id: String)
     fun unsupportedReason(entry: MarketEntry): String? = null
+    val subscriptionStore: PluginSubscriptionStore? get() = null
+    val hostEnvironment: PluginHostEnvironment? get() = null
+    val jsRuntime: PluginJsRuntime? get() = null
+    fun supportedCapabilityIds(): Set<String> = emptySet()
+    fun sourceBinding(pluginId: String): PluginUpdateSource? = subscriptionStore?.sourceBindings()?.get(pluginId)
+    suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview = inspectMarket(entry)
+    suspend fun commitWithCapabilities(
+        pending: PluginInstallReview,
+        granted: List<String>,
+        denied: List<String>,
+        updateSource: String = "",
+    ) {
+        commit(pending)
+    }
+    fun openPluginPage(pluginId: String, pageId: String = "") = open(AppRoute.Plugin(pluginId, pageId))
 }
 
 /** Platforms with a suspending document picker attach it to the screen's lifetime. */

@@ -1,0 +1,734 @@
+package com.xjtu.toolbox.plugin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.ui.l10n.CommonStrings
+import com.xjtu.toolbox.util.formatByteSize
+import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.ButtonPhase
+import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.LoadingArc
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.NoticeTone
+import io.github.dzhz.ui.fields.TextField
+import io.github.dzhz.ui.glass.GlassTopBarScrollBehavior
+import io.github.dzhz.ui.glass.ReportScrollPosition
+import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.surface.AppCardColor
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.SemanticColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private fun forgeBadgeColor(forge: RepoForge): Color = when (forge) {
+    RepoForge.GITHUB -> Color(0xFF4B5563)
+    RepoForge.GITEE -> Color(0xFFC71D23)
+    RepoForge.GITCODE -> Color(0xFF2563EB)
+    RepoForge.GITLAB -> Color(0xFFE24329)
+    RepoForge.CODEBERG -> Color(0xFF2185D0)
+    RepoForge.FORGEJO_GITEA -> Color(0xFF609926)
+    RepoForge.CUSTOM_FORGE -> Color(0xFF0F766E)
+    RepoForge.DIRECT_MANIFEST -> Color(0xFF6D28D9)
+}
+
+/**
+ * Shared "My Subscriptions" tab for direct GitHub / Gitee / GitCode / GitLab repository tracking.
+ *
+ * Uses [GlassTopBarScrollBehavior] from `io.github.dzhz.ui.glass`, matching [PageScaffold] and
+ * [DropRefresh] (rather than the internal COUI wrapper class).
+ */
+@Composable
+fun MobilePluginSubscriptionsTab(
+    host: MobilePluginHost,
+    installed: Map<String, Int>,
+    onOpenDetail: (String) -> Unit,
+    onInstallEntry: (MarketEntry, PluginUpdateSource) -> Unit,
+    modifier: Modifier = Modifier,
+    glassTop: Dp = 0.dp,
+    scrollBehavior: GlassTopBarScrollBehavior? = null,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    val store = host.subscriptionStore
+    val env = host.hostEnvironment
+
+    val listState = rememberLazyListState()
+    ReportScrollPosition(listState, scrollBehavior)
+
+    if (store == null || env == null) {
+        PageList(
+            modifier = modifier,
+            state = listState,
+            contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
+        ) {
+            item(key = "unavailable") {
+                EmptyState(
+                    title = strings.pluginSubUnavailableTitle,
+                    subtitle = strings.pluginSubUnavailableSub,
+                )
+            }
+        }
+        return
+    }
+
+    var subscriptions by remember(store) { mutableStateOf(store.subscriptions()) }
+    var refreshingAll by remember(store) { mutableStateOf(false) }
+    val refreshingIds = remember(store) { mutableStateMapOf<String, Boolean>() }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var pendingUnsub by remember { mutableStateOf<PluginRepoSubscription?>(null) }
+    var pendingUpdateNotes by remember { mutableStateOf<PluginRepoSubscription?>(null) }
+
+    LaunchedEffect(store) {
+        subscriptions = store.subscriptions()
+    }
+
+    fun refreshSingle(subscriptionId: String) {
+        if (refreshingIds[subscriptionId] == true) return
+        refreshingIds[subscriptionId] = true
+        scope.launch {
+            try {
+                store.refreshOne(subscriptionId, env)
+                subscriptions = store.subscriptions()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                subscriptions = store.subscriptions()
+                showFailure(e.message ?: strings.pluginSubPreviewFailed)
+            } finally {
+                refreshingIds.remove(subscriptionId)
+            }
+        }
+    }
+
+    fun refreshAll() {
+        if (refreshingAll) return
+        refreshingAll = true
+        scope.launch {
+            try {
+                subscriptions = store.refreshAll(env)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                subscriptions = store.subscriptions()
+                showFailure(e.message ?: strings.pluginSubPreviewFailed)
+            } finally {
+                refreshingAll = false
+            }
+        }
+    }
+
+    DropRefresh(
+        refreshing = refreshingAll,
+        onRefresh = { if (subscriptions.isNotEmpty()) refreshAll() },
+        scrollBehavior = scrollBehavior,
+        topPadding = glassTop,
+        modifier = modifier,
+    ) {
+        PageList(
+            state = listState,
+            contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
+        ) {
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(
+                        text = strings.pluginSubAdd,
+                        onClick = { showAddDialog = true },
+                        modifier = Modifier.weight(1f),
+                        primary = true,
+                        small = true,
+                        icon = Glyphs.Add,
+                    )
+                    PillButton(
+                        text = strings.pluginSubRefreshAll,
+                        onClick = { refreshAll() },
+                        enabled = subscriptions.isNotEmpty() && !refreshingAll,
+                        small = true,
+                        phase = if (refreshingAll) ButtonPhase.Busy else ButtonPhase.Idle,
+                        busyText = common.refresh,
+                        icon = Glyphs.Refresh,
+                    )
+                }
+            }
+
+            if (subscriptions.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        title = strings.pluginSubEmptyTitle,
+                        subtitle = strings.pluginSubEmptySub,
+                        action = {
+                            PillButton(
+                                text = strings.pluginSubAdd,
+                                onClick = { showAddDialog = true },
+                                small = true,
+                                primary = true,
+                                icon = Glyphs.Add,
+                            )
+                        },
+                    )
+                }
+            } else {
+                items(subscriptions, key = { it.id }) { sub ->
+                    val cached = sub.cachedEntry
+                    val binding = cached?.let { host.sourceBinding(it.id) }
+                    val isPinnedHere = binding is PluginUpdateSource.RepoSubscription && binding.subscriptionId == sub.id
+                    val installedCode = cached?.let { installed[it.id] }
+                    SubscriptionCard(
+                        subscription = sub,
+                        installedVersionCode = installedCode,
+                        isPinnedHere = isPinnedHere,
+                        isRefreshing = refreshingIds[sub.id] == true,
+                        formatDate = host::formatDate,
+                        onOpenDetail = { cached?.let { onOpenDetail(it.id) } },
+                        onRefresh = { refreshSingle(sub.id) },
+                        onToggleBeta = { enabled ->
+                            try {
+                                store.setBetaChannel(sub.id, enabled)
+                                subscriptions = store.subscriptions()
+                                refreshSingle(sub.id)
+                            } catch (e: Exception) {
+                                showFailure(e.message ?: strings.pluginToggleSaveFailed)
+                            }
+                        },
+                        onInstall = {
+                            if (cached != null) {
+                                val source = PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl)
+                                onInstallEntry(cached, source)
+                            }
+                        },
+                        onRequestUpdate = { pendingUpdateNotes = sub },
+                        onRequestUnsubscribe = { pendingUnsub = sub },
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(horizontal = 16.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddSubscriptionDialog(
+            store = store,
+            env = env,
+            onSubscribed = { sub ->
+                subscriptions = store.subscriptions()
+                showAddDialog = false
+                val label = sub.cachedEntry?.name ?: sub.target.projectPath
+                showBriefMessage(strings.pluginSubSubscribedToast(label))
+            },
+            onDismiss = { showAddDialog = false },
+        )
+    }
+
+    RoundDialog(
+        item = pendingUpdateNotes,
+        onDismissRequest = { pendingUpdateNotes = null },
+        title = { sub ->
+            val entry = sub.cachedEntry
+            if (entry != null) {
+                strings.pluginSubUpdateDialogTitle(entry.name, entry.version.ifBlank { entry.versionCode.toString() })
+            } else {
+                strings.pluginActionUpdate
+            }
+        },
+        summary = { sub ->
+            val entry = sub.cachedEntry
+            val installedCode = entry?.let { installed[it.id] }
+            val parts = buildList {
+                if (entry != null && installedCode != null) add("$installedCode → ${entry.versionCode}")
+                if (sub.releaseTag.isNotBlank()) add(sub.releaseTag)
+                if (sub.trackBeta) add(strings.pluginSubChannelBeta)
+            }
+            parts.joinToString(" · ").takeIf { it.isNotBlank() }
+        },
+    ) { sub ->
+        val entry = sub.cachedEntry
+        val notes = sub.availableReleaseNotes.ifBlank { entry?.notes.orEmpty() }.trim()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = notes.ifBlank { strings.pluginSubUpdateNotesEmpty },
+                    style = DzhzTheme.type.small,
+                    color = if (notes.isNotBlank()) DzhzTheme.colors.ink else DzhzTheme.colors.muted,
+                )
+                val releaseUrl = sub.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() }
+                if (releaseUrl.isNotBlank()) {
+                    TextLink(
+                        text = strings.pluginSubViewRelease,
+                        onClick = { runCatching { uriHandler.openUri(releaseUrl) } },
+                        chevron = true,
+                    )
+                }
+            }
+            DialogButtons(
+                confirm = strings.pluginActionUpdate,
+                onConfirm = {
+                    pendingUpdateNotes = null
+                    if (entry != null) {
+                        onInstallEntry(entry, PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl))
+                    }
+                },
+                cancel = common.cancel,
+                onCancel = { pendingUpdateNotes = null },
+            )
+        }
+    }
+
+    RoundDialog(
+        item = pendingUnsub,
+        onDismissRequest = { pendingUnsub = null },
+        title = { sub -> strings.pluginSubUnsubTitle(sub.cachedEntry?.name ?: sub.target.projectPath) },
+        summary = { strings.pluginSubUnsubBody },
+    ) { sub ->
+        DialogButtons(
+            confirm = strings.pluginSubUnsubConfirm,
+            onConfirm = {
+                val label = sub.cachedEntry?.name ?: sub.target.projectPath
+                store.unsubscribe(sub.id)
+                subscriptions = store.subscriptions()
+                pendingUnsub = null
+                showBriefMessage(strings.pluginSubUnsubToast(label))
+            },
+            cancel = common.cancel,
+            onCancel = { pendingUnsub = null },
+            danger = true,
+        )
+    }
+}
+
+@Composable
+private fun SubscriptionCard(
+    subscription: PluginRepoSubscription,
+    installedVersionCode: Int?,
+    isPinnedHere: Boolean,
+    isRefreshing: Boolean,
+    formatDate: (Long) -> String,
+    onOpenDetail: () -> Unit,
+    onRefresh: () -> Unit,
+    onToggleBeta: (Boolean) -> Unit,
+    onInstall: () -> Unit,
+    onRequestUpdate: () -> Unit,
+    onRequestUnsubscribe: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = CoreStrings.current
+    val cs = DzhzTheme.colors
+    val cached = subscription.cachedEntry
+    val hasUpdate = cached != null && installedVersionCode != null && cached.versionCode > installedVersionCode
+    val title = cached?.name ?: subscription.target.projectPath.substringAfterLast('/')
+
+    SolidCard(
+        modifier = modifier.fillMaxWidth(),
+        color = AppCardColor,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Tag(
+                        text = subscription.target.displayBadge,
+                        color = forgeBadgeColor(subscription.target.forge),
+                    )
+                    if (subscription.trackBeta || cached?.channel == "beta") {
+                        Tag(
+                            text = strings.pluginSubChannelBeta,
+                            color = SemanticColors.current.warning.foreground,
+                        )
+                    }
+                    if (isPinnedHere) {
+                        Tag(
+                            text = strings.pluginSourcePinned,
+                            color = cs.accent,
+                        )
+                    }
+                }
+                Text(
+                    text = title,
+                    style = DzhzTheme.type.body,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subscription.target.projectPath,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                if (isRefreshing) {
+                    LoadingArc(size = 18.dp, color = cs.accent)
+                } else {
+                    Icon(
+                        imageVector = Glyphs.Refresh,
+                        contentDescription = strings.pluginSubRefreshDesc,
+                        modifier = Modifier.size(20.dp),
+                        tint = cs.ink,
+                    )
+                }
+            }
+            AppIconButton(onClick = onRequestUnsubscribe, danger = true) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = strings.pluginSubUnsubDesc,
+                    modifier = Modifier.size(20.dp),
+                    tint = cs.danger,
+                )
+            }
+        }
+
+        if (cached != null) {
+            Spacer(Modifier.height(6.dp))
+            val meta = buildList {
+                if (cached.author.isNotBlank()) add(cached.author)
+                val ver = cached.version.ifBlank { cached.versionCode.toString() }
+                add("v$ver")
+                if (subscription.releaseTag.isNotBlank() && subscription.releaseTag != "v$ver") {
+                    add(subscription.releaseTag)
+                }
+                if (installedVersionCode != null) {
+                    add(if (hasUpdate) strings.pluginStatusUpdatable else strings.pluginStatusInstalled)
+                }
+            }.joinToString(" · ")
+            Text(
+                text = meta,
+                style = DzhzTheme.type.note,
+                color = if (hasUpdate) cs.accent else cs.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (cached.summary.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = cached.summary,
+                    style = DzhzTheme.type.note,
+                    color = cs.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (subscription.lastCheckedAtMs > 0L) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = strings.pluginSubLastChecked(formatDate(subscription.lastCheckedAtMs)),
+                style = DzhzTheme.type.note,
+                color = cs.muted,
+            )
+        }
+
+        val lastError = subscription.lastError
+        if (lastError != null) {
+            Spacer(Modifier.height(8.dp))
+            NoticeBar(
+                text = strings.pluginSubRefreshError(lastError),
+                tone = NoticeTone.Danger,
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+        SwitchPreference(
+            title = strings.pluginSubTrackBeta,
+            summary = strings.pluginSubTrackBetaSub,
+            checked = subscription.trackBeta,
+            onCheckedChange = onToggleBeta,
+        )
+
+        if (cached != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    installedVersionCode == null -> PillButton(
+                        text = strings.pluginActionInstall,
+                        onClick = onInstall,
+                        small = true,
+                        primary = true,
+                    )
+
+                    hasUpdate -> PillButton(
+                        text = strings.pluginUpdateTo(cached.version.ifBlank { cached.versionCode.toString() }),
+                        onClick = onRequestUpdate,
+                        small = true,
+                        primary = true,
+                    )
+
+                    else -> Tag(
+                        text = strings.pluginSubUpToDate,
+                        color = SemanticColors.current.success.foreground,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextLink(
+                    text = strings.routeTitlePluginDetail,
+                    onClick = onOpenDetail,
+                    chevron = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddSubscriptionDialog(
+    store: PluginSubscriptionStore,
+    env: PluginHostEnvironment,
+    onSubscribed: (PluginRepoSubscription) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    val common = CommonStrings.current
+    val scope = rememberCoroutineScope()
+
+    var url by remember { mutableStateOf("") }
+    var trackBeta by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf(false) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<SubscriptionPreview?>(null) }
+
+    fun runPreview() {
+        if (previewing) return
+        previewing = true
+        previewError = null
+        preview = null
+        val targetUrl = url
+        val beta = trackBeta
+        scope.launch {
+            try {
+                preview = store.previewRepository(targetUrl, beta, env)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                previewError = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginSubPreviewFailed
+            } finally {
+                previewing = false
+            }
+        }
+    }
+
+    RoundDialog(
+        show = true,
+        onDismissRequest = { if (!previewing) onDismiss() },
+        title = strings.pluginSubDialogTitle,
+        allowDismiss = !previewing,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        preview = null
+                        previewError = null
+                    },
+                    label = strings.pluginSubUrlLabel,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = strings.pluginSubUrlHint,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+                SwitchPreference(
+                    title = strings.pluginSubTrackBeta,
+                    summary = strings.pluginSubTrackBetaSub,
+                    checked = trackBeta,
+                    onCheckedChange = {
+                        trackBeta = it
+                        preview = null
+                        previewError = null
+                    },
+                )
+                PillButton(
+                    text = strings.pluginSubPreviewBtn,
+                    onClick = { runPreview() },
+                    enabled = url.isNotBlank() && !previewing,
+                    modifier = Modifier.fillMaxWidth(),
+                    tonal = true,
+                    primary = true,
+                    small = true,
+                    phase = if (previewing) ButtonPhase.Busy else ButtonPhase.Idle,
+                    busyText = strings.pluginSubPreviewing,
+                )
+
+                val error = previewError
+                if (error != null) {
+                    NoticeBar(text = error, tone = NoticeTone.Danger)
+                }
+
+                val currentPreview = preview
+                if (currentPreview != null) {
+                    SubscriptionPreviewCard(currentPreview)
+                }
+            }
+
+            DialogButtons(
+                confirm = strings.pluginSubSubscribeBtn,
+                onConfirm = {
+                    val ready = preview ?: return@DialogButtons
+                    val saved = store.subscribe(ready)
+                    onSubscribed(saved)
+                },
+                cancel = common.cancel,
+                onCancel = { if (!previewing) onDismiss() },
+                enabled = preview != null && !previewing,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionPreviewCard(preview: SubscriptionPreview) {
+    val strings = CoreStrings.current
+    val cs = DzhzTheme.colors
+    val entry = preview.entry
+    SolidCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = AppInsetColor,
+        padding = PaddingValues(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Tag(
+                    text = preview.target.displayBadge,
+                    color = forgeBadgeColor(preview.target.forge),
+                )
+                Tag(
+                    text = if (entry.channel == "beta") strings.pluginSubChannelBeta else strings.pluginSubChannelStable,
+                    color = if (entry.channel == "beta") SemanticColors.current.warning.foreground else cs.accent,
+                )
+            }
+            Text(
+                text = entry.name,
+                style = DzhzTheme.type.body,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.ink,
+            )
+            val meta = buildList {
+                if (entry.author.isNotBlank()) add(entry.author)
+                add("v${entry.version.ifBlank { entry.versionCode.toString() }}")
+                if (preview.releaseTag.isNotBlank()) add(preview.releaseTag)
+            }.joinToString(" · ")
+            Text(
+                text = meta,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
+            )
+            when (val selection = preview.selection) {
+                is ArtifactSelectionResult.Selected -> {
+                    val sizeText = selection.artifact.size.takeIf { it > 0L }?.let { " · ${formatByteSize(it)}" }.orEmpty()
+                    Text(
+                        text = strings.pluginSubArtifactRuntime(selection.artifact.runtime) + sizeText,
+                        style = DzhzTheme.type.note,
+                        color = cs.ink,
+                    )
+                    if (selection.degradedOptionalCapabilities.isNotEmpty()) {
+                        NoticeBar(
+                            text = strings.pluginSubDegradedCaps(
+                                selection.degradedOptionalCapabilities.joinToString(CommonStrings.current.listSeparator),
+                            ),
+                            tone = NoticeTone.Warning,
+                        )
+                    }
+                }
+
+                is ArtifactSelectionResult.Incompatible -> {
+                    NoticeBar(
+                        text = selection.message,
+                        tone = NoticeTone.Warning,
+                    )
+                }
+            }
+        }
+    }
+}

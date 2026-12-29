@@ -1,0 +1,1550 @@
+@file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+
+package com.xjtu.toolbox.ios
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import com.xjtu.toolbox.auth.casSha256
+import com.xjtu.toolbox.campus.iosWebVpn
+import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.inbox.SelfTodo
+import com.xjtu.toolbox.inbox.SelfTodoRules
+import com.xjtu.toolbox.inbox.SelfTodoStore
+import com.xjtu.toolbox.ios.l10n.IosStrings
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.platform.BoundedZip
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRootPath
+import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.plugin.ArtifactSelectionResult
+import com.xjtu.toolbox.plugin.DefaultPluginFeedbackDelegate
+import com.xjtu.toolbox.plugin.DistributionChannel
+import com.xjtu.toolbox.plugin.DocumentPluginHost
+import com.xjtu.toolbox.plugin.InspectedPackage
+import com.xjtu.toolbox.plugin.KtorPluginCatalog
+import com.xjtu.toolbox.plugin.MAX_JS_BUNDLE_BYTES
+import com.xjtu.toolbox.plugin.MAX_PACKAGE_BYTES
+import com.xjtu.toolbox.plugin.MAX_PACKAGE_ENTRIES
+import com.xjtu.toolbox.plugin.MarketArtifactSelector
+import com.xjtu.toolbox.plugin.MarketEntry
+import com.xjtu.toolbox.plugin.MarketIndex
+import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
+import com.xjtu.toolbox.plugin.MobilePluginToolsScreen
+import com.xjtu.toolbox.plugin.MobilePluginsPage
+import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
+import com.xjtu.toolbox.plugin.PluginArchiveStore
+import com.xjtu.toolbox.plugin.PluginBlobCache
+import com.xjtu.toolbox.plugin.PluginCapabilityCall
+import com.xjtu.toolbox.plugin.PluginCapabilityGrant
+import com.xjtu.toolbox.plugin.PluginCapabilityMatrix
+import com.xjtu.toolbox.plugin.PluginCatalog
+import com.xjtu.toolbox.plugin.PluginCatalogSettings
+import com.xjtu.toolbox.plugin.PluginEntryReader
+import com.xjtu.toolbox.plugin.PluginFeedbackDelegate
+import com.xjtu.toolbox.plugin.PluginFiles
+import com.xjtu.toolbox.plugin.PluginHostEnvironment
+import com.xjtu.toolbox.plugin.PluginHttpCapability
+import com.xjtu.toolbox.plugin.PluginHttpRequest
+import com.xjtu.toolbox.plugin.PluginHttpResponse
+import com.xjtu.toolbox.plugin.PluginInstallReview
+import com.xjtu.toolbox.plugin.PluginJsChannelPolicy
+import com.xjtu.toolbox.plugin.PluginJsHostBridge
+import com.xjtu.toolbox.plugin.PluginJsPageScreen
+import com.xjtu.toolbox.plugin.PluginJsRuntime
+import com.xjtu.toolbox.plugin.PluginManifest
+import com.xjtu.toolbox.plugin.PluginPlatform
+import com.xjtu.toolbox.plugin.PluginPlatformDelegates
+import com.xjtu.toolbox.plugin.PluginQuietRequests
+import com.xjtu.toolbox.plugin.PluginRecord
+import com.xjtu.toolbox.plugin.PluginScreenUxDelegate
+import com.xjtu.toolbox.plugin.PluginScreenUxLeases
+import com.xjtu.toolbox.plugin.PluginSharedCapabilityHost
+import com.xjtu.toolbox.plugin.PluginSubscriptionStore
+import com.xjtu.toolbox.plugin.PluginWebStatusPage
+import com.xjtu.toolbox.plugin.SUPPORTED_JS_RUNTIME
+import com.xjtu.toolbox.plugin.ScreenUxState
+import com.xjtu.toolbox.plugin.inspectPluginPackage
+import com.xjtu.toolbox.plugin.isSafePluginPath
+import com.xjtu.toolbox.plugin.kmpPluginUserProfileError
+import com.xjtu.toolbox.plugin.kmpPluginUserProfileJson
+import com.xjtu.toolbox.plugin.webTarget
+import com.xjtu.toolbox.plugin.webVpnEnabled
+import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.formatFixed
+import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.toHex
+import com.xjtu.toolbox.plugin.IosJscPluginJsEngine
+import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.UByteVar
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.io.Buffer
+import kotlinx.io.IOException
+import kotlinx.io.readByteArray
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
+import platform.Foundation.NSRecursiveLock
+import platform.Foundation.NSThread
+import platform.Foundation.dataWithContentsOfFile
+import platform.Foundation.writeToFile
+import platform.PDFKit.PDFDocument
+import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIApplication
+import platform.UIKit.UIGraphicsBeginImageContextWithOptions
+import platform.UIKit.UIGraphicsEndImageContext
+import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
+import platform.UIKit.UIImage
+import platform.UIKit.UIImagePNGRepresentation
+import platform.UIKit.UIImpactFeedbackGenerator
+import platform.UIKit.UIImpactFeedbackStyle
+import platform.UIKit.UINotificationFeedbackGenerator
+import platform.UIKit.UINotificationFeedbackType
+import platform.UIKit.UIPasteboard
+import platform.UserNotifications.UNUserNotificationCenter
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
+import platform.zlib.ZLIB_VERSION
+import platform.zlib.Z_BUF_ERROR
+import platform.zlib.Z_NO_FLUSH
+import platform.zlib.Z_OK
+import platform.zlib.Z_STREAM_END
+import platform.zlib.crc32
+import platform.zlib.inflate
+import platform.zlib.inflateEnd
+import platform.zlib.inflateInit2_
+import platform.zlib.z_stream
+import kotlin.concurrent.Volatile
+import kotlin.math.roundToInt
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+private const val IOS_WEBVPN_GATEWAY_ORIGIN = "https://webvpn.xjtu.edu.cn"
+private const val IOS_PLUGIN_NOTICE_PREFIX = "plugin:"
+private const val IOS_PLUGIN_CATALOG_STORE = "plugin_catalog_cache"
+private const val IOS_PLUGIN_CONSENT_STORE = "plugin_consent"
+private const val IOS_PLUGIN_SUBSCRIPTIONS_STORE = "plugin_subscriptions"
+private const val IOS_PLUGIN_AGENT_HANDOFFS_STORE = "plugin_agent_handoffs"
+private const val IOS_PLUGIN_HOME_PINS_STORE = "plugin_home_pins"
+private const val IOS_PLUGIN_SCHEDULE_DRAFTS_STORE = "plugin_schedule_drafts"
+private const val MAX_PDF_TEXT_CHARS = 64_000
+private const val MAX_IMAGE_DIMENSION = 4_096
+private const val MAX_HANDOFF_PROMPT_CHARS = 4_000
+private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
+private const val MAX_SCHEDULE_DRAFT_BYTES = 16_384
+private const val MAX_DRAFT_TITLE_CHARS = 120
+private const val MAX_HOME_PINS_PER_PLUGIN = 16
+
+@Serializable
+private data class PersistedPluginConsent(
+    val versionCode: Int,
+    val granted: List<String> = emptyList(),
+    val denied: List<String> = emptyList(),
+    val updateSource: String = "",
+)
+
+private val hostCacheLock = NSRecursiveLock()
+private var cachedWorkspace: IosWorkspace? = null
+private var cachedHost: IosPluginHost? = null
+
+@Composable
+private fun rememberIosPluginHost(context: IosPageContext): IosPluginHost {
+    val host = remember(context.workspace) { obtainIosPluginHost(context) }
+    val dark = LocalIsDarkTheme.current
+    val primary = DzhzTheme.colors.accent.toArgb()
+    SideEffect {
+        host.attachNavigator(context.open)
+        host.updateTheme(dark, primary)
+    }
+    return host
+}
+
+private fun obtainIosPluginHost(context: IosPageContext): IosPluginHost {
+    hostCacheLock.lock()
+    try {
+        val current = cachedHost
+        if (cachedWorkspace === context.workspace && current != null) {
+            current.attachNavigator(context.open)
+            return current
+        }
+        current?.dispose()
+        val created = IosPluginHost(context.workspace, context.open)
+        cachedWorkspace = context.workspace
+        cachedHost = created
+        return created
+    } finally {
+        hostCacheLock.unlock()
+    }
+}
+
+private fun runOnMain(block: () -> Unit) {
+    if (NSThread.isMainThread) block() else dispatch_async(dispatch_get_main_queue(), block)
+}
+
+private fun triggerIosHaptic(style: String): Boolean {
+    runOnMain {
+        when (style.trim().lowercase()) {
+            "heavy", "strong" ->
+                UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleHeavy).impactOccurred()
+            "medium" ->
+                UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium).impactOccurred()
+            "success" ->
+                UINotificationFeedbackGenerator().notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeSuccess)
+            "warning" ->
+                UINotificationFeedbackGenerator().notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeWarning)
+            "error" ->
+                UINotificationFeedbackGenerator().notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeError)
+            else ->
+                UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleLight).impactOccurred()
+        }
+    }
+    return true
+}
+
+/**
+ * Bounded raw-DEFLATE + CRC32 codec backed by Apple's system `zlib`.
+ */
+private val iosZipCodec = object : BoundedZip.Codec {
+    override fun inflateRaw(input: ByteArray, offset: Int, length: Int, emit: (ByteArray, Int) -> Unit) {
+        if (length <= 0) return
+        memScoped {
+            val stream = alloc<z_stream>()
+            stream.zalloc = null
+            stream.zfree = null
+            stream.opaque = null
+            stream.next_in = null
+            stream.avail_in = 0u
+            check(inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream>().toInt()) == Z_OK) {
+                IosStrings.current.zipDecompressFailed
+            }
+            val chunkSize = 8192
+            val outBuf = ByteArray(chunkSize)
+            try {
+                input.usePinned { inPin ->
+                    outBuf.usePinned { outPin ->
+                        stream.next_in = inPin.addressOf(offset).reinterpret<UByteVar>()
+                        stream.avail_in = length.toUInt()
+                        while (true) {
+                            stream.next_out = outPin.addressOf(0).reinterpret<UByteVar>()
+                            stream.avail_out = chunkSize.toUInt()
+                            val rc = inflate(stream.ptr, Z_NO_FLUSH)
+                            val produced = chunkSize - stream.avail_out.toInt()
+                            if (produced > 0) emit(outBuf, produced)
+                            if (rc == Z_STREAM_END) break
+                            if (rc != Z_OK && rc != Z_BUF_ERROR) {
+                                throw IllegalArgumentException(IosStrings.current.agentZipCorrupted)
+                            }
+                            if (rc == Z_BUF_ERROR && produced == 0) {
+                                throw IllegalArgumentException(IosStrings.current.agentZipCorrupted)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                inflateEnd(stream.ptr)
+            }
+        }
+    }
+
+    override fun crc32(previous: UInt, chunk: ByteArray, count: Int): UInt =
+        if (count <= 0) previous
+        else chunk.usePinned {
+            crc32(previous.toULong(), it.addressOf(0).reinterpret<UByteVar>(), count.toUInt())
+        }.toUInt()
+}
+
+private fun inspectIosPluginArchive(bytes: ByteArray): InspectedPackage {
+    val zip = BoundedZip(bytes, MAX_PACKAGE_ENTRIES, MAX_PACKAGE_BYTES, iosZipCodec)
+    return inspectPluginPackage(
+        names = zip.names,
+        supportedApi = 0,
+        reader = PluginEntryReader { name, consume -> zip.read(name, consume) },
+    )
+}
+
+private fun readZipEntryBytes(archiveBytes: ByteArray, path: String, limit: Long): ByteArray? {
+    if (!isSafePluginPath(path)) return null
+    val zip = BoundedZip(archiveBytes, MAX_PACKAGE_ENTRIES, MAX_PACKAGE_BYTES, iosZipCodec)
+    if (path !in zip.names) return null
+    val out = Buffer()
+    zip.read(path) { chunk, count ->
+        if (count !in 1..chunk.size || out.size + count > limit) {
+            throw IllegalArgumentException(IosStrings.current.pluginsFileTooLarge)
+        }
+        out.write(chunk, 0, count)
+    }
+    return out.readByteArray()
+}
+
+private fun iosUnsupportedManifestReason(manifest: PluginManifest): String? = when (manifest.type) {
+    "js" -> if (manifest.jsRuntime == SUPPORTED_JS_RUNTIME) {
+        null
+    } else {
+        IosStrings.current.pluginsUnsupportedType(manifest.jsRuntime.ifBlank { manifest.type })
+    }
+    "web", "web-ui", "declarative" -> null
+    else -> IosStrings.current.pluginsUnsupportedType(manifest.type)
+}
+
+private class IosPluginFiles : PluginFiles {
+    private val fm = NSFileManager.defaultManager
+    private val root: String by lazy {
+        val dir = "${keyValueStoreRootPath()}/plugins"
+        val created = fm.createDirectoryAtPath(
+            dir,
+            withIntermediateDirectories = true,
+            attributes = null,
+            error = null,
+        )
+        check(created || fm.fileExistsAtPath(dir)) { IosStrings.current.pluginsDirUnavailable }
+        dir
+    }
+
+    private fun pathOf(key: String): String {
+        require(key.isNotBlank() && '/' !in key && '\\' !in key && ".." !in key && '\u0000' !in key) {
+            IosStrings.current.pluginsPackageReadFailed
+        }
+        return "$root/$key"
+    }
+
+    fun sizeOf(key: String): Long? {
+        val path = pathOf(key)
+        if (!fm.fileExistsAtPath(path)) return null
+        return when (val raw = fm.attributesOfItemAtPath(path, null)?.get(NSFileSize)) {
+            is Number -> raw.toLong()
+            is NSNumber -> raw.longLongValue
+            else -> null
+        }
+    }
+
+    override fun read(key: String, limit: Int): ByteArray? {
+        val path = pathOf(key)
+        if (!fm.fileExistsAtPath(path)) return null
+        val size = sizeOf(key)
+        if (size != null && size > limit.toLong()) {
+            throw IllegalArgumentException(IosStrings.current.pluginsFileTooLarge)
+        }
+        val bytes = NSData.dataWithContentsOfFile(path)?.toByteArray() ?: return null
+        if (bytes.size > limit) {
+            throw IllegalArgumentException(IosStrings.current.pluginsFileTooLarge)
+        }
+        return bytes
+    }
+
+    override fun replace(key: String, bytes: ByteArray) {
+        val path = pathOf(key)
+        val ok = bytes.toNSData().writeToFile(path, atomically = true)
+        check(ok) { IosStrings.current.commonFileWriteFailed }
+    }
+
+    override fun remove(key: String) {
+        val path = pathOf(key)
+        if (fm.fileExistsAtPath(path)) {
+            fm.removeItemAtPath(path, null)
+        }
+    }
+
+    override fun names(): List<String> =
+        fm.contentsOfDirectoryAtPath(root, null)?.filterIsInstance<String>().orEmpty()
+}
+
+/**
+ * Full iOS [DocumentPluginHost] backed by `Application Support/xjtu-dzhz/plugins`,
+ * [KtorPluginCatalog], [PluginSubscriptionStore], [IosJscPluginJsEngine], and
+ * [PluginSharedCapabilityHost].
+ */
+internal class IosPluginHost(
+    private val workspace: IosWorkspace,
+    initialOpen: (AppRoute) -> Unit,
+) : DocumentPluginHost() {
+    private val files = IosPluginFiles()
+    private val catalogCacheStore = keyValueStore(IOS_PLUGIN_CATALOG_STORE)
+    private val consentStore = keyValueStore(IOS_PLUGIN_CONSENT_STORE)
+    private val agentHandoffsStore = keyValueStore(IOS_PLUGIN_AGENT_HANDOFFS_STORE)
+    private val homePinsStore = keyValueStore(IOS_PLUGIN_HOME_PINS_STORE)
+    private val scheduleDraftsStore = keyValueStore(IOS_PLUGIN_SCHEDULE_DRAFTS_STORE)
+    private val avatarCache = mutableMapOf<String, ImageBitmap?>()
+
+    @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
+    @Volatile private var isDarkThemeNow: Boolean = false
+    @Volatile private var primaryColorNow: Int = 0
+
+    // Isolated no-cookie HTTP client shared only with plugin HTTPS requests and repo subscriptions.
+    private val pluginHttpClient: HttpClient by lazy {
+        HttpClient(toolboxEngine()) {
+            expectSuccess = false
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 30_000
+            }
+        }
+    }
+
+    private val catalog = KtorPluginCatalog(
+        engine = toolboxEngine(),
+        read = { catalogCacheStore.getString("index") },
+        write = { catalogCacheStore.putString("index", it) },
+    )
+
+    val archiveStore = PluginArchiveStore(
+        files = files,
+        hostVersion = IOS_BUILD,
+        inspect = ::inspectIosPluginArchive,
+        unsupported = ::iosUnsupportedManifestReason,
+    )
+
+    override val hostVersion: Int = IOS_BUILD
+    override val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override var records: List<PluginRecord> by mutableStateOf(emptyList())
+        private set
+
+    override var brokenIds: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    private val supportedCapabilities: Set<String> =
+        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, IOS_BUILD)
+
+    override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
+        platform = "ios",
+        supportedRuntimes = setOf(SUPPORTED_JS_RUNTIME, "web", "web-ui", "declarative"),
+        hostVersionCode = IOS_BUILD,
+        supportedCapabilities = supportedCapabilities,
+        jsEnabledByChannel = true,
+    )
+
+    override val subscriptionStore: PluginSubscriptionStore = PluginSubscriptionStore(
+        store = keyValueStore(IOS_PLUGIN_SUBSCRIPTIONS_STORE),
+        fetchJson = ::fetchSubscriptionJson,
+    )
+
+    override val jsRuntime: PluginJsRuntime = PluginJsRuntime(
+        engine = IosJscPluginJsEngine(),
+        policy = PluginJsChannelPolicy(DistributionChannel.OPEN_SOURCE_SIDELOAD),
+        hostVersionCode = IOS_BUILD,
+        platform = "ios",
+        isDarkTheme = isDarkThemeNow,
+        primaryColor = primaryColorNow,
+    )
+
+    val screenUxLeases: PluginScreenUxLeases = PluginScreenUxLeases { state: ScreenUxState ->
+        runOnMain {
+            UIApplication.sharedApplication.idleTimerDisabled = state.keepScreenOn
+        }
+    }
+
+    private val screenUxDelegate = object : PluginScreenUxDelegate {
+        override fun update(
+            pluginId: String,
+            sessionId: String,
+            keepScreenOn: Boolean?,
+            brightness: Float?,
+            sensitiveContent: Boolean?,
+        ): String {
+            val effectiveSession = sessionId.ifBlank { "default" }
+            val next = screenUxLeases.acquireOrUpdate(
+                pluginId = pluginId,
+                sessionId = effectiveSession,
+                keepScreenOn = keepScreenOn,
+                brightness = brightness,
+                sensitiveContent = sensitiveContent,
+            )
+            return buildJsonObject {
+                put("ok", true)
+                put("keepScreenOn", next.keepScreenOn)
+                next.brightness?.let { put("brightness", it) }
+                put("sensitiveContent", next.sensitiveContent)
+            }.toString()
+        }
+
+        override fun releaseSession(pluginId: String, sessionId: String) {
+            screenUxLeases.releaseSession(pluginId, sessionId.ifBlank { "default" })
+        }
+
+        override fun releasePlugin(pluginId: String) {
+            screenUxLeases.releasePlugin(pluginId)
+        }
+    }
+
+    private val feedbackDelegate = object : PluginFeedbackDelegate {
+        private val fallback = DefaultPluginFeedbackDelegate()
+        override fun toast(message: String) = fallback.toast(message)
+        override fun failure(message: String) = fallback.failure(message)
+        override fun log(level: String, tag: String, message: String) = fallback.log(level, tag, message)
+        override fun haptic(style: String): Boolean = triggerIosHaptic(style)
+    }
+
+    val capabilityHost: PluginSharedCapabilityHost by lazy {
+        PluginSharedCapabilityHost(
+            delegates = PluginPlatformDelegates(
+                platform = PluginPlatform.IOS,
+                hostVersion = IOS_BUILD,
+                isDarkTheme = { isDarkThemeNow },
+                primaryColor = { primaryColorNow },
+                readPackageFile = ::readPackageFile,
+                httpTransport = ::executePluginHttp,
+                feedback = feedbackDelegate,
+                screenUx = screenUxDelegate,
+                fileExport = ::exportPluginFile,
+                clipboardWrite = { text ->
+                    runOnMain { UIPasteboard.generalPasteboard.string = text }
+                    true
+                },
+                share = ::sharePluginContent,
+                externalLink = { url ->
+                    runOnMain { openInSafari(url) }
+                    true
+                },
+                reminderSync = ::syncPluginReminder,
+                focusQuietSet = { pluginId, untilMs ->
+                    PluginQuietRequests.setFocusUntilMs(pluginId, untilMs)
+                    true
+                },
+                schoolTool = ::executeSchoolTool,
+                userProfile = ::readRedactedUserProfile,
+                secureStoreFactory = { name -> secureKeyValueStore(name) },
+                keyValueFactory = { name -> keyValueStore(name) },
+                openRoute = { routeId ->
+                    val route = appRouteOf(routeId) ?: return@PluginPlatformDelegates false
+                    runOnMain { openRouteCallback(route) }
+                    true
+                },
+                openPluginPage = { pluginId, page ->
+                    runOnMain { openRouteCallback(AppRoute.Plugin(pluginId, page)) }
+                    true
+                },
+                openCampusBrowser = { url ->
+                    runOnMain { openRouteCallback(AppRoute.Browser(url, external = true)) }
+                    true
+                },
+                haptic = ::triggerIosHaptic,
+                networkStatus = {
+                    val online = IosNetwork.online.value ?: true
+                    buildJsonObject {
+                        put("ok", true)
+                        put("online", online)
+                        put("transport", "unknown")
+                    }.toString()
+                },
+                dialer = { phone ->
+                    val target = if (phone.startsWith("tel:", ignoreCase = true)) phone else "tel:$phone"
+                    runOnMain { openInSafari(target) }
+                    true
+                },
+                calendarDraft = ::openCalendarDraft,
+                selfTodo = ::handleSelfTodo,
+                siteRequest = { _, _, _, _, _, _ -> pluginErrorJson("session_unavailable") },
+                pdfRead = ::readPluginPdf,
+                imageOps = ::handleImageOps,
+                agentHandoff = ::handoffToAgent,
+                homeShortcut = ::handleHomeShortcut,
+                customScheduleDraft = ::handleCustomScheduleDraft,
+                zipCodec = iosZipCodec,
+            ),
+        )
+    }
+
+    fun attachNavigator(open: (AppRoute) -> Unit) {
+        openRouteCallback = open
+    }
+
+    fun updateTheme(dark: Boolean, primaryColor: Int) {
+        isDarkThemeNow = dark
+        primaryColorNow = primaryColor
+    }
+
+    override fun supportedCapabilityIds(): Set<String> = supportedCapabilities
+
+    override fun supportsHomeEntry(manifest: PluginManifest): Boolean =
+        iosUnsupportedManifestReason(manifest) == null
+
+    override fun cached(url: String): MarketIndex? = catalog.catalog.cached(url)
+
+    override suspend fun load(force: Boolean): PluginCatalog.Loaded =
+        withContext(Dispatchers.IO) { catalog.catalog.load(PluginCatalogSettings.url, force) }
+
+    override fun formatCount(value: Long): String =
+        if (value >= 1_000L) "${formatFixed(value / 1_000.0, 1)}k" else value.toString()
+
+    override fun formatDate(value: Long): String {
+        val dt = campusDateTimeOf(value)
+        return "${dt.year}-${formatTwoDigits(dt.month.ordinal + 1)}-${formatTwoDigits(dt.day)}"
+    }
+
+    override fun avatar(record: PluginRecord, path: String): ImageBitmap? {
+        if (path.isBlank() || !isSafePluginPath(path)) return null
+        val key = "${record.id}:${record.versionCode}:$path"
+        if (key in avatarCache) return avatarCache[key]
+        val decoded = runCatching {
+            val bytes = readPackageFile(record.id, path) ?: return@runCatching null
+            decodeImage(bytes)
+        }.getOrNull()
+        avatarCache[key] = decoded
+        return decoded
+    }
+
+    override suspend fun installedSize(record: PluginRecord): Long? = withContext(Dispatchers.IO) {
+        files.sizeOf("${record.id}-${record.versionCode}.zip")
+    }
+
+    override fun clearTemporaryPackages(): Int = 0
+
+    override fun open(route: AppRoute) {
+        openRouteCallback(route)
+    }
+
+    override suspend fun pickPackage(): ByteArray? = pickIosZip()
+
+    override suspend fun inspectLocal(bytes: ByteArray): PluginInstallReview =
+        withContext(Dispatchers.IO) { archiveStore.prepare(bytes) }
+
+    override fun unsupportedReason(entry: MarketEntry): String? =
+        when (val selection = MarketArtifactSelector.select(entry, hostEnvironment)) {
+            is ArtifactSelectionResult.Selected -> null
+            is ArtifactSelectionResult.Incompatible -> selection.message
+        }
+
+    override suspend fun inspectMarket(entry: MarketEntry): PluginInstallReview =
+        inspectMarketForEnv(entry)
+
+    override suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview =
+        withContext(Dispatchers.IO) {
+            val selected = when (val result = MarketArtifactSelector.select(entry, hostEnvironment)) {
+                is ArtifactSelectionResult.Selected -> result
+                is ArtifactSelectionResult.Incompatible -> throw IllegalArgumentException(result.message)
+            }
+            val artifact = selected.artifact
+            val downloadEntry = entry.copy(
+                download = artifact.download,
+                mirrors = artifact.mirrors,
+                sha256 = artifact.sha256,
+                size = artifact.size,
+                isWeb = artifact.runtime == "web",
+                isWebUi = artifact.runtime == "web-ui",
+                minAppVersionCode = artifact.minHostVersionCode,
+                rawType = artifact.runtime,
+            )
+            val bytes = catalog.download(downloadEntry)
+            val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
+            val sourceEntry = downloadEntry.copy(rawType = normalizedType)
+            archiveStore.prepare(bytes, source = sourceEntry)
+        }
+
+    override suspend fun commit(pending: PluginInstallReview) {
+        commitWithCapabilities(pending, emptyList(), emptyList(), "")
+    }
+
+    override suspend fun commitWithCapabilities(
+        pending: PluginInstallReview,
+        granted: List<String>,
+        denied: List<String>,
+        updateSource: String,
+    ) = withContext(Dispatchers.IO) {
+        val review = pending as PluginArchiveStore.Review
+        val previous = review.previousRecord
+        if (previous != null) {
+            jsRuntime.retirePlugin(previous.id, uninstall = false)
+            capabilityHost.revokePlugin(previous.id, uninstall = false)
+        }
+        archiveStore.commit(review)
+        val consent = PersistedPluginConsent(
+            versionCode = review.manifest.versionCode,
+            granted = granted.distinct(),
+            denied = denied.distinct(),
+            updateSource = updateSource,
+        )
+        consentStore.putString(
+            review.manifest.id,
+            AppJson.encodeToString(PersistedPluginConsent.serializer(), consent),
+        )
+        avatarCache.keys.filter { it.startsWith("${review.manifest.id}:") }.forEach { avatarCache.remove(it) }
+        refresh()
+    }
+
+    override fun cancel(pending: PluginInstallReview) = Unit
+
+    override suspend fun refresh() = withContext(Dispatchers.IO) {
+        archiveStore.refresh()
+        val overlaid = archiveStore.records.value.map(::applyPersistedConsent)
+        withContext(Dispatchers.Main) {
+            records = overlaid
+        }
+    }
+
+    override suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        archiveStore.setEnabled(id, enabled)
+        if (!enabled) {
+            jsRuntime.retirePlugin(id, uninstall = false)
+            capabilityHost.revokePlugin(id, uninstall = false)
+        }
+        refresh()
+    }
+
+    override suspend fun setVpnEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        archiveStore.update(id) { it.copy(vpnOverride = enabled) }
+        refresh()
+    }
+
+    override suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
+        jsRuntime.retirePlugin(id, uninstall = true)
+        capabilityHost.revokePlugin(id, uninstall = true)
+        consentStore.remove(id)
+        agentHandoffsStore.remove(id)
+        homePinsStore.remove(id)
+        scheduleDraftsStore.remove(id)
+        subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
+        archiveStore.update(id) { null }
+        avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
+        refresh()
+    }
+
+    suspend fun ensureJsLoaded(record: PluginRecord, forceReload: Boolean = false) = withContext(Dispatchers.IO) {
+        if (!record.enabled) throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
+            throw IllegalStateException(IosStrings.current.pluginsUnsupportedType(record.manifest.type))
+        }
+        if (!jsRuntime.isJsAllowed()) {
+            throw IllegalStateException(IosStrings.current.pluginsJsDisabled)
+        }
+        if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
+
+        val verified = archiveStore.verifyInstalled(record)
+        val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
+        val entryFile = verified.files[entryPath]
+            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+        val archiveBytes = archiveStore.bytes(record)
+        val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
+            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+        val actualSha = casSha256(scriptBytes).toHex()
+        if (actualSha != entryFile.sha256) {
+            throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
+        }
+        val scriptSource = scriptBytes.decodeToString(throwOnInvalidSequence = true)
+
+        try {
+            jsRuntime.loadPlugin(record, scriptSource, actualSha) { generation ->
+                val grant = PluginCapabilityGrant(
+                    pluginId = record.id,
+                    versionCode = record.versionCode,
+                    generation = generation,
+                    requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
+                    optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
+                    grantedCapabilities = record.grantedCapabilities.toSet(),
+                    deniedCapabilities = record.deniedCapabilities.toSet(),
+                    httpDomains = record.manifest.httpDomains.toSet(),
+                    casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
+                    active = true,
+                )
+                capabilityHost.registerPlugin(grant)
+                object : PluginJsHostBridge {
+                    override fun hasCapability(capId: String): Boolean =
+                        capabilityHost.hasCapability(record.id, capId)
+
+                    override suspend fun invoke(
+                        capId: String,
+                        method: String,
+                        argsJson: String,
+                        inUserGesture: Boolean,
+                    ): String = capabilityHost.invoke(
+                        call = PluginCapabilityCall(
+                            pluginId = record.id,
+                            versionCode = record.versionCode,
+                            generation = generation,
+                            inUserGesture = inUserGesture,
+                        ),
+                        capId = capId,
+                        method = method,
+                        argsJson = argsJson,
+                    )
+
+                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                }
+            }
+            withContext(Dispatchers.Main) { brokenIds = brokenIds - record.id }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Throwable) {
+            capabilityHost.revokePlugin(record.id, uninstall = false)
+            withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
+            throw failure
+        }
+    }
+
+    fun dispose() {
+        for (record in archiveStore.records.value) {
+            jsRuntime.retirePlugin(record.id, uninstall = false)
+            capabilityHost.revokePlugin(record.id, uninstall = false)
+        }
+        runOnMain { UIApplication.sharedApplication.idleTimerDisabled = false }
+        work.cancel()
+        runCatching { catalog.close() }
+        runCatching { pluginHttpClient.close() }
+    }
+
+    private fun applyPersistedConsent(record: PluginRecord): PluginRecord {
+        val raw = consentStore.getString(record.id) ?: return record
+        val consent = runCatching {
+            AppJson.decodeFromString(PersistedPluginConsent.serializer(), raw)
+        }.getOrNull() ?: return record
+        if (consent.versionCode != record.versionCode) return record
+        return record.copy(
+            grantedCapabilities = consent.granted,
+            deniedCapabilities = consent.denied,
+            updateSource = consent.updateSource,
+        )
+    }
+
+    private fun readPackageFile(pluginId: String, path: String): ByteArray? {
+        val record = archiveStore.records.value.firstOrNull { it.id == pluginId } ?: return null
+        return runCatching {
+            readZipEntryBytes(archiveStore.bytes(record), path, MAX_PACKAGE_BYTES)
+        }.getOrNull()
+    }
+
+    private suspend fun fetchSubscriptionJson(url: String, accept: String): String {
+        if (!url.startsWith("https://")) {
+            throw IllegalArgumentException(IosStrings.current.pluginsCatalogInvalidUrl)
+        }
+        return pluginHttpClient.prepareGet(url) {
+            header(HttpHeaders.Accept, accept)
+        }.execute { response ->
+            if (!response.status.isSuccess()) {
+                throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
+            }
+            val bytes = response.bodyAsChannel().readRemaining(MAX_PACKAGE_BYTES + 1).readByteArray()
+            if (bytes.size > MAX_PACKAGE_BYTES) {
+                throw IOException(IosStrings.current.pluginsFileTooLarge)
+            }
+            bytes.decodeToString()
+        }
+    }
+
+    private suspend fun executePluginHttp(request: PluginHttpRequest): PluginHttpResponse =
+        pluginHttpClient.prepareRequest(request.url) {
+            method = HttpMethod.parse(request.method)
+            request.headers.forEach { (key, value) -> header(key, value) }
+            request.body?.let { setBody(it) }
+        }.execute { response ->
+            val maxBytes = request.maxResponseBytes.coerceAtLeast(1)
+            val bytes = response.bodyAsChannel().readRemaining(maxBytes.toLong() + 1L).readByteArray()
+            val responseHeaders = response.headers.entries().associate { (k, values) ->
+                k to values.joinToString(", ")
+            }
+            PluginHttpResponse(
+                status = response.status.value,
+                headers = responseHeaders,
+                bodyBytes = bytes,
+                mimeType = response.contentType()?.toString().orEmpty().substringBefore(';').trim(),
+            )
+        }
+
+    private suspend fun exportPluginFile(name: String, mime: String, data: ByteArray): Boolean {
+        val saved = IosFiles(workspace).save(name, mime, data)
+        val path = iosFilePath(saved.uri)
+        return shareIosFile(path)
+    }
+
+    private suspend fun sharePluginContent(title: String, text: String, blobId: String?): Boolean {
+        val items = mutableListOf<Any>()
+        if (text.isNotBlank()) items += text
+        if (blobId != null && items.isEmpty() && title.isNotBlank()) {
+            // Blob shares are scoped per-plugin; without a caller pluginId we share text content only.
+            items += title
+        }
+        if (items.isEmpty()) return false
+        return withContext(Dispatchers.Main) {
+            presentIos(UIActivityViewController(activityItems = items, applicationActivities = null))
+        }
+    }
+
+    private fun syncPluginReminder(
+        pluginId: String,
+        nextJson: String?,
+        completedJson: String?,
+        dismiss: Boolean,
+    ): Boolean {
+        if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
+        val noticeId = "$IOS_PLUGIN_NOTICE_PREFIX$pluginId"
+        val center = UNUserNotificationCenter.currentNotificationCenter()
+        if (dismiss || nextJson == null) {
+            center.removePendingNotificationRequestsWithIdentifiers(listOf(noticeId))
+            center.removeDeliveredNotificationsWithIdentifiers(listOf(noticeId))
+        }
+        if (nextJson != null && !scheduleNextReminder(pluginId, noticeId, nextJson)) return false
+        if (!completedJson.isNullOrBlank()) {
+            parseJsonArgs(completedJson)?.let { addPluginNotice("$noticeId:done", pluginId, it, atMs = null) }
+        }
+        return true
+    }
+
+    private fun scheduleNextReminder(pluginId: String, noticeId: String, nextJson: String): Boolean {
+        val obj = parseJsonArgs(nextJson) ?: return false
+        val deadlineMs = obj["deadlineMs"]?.jsonPrimitive?.longOrNull
+            ?: obj["endsAtMs"]?.jsonPrimitive?.longOrNull
+            ?: return false
+        if (deadlineMs > Clock.System.now().toEpochMilliseconds()) {
+            addPluginNotice(noticeId, pluginId, obj, atMs = deadlineMs)
+        }
+        return true
+    }
+
+    private fun addPluginNotice(id: String, pluginId: String, obj: JsonObject, atMs: Long?) {
+        val title = obj.strArg("title")?.takeIf { it.isNotBlank() } ?: IosStrings.current.pluginsTitle
+        val body = obj.strArg("text").orEmpty()
+        IosNotify.add(
+            IosNotice(
+                id = id,
+                title = title,
+                body = body,
+                link = "xjtu://plugin/$pluginId",
+                at = atMs,
+                thread = "plugin",
+            ),
+        )
+    }
+
+    private suspend fun executeSchoolTool(
+        @Suppress("UNUSED_PARAMETER") pluginId: String,
+        toolName: String,
+        argsJson: String,
+    ): String {
+        if (workspace.session == null && workspace.demo == null) {
+            return buildJsonObject {
+                put("ok", false)
+                put("error", "not_logged_in")
+                put("message", IosStrings.current.pluginsLoginRequired)
+            }.toString()
+        }
+        val tools = workspace.agent.tools(workspace.agent.loadConfig())
+        return tools.execute(toolName, argsJson)
+    }
+
+    private fun readRedactedUserProfile(): String {
+        val session = workspace.session ?: return kmpPluginUserProfileError("not_logged_in")
+        return kmpPluginUserProfileJson(session.cachedProfile(), workspace.accountType.name)
+    }
+
+    private suspend fun openCalendarDraft(
+        title: String,
+        startMs: Long,
+        endMs: Long,
+        location: String,
+        notes: String,
+    ): Boolean {
+        // IosCalendarWriter only supports full owned-calendar sync; share an RFC 5545 draft for user confirmation.
+        val ics = buildDraftIcs(title, startMs, endMs, location, notes)
+        return exportPluginFile("event.ics", "text/calendar", ics.encodeToByteArray())
+    }
+
+    private suspend fun handleSelfTodo(pluginId: String, method: String, rawArgsJson: String): String {
+        val sourceTag = "$IOS_PLUGIN_NOTICE_PREFIX$pluginId"
+        val account = workspace.accountId
+        val args = parseJsonArgs(rawArgsJson) ?: return pluginErrorJson("invalid_arguments")
+        return when (method.trim().lowercase()) {
+            "list", "open" -> listSelfTodosJson(SelfTodoStore.open(account), sourceTag)
+            "all" -> listSelfTodosJson(SelfTodoStore.all(account), sourceTag)
+            "create", "add" -> createSelfTodoJson(args, sourceTag, account)
+            "complete", "done" -> mutateSelfTodoJson(args, sourceTag, account, delete = false)
+            "delete", "remove" -> mutateSelfTodoJson(args, sourceTag, account, delete = true)
+            else -> pluginErrorJson("unsupported_method")
+        }
+    }
+
+    private fun listSelfTodosJson(items: List<SelfTodo>, sourceTag: String): String = buildJsonObject {
+        put("ok", true)
+        put("todos", buildJsonArray {
+            items.filter { it.source == sourceTag }.forEach { add(it.toSummaryJson()) }
+        })
+    }.toString()
+
+    private fun createSelfTodoJson(args: JsonObject, sourceTag: String, account: String): String {
+        val title = args.strArg("title")?.trim().orEmpty()
+        if (title.isEmpty()) return pluginErrorJson("invalid_arguments")
+        val content = args.strArg("content").orEmpty()
+        val dueRaw = args.strArg("due") ?: args.strArg("dueDate")
+        val parsedDue = dueRaw?.takeIf { it.isNotBlank() }?.let { SelfTodoRules.parseDue(it) }
+        val created = SelfTodoStore.create(
+            title = title,
+            content = content,
+            dueDate = parsedDue?.first,
+            source = sourceTag,
+            allDay = parsedDue?.second ?: false,
+            account = account,
+        ) ?: return pluginErrorJson("invalid_arguments")
+        return buildJsonObject {
+            put("ok", true)
+            put("todo", created.toSummaryJson())
+        }.toString()
+    }
+
+    private fun mutateSelfTodoJson(
+        args: JsonObject,
+        sourceTag: String,
+        account: String,
+        delete: Boolean,
+    ): String {
+        val id = args.strArg("id")?.trim().orEmpty()
+        val target = SelfTodoStore.all(account).firstOrNull { it.id == id && it.source == sourceTag }
+            ?: return pluginErrorJson("not_found")
+        if (delete) SelfTodoStore.delete(target.id, account) else SelfTodoStore.complete(target.id, account)
+        return buildJsonObject {
+            put("ok", true)
+            put("id", target.id)
+        }.toString()
+    }
+
+    private suspend fun readPluginPdf(pluginId: String, blobId: String?, pageIndex: Int?): String =
+        withContext(Dispatchers.IO) {
+            if (blobId.isNullOrBlank()) return@withContext pluginErrorJson("blob_not_found")
+            val bytes = readOwnedBlob(pluginId, blobId) ?: return@withContext pluginErrorJson("blob_not_found")
+            val document = runCatching { PDFDocument(data = bytes.toNSData()) }.getOrNull()
+                ?: return@withContext pluginErrorJson("pdf_invalid")
+            val pageCount = document.pageCount.toInt()
+            if (pageCount <= 0) return@withContext pluginErrorJson("pdf_invalid")
+            val (text, truncated) = extractPdfText(document, pageCount, pageIndex)
+                ?: return@withContext pluginErrorJson("page_out_of_range")
+            buildJsonObject {
+                put("ok", true)
+                put("pageCount", pageCount)
+                put("text", text)
+                if (truncated) put("truncated", true)
+            }.toString()
+        }
+
+    private fun extractPdfText(document: PDFDocument, pageCount: Int, pageIndex: Int?): Pair<String, Boolean>? {
+        if (pageIndex != null) {
+            if (pageIndex !in 0 until pageCount) return null
+            val raw = document.pageAtIndex(pageIndex.toULong())?.string.orEmpty()
+            return raw.take(MAX_PDF_TEXT_CHARS) to (raw.length > MAX_PDF_TEXT_CHARS)
+        }
+        val out = StringBuilder()
+        var truncated = false
+        for (i in 0 until pageCount) {
+            val pageText = document.pageAtIndex(i.toULong())?.string.orEmpty()
+            if (pageText.isEmpty()) continue
+            val sep = if (out.isNotEmpty()) "\n\n" else ""
+            val remaining = MAX_PDF_TEXT_CHARS - out.length - sep.length
+            if (remaining <= 0) {
+                truncated = true
+                break
+            }
+            out.append(sep)
+            if (pageText.length > remaining) {
+                out.append(pageText.substring(0, remaining))
+                truncated = true
+                break
+            }
+            out.append(pageText)
+        }
+        return out.toString() to truncated
+    }
+
+    private suspend fun handleImageOps(pluginId: String, method: String, rawArgsJson: String): String =
+        withContext(Dispatchers.IO) {
+            val args = parseJsonArgs(rawArgsJson) ?: return@withContext pluginErrorJson("invalid_arguments")
+            val blobId = args.strArg("blobId")?.takeIf { it.isNotBlank() }
+                ?: return@withContext pluginErrorJson("invalid_arguments")
+            val stat = capabilityHost.blobCache.stat(pluginId, blobId)
+                ?: return@withContext pluginErrorJson("blob_not_found")
+            val bytes = readOwnedBlob(pluginId, blobId) ?: return@withContext pluginErrorJson("blob_not_found")
+            val image = UIImage.imageWithData(bytes.toNSData())
+                ?: return@withContext pluginErrorJson("image_invalid")
+            when (method.trim().lowercase()) {
+                "inspect", "info", "size", "stat" -> inspectImageJson(image, bytes.size, stat.mimeType)
+                "resize" -> resizeImageJson(pluginId, image, args)
+                else -> pluginErrorJson("unsupported_method")
+            }
+        }
+
+    private fun inspectImageJson(image: UIImage, sizeBytes: Int, mimeType: String): String {
+        val (width, height) = imagePixelSize(image)
+        if (width < 1 || height < 1) return pluginErrorJson("image_invalid")
+        return buildJsonObject {
+            put("ok", true)
+            put("width", width)
+            put("height", height)
+            put("sizeBytes", sizeBytes)
+            put("mimeType", mimeType)
+        }.toString()
+    }
+
+    private fun resizeImageJson(pluginId: String, image: UIImage, args: JsonObject): String {
+        val (srcW, srcH) = imagePixelSize(image)
+        if (srcW < 1 || srcH < 1) return pluginErrorJson("image_invalid")
+        val (targetW, targetH) = resolveTargetImageSize(srcW, srcH, args)
+            ?: return pluginErrorJson("invalid_arguments")
+        val pngBytes = renderResizedPng(image, targetW, targetH) ?: return pluginErrorJson("encode_failed")
+        val outStat = try {
+            capabilityHost.blobCache.put(pluginId, pngBytes, "image/png", "resized.png")
+        } catch (_: IllegalArgumentException) {
+            return pluginErrorJson("quota_exceeded")
+        }
+        return buildJsonObject {
+            put("ok", true)
+            put("width", targetW)
+            put("height", targetH)
+            put("blob", buildJsonObject {
+                put("blobId", outStat.blobId)
+                put("size", outStat.size)
+                put("mimeType", outStat.mimeType)
+                put("name", outStat.name)
+                put("createdAtMs", outStat.createdAtMs)
+            })
+        }.toString()
+    }
+
+    private fun imagePixelSize(image: UIImage): Pair<Int, Int> {
+        val scale = image.scale.takeIf { it > 0.0 } ?: 1.0
+        return image.size.useContents { (this.width * scale).roundToInt() to (this.height * scale).roundToInt() }
+    }
+
+    private fun resolveTargetImageSize(srcW: Int, srcH: Int, args: JsonObject): Pair<Int, Int>? {
+        val reqW = args.intArg("width")
+        val reqH = args.intArg("height")
+        val maxEdge = args.intArg("maxEdge")
+        return when {
+            reqW != null && reqH != null ->
+                (reqW to reqH).takeIf { reqW in 1..MAX_IMAGE_DIMENSION && reqH in 1..MAX_IMAGE_DIMENSION }
+            reqW != null -> reqW.takeIf { it in 1..MAX_IMAGE_DIMENSION }?.let {
+                it to (srcH.toDouble() * it / srcW).roundToInt().coerceIn(1, MAX_IMAGE_DIMENSION)
+            }
+            reqH != null -> reqH.takeIf { it in 1..MAX_IMAGE_DIMENSION }?.let {
+                (srcW.toDouble() * it / srcH).roundToInt().coerceIn(1, MAX_IMAGE_DIMENSION) to it
+            }
+            maxEdge != null -> maxEdge.takeIf { it in 1..MAX_IMAGE_DIMENSION }?.let { edge ->
+                val ratio = minOf(1.0, edge.toDouble() / maxOf(srcW, srcH))
+                (srcW * ratio).roundToInt().coerceIn(1, MAX_IMAGE_DIMENSION) to
+                    (srcH * ratio).roundToInt().coerceIn(1, MAX_IMAGE_DIMENSION)
+            }
+            else -> null
+        }
+    }
+
+    private fun renderResizedPng(image: UIImage, targetW: Int, targetH: Int): ByteArray? {
+        val target = CGSizeMake(targetW.toDouble(), targetH.toDouble())
+        val bounds = CGRectMake(0.0, 0.0, targetW.toDouble(), targetH.toDouble())
+        UIGraphicsBeginImageContextWithOptions(target, false, 1.0)
+        val rendered = try {
+            image.drawInRect(bounds)
+            UIGraphicsGetImageFromCurrentImageContext()
+        } finally {
+            UIGraphicsEndImageContext()
+        }
+        return rendered?.let { UIImagePNGRepresentation(it) }?.toByteArray()
+    }
+
+    private suspend fun handoffToAgent(pluginId: String, prompt: String, contextJson: String): Boolean {
+        if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
+        val boundedPrompt = prompt.trim().take(MAX_HANDOFF_PROMPT_CHARS)
+        if (boundedPrompt.isEmpty()) return false
+        val payload = buildJsonObject {
+            put("pluginId", pluginId)
+            put("prompt", boundedPrompt)
+            put("context", contextJson.take(MAX_HANDOFF_CONTEXT_CHARS))
+            put("createdAtMs", Clock.System.now().toEpochMilliseconds())
+        }.toString()
+        agentHandoffsStore.putString(pluginId, payload)
+        runOnMain { openRouteCallback(AppRoute.Agent) }
+        return true
+    }
+
+    private fun handleHomeShortcut(pluginId: String, method: String, rawArgsJson: String): String {
+        val args = parseJsonArgs(rawArgsJson) ?: return pluginErrorJson("invalid_arguments")
+        return when (method.trim().lowercase()) {
+            "list", "get" -> buildJsonObject {
+                put("ok", true)
+                put("pins", buildJsonArray { readHomePins(pluginId).forEach { add(JsonPrimitive(it)) } })
+            }.toString()
+            "pin", "pinpage", "add", "create" -> updateHomePin(pluginId, args, add = true)
+            "unpin", "remove", "delete" -> updateHomePin(pluginId, args, add = false)
+            else -> pluginErrorJson("unsupported_method")
+        }
+    }
+
+    private fun updateHomePin(pluginId: String, args: JsonObject, add: Boolean): String {
+        val target = resolveShortcutTarget(pluginId, args)
+        if (!isSafeShortcutTarget(pluginId, target)) return pluginErrorJson("route_not_allowed")
+        val current = readHomePins(pluginId).toMutableList()
+        if (add) {
+            if (target !in current && current.size >= MAX_HOME_PINS_PER_PLUGIN) {
+                return pluginErrorJson("quota_exceeded")
+            }
+            if (target !in current) current += target
+        } else {
+            current.removeAll { it == target }
+        }
+        val encoded = buildJsonArray { current.forEach { add(JsonPrimitive(it)) } }.toString()
+        homePinsStore.putString(pluginId, encoded)
+        return buildJsonObject {
+            put("ok", true)
+            put("target", target)
+            put("pins", buildJsonArray { current.forEach { add(JsonPrimitive(it)) } })
+        }.toString()
+    }
+
+    private fun readHomePins(pluginId: String): List<String> {
+        val raw = homePinsStore.getString(pluginId) ?: return emptyList()
+        val array = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
+        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter { it.isNotBlank() }
+    }
+
+    private fun resolveShortcutTarget(pluginId: String, args: JsonObject): String =
+        args.strArg("route")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: args.strArg("target")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: args.strArg("id")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "$IOS_PLUGIN_NOTICE_PREFIX$pluginId"
+
+    private fun isSafeShortcutTarget(pluginId: String, target: String): Boolean {
+        if (target == "$IOS_PLUGIN_NOTICE_PREFIX$pluginId") return true
+        val baseId = target.substringBefore('?').substringBefore('/')
+        return baseId in PluginCapabilityMatrix.SAFE_OPENABLE_ROUTE_IDS && appRouteOf(target) != null
+    }
+
+    private suspend fun handleCustomScheduleDraft(pluginId: String, method: String, rawArgsJson: String): String {
+        val args = parseJsonArgs(rawArgsJson) ?: return pluginErrorJson("invalid_arguments")
+        return when (method.trim().lowercase()) {
+            "create", "draft", "open", "propose", "add", "save" -> saveScheduleDraftJson(pluginId, args, rawArgsJson)
+            "get", "read", "latest" -> readScheduleDraftJson(pluginId)
+            "clear", "delete", "remove" -> {
+                scheduleDraftsStore.remove(pluginId)
+                buildJsonObject { put("ok", true) }.toString()
+            }
+            else -> pluginErrorJson("unsupported_method")
+        }
+    }
+
+    private fun saveScheduleDraftJson(pluginId: String, args: JsonObject, rawArgsJson: String): String {
+        if (rawArgsJson.encodeToByteArray().size > MAX_SCHEDULE_DRAFT_BYTES) {
+            return pluginErrorJson("payload_too_large")
+        }
+        val title = (args.strArg("title") ?: args.strArg("summary"))?.trim().orEmpty()
+        if (title.isEmpty()) return pluginErrorJson("invalid_arguments")
+        val draft = buildJsonObject {
+            put("pluginId", pluginId)
+            put("title", title.take(MAX_DRAFT_TITLE_CHARS))
+            put("payload", args)
+            put("createdAtMs", Clock.System.now().toEpochMilliseconds())
+        }.toString()
+        scheduleDraftsStore.putString(pluginId, draft)
+        runOnMain { openRouteCallback(AppRoute.Schedule) }
+        return buildJsonObject {
+            put("ok", true)
+            put("opened", true)
+            put("pluginId", pluginId)
+        }.toString()
+    }
+
+    private fun readScheduleDraftJson(pluginId: String): String {
+        val raw = scheduleDraftsStore.getString(pluginId)
+        val parsed = raw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
+        return buildJsonObject {
+            put("ok", true)
+            put("draft", parsed ?: JsonNull)
+        }.toString()
+    }
+
+    private fun readOwnedBlob(pluginId: String, blobId: String): ByteArray? {
+        val cache = capabilityHost.blobCache
+        val stat = cache.stat(pluginId, blobId) ?: return null
+        if (stat.size < 0L || stat.size > PluginHttpCapability.MAX_BLOB_RESPONSE_BYTES.toLong()) return null
+        val total = stat.size.toInt()
+        val out = ByteArray(total)
+        var offset = 0
+        while (offset < total) {
+            val want = minOf(PluginBlobCache.MAX_RANGE_BYTES, total - offset)
+            val chunk = cache.readRange(pluginId, blobId, offset.toLong(), want) ?: return null
+            if (chunk.isEmpty()) break
+            chunk.copyInto(out, destinationOffset = offset)
+            offset += chunk.size
+        }
+        return if (offset == total) out else out.copyOf(offset)
+    }
+
+    private fun buildDraftIcs(
+        title: String,
+        startMs: Long,
+        endMs: Long,
+        location: String,
+        notes: String,
+    ): String {
+        val lines = mutableListOf(
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//XJTU Toolbox//iOS Plugin Host//EN",
+            "CALSCALE:GREGORIAN",
+            "BEGIN:VEVENT",
+            "UID:draft-$startMs@xjtu-toolbox",
+            "DTSTAMP:${formatIcsUtc(Clock.System.now().toEpochMilliseconds())}",
+            "DTSTART:${formatIcsUtc(startMs)}",
+            "DTEND:${formatIcsUtc(maxOf(startMs, endMs))}",
+            "SUMMARY:${escapeIcsText(title)}",
+        )
+        if (location.isNotBlank()) lines += "LOCATION:${escapeIcsText(location)}"
+        if (notes.isNotBlank()) lines += "DESCRIPTION:${escapeIcsText(notes)}"
+        lines += "END:VEVENT"
+        lines += "END:VCALENDAR"
+        return lines.joinToString("\r\n", postfix = "\r\n") { foldIcsLine(it) }
+    }
+
+    private fun formatIcsUtc(epochMs: Long): String {
+        val dt = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(TimeZone.UTC)
+        return dt.year.toString().padStart(4, '0') +
+            formatTwoDigits(dt.month.ordinal + 1) +
+            formatTwoDigits(dt.day) +
+            "T" +
+            formatTwoDigits(dt.hour) +
+            formatTwoDigits(dt.minute) +
+            formatTwoDigits(dt.second) +
+            "Z"
+    }
+
+    private fun escapeIcsText(value: String): String = buildString(value.length) {
+        val normalized = value.replace("\r\n", "\n").replace('\r', '\n')
+        for (ch in normalized) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                ';' -> append("\\;")
+                ',' -> append("\\,")
+                '\n' -> append("\\n")
+                else -> append(ch)
+            }
+        }
+    }
+
+    private fun foldIcsLine(line: String): String {
+        if (line.encodeToByteArray().size <= 75) return line
+        val out = StringBuilder()
+        var currentBytes = 0
+        for (ch in line) {
+            val chBytes = ch.toString().encodeToByteArray().size
+            val limit = if (out.isEmpty()) 75 else 74
+            if (currentBytes + chBytes > limit && currentBytes > 0) {
+                out.append("\r\n ")
+                currentBytes = 0
+            }
+            out.append(ch)
+            currentBytes += chBytes
+        }
+        return out.toString()
+    }
+
+    private fun parseJsonArgs(rawArgsJson: String): JsonObject? {
+        if (rawArgsJson.isBlank()) return JsonObject(emptyMap())
+        return runCatching { Json.parseToJsonElement(rawArgsJson) as? JsonObject }.getOrNull()
+    }
+
+    private fun JsonObject.strArg(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.intArg(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun SelfTodo.toSummaryJson(): JsonObject = buildJsonObject {
+        put("id", id)
+        put("title", title)
+        put("content", content)
+        if (dueDate == null) put("dueDate", JsonNull) else put("dueDate", dueDate)
+        put("done", done)
+        put("source", source)
+    }
+
+    private fun pluginErrorJson(reason: String): String = buildJsonObject {
+        put("ok", false)
+        put("error", reason)
+    }.toString()
+}
+
+@Composable
+internal fun IosPluginsPage(context: IosPageContext) {
+    val host = rememberIosPluginHost(context)
+    MobilePluginsPage(
+        host = host,
+        onBack = context.back,
+        onOpenDetail = { pluginId -> context.open(AppRoute.PluginDetail(pluginId)) },
+    )
+}
+
+@Composable
+internal fun IosPluginDetailPage(context: IosPageContext, pluginId: String) {
+    val host = rememberIosPluginHost(context)
+    MobilePluginDetailScreen(
+        host = host,
+        pluginId = pluginId,
+        onBack = context.back,
+    )
+}
+
+@Composable
+internal fun IosPluginToolsPage(context: IosPageContext, pluginId: String) {
+    val host = rememberIosPluginHost(context)
+    MobilePluginToolsScreen(
+        host = host,
+        pluginId = pluginId,
+        onBack = context.back,
+    )
+}
+
+@Composable
+internal fun IosPluginWebPage(context: IosPageContext, pluginId: String) {
+    val host = rememberIosPluginHost(context)
+    var session by remember(host, pluginId) { mutableStateOf<PluginArchiveStore.WebSession?>(null) }
+    var error by remember(host, pluginId) { mutableStateOf<String?>(null) }
+    var targetUrl by remember(host, pluginId) { mutableStateOf<String?>(null) }
+    var title by remember(host, pluginId) { mutableStateOf(IosStrings.current.pluginsWebTitle) }
+
+    LaunchedEffect(host, pluginId) {
+        error = null
+        targetUrl = null
+        try {
+            val opened = withContext(Dispatchers.IO) { host.archiveStore.openWeb(pluginId) }
+            title = opened.record.manifest.name.ifBlank { IosStrings.current.pluginsWebTitle }
+            if (context.demo != null && opened.record.webVpnEnabled()) {
+                error = IosStrings.current.pluginsWebDemoVpnBlocked
+                return@LaunchedEffect
+            }
+            val target = opened.record.webTarget(
+                gatewayOrigin = IOS_WEBVPN_GATEWAY_ORIGIN,
+                throughGateway = iosWebVpn::toVpnUrl,
+                demo = context.demo != null,
+            )
+            session = opened
+            targetUrl = target.url
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            error = failure.message?.takeIf { it.isNotBlank() } ?: IosStrings.current.commonLoadFailed
+        }
+    }
+
+    val activeSession = session
+    LaunchedEffect(activeSession) {
+        if (activeSession != null) {
+            activeSession.awaitRemoval()
+            context.back()
+        }
+    }
+
+    val url = targetUrl
+    if (url != null && error == null) {
+        IosBrowserPage(context, AppRoute.Browser(url = url, external = true))
+    } else {
+        PluginWebStatusPage(
+            title = title,
+            error = error,
+            onBack = context.back,
+        )
+    }
+}
+
+@Composable
+internal fun IosPluginRunPage(context: IosPageContext, pluginId: String, pageId: String) {
+    val host = rememberIosPluginHost(context)
+    var reloadTick by remember(host, pluginId, pageId) { mutableIntStateOf(0) }
+    var readyRecord by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<PluginRecord?>(null) }
+    var loadError by remember(host, pluginId, pageId, reloadTick) { mutableStateOf<String?>(null) }
+
+    val recordSnapshot = host.records.firstOrNull { it.id == pluginId }
+    val title = recordSnapshot?.manifest?.pageTitle(pageId)?.ifBlank { recordSnapshot.manifest.name }
+        ?: IosStrings.current.pluginsTitle
+
+    LaunchedEffect(host, pluginId, pageId, reloadTick) {
+        readyRecord = null
+        loadError = null
+        try {
+            if (host.records.isEmpty()) host.refresh()
+            val record = host.records.firstOrNull { it.id == pluginId }
+                ?: throw IllegalStateException(IosStrings.current.pluginsNotFound)
+            host.ensureJsLoaded(record, forceReload = reloadTick > 0)
+            readyRecord = record
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Throwable) {
+            loadError = IosStrings.current.pluginsJsLoadFailed(
+                failure.message?.takeIf { it.isNotBlank() } ?: IosStrings.current.commonUnknownReason,
+            )
+        }
+    }
+
+    DisposableEffect(host, pluginId) {
+        onDispose {
+            host.screenUxLeases.releasePlugin(pluginId)
+        }
+    }
+
+    val loaded = readyRecord
+    if (loaded != null && loadError == null) {
+        val targetPage = pageId.ifBlank { loaded.manifest.pages.firstOrNull()?.id.orEmpty() }
+        PluginJsPageScreen(
+            title = loaded.manifest.pageTitle(targetPage),
+            runtime = host.jsRuntime,
+            pluginId = loaded.id,
+            pageId = targetPage,
+            screenUxLeases = host.screenUxLeases,
+            onBack = context.back,
+            onReload = { reloadTick++ },
+        )
+    } else {
+        PluginWebStatusPage(
+            title = title,
+            error = loadError,
+            onBack = context.back,
+        )
+    }
+}

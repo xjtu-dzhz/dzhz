@@ -12,9 +12,13 @@ name: iOS Build
 on:
   pull_request:
     paths:
+      - 'core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/**'
+      - 'core/src/iosMain/**'
+      - 'shared/*/src/**/plugin/**'
       - 'ios/**'
       - 'iosApp/**'
       - '**/src/iosMain/**'
+      - '**/src/iosTest/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
 
@@ -93,6 +97,56 @@ jobs:
             -derivedDataPath build/xcode ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="$IOS_VERSION_NAME" CURRENT_PROJECT_VERSION="$IOS_VERSION_CODE" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES build 2>&1 | tee build/xcode-simulator.log
+
+      - name: iOS Simulator XCTest
+        run: ./gradlew :ios:iosSimulatorArm64Test --stacktrace
+
+      - name: iPhone Simulator 启动与 xjtu://plugins 验证
+        run: |
+          set -euo pipefail
+          mkdir -p build/out
+          sim=$(ls -d build/xcode/Build/Products/Debug-iphonesimulator/*.app)
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              m = re.search(r"iOS[- ](\d+)[-.](\d+)", runtime)
+              ver = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+              for d in devices:
+                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                      candidates.append((ver, d.get("name", ""), d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          candidates.sort()
+          print(candidates[-1][2])
+          ')
+          echo "Using iPhone Simulator UDID: $UDID"
+          cleanup() { xcrun simctl shutdown "$UDID" || true; }
+          trap cleanup EXIT
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$sim"
+          CONTAINER=$(xcrun simctl get_app_container "$UDID" com.xjtu.toolbox data)
+          SEED_DIR="$CONTAINER/Library/Application Support/xjtu-dzhz"
+          mkdir -p "$SEED_DIR"
+          printf '%s' '{"eula_accepted_version":"4"}' > "$SEED_DIR/app_settings.json"
+          printf '%s' '{"developer_options":"true","selection":"active"}' > "$SEED_DIR/demo_account.json"
+          xcrun simctl launch "$UDID" com.xjtu.toolbox
+          sleep 6
+          xcrun simctl io "$UDID" screenshot build/out/ios-simulator-home.png
+          xcrun simctl openurl "$UDID" "xjtu://plugins"
+          sleep 4
+          xcrun simctl spawn "$UDID" launchctl list | grep com.xjtu.toolbox
+          xcrun simctl io "$UDID" screenshot build/out/ios-simulator-plugins.png
+
+      - name: 上传模拟器截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          path: build/out/ios-simulator-*.png
+          if-no-files-found: warn
 
       # 先用 Debug：Release 链接（整程序优化）在 7 GB 的 runner 上 Java heap space（`linkReleaseFrameworkIosArm64`），
       # 而 Debug 链接模拟器包已经跑通。Debug 包运行慢一些，装进 iDroid 试用够了；Release 等精简依赖或换大 runner 再开。

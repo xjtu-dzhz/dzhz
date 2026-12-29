@@ -77,14 +77,14 @@ private data class PortalLinkEntry(
 )
 
 private val CURATED_YWTB_PORTAL_LINKS: List<PortalLinkEntry> = listOf(
-    PortalLinkEntry("ehall", "师生综合服务大厅", "service", "https://ehall.xjtu.edu.cn/"),
-    PortalLinkEntry("jwxt", "教务管理系统", "academic", "https://jwxt.xjtu.edu.cn/"),
-    PortalLinkEntry("lms", "思源学习空间", "learning", "https://lms.xjtu.edu.cn/"),
-    PortalLinkEntry("library", "图书馆", "learning", "https://www.lib.xjtu.edu.cn/"),
-    PortalLinkEntry("webvpn", "校外 WebVPN", "network", "https://webvpn.xjtu.edu.cn/"),
-    PortalLinkEntry("card", "校园卡", "campus_life", "https://ncard.xjtu.edu.cn/"),
-    PortalLinkEntry("ywtb", "一网通办", "service", "https://ywtb.xjtu.edu.cn/"),
-    PortalLinkEntry("mail", "学生邮箱", "service", "https://stu.xjtu.edu.cn/"),
+    PortalLinkEntry("ehall", "师生综合服务大厅", "service", "https://ehall.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("jwxt", "教务管理系统", "academic", "https://jwxt.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("lms", "思源学习空间", "learning", "https://lms.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("library", "图书馆", "learning", "https://www.lib.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("webvpn", "校外 WebVPN", "network", "https://webvpn.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("card", "校园卡", "campus_life", "https://ncard.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("ywtb", "一网通办", "service", "https://ywtb.xjtu.edu.cn/"), // l10n-ignore
+    PortalLinkEntry("mail", "学生邮箱", "service", "https://stu.xjtu.edu.cn/"), // l10n-ignore
 )
 
 internal fun widgetStoreNameFor(pluginId: String): String {

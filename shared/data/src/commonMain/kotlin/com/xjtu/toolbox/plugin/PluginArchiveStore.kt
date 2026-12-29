@@ -18,14 +18,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Clock
 
 /** 存储按单值原子替换；文件名绝不取自 ZIP 条目。 */
-internal interface PluginFiles {
+interface PluginFiles {
     fun read(key: String, limit: Int): ByteArray?
     fun replace(key: String, bytes: ByteArray)
     fun remove(key: String)
     fun names(): List<String>
 }
 
-internal class PluginArchiveStore(
+class PluginArchiveStore(
     private val files: PluginFiles,
     private val hostVersion: Int,
     private val inspect: (ByteArray) -> InspectedPackage,
@@ -91,7 +91,7 @@ internal class PluginArchiveStore(
         }
     }
 
-    internal class Review(
+    class Review(
         val archive: ByteArray,
         val signed: InspectedPackage,
         override val previousRecord: PluginRecord?,
@@ -228,7 +228,7 @@ internal class PluginArchiveStore(
     }
 
     /** 无关编辑会保留原记录实例；重新启用旧安装记录不会复活已销毁页面。 */
-    internal inner class WebSession(val record: PluginRecord) {
+    inner class WebSession(val record: PluginRecord) {
         fun current() = published.value.any { it === record }
 
         fun enqueue(start: () -> Unit) = synchronizedBlock(webGuard) {

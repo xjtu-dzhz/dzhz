@@ -131,7 +131,7 @@ private enum class MarketSort(val label: String) {
 }
 
 /**
- * 设置 → 插件：上面一条窄 navbar 分「已安装 / 在线市场」，右上角是插件设置。
+ * 设置 → 插件：上面一条窄 navbar 分「已安装 / 我的订阅 / 在线市场」，右上角是插件设置。
  *
  * 列表页只回答「装了什么、是什么类型、能不能用」；开关和卸载都收进详情页，
  * 免得装几个插件就是一整面开关墙。[demo] 为 true 时用假数据，方便看版式。
@@ -151,7 +151,7 @@ internal fun PluginsPage(
     var install by remember { mutableStateOf<InstallFlow?>(null) }
     // 市场页打开过才组合，之后一直留着，来回切不重建
     var marketOpened by rememberSaveable { mutableStateOf(false) }
-    if (tab == 1) marketOpened = true
+    if (tab == 2) marketOpened = true
     var showSettings by remember { mutableStateOf(false) }
     var settingsRevision by remember { mutableIntStateOf(0) }
 
@@ -183,7 +183,11 @@ internal fun PluginsPage(
         },
         bottomContent = {
             DockedPageTabs(
-                tabs = listOf(AppStrings.current.pluginsTabInstalled, AppStrings.current.pluginsTabMarket),
+                tabs = listOf(
+                    AppStrings.current.pluginsTabInstalled,
+                    AppStrings.current.pluginsTabSubscriptions,
+                    AppStrings.current.pluginsTabMarket,
+                ),
                 selectedTabIndex = tab,
                 onTabSelected = { tab = it },
             )
@@ -191,61 +195,78 @@ internal fun PluginsPage(
         scrollBehavior = scrollBehavior,
     ) { page ->
 
-        // 用翻页器而不是 AnimatedContent：两页各自保留滚动状态，切换时顶栏
+        // 用翻页器而不是 AnimatedContent：三页各自保留滚动状态，切换时顶栏
         // 和右上角按钮不会跟着内容重建（消息界面也是这套）。左右滑关掉——市场里有横滑的精选行。
-        // 采样源只能挂一个节点，所以挂在翻页器上：两页各挂一次会互相覆盖画面（#714）
+        // 采样源只能挂一个节点，所以挂在翻页器上：各页各挂一次会互相覆盖画面（#714）
         AppTabPager(
-            pageCount = 2,
+            pageCount = 3,
             selectedTabIndex = tab,
             onTabSelected = { tab = it },
             modifier = Modifier
-                .fillMaxSize()
-                
-                ,
+                .fillMaxSize(),
             swipeEnabled = false,
             keepNeighbors = true,
         ) { current ->
-        if (current == 0) {
-            val listState = rememberLazyListState()
-            ReportScrollPosition(listState, scrollBehavior)
-            PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
-                if (records.isEmpty()) {
-                    item(key = "empty") {
-                        Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState(AppStrings.current.pluginsEmptyInstalledTitle, AppStrings.current.pluginsEmptyInstalledSub, action = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    PillButton(AppStrings.current.pluginsInstallFromFile, { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
-                                    PillButton(AppStrings.current.pluginsGoMarket, { tab = 1 }, small = true, primary = true)
-                                }
-                            })
+        when (current) {
+            0 -> {
+                val listState = rememberLazyListState()
+                ReportScrollPosition(listState, scrollBehavior)
+                PageList(state = listState, contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) {
+                    if (records.isEmpty()) {
+                        item(key = "empty") {
+                            Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                EmptyState(AppStrings.current.pluginsEmptyInstalledTitle, AppStrings.current.pluginsEmptyInstalledSub, action = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        PillButton(AppStrings.current.pluginsInstallFromFile, { picker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, small = true)
+                                        PillButton(AppStrings.current.pluginsGoMarket, { tab = 2 }, small = true, primary = true)
+                                    }
+                                })
+                            }
                         }
-                    }
-                } else {
-                    itemsIndexed(records, key = { _, it -> it.id }) { index, record ->
-                        PluginRow(
-                            record = record,
-                            broken = record.id in broken,
-                            onClick = { onOpenDetail(record.id) },
-                            modifier = Modifier
-                                .animateItem()
-                                .enterOnce()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                        )
+                    } else {
+                        itemsIndexed(records, key = { _, it -> it.id }) { index, record ->
+                            PluginRow(
+                                record = record,
+                                broken = record.id in broken,
+                                onClick = { onOpenDetail(record.id) },
+                                modifier = Modifier
+                                    .animateItem()
+                                    .enterOnce()
+                                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
             }
-        } else if (marketOpened) {
-            MarketTab(
+            1 -> PluginsSubscriptionsTab(
                 demo = demo,
-                installed = records.associate { it.id to it.versionCode },
-                settingsRevision = settingsRevision,
-                onOpenSettings = { showSettings = true },
-                // 点条目一律进详情页：先看介绍和说明，再在那里安装 / 更新
-                onOpenEntry = { entry -> onOpenDetail(entry.id) },
+                installedVersionCodes = records.associate { it.id to it.versionCode },
+                installedVersionNames = records.associate { it.id to it.versionName.ifBlank { "${it.versionCode}" } },
+                onInstallEntry = { entry, installedVersion ->
+                    when {
+                        demo -> showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
+                        entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
+                            showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
+                        install == null -> install = marketInstall(context, scope, manager, entry, installedVersion)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
                 glassTop = page.top,
                 scrollBehavior = scrollBehavior,
             )
+            else -> if (marketOpened) {
+                MarketTab(
+                    demo = demo,
+                    installed = records.associate { it.id to it.versionCode },
+                    settingsRevision = settingsRevision,
+                    onOpenSettings = { showSettings = true },
+                    // 点条目一律进详情页：先看介绍和说明，再在那里安装 / 更新
+                    onOpenEntry = { entry -> onOpenDetail(entry.id) },
+                    modifier = Modifier.fillMaxSize(),
+                    glassTop = page.top,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
         }
         }
 
@@ -419,6 +440,16 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                                 Text(text = line.detail, style = DzhzTheme.type.note, color = cs.muted)
                             }
                         }
+                    }
+                    val newSensitive = ready.asReview().newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
+                    if (newSensitive.isNotEmpty()) {
+                        Callout(
+                            text = AppStrings.current.pluginsAccessSensitiveUpgradeWarn(
+                                count = newSensitive.size,
+                                caps = newSensitive.joinToString(", "),
+                            ),
+                            color = cs.danger,
+                        )
                     }
                     // 风险说明放进提示框：dex 与 App 同权限，红色；web 与网页扩展灰色
                     Callout(
@@ -1307,6 +1338,12 @@ private fun webUiTargetTitle(target: String): String = when (target) {
 /** 访问范围里的一项；[added] = 这次更新新增的（只在更新确认里标）。 */
 private data class AccessLine(val title: String, val detail: String, val added: Boolean = false)
 
+/** Adapts [PendingPluginInstall] to [PluginInstallReview] without modifying PluginManager. */
+private fun PendingPluginInstall.asReview(): PluginInstallReview = object : PluginInstallReview {
+    override val manifest: PluginManifest get() = this@asReview.manifest
+    override val previousRecord: PluginRecord? get() = this@asReview.previousRecord
+}
+
 /**
  * 清单声明的访问范围：信任判断要看的东西都在这里，详情页和安装确认共用一份。
  * 给了 [previous]（更新前已装的清单）就标出这次新增的页面、工具、站点和统一认证站点。
@@ -1328,6 +1365,37 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
                 },
         ))
         else -> add(AccessLine(AppStrings.current.pluginsAccessNativeTitle, AppStrings.current.pluginsAccessNativeDesc, added = previous != null && previous.isWeb))
+    }
+    if (m.requiredCapabilities.isNotEmpty() || m.optionalCapabilities.isNotEmpty()) {
+        val beforeReq = previous?.requiredCapabilities?.toSet().orEmpty()
+        val beforeOpt = previous?.optionalCapabilities?.toSet().orEmpty()
+        val addedCaps = previous != null && (
+            m.requiredCapabilities.any { it !in beforeReq } ||
+                m.optionalCapabilities.any { it !in beforeOpt }
+            )
+        add(
+            AccessLine(
+                title = AppStrings.current.pluginsAccessCapsTitle,
+                detail = AppStrings.current.pluginsAccessCapsDetail(
+                    required = m.requiredCapabilities.size,
+                    optional = m.optionalCapabilities.size,
+                ),
+                added = addedCaps,
+            ),
+        )
+        val sensitive = (m.requiredCapabilities + m.optionalCapabilities)
+            .distinct()
+            .filter { it in PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS }
+        if (sensitive.isNotEmpty()) {
+            val prevKnown = (beforeReq + beforeOpt)
+            add(
+                AccessLine(
+                    title = AppStrings.current.pluginsAccessSensitiveTitle,
+                    detail = sensitive.joinToString(", "),
+                    added = previous != null && sensitive.any { it !in prevKnown },
+                ),
+            )
+        }
     }
     if (m.pages.isNotEmpty()) {
         val before = previous?.pages?.mapTo(HashSet()) { it.id }
@@ -1628,6 +1696,15 @@ internal fun DetailPage(
                 if (manifest != null) {
                     accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
                 } else {
+                    if (market != null && (market.requiredCapabilities.isNotEmpty() || market.optionalCapabilities.isNotEmpty())) {
+                        PreferenceItem(
+                            title = AppStrings.current.pluginsAccessCapsTitle,
+                            summary = AppStrings.current.pluginsAccessCapsDetail(
+                                required = market.requiredCapabilities.size,
+                                optional = market.optionalCapabilities.size,
+                            ),
+                        )
+                    }
                     PreferenceItem(
                         title = AppStrings.current.pluginsAccessOnInstallTitle,
                         summary = AppStrings.current.pluginsAccessOnInstallSub,

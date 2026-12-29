@@ -16,7 +16,7 @@ import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /** 仅与其他服务共享引擎；自定义目录绝不会拿到校园 Cookie。 */
-internal class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, write: (String) -> Unit) {
+class KtorPluginCatalog(engine: HttpClientEngine, read: () -> String?, write: (String) -> Unit) {
     private val client = HttpClient(engine) {
         followRedirects = false
         install(HttpTimeout) {

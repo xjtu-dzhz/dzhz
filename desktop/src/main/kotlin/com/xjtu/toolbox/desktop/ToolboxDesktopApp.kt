@@ -214,7 +214,10 @@ internal fun ToolboxDesktopApp(
 
     fun navigate(destination: DesktopTarget, returnTo: DesktopTarget = backTarget) {
         if (options.demo != (demo != null)) return
-        if (demo != null && destination is DesktopTarget.App && !destination.route.isAvailableInDemo()) {
+        if (demo != null && destination is DesktopTarget.App &&
+            !destination.route.isAvailableInDemo() &&
+            !destination.route.isDesktopPluginRoute()
+        ) {
             com.xjtu.toolbox.platform.showBriefMessage(DEMO_UNAVAILABLE)
             return
         }
@@ -1087,12 +1090,36 @@ private fun DesktopMiscPage(
         // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
         AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 
-        // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
-        AppRoute.Plugins -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginDetail -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginTools -> NotPortedScreen(onNavigate)
-        is AppRoute.PluginWeb -> NotPortedScreen(onNavigate)
-        is AppRoute.Plugin -> NotPortedScreen(onNavigate)
+        AppRoute.Plugins -> DesktopPluginsPage(
+            route = route,
+            onBack = back,
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
+        is AppRoute.PluginDetail -> DesktopPluginsPage(
+            route = route,
+            onBack = back,
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
+        is AppRoute.PluginTools -> DesktopPluginsPage(
+            route = route,
+            onBack = back,
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
+        is AppRoute.PluginWeb -> DesktopPluginsPage(
+            route = route,
+            onBack = back,
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
+        is AppRoute.Plugin -> DesktopPluginsPage(
+            route = route,
+            onBack = back,
+            onNavigate = { onNavigate(DesktopTarget.App(it)) },
+            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+        )
 
         // 其余路由显示「没搬过来」，不拿有数据的屏冒充。
         else -> NotPortedScreen(onNavigate)
