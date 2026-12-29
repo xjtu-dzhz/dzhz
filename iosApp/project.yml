@@ -49,6 +49,7 @@ targets:
       base:
         # 直接用入库的 Info.plist；不要写 XcodeGen 的 `info:`，它每次生成都会按默认值重写这个文件，手写的键会丢
         INFOPLIST_FILE: iosApp/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # App Group：把课表和余额交给小组件；钥匙串分组：没有它，存账号密码会被系统拒绝。
         # .entitlements 里不要写 XML 注释，签名后系统可能解析不了
         CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
