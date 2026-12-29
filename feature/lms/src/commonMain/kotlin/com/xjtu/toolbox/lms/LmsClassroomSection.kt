@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.lms.l10n.LmsStrings
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import kotlinx.coroutines.CancellationException
 
 /** 课堂签到（[attendance]）或课堂互动。进行中和历史独立加载，单个接口异常不隐藏另一项；刷新后重新核对。 */
@@ -23,33 +25,35 @@ import kotlinx.coroutines.CancellationException
 internal fun LmsClassroomSection(source: LmsSource, courseId: Int, attendance: Boolean, onOpenUrl: ((String) -> Unit)?) {
     val classroom = source.classroom ?: return
     if (courseId <= 0) return
+    val strings = LmsStrings.current
+    val common = CommonStrings.current
     key(source, courseId, attendance) {
         var revision by remember { mutableStateOf(0) }
         key(revision) {
             LearningRecordCard {
-                ClassroomResult("当前状态") {
+                ClassroomResult(strings.classroomCurrentStatus) {
                     if (attendance) {
                         val active = classroom.rollcallOngoing(courseId)
-                        listOf(LmsClassroomItem(if (active) "有进行中的签到" else "暂无进行中的签到"))
+                        listOf(LmsClassroomItem(if (active) strings.classroomRollcallActive else strings.classroomRollcallNone))
                     } else classroom.ongoingInteractions(courseId)
                 }
             }
             LearningRecordCard {
-                ClassroomResult(if (attendance) "我的签到记录" else "本课互动") {
+                ClassroomResult(if (attendance) strings.classroomMyRollcalls else strings.classroomInteractions) {
                     if (attendance) classroom.rollcalls(courseId) else classroom.interactions(courseId)
                 }
             }
         }
         if (onOpenUrl != null) {
             Text(
-                "请在思源学堂选择本课程，亲自完成签到或作答。",
+                strings.classroomHint,
                 style = DzhzTheme.type.note,
                 color = DzhzTheme.colors.muted,
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExtraAction("刷新", Modifier.weight(1f)) { revision++ }
-            if (onOpenUrl != null) ExtraAction("打开思源学堂", Modifier.weight(1f)) {
+            ExtraAction(common.refresh, Modifier.weight(1f)) { revision++ }
+            if (onOpenUrl != null) ExtraAction(strings.openLmsWeb, Modifier.weight(1f)) {
                 onOpenUrl("${source.siteUrl}/user/index")
             }
         }
@@ -61,6 +65,7 @@ private fun ClassroomResult(label: String, load: suspend () -> List<LmsClassroom
     var rows by remember { mutableStateOf<List<LmsClassroomItem>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var limit by remember { mutableStateOf(5) }
+    val strings = LmsStrings.current
     LaunchedEffect(Unit) {
         try {
             rows = load()
@@ -74,15 +79,15 @@ private fun ClassroomResult(label: String, load: suspend () -> List<LmsClassroom
     val summary = DzhzTheme.colors.muted
     RecordTitle(label)
     when {
-        failed -> RecordLine("暂时无法读取，请刷新或到学堂查看。", summary)
-        items == null -> RecordLine("正在加载…", summary)
-        items.isEmpty() -> RecordLine("暂无记录", summary)
+        failed -> RecordLine(strings.classroomLoadFailed, summary)
+        items == null -> RecordLine(strings.loadingDots, summary)
+        items.isEmpty() -> RecordLine(strings.emptyRecords, summary)
         else -> {
             items.take(limit).forEach { item ->
                 RecordLine(listOfNotNull(item.title, item.status, item.time).joinToString(" · "))
             }
             if (items.size > limit) TextLink(
-                text = "显示更多",
+                text = strings.showMore,
                 onClick = { limit += 10 },
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = TextLinkDefaults.TouchPadding,
