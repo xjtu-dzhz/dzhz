@@ -144,7 +144,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           # 未配签名时产物名是 app-release-unsigned.apk
-          test -f app/build/outputs/apk/release/app-release.apk             || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          test -f app/build/outputs/apk/release/app-release.apk \
+            || { echo "::error::app-release.apk 不存在——签名配置未生效，请检查 keystore secrets"; ls -la app/build/outputs/apk/release/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload artifact
         if: github.ref == 'refs/heads/main'
@@ -246,6 +248,36 @@ jobs:
           make_latest: true
           prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
 
+      - name: Append signing verification info to release notes
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          BODY_FILE=$(mktemp)
+          trap 'rm -f "$BODY_FILE"' EXIT
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""' > "$BODY_FILE"
+          if ! grep -qi "ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d" "$BODY_FILE"; then
+            if [ -s "$BODY_FILE" ] && [ -n "$(tail -c 1 "$BODY_FILE")" ]; then
+              printf '\n' >> "$BODY_FILE"
+            fi
+            cat <<'EOF' >> "$BODY_FILE"
+
+          ---
+
+          ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
+
+          - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
+          - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
+          - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
+          - **验证命令**：`apksigner verify --print-certs app-release.apk`
+
+          > 注：以上为固定不变的官方签名证书指纹（用于验证安装包来源），不同于每次发布的安装包文件校验和（见 `SHA256SUMS.txt`）。
+          EOF
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$BODY_FILE"
+          fi
+
       # ── beta 专属步骤：在 dev 上由 workflow_dispatch(track=beta) 触发，构建测试包并发布到 Cloudflare R2 + GitHub Pre-release ──
       # 手动/定时触发时由 publish_preview 输入控制；false 时只做校验、测试和 lint，不构建、不发布。
       - name: Decide preview publication
@@ -308,6 +340,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/$VARIANT/app-$VARIANT.apk
           test -f "$APK" || { echo "::error::app-$VARIANT.apk 不存在"; ls -la app/build/outputs/apk/$VARIANT/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           # 必须是正式签名（未签名时文件名会带 -unsigned，上面已拦）
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -E "package:|application-debuggable" || true
@@ -374,6 +407,15 @@ jobs:
             这是尚在测试的版本，仅推送给在设置中开启「接收预览版更新」的用户。
 
             ${{ steps.preview.outputs.variant == 'release' && '本包按正式版的方式构建（R8、正式签名，版本号仍带 -beta），用于发版前的真机检查，不是正式版。' || '' }}
+
+            ---
+
+            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
+
+            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
+            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
+            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
+            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-${{ steps.preview.outputs.version }}.apk`
 
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-${{ steps.preview.outputs.version }}.apk
@@ -446,6 +488,7 @@ jobs:
             || { echo "::error::过渡版必须沿用旧包名 com.xjtu.toolbox"; exit 1; }
           $BT/aapt dump badging "$APK" | grep -q "versionName='$VERSION'" \
             || { echo "::error::APK 内 versionName 与预期 $VERSION 不一致"; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           cp "$APK" "xjtu-toolbox-$VERSION.apk"
 
       - name: Create legacy dev transition release
@@ -463,6 +506,15 @@ jobs:
 
             开发版已改为独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
             本包只给装着旧开发版（与正式版同包名）的同学：装上后自动切回测试版；想继续用开发版，在 设置 → 更新 → 安装开发版 里另装。
+
+            ---
+
+            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
+
+            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
+            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
+            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
+            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk`
 
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk
@@ -484,6 +536,7 @@ jobs:
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK" || { echo "::error::app-debug.apk 不存在"; ls -la app/build/outputs/apk/debug/ || true; exit 1; }
+          bash .github/scripts/verify_apk_signature.sh "$APK"
           BT=$ANDROID_HOME/build-tools/37.0.0
           $BT/aapt dump badging "$APK" | grep -q "package: name='com.xjtu.toolbox.dev' " \
             || { echo "::error::开发版应是独立应用 com.xjtu.toolbox.dev"; exit 1; }
@@ -507,6 +560,15 @@ jobs:
 
             本包是开发版独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
             由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），APK 仅托管在 GitHub Releases，更新清单发布到 Cloudflare R2。
+
+            ---
+
+            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
+
+            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
+            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
+            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
+            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk`
 
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk
@@ -586,3 +648,60 @@ jobs:
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit
+
+  # ── 正式版发布收尾：生成全平台资产的 SHA256SUMS.txt 与 GitHub Artifact Attestations ──
+  release-provenance:
+    needs: [build, desktop-linux, desktop-windows, desktop-macos]
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          rm -f release-assets/SHA256SUMS.txt
+          shopt -s nullglob
+          files=(release-assets/*)
+          (( ${#files[@]} > 0 )) || { echo "::error::No release assets found for $TAG"; exit 1; }
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (cd release-assets && LC_ALL=C sha256sum -- *) > SHA256SUMS.txt
+          (cd release-assets && sha256sum -c ../SHA256SUMS.txt)
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release-assets/*
+            SHA256SUMS.txt
+
+      - name: Verify desktop release jobs succeeded
+        env:
+          LINUX: ${{ needs.desktop-linux.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
+          MACOS: ${{ needs.desktop-macos.result }}
+        run: |
+          if [ "$LINUX" != "success" ] || [ "$WINDOWS" != "success" ] || [ "$MACOS" != "success" ]; then
+            echo "::error::One or more desktop release jobs did not succeed (linux=$LINUX, windows=$WINDOWS, macos=$MACOS); failing release-provenance so Re-run failed jobs regenerates SHA256SUMS.txt and attestations once desktop jobs recover."
+            exit 1
+          fi
