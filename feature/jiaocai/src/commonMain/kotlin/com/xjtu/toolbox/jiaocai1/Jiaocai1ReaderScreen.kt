@@ -623,6 +623,9 @@ internal fun localizedPageTypeName(typeIndex: Int, strings: JiaocaiStringsTable)
 
 internal fun Jiaocai1Page.localizedLabel(strings: JiaocaiStringsTable): String = when {
     typeIndex == Jiaocai1Paging.TYPE_CONTENT -> strings.pageContentLabel(numInType)
-    Jiaocai1Paging.pageCountHint(typeIndex) == 1 -> localizedPageTypeName(typeIndex, strings)
+    typeIndex in SINGLE_PAGE_TYPES -> localizedPageTypeName(typeIndex, strings)
     else -> strings.pageTypedLabel(localizedPageTypeName(typeIndex, strings), numInType)
 }
+
+/** 与 [Jiaocai1Paging.pageCountHint] 保持一致：通常只有一页的页型，页标不必带编号。 */
+private val SINGLE_PAGE_TYPES = setOf(0, 1, 2, 7)
