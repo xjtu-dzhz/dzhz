@@ -102,30 +102,36 @@ class PluginJsPageSession internal constructor(
             }
             if (coalesceJob?.isActive == true) return@synchronizedBlock
             coalesceJob = loaded.scope.launch(runtime.dispatcher) {
-                delay(runtime.limits.invalidateCoalesceMs)
-                val seqToRender = synchronizedBlock(lock) {
-                    coalesceJob = null
-                    if (closed || runtime.activeGeneration(pluginId) != generation) {
-                        pendingInvalidateSeq = -1L
-                        return@synchronizedBlock null
-                    }
-                    val seq = pendingInvalidateSeq
-                    pendingInvalidateSeq = -1L
-                    val minSeq = maxOf(latestAppliedSeq, latestInputSeq)
-                    if (seq < minSeq) null else seq
-                } ?: return@launch
-                try {
-                    val tree = runtime.runUiRender(loaded, sessionId)
-                    applyRender(seqToRender, tree)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: PluginJsTimeoutException) {
-                    // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
-                } catch (_: PluginJsFaultException) {
-                    // Fault or retirement already notified and closed this session.
-                }
+                flushPendingInvalidate()
             }
         }
+    }
+
+    private suspend fun flushPendingInvalidate() {
+        delay(runtime.limits.invalidateCoalesceMs)
+        val seqToRender = takePendingInvalidateSeq() ?: return
+        try {
+            val tree = runtime.runUiRender(loaded, sessionId)
+            applyRender(seqToRender, tree)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: PluginJsTimeoutException) {
+            // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
+        } catch (_: PluginJsFaultException) {
+            // Fault or retirement already notified and closed this session.
+        }
+    }
+
+    private fun takePendingInvalidateSeq(): Long? = synchronizedBlock(lock) {
+        coalesceJob = null
+        if (closed || runtime.activeGeneration(pluginId) != generation) {
+            pendingInvalidateSeq = -1L
+            return@synchronizedBlock null
+        }
+        val seq = pendingInvalidateSeq
+        pendingInvalidateSeq = -1L
+        val minSeq = maxOf(latestAppliedSeq, latestInputSeq)
+        if (seq < minSeq) null else seq
     }
 
     fun close() {

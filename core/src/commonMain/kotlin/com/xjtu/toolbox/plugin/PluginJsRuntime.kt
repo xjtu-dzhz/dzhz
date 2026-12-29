@@ -154,10 +154,7 @@ class PluginJsRuntime(
         scriptSha256: String,
         bridgeFactory: (generation: Long) -> PluginJsHostBridge,
     ): Long {
-        check(isJsAllowed()) { "js_plugins_disabled_by_channel_policy" }
-        require(record.enabled && record.manifest.isJs && record.manifest.jsRuntime == JS_RUNTIME_PROTOCOL_V1) {
-            "plugin_not_loadable_js:${record.id}"
-        }
+        validateLoadableJsRecord(record)
 
         // Retire any previous generation before provisioning the replacement instance.
         retirePlugin(record.id, uninstall = false)
@@ -165,50 +162,79 @@ class PluginJsRuntime(
         val generation = synchronizedBlock(lock) {
             nextGeneration++.also { loadingGenerations[record.id] = it }
         }
-        val meta = PluginJsMeta(
-            pluginId = record.id,
-            versionCode = record.versionCode,
-            hostVersionCode = hostVersionCode,
-            platform = platform,
-            isDarkTheme = isDarkTheme,
-            primaryColor = primaryColor,
-        )
         val rawBridge = bridgeFactory(generation)
-        val guardedBridge = object : PluginJsHostBridge {
-            override fun hasCapability(capId: String): Boolean {
-                if (!isGenerationAllowed(record.id, generation)) return false
-                return rawBridge.hasCapability(capId)
-            }
+        val loaded = createAndRegisterInstance(record, generation, rawBridge)
+        evaluateAndCacheModule(loaded, record, scriptSource, scriptSha256)
+        return generation
+    }
 
-            override suspend fun invoke(
-                capId: String,
-                method: String,
-                argsJson: String,
-                inUserGesture: Boolean,
-            ): String {
-                if (activeGeneration(record.id) != generation) {
-                    return """{"ok":false,"error":"plugin_retired"}"""
-                }
-                val result = rawBridge.invoke(capId, method, argsJson, inUserGesture)
-                return if (activeGeneration(record.id) != generation) {
-                    """{"ok":false,"error":"plugin_retired"}"""
-                } else {
-                    result
-                }
-            }
+    private fun validateLoadableJsRecord(record: PluginRecord) {
+        check(isJsAllowed()) { "js_plugins_disabled_by_channel_policy" }
+        require(record.enabled && record.manifest.isJs && record.manifest.jsRuntime == JS_RUNTIME_PROTOCOL_V1) {
+            "plugin_not_loadable_js:${record.id}"
+        }
+    }
 
-            override fun onInvalidate(sessionId: String, appliedSeq: Long) {
-                val session = synchronizedBlock(lock) {
-                    val current = activePlugins[record.id]
-                    if (current == null || current.generation != generation || current.faulted) {
-                        return@synchronizedBlock null
-                    }
-                    current.sessions[sessionId]
-                } ?: return
-                session.scheduleInvalidate(appliedSeq)
+    private fun buildPluginMeta(record: PluginRecord): PluginJsMeta = PluginJsMeta(
+        pluginId = record.id,
+        versionCode = record.versionCode,
+        hostVersionCode = hostVersionCode,
+        platform = platform,
+        isDarkTheme = isDarkTheme,
+        primaryColor = primaryColor,
+    )
+
+    private fun findActiveSession(
+        pluginId: String,
+        generation: Long,
+        sessionId: String,
+    ): PluginJsPageSession? = synchronizedBlock(lock) {
+        val current = activePlugins[pluginId]
+        if (current == null || current.generation != generation || current.faulted) {
+            return@synchronizedBlock null
+        }
+        current.sessions[sessionId]
+    }
+
+    private fun createGuardedBridge(
+        pluginId: String,
+        generation: Long,
+        rawBridge: PluginJsHostBridge,
+    ): PluginJsHostBridge = object : PluginJsHostBridge {
+        override fun hasCapability(capId: String): Boolean {
+            if (!isGenerationAllowed(pluginId, generation)) return false
+            return rawBridge.hasCapability(capId)
+        }
+
+        override suspend fun invoke(
+            capId: String,
+            method: String,
+            argsJson: String,
+            inUserGesture: Boolean,
+        ): String {
+            if (activeGeneration(pluginId) != generation) {
+                return """{"ok":false,"error":"plugin_retired"}"""
+            }
+            val result = rawBridge.invoke(capId, method, argsJson, inUserGesture)
+            return if (activeGeneration(pluginId) != generation) {
+                """{"ok":false,"error":"plugin_retired"}"""
+            } else {
+                result
             }
         }
 
+        override fun onInvalidate(sessionId: String, appliedSeq: Long) {
+            findActiveSession(pluginId, generation, sessionId)?.scheduleInvalidate(appliedSeq)
+        }
+    }
+
+    private fun createAndRegisterInstance(
+        record: PluginRecord,
+        generation: Long,
+        rawBridge: PluginJsHostBridge,
+    ): LoadedPlugin {
+        val meta = buildPluginMeta(record)
+        val guardedBridge = createGuardedBridge(record.id, generation, rawBridge)
         val instance = try {
             engine.createInstance(meta, limits, guardedBridge)
         } catch (e: Throwable) {
@@ -238,7 +264,15 @@ class PluginJsRuntime(
             runCatching { instance.close() }
             throw PluginJsFaultException("plugin_retired_during_load:${record.id}")
         }
+        return loaded
+    }
 
+    private suspend fun evaluateAndCacheModule(
+        loaded: LoadedPlugin,
+        record: PluginRecord,
+        scriptSource: String,
+        scriptSha256: String,
+    ) {
         val cacheKey = PluginJsCodeCacheKey(
             pluginId = record.id,
             versionCode = record.versionCode,
@@ -247,25 +281,14 @@ class PluginJsRuntime(
         )
         val cachedBytecode = codeCache?.read(cacheKey)
         val entryName = record.manifest.jsEntry.ifBlank { "plugin.mjs" }
-
         try {
             val producedBytecode = withContext(dispatcher) {
                 withTimeout(limits.asyncTimeoutMs) {
-                    instance.evaluateModule(scriptSource, entryName, cachedBytecode)
+                    loaded.instance.evaluateModule(scriptSource, entryName, cachedBytecode)
                 }
             }
-            if (activeGeneration(record.id) != generation) {
-                throw PluginJsFaultException("plugin_retired_during_load")
-            }
-            if (instance.memoryUsageBytes() > limits.maxHeapBytes) {
-                tripFault(loaded, "memory_limit_exceeded")
-                throw PluginJsFaultException("memory_limit_exceeded")
-            }
-            if (producedBytecode != null) {
-                codeCache?.write(cacheKey, producedBytecode)
-            }
-            return generation
-        } catch (e: TimeoutCancellationException) {
+            verifyLoadedStateAndCache(loaded, cacheKey, producedBytecode)
+        } catch (_: TimeoutCancellationException) {
             tripFault(loaded, "load_timeout")
             throw PluginJsTimeoutException("load_timeout:${record.id}")
         } catch (e: PluginJsTimeoutException) {
@@ -277,6 +300,23 @@ class PluginJsRuntime(
         } catch (e: Throwable) {
             tripFault(loaded, e.message ?: "load_failed")
             throw e
+        }
+    }
+
+    private fun verifyLoadedStateAndCache(
+        loaded: LoadedPlugin,
+        cacheKey: PluginJsCodeCacheKey,
+        producedBytecode: ByteArray?,
+    ) {
+        if (activeGeneration(loaded.pluginId) != loaded.generation) {
+            throw PluginJsFaultException("plugin_retired_during_load")
+        }
+        if (loaded.instance.memoryUsageBytes() > limits.maxHeapBytes) {
+            tripFault(loaded, "memory_limit_exceeded")
+            throw PluginJsFaultException("memory_limit_exceeded")
+        }
+        if (producedBytecode != null) {
+            codeCache?.write(cacheKey, producedBytecode)
         }
     }
 

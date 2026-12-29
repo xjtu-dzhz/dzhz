@@ -153,173 +153,122 @@ fun PluginUiTree(
     modifier: Modifier = Modifier,
 ) {
     when (node) {
-        is UiColumnNode -> CompositionLocalProvider(LocalUiTextAlign provides node.alignment) {
-            Column(
-                modifier = modifier,
-                verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
-                horizontalAlignment = node.alignment.toHorizontalAlignment(),
-            ) {
-                node.children.forEach { PluginUiTree(it, onAction) }
-            }
-        }
+        is UiColumnNode,
+        is UiRowNode,
+        is UiWeightNode,
+        is UiFillWidthNode,
+        is UiScrollRowNode,
+        is UiFlowRowNode,
+        is UiCardNode,
+        is UiGridNode,
+        is UiKeyedNode,
+        -> PluginLayoutNode(node, onAction, modifier)
 
-        is UiRowNode -> CompositionLocalProvider(LocalUiTextAlign provides node.horizontal) {
-            Row(
-                modifier = modifier,
-                horizontalArrangement = Arrangement.spacedBy(
-                    node.spacingDp.dp,
-                    node.horizontal.toHorizontalAlignment(),
-                ),
-                verticalAlignment = node.vertical.toVerticalAlignment(),
-            ) {
-                node.children.forEach { child ->
-                    // 权重节点只在 Row 里有意义：分到 weight 份宽度
-                    if (child is UiWeightNode) {
-                        Box(Modifier.weight(child.weight.coerceAtLeast(0.01f))) {
-                            PluginUiTree(child.child, onAction)
-                        }
-                    } else {
-                        PluginUiTree(child, onAction)
-                    }
-                }
-            }
-        }
+        is UiTextNode,
+        is UiRichTextNode,
+        is UiKeyValueNode,
+        is UiBadgeNode,
+        -> PluginTextDisplayNode(node, onAction, modifier)
 
+        is UiImageNode,
+        is UiIconNode,
+        is UiDividerNode,
+        is UiSpacerNode,
+        is UiLoadingNode,
+        is UiEmptyNode,
+        -> PluginStaticDisplayNode(node, modifier)
+
+        is UiButtonNode,
+        is UiIconButtonNode,
+        is UiListItemNode,
+        is UiSwitchNode,
+        is UiSelectNode,
+        is UiFieldNode,
+        is UiProgressNode,
+        -> PluginControlNode(node, onAction, modifier)
+
+        is UiCountdownNode,
+        is UiDebouncedFieldNode,
+        is UiCollapsibleNode,
+        is UiConfirmActionNode,
+        is UiSliderNode,
+        -> PluginInteractiveNode(node, onAction, modifier)
+    }
+}
+
+@Composable
+private fun PluginLayoutNode(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    when (node) {
+        is UiColumnNode -> PluginColumn(node, onAction, modifier)
+        is UiRowNode -> PluginRow(node, onAction, modifier)
         is UiWeightNode -> PluginUiTree(node.child, onAction, modifier)
-
         // 撑满宽度：modifier 会一路传给子节点自己的 Column / Text
         is UiFillWidthNode -> PluginUiTree(node.child, onAction, modifier.fillMaxWidth())
-
-        // 横滑行：子节点按内容宽度排，给个上限免得一张卡占满整行
-        is UiScrollRowNode -> CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
-            Row(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                node.children.forEach { child ->
-                    Box(Modifier.widthIn(max = 280.dp)) { PluginUiTree(child, onAction) }
-                }
-            }
-        }
-
+        is UiScrollRowNode -> PluginScrollRow(node, onAction, modifier)
         is UiFlowRowNode -> CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
             FlowRowLayout(spacing = node.spacingDp.dp, modifier = modifier) {
                 node.children.forEach { PluginUiTree(it, onAction) }
             }
         }
-
-        is UiTextNode -> Text(
-            text = node.text,
-            modifier = if (node.actionId.isNotEmpty()) {
-                modifier
-                    .clip(ContinuousRoundedShape(Corners.Block))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = appSinkFeedback(sink = false),
-                        onClick = { onAction(node.actionId, null) },
-                    )
-            } else {
-                modifier
-            },
-            style = node.style.toTextStyle(),
-            color = resolveTextColor(
-                color = node.color,
-                argb = node.argb,
-                secondary = node.secondary,
-                // 可点但没指定颜色：默认主色，用户才看得出能点
-                fallbackPrimary = node.actionId.isNotEmpty() &&
-                    node.color == null && node.argb == null && !node.secondary,
-            ),
-            fontWeight = if (node.bold) FontWeight.Bold else null,
-            fontStyle = if (node.italic) FontStyle.Italic else null,
-            textDecoration = textDecorationOf(node.underline, node.strikeThrough),
-            maxLines = node.maxLines.takeIf { it > 0 } ?: Int.MAX_VALUE,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = LocalUiTextAlign.current.toTextAlign(),
-        )
-
-        is UiRichTextNode -> Text(
-            text = buildAnnotatedString {
-                node.spans.forEach { span ->
-                    val spanStyle = SpanStyle(
-                        color = resolveTextColor(
-                            color = span.color,
-                            argb = span.argb,
-                            secondary = false,
-                            fallbackPrimary = span.actionId.isNotEmpty() &&
-                                span.color == null && span.argb == null,
-                        ),
-                        fontWeight = if (span.bold) FontWeight.Bold else null,
-                        fontStyle = if (span.italic) FontStyle.Italic else null,
-                        textDecoration = textDecorationOf(span.underline, span.strikeThrough),
-                    )
-                    if (span.actionId.isEmpty()) {
-                        withStyle(spanStyle) { append(span.text) }
-                    } else {
-                        withLink(
-                            LinkAnnotation.Clickable(
-                                tag = span.actionId,
-                                linkInteractionListener = { onAction(span.actionId, null) },
-                            ),
-                        ) {
-                            withStyle(spanStyle) { append(span.text) }
-                        }
-                    }
-                }
-            },
-            modifier = modifier,
-            style = node.style.toTextStyle(),
-            textAlign = LocalUiTextAlign.current.toTextAlign(),
-        )
-
-        // 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
-        is UiCardNode -> SolidCard(
-            modifier = modifier.fillMaxWidth(),
-            color = DzhzTheme.colors.card,
-            onClick = if (node.actionId.isEmpty()) null else ({ onAction(node.actionId, null) }),
-            padding = PaddingValues(),
-        ) {
-            CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
-                // 撑满卡片宽度：否则内容列只有最宽子节点的宽度，里面的 End 对齐就只是对齐到那一小块
-                Column(Modifier.fillMaxWidth().padding(node.paddingDp.dp)) {
-                    PluginUiTree(node.child, onAction)
-                }
-            }
+        is UiCardNode -> PluginCard(node, onAction, modifier)
+        is UiGridNode -> PluginGrid(node, onAction, modifier)
+        is UiKeyedNode -> key(node.key) {
+            PluginUiTree(node.child, onAction, modifier)
         }
+        else -> Unit
+    }
+}
 
-        is UiButtonNode -> run {
-            val buttonModifier = if (node.fillWidth) modifier.fillMaxWidth() else modifier
-            when (node.style) {
-                UiButtonStyle.Filled -> PillButton(
-                    text = node.label,
-                    onClick = { onAction(node.actionId, null) },
-                    enabled = node.enabled,
-                    modifier = buttonModifier,
-                    primary = true,
-                )
+@Composable
+private fun PluginTextDisplayNode(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    when (node) {
+        is UiTextNode -> PluginText(node, onAction, modifier)
+        is UiRichTextNode -> PluginRichText(node, onAction, modifier)
+        is UiKeyValueNode -> FieldRow(
+            node.label,
+            node.value,
+            modifier.fillMaxWidth(),
+            valueColor = if (node.secondary) DzhzTheme.colors.muted else Color.Unspecified,
+        )
+        is UiBadgeNode -> PluginBadge(node, modifier)
+        else -> Unit
+    }
+}
 
-                UiButtonStyle.Tonal -> PillButton(
-                    text = node.label,
-                    onClick = { onAction(node.actionId, null) },
-                    enabled = node.enabled,
-                    modifier = buttonModifier,
-                    primary = true,
-                    tonal = true,
-                )
+@Composable
+private fun PluginStaticDisplayNode(
+    node: UiNode,
+    modifier: Modifier,
+) {
+    when (node) {
+        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
+        is UiIconNode -> PluginIcon(node, modifier)
+        is UiDividerNode -> SectionDivider(0.dp, 0.dp, modifier)
+        is UiSpacerNode -> Column(modifier.height(node.heightDp.dp)) {}
+        is UiLoadingNode -> LoadingState(message = node.text, modifier = modifier)
+        is UiEmptyNode -> EmptyState(title = node.title, subtitle = node.subtitle, modifier = modifier)
+        else -> Unit
+    }
+}
 
-                UiButtonStyle.Plain -> TextLink(
-                    node.label,
-                    { onAction(node.actionId, null) },
-                    buttonModifier,
-                    enabled = node.enabled,
-                    contentPadding = TextLinkDefaults.TouchPadding,
-                )
-            }
-        }
-
+@Composable
+private fun PluginControlNode(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    when (node) {
+        is UiButtonNode -> PluginButton(node, onAction, modifier)
+        is UiIconButtonNode -> PluginIconButton(node, onAction, modifier)
+        is UiListItemNode -> PluginListItem(node, onAction, modifier)
         is UiSwitchNode -> SwitchPreference(
             title = node.label,
             summary = node.summary.takeIf { it.isNotBlank() },
@@ -328,149 +277,394 @@ fun PluginUiTree(
             modifier = modifier.fillMaxWidth(),
             onCheckedChange = { checked -> onAction(node.actionId, if (checked) "true" else "false") },
         )
+        is UiSelectNode -> PluginSelect(node, onAction, modifier)
+        is UiFieldNode -> PluginField(node, onAction, modifier)
+        is UiProgressNode -> PluginProgress(node, modifier)
+        else -> Unit
+    }
+}
 
-        is UiKeyValueNode -> FieldRow(
-            node.label,
-            node.value,
-            modifier.fillMaxWidth(),
-            valueColor = if (node.secondary) DzhzTheme.colors.muted else Color.Unspecified,
-        )
+@Composable
+private fun PluginInteractiveNode(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    when (node) {
+        is UiCountdownNode -> PluginCountdown(node, onAction, modifier)
+        is UiDebouncedFieldNode -> PluginDebouncedField(node, onAction, modifier)
+        is UiCollapsibleNode -> PluginCollapsible(node, onAction, modifier)
+        is UiConfirmActionNode -> PluginConfirmAction(node, onAction, modifier)
+        is UiSliderNode -> PluginSlider(node, onAction, modifier)
+        else -> Unit
+    }
+}
 
-        is UiProgressNode -> {
-            val target = node.value.coerceIn(0f, 1f)
-            // 数值变化平滑过去，别一跳一跳的
-            val fraction by animateFloatAsState(
-                targetValue = target,
-                animationSpec = tween(durationMillis = 420),
-                label = "pluginProgress",
-            )
-            Column(modifier.fillMaxWidth()) {
-                if (node.label.isNotEmpty()) {
-                    Text(
-                        text = node.label,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                    Spacer(Modifier.height(6.dp))
+private fun optionalAction(
+    actionId: String,
+    onAction: (String, String?) -> Unit,
+): (() -> Unit)? {
+    if (actionId.isEmpty()) return null
+    return { onAction(actionId, null) }
+}
+
+@Composable
+private fun PluginColumn(
+    node: UiColumnNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    CompositionLocalProvider(LocalUiTextAlign provides node.alignment) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+            horizontalAlignment = node.alignment.toHorizontalAlignment(),
+        ) {
+            node.children.forEach { PluginUiTree(it, onAction) }
+        }
+    }
+}
+
+@Composable
+private fun PluginRow(
+    node: UiRowNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    CompositionLocalProvider(LocalUiTextAlign provides node.horizontal) {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(
+                node.spacingDp.dp,
+                node.horizontal.toHorizontalAlignment(),
+            ),
+            verticalAlignment = node.vertical.toVerticalAlignment(),
+        ) {
+            node.children.forEach { child ->
+                // 权重节点只在 Row 里有意义：分到 weight 份宽度
+                if (child is UiWeightNode) {
+                    Box(Modifier.weight(child.weight.coerceAtLeast(0.01f))) {
+                        PluginUiTree(child.child, onAction)
+                    }
+                } else {
+                    PluginUiTree(child, onAction)
                 }
-                ProgressLine(fraction, Modifier.fillMaxWidth(), height = 8.dp)
             }
         }
+    }
+}
 
-        is UiGridNode -> {
-            val columns = node.columns.coerceIn(1, 4)
-            CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
-                Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    node.children.chunked(columns).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            row.forEach { child ->
-                                Box(Modifier.weight(1f)) { PluginUiTree(child, onAction) }
-                            }
-                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
+// 横滑行：子节点按内容宽度排，给个上限免得一张卡占满整行
+@Composable
+private fun PluginScrollRow(
+    node: UiScrollRowNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            node.children.forEach { child ->
+                Box(Modifier.widthIn(max = 280.dp)) { PluginUiTree(child, onAction) }
+            }
+        }
+    }
+}
+
+// 可点的卡与宿主列表卡一致：下沉按压 + 按压遮罩
+@Composable
+private fun PluginCard(
+    node: UiCardNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    SolidCard(
+        modifier = modifier.fillMaxWidth(),
+        color = DzhzTheme.colors.card,
+        onClick = optionalAction(node.actionId, onAction),
+        padding = PaddingValues(),
+    ) {
+        CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
+            // 撑满卡片宽度：否则内容列只有最宽子节点的宽度，里面的 End 对齐就只是对齐到那一小块
+            Column(Modifier.fillMaxWidth().padding(node.paddingDp.dp)) {
+                PluginUiTree(node.child, onAction)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginGrid(
+    node: UiGridNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val columns = node.columns.coerceIn(1, 4)
+    CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            node.children.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    row.forEach { child ->
+                        Box(Modifier.weight(1f)) { PluginUiTree(child, onAction) }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginText(
+    node: UiTextNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    Text(
+        text = node.text,
+        modifier = if (node.actionId.isNotEmpty()) {
+            modifier
+                .clip(ContinuousRoundedShape(Corners.Block))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = appSinkFeedback(sink = false),
+                    onClick = { onAction(node.actionId, null) },
+                )
+        } else {
+            modifier
+        },
+        style = node.style.toTextStyle(),
+        color = resolveTextColor(
+            color = node.color,
+            argb = node.argb,
+            secondary = node.secondary,
+            // 可点但没指定颜色：默认主色，用户才看得出能点
+            fallbackPrimary = node.actionId.isNotEmpty() &&
+                node.color == null && node.argb == null && !node.secondary,
+        ),
+        fontWeight = if (node.bold) FontWeight.Bold else null,
+        fontStyle = if (node.italic) FontStyle.Italic else null,
+        textDecoration = textDecorationOf(node.underline, node.strikeThrough),
+        maxLines = node.maxLines.takeIf { it > 0 } ?: Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = LocalUiTextAlign.current.toTextAlign(),
+    )
+}
+
+@Composable
+private fun PluginRichText(
+    node: UiRichTextNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    Text(
+        text = buildAnnotatedString {
+            node.spans.forEach { span ->
+                val spanStyle = SpanStyle(
+                    color = resolveTextColor(
+                        color = span.color,
+                        argb = span.argb,
+                        secondary = false,
+                        fallbackPrimary = span.actionId.isNotEmpty() &&
+                            span.color == null && span.argb == null,
+                    ),
+                    fontWeight = if (span.bold) FontWeight.Bold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null,
+                    textDecoration = textDecorationOf(span.underline, span.strikeThrough),
+                )
+                if (span.actionId.isEmpty()) {
+                    withStyle(spanStyle) { append(span.text) }
+                } else {
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = span.actionId,
+                            linkInteractionListener = { onAction(span.actionId, null) },
+                        ),
+                    ) {
+                        withStyle(spanStyle) { append(span.text) }
                     }
                 }
             }
-        }
+        },
+        modifier = modifier,
+        style = node.style.toTextStyle(),
+        textAlign = LocalUiTextAlign.current.toTextAlign(),
+    )
+}
 
-        is UiBadgeNode -> {
-            val foreground = when (node.tone) {
-                UiBadgeTone.Accent -> DzhzTheme.colors.accent
-                UiBadgeTone.Warning -> SemanticColors.current.warning.foreground
-                UiBadgeTone.Neutral -> Color.Unspecified
-            }
-            Tag(node.text, modifier, color = foreground)
-        }
+@Composable
+private fun PluginBadge(
+    node: UiBadgeNode,
+    modifier: Modifier,
+) {
+    val foreground = when (node.tone) {
+        UiBadgeTone.Accent -> DzhzTheme.colors.accent
+        UiBadgeTone.Warning -> SemanticColors.current.warning.foreground
+        UiBadgeTone.Neutral -> Color.Unspecified
+    }
+    Tag(node.text, modifier, color = foreground)
+}
 
-        is UiListItemNode -> {
-            val clickable = node.actionId.isNotEmpty()
-            ListRow(
-                node.title,
-                if (clickable) modifier.clip(ContinuousRoundedShape(Corners.Block)) else modifier,
-                note = node.subtitle,
-                trailing = if (node.trailing.isEmpty()) null else ({
-                    Text(
-                        text = node.trailing,
-                        style = DzhzTheme.type.note,
-                        color = DzhzTheme.colors.muted,
-                    )
-                }),
-                contentPadding = PaddingValues(vertical = 10.dp),
-                onClick = if (clickable) ({ onAction(node.actionId, null) }) else null,
-            )
-        }
+@Composable
+private fun PluginIcon(
+    node: UiIconNode,
+    modifier: Modifier,
+) {
+    val known = HomeIcons.semantic(node.name)
+    Icon(
+        imageVector = known ?: PluginIconFallback,
+        contentDescription = null,
+        modifier = modifier.size(node.sizeDp.dp),
+        tint = if (known != null) {
+            DzhzTheme.colors.ink
+        } else {
+            DzhzTheme.colors.muted
+        },
+    )
+}
 
-        is UiFieldNode -> PluginField(node, onAction, modifier)
-
-        is UiImageNode -> PluginImage(node.url, modifier.fillMaxWidth().height(node.heightDp.dp))
-
-        is UiIconNode -> {
-            val known = HomeIcons.semantic(node.name)
-            Icon(
-                imageVector = known ?: PluginIconFallback,
-                contentDescription = null,
-                modifier = modifier.size(node.sizeDp.dp),
-                tint = if (known != null) {
-                    DzhzTheme.colors.ink
-                } else {
-                    DzhzTheme.colors.muted
-                },
-            )
-        }
-
-        is UiIconButtonNode -> {
-            val known = HomeIcons.semantic(node.name)
-            AppIconButton({ onAction(node.actionId, null) }, modifier, enabled = node.enabled) {
-                Icon(
-                    imageVector = known ?: PluginIconFallback,
-                    contentDescription = node.description.ifBlank { null },
-                    modifier = Modifier.size(node.sizeDp.dp),
-                    tint = when {
-                        !node.enabled -> DzhzTheme.colors.muted
-                        known == null -> DzhzTheme.colors.muted
-                        else -> DzhzTheme.colors.accent
-                    },
-                )
-            }
-        }
-
-        is UiSelectNode -> AppDropdownPreference(
-            title = node.label,
-            items = node.options.map { it.label },
-            selectedIndex = node.options.indexOfFirst { it.key == node.value },
-            onSelectedIndexChange = { index ->
-                node.options.getOrNull(index)?.let { onAction(node.actionId, it.key) }
-            },
-            modifier = modifier.fillMaxWidth(),
-            summary = node.summary.takeIf { it.isNotBlank() }
-                ?: if (node.options.isEmpty()) CoreStrings.current.pluginNoOptions else null,
-            enabled = node.options.isNotEmpty(),
+@Composable
+private fun PluginButton(
+    node: UiButtonNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val buttonModifier = if (node.fillWidth) modifier.fillMaxWidth() else modifier
+    when (node.style) {
+        UiButtonStyle.Filled -> PillButton(
+            text = node.label,
+            onClick = { onAction(node.actionId, null) },
+            enabled = node.enabled,
+            modifier = buttonModifier,
+            primary = true,
         )
 
-        is UiDividerNode -> SectionDivider(0.dp, 0.dp, modifier)
+        UiButtonStyle.Tonal -> PillButton(
+            text = node.label,
+            onClick = { onAction(node.actionId, null) },
+            enabled = node.enabled,
+            modifier = buttonModifier,
+            primary = true,
+            tonal = true,
+        )
 
-        is UiSpacerNode -> Column(modifier.height(node.heightDp.dp)) {}
+        UiButtonStyle.Plain -> TextLink(
+            node.label,
+            { onAction(node.actionId, null) },
+            buttonModifier,
+            enabled = node.enabled,
+            contentPadding = TextLinkDefaults.TouchPadding,
+        )
+    }
+}
 
-        is UiLoadingNode -> LoadingState(message = node.text, modifier = modifier)
+@Composable
+private fun PluginIconButton(
+    node: UiIconButtonNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val known = HomeIcons.semantic(node.name)
+    AppIconButton({ onAction(node.actionId, null) }, modifier, enabled = node.enabled) {
+        Icon(
+            imageVector = known ?: PluginIconFallback,
+            contentDescription = node.description.ifBlank { null },
+            modifier = Modifier.size(node.sizeDp.dp),
+            tint = when {
+                !node.enabled -> DzhzTheme.colors.muted
+                known == null -> DzhzTheme.colors.muted
+                else -> DzhzTheme.colors.accent
+            },
+        )
+    }
+}
 
-        is UiEmptyNode -> EmptyState(title = node.title, subtitle = node.subtitle, modifier = modifier)
+@Composable
+private fun PluginListItem(
+    node: UiListItemNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    val clickable = node.actionId.isNotEmpty()
+    val itemModifier = if (clickable) modifier.clip(ContinuousRoundedShape(Corners.Block)) else modifier
+    val onClick = optionalAction(node.actionId, onAction)
+    if (node.trailing.isEmpty()) {
+        ListRow(
+            node.title,
+            itemModifier,
+            note = node.subtitle,
+            trailing = null,
+            contentPadding = PaddingValues(vertical = 10.dp),
+            onClick = onClick,
+        )
+    } else {
+        ListRow(
+            node.title,
+            itemModifier,
+            note = node.subtitle,
+            trailing = {
+                Text(
+                    text = node.trailing,
+                    style = DzhzTheme.type.note,
+                    color = DzhzTheme.colors.muted,
+                )
+            },
+            contentPadding = PaddingValues(vertical = 10.dp),
+            onClick = onClick,
+        )
+    }
+}
 
-        is UiCountdownNode -> PluginCountdown(node, onAction, modifier)
+@Composable
+private fun PluginSelect(
+    node: UiSelectNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
+) {
+    AppDropdownPreference(
+        title = node.label,
+        items = node.options.map { it.label },
+        selectedIndex = node.options.indexOfFirst { it.key == node.value },
+        onSelectedIndexChange = { index ->
+            node.options.getOrNull(index)?.let { onAction(node.actionId, it.key) }
+        },
+        modifier = modifier.fillMaxWidth(),
+        summary = node.summary.takeIf { it.isNotBlank() }
+            ?: if (node.options.isEmpty()) CoreStrings.current.pluginNoOptions else null,
+        enabled = node.options.isNotEmpty(),
+    )
+}
 
-        is UiDebouncedFieldNode -> PluginDebouncedField(node, onAction, modifier)
-
-        is UiCollapsibleNode -> PluginCollapsible(node, onAction, modifier)
-
-        is UiConfirmActionNode -> PluginConfirmAction(node, onAction, modifier)
-
-        is UiKeyedNode -> key(node.key) {
-            PluginUiTree(node.child, onAction, modifier)
+@Composable
+private fun PluginProgress(
+    node: UiProgressNode,
+    modifier: Modifier,
+) {
+    val target = node.value.coerceIn(0f, 1f)
+    // 数值变化平滑过去，别一跳一跳的
+    val fraction by animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 420),
+        label = "pluginProgress",
+    )
+    Column(modifier.fillMaxWidth()) {
+        if (node.label.isNotEmpty()) {
+            Text(
+                text = node.label,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
+            )
+            Spacer(Modifier.height(6.dp))
         }
-
-        is UiSliderNode -> PluginSlider(node, onAction, modifier)
+        ProgressLine(fraction, Modifier.fillMaxWidth(), height = 8.dp)
     }
 }
 
@@ -511,7 +705,7 @@ internal fun computeCountdownMs(
 internal fun formatCountdown(ms: Long): String {
     val totalSeconds = ms.coerceAtLeast(0L) / 1000L
     val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
+    val minutes = totalSeconds % 3600L / 60L
     val seconds = totalSeconds % 60L
     val mm = minutes.toString().padStart(2, '0')
     val ss = seconds.toString().padStart(2, '0')
@@ -795,32 +989,67 @@ private fun PluginDebouncedField(
         if (node.submitActionId.isNotEmpty()) {
             val pending = latestUserText
             latestUserText = null
-            if (pending != null && node.actionId != node.submitActionId) {
-                currentOnAction(node.actionId, pending)
-            }
-            currentOnAction(node.submitActionId, fieldValue.text)
+            flushAndSubmitDebouncedField(node, pending, fieldValue.text, currentOnAction)
         }
     }
 
-    val useHintAsPlaceholder = node.label.isEmpty() && node.hint.isNotEmpty()
-    val imeAction = when {
-        node.multiline -> ImeAction.Default
-        node.submitActionId.isNotEmpty() -> ImeAction.Done
-        else -> ImeAction.Default
+    PluginDebouncedFieldInput(
+        node = node,
+        fieldValue = fieldValue,
+        onValueChange = { next ->
+            val textChanged = next.text != fieldValue.text
+            fieldValue = next
+            if (textChanged) {
+                latestUserText = next.text
+                emitToken++
+            }
+        },
+        onSubmit = onSubmit,
+        modifier = modifier,
+    )
+}
+
+private fun flushAndSubmitDebouncedField(
+    node: UiDebouncedFieldNode,
+    pending: String?,
+    currentText: String,
+    onAction: (String, String?) -> Unit,
+) {
+    if (pending != null && node.actionId != node.submitActionId) {
+        onAction(node.actionId, pending)
     }
+    onAction(node.submitActionId, currentText)
+}
+
+private fun debouncedFieldImeAction(node: UiDebouncedFieldNode): ImeAction = when {
+    node.multiline -> ImeAction.Default
+    node.submitActionId.isNotEmpty() -> ImeAction.Done
+    else -> ImeAction.Default
+}
+
+private fun debouncedFieldKeyboardActions(onSubmit: () -> Unit): KeyboardActions = KeyboardActions(
+    onDone = { onSubmit() },
+    onSend = { onSubmit() },
+    onGo = { onSubmit() },
+    onSearch = { onSubmit() },
+)
+
+@Composable
+private fun PluginDebouncedFieldInput(
+    node: UiDebouncedFieldNode,
+    fieldValue: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier,
+) {
+    val useHintAsPlaceholder = node.label.isEmpty() && node.hint.isNotEmpty()
+    val imeAction = debouncedFieldImeAction(node)
     val keyboardType = if (node.secret) KeyboardType.Password else KeyboardType.Text
 
     Column(modifier.fillMaxWidth()) {
         TextField(
             value = fieldValue,
-            onValueChange = { next ->
-                val textChanged = next.text != fieldValue.text
-                fieldValue = next
-                if (textChanged) {
-                    latestUserText = next.text
-                    emitToken++
-                }
-            },
+            onValueChange = onValueChange,
             label = if (useHintAsPlaceholder) node.hint else node.label,
             useLabelAsPlaceholder = useHintAsPlaceholder,
             modifier = Modifier.fillMaxWidth(),
@@ -829,21 +1058,21 @@ private fun PluginDebouncedField(
             maxLines = if (node.multiline) 6 else 1,
             visualTransformation = if (node.secret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
-            keyboardActions = KeyboardActions(
-                onDone = { onSubmit() },
-                onSend = { onSubmit() },
-                onGo = { onSubmit() },
-                onSearch = { onSubmit() },
-            ),
+            keyboardActions = debouncedFieldKeyboardActions(onSubmit),
         )
-        if (node.label.isNotEmpty() && node.hint.isNotEmpty()) {
-            Text(
-                text = node.hint,
-                modifier = Modifier.padding(start = 18.dp, top = 4.dp),
-                style = DzhzTheme.type.note,
-                color = DzhzTheme.colors.muted,
-            )
-        }
+        PluginFieldHint(label = node.label, hint = node.hint)
+    }
+}
+
+@Composable
+private fun PluginFieldHint(label: String, hint: String) {
+    if (label.isNotEmpty() && hint.isNotEmpty()) {
+        Text(
+            text = hint,
+            modifier = Modifier.padding(start = 18.dp, top = 4.dp),
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+        )
     }
 }
 
@@ -1142,7 +1371,7 @@ private fun FlowRowLayout(
 
         val rowHeights = rows.map { row -> row.maxOfOrNull { it.height } ?: 0 }
         val height = rowHeights.sum() + gap * (rows.size - 1).coerceAtLeast(0)
-        val width = if (maxWidth > 0) maxWidth else (rowHeights.maxOrNull() ?: 0)
+        val width = if (maxWidth > 0) maxWidth else rowHeights.maxOrNull() ?: 0
 
         layout(width, height) {
             var y = 0

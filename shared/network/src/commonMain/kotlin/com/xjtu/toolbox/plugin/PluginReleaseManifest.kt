@@ -67,25 +67,33 @@ object PluginSemVer {
         val core = if (dashIndex >= 0) withoutBuild.substring(0, dashIndex) else withoutBuild
         val preRaw = if (dashIndex >= 0) withoutBuild.substring(dashIndex + 1) else null
 
+        val (major, minor, patch) = parseCoreTriple(core) ?: return null
+        val prerelease = parsePrerelease(preRaw) ?: return null
+        return Version(major, minor, patch, prerelease)
+    }
+
+    private fun parseCoreTriple(core: String): Triple<Int, Int, Int>? {
         val coreParts = core.split('.')
         if (coreParts.size != 3) return null
         val major = parseNonNegativeNoLeadingZero(coreParts[0]) ?: return null
         val minor = parseNonNegativeNoLeadingZero(coreParts[1]) ?: return null
         val patch = parseNonNegativeNoLeadingZero(coreParts[2]) ?: return null
+        return Triple(major, minor, patch)
+    }
 
-        val prerelease = if (preRaw != null) {
-            if (preRaw.isEmpty()) return null
-            val ids = preRaw.split('.')
-            for (id in ids) {
-                if (id.isEmpty()) return null
-                if (!id.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' || it == '-' }) return null
-                if (id.all { it in '0'..'9' } && id.length > 1 && id[0] == '0') return null
-            }
-            ids
-        } else {
-            emptyList()
-        }
-        return Version(major, minor, patch, prerelease)
+    private fun parsePrerelease(preRaw: String?): List<String>? {
+        if (preRaw == null) return emptyList()
+        if (preRaw.isEmpty()) return null
+        val ids = preRaw.split('.')
+        return ids.takeIf { list -> list.all(::isValidPrereleaseIdentifier) }
+    }
+
+    private fun isValidPrereleaseIdentifier(id: String): Boolean {
+        if (id.isEmpty()) return false
+        val validChars = id.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' || it == '-' }
+        if (!validChars) return false
+        val isNumeric = id.all { it in '0'..'9' }
+        return !(isNumeric && id.length > 1 && id[0] == '0')
     }
 
     fun isPrereleaseTag(raw: String): Boolean {

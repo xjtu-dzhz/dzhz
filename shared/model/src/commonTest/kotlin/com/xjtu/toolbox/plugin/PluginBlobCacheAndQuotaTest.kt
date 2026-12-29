@@ -30,9 +30,9 @@ class PluginBlobCacheAndQuotaTest {
         override fun clear() { data.clear() }
     }
 
-    @Test fun matrixContainsExactEightyCapabilitiesAliasesAndDenylist() {
-        assertEquals(80, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
-        assertEquals(80, PluginCapabilityMatrix.specs.size)
+    @Test fun matrixContainsExactEightyEightCapabilitiesAliasesAndDenylist() {
+        assertEquals(88, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
+        assertEquals(88, PluginCapabilityMatrix.specs.size)
         assertEquals(14, PluginCapabilityMatrix.specs.map { it.group }.toSet().size)
         assertEquals("core.ui", PluginCapabilityMatrix.canonicalId("cap.back_handler"))
         assertEquals("cap.crypto", PluginCapabilityMatrix.canonicalId("cap.crypto"))

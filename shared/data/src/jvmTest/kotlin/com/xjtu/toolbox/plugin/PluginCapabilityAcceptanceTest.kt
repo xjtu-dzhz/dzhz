@@ -71,6 +71,28 @@ class PluginCapabilityAcceptanceTest {
         casSiteIds = casSiteIds,
     )
 
+    private fun baseFeedbackDelegate(): PluginFeedbackDelegate = object : PluginFeedbackDelegate {
+        override fun toast(message: String) = Unit
+        override fun log(level: String, tag: String, message: String) = Unit
+        override fun haptic(style: String): Boolean = true
+    }
+
+    private fun createMinimalDelegates(
+        platform: PluginPlatform,
+        kvStores: MutableMap<String, MapPrefs>,
+        bundledGuideOverride: (suspend (String, String) -> String)?,
+    ): PluginPlatformDelegates = PluginPlatformDelegates(
+        platform = platform,
+        hostVersion = 100,
+        isDarkTheme = { true },
+        primaryColor = { 0xFF1565C0.toInt() },
+        readPackageFile = { _, path -> if (path == "res/hello.txt") "hello".encodeToByteArray() else null },
+        feedback = baseFeedbackDelegate(),
+        secureStoreFactory = null,
+        keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
+        bundledGuide = bundledGuideOverride,
+    )
+
     private fun createHost(
         platform: PluginPlatform = PluginPlatform.ANDROID,
         kvStores: MutableMap<String, MapPrefs> = mutableMapOf(),
@@ -83,88 +105,118 @@ class PluginCapabilityAcceptanceTest {
         reminderDismissals: MutableList<String> = mutableListOf(),
         omitOptionalDelegates: Boolean = false,
         bundledGuideOverride: (suspend (String, String) -> String)? = null,
+        ywtbPortalOverride: (suspend (String, String) -> String)? = null,
+        termStatsOverride: (suspend (String, String, String) -> String)? = null,
     ): PluginSharedCapabilityHost {
         val blobCache = PluginBlobCache(maxBytesPerPlugin = 32L * 1024 * 1024)
-        val delegates = PluginPlatformDelegates(
-            platform = platform,
-            hostVersion = 100,
-            isDarkTheme = { true },
-            primaryColor = { 0xFF1565C0.toInt() },
-            readPackageFile = { _, path -> if (path == "res/hello.txt") "hello".encodeToByteArray() else null },
-            httpTransport = if (omitOptionalDelegates) null else httpHandler,
-            wifi = if (omitOptionalDelegates) null else object : PluginWifiDelegate {
-                override fun info(): String = """{"connected":true}"""
-                override suspend fun requestWifiBound(request: PluginHttpRequest): PluginHttpResponse =
-                    PluginHttpResponse(status = 200, bodyBytes = "wifi-ok".encodeToByteArray(), mimeType = "text/plain")
-            },
-            siteRequest = if (omitOptionalDelegates) null else { _, siteId, _, _, _, _ ->
-                """{"ok":true,"siteId":"$siteId"}"""
-            },
-            feedback = object : PluginFeedbackDelegate {
-                override fun toast(message: String) = Unit
-                override fun log(level: String, tag: String, message: String) = Unit
-                override fun haptic(style: String): Boolean = true
-            },
-            screenUx = if (omitOptionalDelegates) null else object : PluginScreenUxDelegate {
-                override fun update(
-                    pluginId: String,
-                    sessionId: String,
-                    keepScreenOn: Boolean?,
-                    brightness: Float?,
-                    sensitiveContent: Boolean?,
-                ): String = """{"ok":true,"keepScreenOn":${keepScreenOn ?: false}}"""
-                override fun releaseSession(pluginId: String, sessionId: String) = Unit
-                override fun releasePlugin(pluginId: String) { releasedPlugins += pluginId }
-            },
-            filePick = if (omitOptionalDelegates) null else { _, _ ->
-                listOf(blobCache.put("plugin.test", "picked".encodeToByteArray(), "text/plain", "a.txt"))
-            },
-            fileExport = if (omitOptionalDelegates) null else { _, _, _ -> true },
-            pdfRead = if (omitOptionalDelegates) null else { _, _, page -> """{"ok":true,"page":${page ?: 0}}""" },
-            clipboardWrite = if (omitOptionalDelegates) null else { _ -> true },
-            share = if (omitOptionalDelegates) null else { _, _, _ -> true },
-            externalLink = if (omitOptionalDelegates) null else { _ -> true },
-            reminderSync = if (omitOptionalDelegates) null else { id, _, _, dismiss ->
-                if (dismiss) reminderDismissals += id
-                true
-            },
-            focusQuietSet = if (omitOptionalDelegates) null else { id, untilMs ->
-                focusUpdates += id to untilMs
-                true
-            },
-            calendarDraft = if (omitOptionalDelegates) null else { _, _, _, _, _ -> true },
-            offlineOcr = if (omitOptionalDelegates) null else { _, _ -> """{"ok":true,"text":"ocr"}""" },
-            offlineSpeech = if (omitOptionalDelegates) null else { _, _ -> """{"ok":true,"text":"speech"}""" },
-            schoolTool = if (omitOptionalDelegates) null else { _, tool, _ -> """{"ok":true,"tool":"$tool"}""" },
-            userProfile = if (omitOptionalDelegates) null else { -> """{"ok":true,"profile":{"name":"Demo"}}""" },
-            readerExtension = if (omitOptionalDelegates) null else { _ -> """{"ok":true,"hook":"reader"}""" },
-            secureStoreFactory = if (omitOptionalDelegates) null else { name -> secStores.getOrPut(name) { MapPrefs() } },
-            keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
-            agentTool = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            openRoute = if (omitOptionalDelegates) null else { _ -> true },
-            openPluginPage = if (omitOptionalDelegates) null else { _, _ -> true },
-            openCampusBrowser = if (omitOptionalDelegates) null else { _ -> true },
-            homeShortcut = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            haptic = if (omitOptionalDelegates) null else { _ -> true },
-            dialogSheet = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            networkStatus = if (omitOptionalDelegates) null else { -> """{"ok":true,"online":true,"transport":"wifi"}""" },
-            imageOps = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            dialer = if (omitOptionalDelegates) null else { _ -> true },
-            selfTodo = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            customScheduleDraft = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            judgeRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            campusActivity = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            communityRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            bulletinRead = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            agentHandoff = if (omitOptionalDelegates) null else { _, _, _ -> true },
-            qrScanPick = if (omitOptionalDelegates) null else { _ -> "qr-result" },
-            readerPageGrant = if (omitOptionalDelegates) null else { _, method, _ -> """{"ok":true,"method":"$method"}""" },
-            bundledGuide = bundledGuideOverride,
-        )
+        val delegates = if (omitOptionalDelegates) {
+            createMinimalDelegates(platform, kvStores, bundledGuideOverride)
+        } else {
+            createFullDelegates(
+                platform = platform,
+                kvStores = kvStores,
+                secStores = secStores,
+                blobCache = blobCache,
+                httpHandler = httpHandler,
+                releasedPlugins = releasedPlugins,
+                focusUpdates = focusUpdates,
+                reminderDismissals = reminderDismissals,
+                bundledGuideOverride = bundledGuideOverride,
+                ywtbPortalOverride = ywtbPortalOverride,
+                termStatsOverride = termStatsOverride,
+            )
+        }
         return PluginSharedCapabilityHost(delegates, blobCache)
     }
 
-    @Test fun invokesAllEightyCapabilitiesAndAliasSuccessfully() = runTest {
+    private fun createFullDelegates(
+        platform: PluginPlatform,
+        kvStores: MutableMap<String, MapPrefs>,
+        secStores: MutableMap<String, MapPrefs>,
+        blobCache: PluginBlobCache,
+        httpHandler: suspend (PluginHttpRequest) -> PluginHttpResponse,
+        releasedPlugins: MutableList<String>,
+        focusUpdates: MutableList<Pair<String, Long?>>,
+        reminderDismissals: MutableList<String>,
+        bundledGuideOverride: (suspend (String, String) -> String)?,
+        ywtbPortalOverride: (suspend (String, String) -> String)?,
+        termStatsOverride: (suspend (String, String, String) -> String)?,
+    ): PluginPlatformDelegates = PluginPlatformDelegates(
+        platform = platform,
+        hostVersion = 100,
+        isDarkTheme = { true },
+        primaryColor = { 0xFF1565C0.toInt() },
+        readPackageFile = { _, path -> if (path == "res/hello.txt") "hello".encodeToByteArray() else null },
+        httpTransport = httpHandler,
+        wifi = object : PluginWifiDelegate {
+            override fun info(): String = """{"connected":true}"""
+            override suspend fun requestWifiBound(request: PluginHttpRequest): PluginHttpResponse =
+                PluginHttpResponse(status = 200, bodyBytes = "wifi-ok".encodeToByteArray(), mimeType = "text/plain")
+        },
+        siteRequest = { _, siteId, _, _, _, _ -> """{"ok":true,"siteId":"$siteId"}""" },
+        feedback = baseFeedbackDelegate(),
+        screenUx = object : PluginScreenUxDelegate {
+            override fun update(
+                pluginId: String,
+                sessionId: String,
+                keepScreenOn: Boolean?,
+                brightness: Float?,
+                sensitiveContent: Boolean?,
+            ): String = """{"ok":true,"keepScreenOn":${keepScreenOn ?: false}}"""
+            override fun releaseSession(pluginId: String, sessionId: String) = Unit
+            override fun releasePlugin(pluginId: String) { releasedPlugins += pluginId }
+        },
+        filePick = { _, _ -> listOf(blobCache.put("plugin.test", "picked".encodeToByteArray(), "text/plain", "a.txt")) },
+        fileExport = { _, _, _ -> true },
+        pdfRead = { _, _, page -> """{"ok":true,"page":${page ?: 0}}""" },
+        clipboardWrite = { _ -> true },
+        share = { _, _, _ -> true },
+        externalLink = { _ -> true },
+        reminderSync = { id, _, _, dismiss ->
+            if (dismiss) reminderDismissals += id
+            true
+        },
+        focusQuietSet = { id, untilMs ->
+            focusUpdates += id to untilMs
+            true
+        },
+        calendarDraft = { _, _, _, _, _ -> true },
+        offlineOcr = { _, _ -> """{"ok":true,"text":"ocr"}""" },
+        offlineSpeech = { _, _ -> """{"ok":true,"text":"speech"}""" },
+        schoolTool = { _, tool, _ -> """{"ok":true,"tool":"$tool"}""" },
+        userProfile = { -> """{"ok":true,"profile":{"name":"Demo"}}""" },
+        readerExtension = { _ -> """{"ok":true,"hook":"reader"}""" },
+        secureStoreFactory = { name -> secStores.getOrPut(name) { MapPrefs() } },
+        keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
+        agentTool = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        openRoute = { _ -> true },
+        openPluginPage = { _, _ -> true },
+        openCampusBrowser = { _ -> true },
+        homeShortcut = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        haptic = { _ -> true },
+        dialogSheet = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        networkStatus = { -> """{"ok":true,"online":true,"transport":"wifi"}""" },
+        imageOps = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        dialer = { _ -> true },
+        selfTodo = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        customScheduleDraft = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        judgeRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        campusActivity = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        communityRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        bulletinRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        agentHandoff = { _, _, _ -> true },
+        qrScanPick = { _ -> "qr-result" },
+        readerPageGrant = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        bundledGuide = bundledGuideOverride,
+        dzpzRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        iclassfaceRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        inboxRead = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        ywtbPortal = ywtbPortalOverride,
+        ebookShelf = { _, method, _ -> """{"ok":true,"method":"$method"}""" },
+        termStats = termStatsOverride,
+    )
+
+    @Test fun invokesAllEightyEightCapabilitiesAndAliasSuccessfully() = runTest {
         val host = createHost(
             bundledGuideOverride = { method, _ -> """{"ok":true,"method":"$method"}""" },
         )
@@ -201,11 +253,12 @@ class PluginCapabilityAcceptanceTest {
             Triple("cap.webvpn_url", "encode", """{"url":"https://ehall.xjtu.edu.cn/index"}"""),
             Triple("cap.bundled_guide", "tips", "{}"),
             Triple("cap.home_shortcut", "pinPage", """{"route":"schedule"}"""),
-            // Group 3 — Window, Feedback & Dialogs (4)
+            // Group 3 — Window, Feedback & Dialogs (5)
             Triple("cap.feedback", "toast", """{"message":"hi"}"""),
             Triple("cap.haptic", "trigger", """{"style":"light"}"""),
             Triple("cap.screen_ux", "update", """{"keepScreenOn":true,"brightness":0.7}"""),
             Triple("cap.dialog_sheet", "alert", """{"title":"Notice","message":"Body"}"""),
+            Triple("cap.widget_slot", "set", """{"title":"Next","value":"CS101"}"""),
             // Group 4 — Storage, Blob Cache & Backup (4)
             Triple("cap.storage", "write", """{"key":"k","value":"v"}"""),
             Triple("cap.secure_storage", "write", """{"key":"tok","value":"secret"}"""),
@@ -236,13 +289,14 @@ class PluginCapabilityAcceptanceTest {
             Triple("cap.share", "share", """{"title":"t","text":"body","blobId":"$blobId"}"""),
             Triple("cap.external_link", "open", """{"url":"https://xjtu.edu.cn"}"""),
             Triple("cap.dialer", "dial", """{"phone":"029-8266 8888"}"""),
-            // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (5)
+            // Group 9 — Reminders, Quiet, Calendar, Todo & Schedule Draft (6)
             Triple("cap.reminder", "sync", """{"dismiss":false}"""),
             Triple("cap.focus_quiet", "set", """{"untilMs":9999}"""),
             Triple("cap.calendar_draft", "create", """{"title":"Exam","startMs":100,"endMs":200}"""),
             Triple("cap.self_todo", "list", "{}"),
             Triple("cap.custom_schedule_draft", "propose", """{"title":"Lab"}"""),
-            // Group 10 — Academic Data (9)
+            Triple("cap.schedule_match", "matchFreeSlots", """{"participants":[{"name":"A","busy":[[1,1]]}]}"""),
+            // Group 10 — Academic Data (11)
             Triple("cap.school_tool", "call", """{"tool":"get_grades","args":{}}"""),
             Triple("cap.user_profile", "get", "{}"),
             Triple("cap.academic_calendar", "get", "{}"),
@@ -252,14 +306,18 @@ class PluginCapabilityAcceptanceTest {
             Triple("cap.academic_grades", "get", "{}"),
             Triple("cap.academic_degree", "get", "{}"),
             Triple("cap.academic_attendance", "get", "{}"),
-            // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (6)
+            Triple("cap.dzpz_read", "list", "{}"),
+            Triple("cap.iclassface_read", "list", "{}"),
+            // Group 11 — Learning, LMS, Zyxf, Textbooks & Judge (8)
             Triple("cap.lms_read", "call", """{"tool":"get_lms","args":{}}"""),
             Triple("cap.zyxf_read", "call", """{"tool":"list_zyxf","args":{}}"""),
             Triple("cap.textbook_catalog", "get", "{}"),
+            Triple("cap.ebook_shelf", "search", """{"query":"高数"}"""),
+            Triple("cap.term_stats", "summary", "{}"),
             Triple("cap.reader_extension", "info", "{}"),
             Triple("cap.reader_page_grant", "read", """{"blobId":"$blobId"}"""),
             Triple("cap.judge_read", "list", "{}"),
-            // Group 12 — Campus Life, Map, Weather & Directory (12)
+            // Group 12 — Campus Life, Map, Weather & Directory (13)
             Triple("cap.campus_card", "get", "{}"),
             Triple("cap.campus_library", "get", "{}"),
             Triple("cap.campus_empty_room", "get", "{}"),
@@ -272,9 +330,11 @@ class PluginCapabilityAcceptanceTest {
             Triple("cap.campus_sports", "get", "{}"),
             Triple("cap.campus_activity", "list", "{}"),
             Triple("cap.campus_coupons", "get", "{}"),
-            // Group 13 — Community, Bulletins, Pidai & QR Scan (5)
+            Triple("cap.ywtb_portal", "list", "{}"),
+            // Group 13 — Community, Bulletins, Pidai & QR Scan (6)
             Triple("cap.community_read", "list", "{}"),
             Triple("cap.bulletin_read", "list", "{}"),
+            Triple("cap.inbox_read", "list", "{}"),
             Triple("cap.agent_tool", "invoke", "{}"),
             Triple("cap.agent_handoff", "send", """{"prompt":"Help me check schedule"}"""),
             Triple("cap.qr_scan_pick", "scan", "{}"),
@@ -283,7 +343,7 @@ class PluginCapabilityAcceptanceTest {
             Triple("cap.offline_speech", "transcribe", """{"blobId":"$blobId"}"""),
         )
 
-        assertEquals(80, calls.size)
+        assertEquals(88, calls.size)
         val coveredIds = calls.map { it.first }.toSet()
         assertEquals(PluginCapabilityMatrix.ALL_CAPABILITY_IDS, coveredIds)
         for ((cap, method, args) in calls) {
@@ -595,7 +655,7 @@ class PluginCapabilityAcceptanceTest {
         host.revokePlugin("plugin.test", uninstall = false)
         assertEquals("session_expired", parse(host.invoke(gen1, "cap.storage", "read", """{"key":"k"}""")).getValue("error").jsonPrimitive.content)
         assertTrue("plugin.test" in releasedPlugins)
-        assertTrue(("plugin.test" to null) in focusUpdates)
+        assertTrue("plugin.test" to null in focusUpdates)
         assertTrue("plugin.test" in reminderDismissals)
 
         // Update to version 2 / generation 2 invalidates generation 1 call.
@@ -862,5 +922,192 @@ class PluginCapabilityAcceptanceTest {
         // Weather reads cache gracefully without triggering network.
         val weather = parse(host.invoke(call, "cap.campus_weather", "get", "{}"))
         assertTrue(weather.getValue("ok").jsonPrimitive.boolean)
+    }
+
+    @Test fun scheduleMatchComputesCommonFreeSlotsAndRejectsInvalidInputs() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Two participants: A busy Mon 1-3 & Tue 5; B busy Mon 2-4 & Mon 11.
+        // Mon free slots: 5..10 (6 slots). Tue free slots: 1..4, 6..11 (10 slots). Days 3..7: 5 * 11 = 55 slots. Total = 71.
+        val matchArgs = """{"participants":[
+            {"name":"Alice","busy":[{"day":1,"startPeriod":1,"endPeriod":3},[2,5]]},
+            {"name":"Bob","busy":[{"day":1,"startPeriod":2,"endPeriod":4},{"day":1,"period":11}]}
+        ]}"""
+        val matchRes = parse(host.invoke(call, "cap.schedule_match", "matchFreeSlots", matchArgs))
+        assertTrue(matchRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals(2, matchRes.getValue("participantCount").jsonPrimitive.int)
+        assertEquals(71, matchRes.getValue("freeSlotCount").jsonPrimitive.int)
+        val freePairs = matchRes.getValue("freeSlots").jsonArray.map {
+            it.jsonArray[0].jsonPrimitive.int to it.jsonArray[1].jsonPrimitive.int
+        }.toSet()
+        assertFalse(1 to 1 in freePairs)
+        assertFalse(1 to 4 in freePairs)
+        assertTrue(1 to 5 in freePairs)
+        assertFalse(1 to 11 in freePairs)
+        assertFalse(2 to 5 in freePairs)
+        val monRanges = matchRes.getValue("byDay").jsonArray[0].jsonObject.getValue("ranges").jsonArray
+        assertEquals(1, monRanges.size)
+        assertEquals(5, monRanges[0].jsonObject.getValue("startPeriod").jsonPrimitive.int)
+        assertEquals(10, monRanges[0].jsonObject.getValue("endPeriod").jsonPrimitive.int)
+
+        val invertedEmpty = parse(host.invoke(call, "cap.schedule_match", "invertBusySlots", """{"busy":[]}"""))
+        assertEquals(77, invertedEmpty.getValue("freeSlotCount").jsonPrimitive.int)
+        val invertedBusy = parse(host.invoke(call, "cap.schedule_match", "invertBusySlots", """{"busy":[[1,1],[7,11]]}"""))
+        assertEquals(75, invertedBusy.getValue("freeSlotCount").jsonPrimitive.int)
+
+        val tooMany = (1..33).joinToString(",") { """{"name":"P$it","busy":[]}""" }
+        assertEquals(
+            "invalid_arguments",
+            parse(host.invoke(call, "cap.schedule_match", "matchFreeSlots", """{"participants":[$tooMany]}"""))
+                .getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "invalid_arguments",
+            parse(host.invoke(call, "cap.schedule_match", "matchFreeSlots", """{"participants":[]}"""))
+                .getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "invalid_arguments",
+            parse(host.invoke(call, "cap.schedule_match", "invertBusySlots", """{"busy":[[8,1]]}"""))
+                .getValue("error").jsonPrimitive.content,
+        )
+        assertEquals(
+            "invalid_arguments",
+            parse(host.invoke(call, "cap.schedule_match", "invertBusySlots", """{"busy":[{"day":1,"startPeriod":5,"endPeriod":2}]}"""))
+                .getValue("error").jsonPrimitive.content,
+        )
+    }
+
+    @Test fun widgetSlotValidatesBoundsAndFollowsDisableVsUninstallLifecycle() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val host = createHost(kvStores = kvStores)
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 1, generation = 1L))
+        val gen1 = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L)
+
+        val setRes = parse(
+            host.invoke(
+                gen1,
+                "cap.widget_slot",
+                "set",
+                """{"title":"Next Class","value":"CS101","subtitle":"Main A","endsAtMs":123456,"routePage":"schedule"}""",
+            ),
+        )
+        assertTrue(setRes.getValue("ok").jsonPrimitive.boolean)
+        val got = parse(host.invoke(gen1, "cap.widget_slot", "get", "{}")).getValue("widget").jsonObject
+        assertEquals("Next Class", got.getValue("title").jsonPrimitive.content)
+        assertEquals("CS101", got.getValue("value").jsonPrimitive.content)
+        assertEquals("Main A", got.getValue("subtitle").jsonPrimitive.content)
+        assertEquals(123456L, got.getValue("endsAtMs").jsonPrimitive.long)
+        assertEquals("schedule", got.getValue("routePage").jsonPrimitive.content)
+
+        val longTitle = "t".repeat(49)
+        val longValue = "v".repeat(49)
+        val longSubtitle = "s".repeat(81)
+        assertEquals("invalid_arguments", parse(host.invoke(gen1, "cap.widget_slot", "set", """{"title":"$longTitle","value":"x"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("invalid_arguments", parse(host.invoke(gen1, "cap.widget_slot", "set", """{"title":"t","value":"$longValue"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("invalid_arguments", parse(host.invoke(gen1, "cap.widget_slot", "set", """{"title":"t","value":"v","subtitle":"$longSubtitle"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("route_not_allowed", parse(host.invoke(gen1, "cap.widget_slot", "set", """{"title":"t","value":"v","routePage":"payment_code"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("invalid_arguments", parse(host.invoke(gen1, "cap.widget_slot", "set", """{"title":"t","value":"v","endsAtMs":"bad"}""")).getValue("error").jsonPrimitive.content)
+
+        // Disable preserves widget slot storage.
+        host.revokePlugin("plugin.test", uninstall = false)
+        assertFalse(kvStores.getValue("plugin_widget_plugin.test").data.isEmpty())
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 2, generation = 2L))
+        val gen2 = PluginCapabilityCall("plugin.test", versionCode = 2, generation = 2L)
+        assertEquals("Next Class", parse(host.invoke(gen2, "cap.widget_slot", "get", "{}")).getValue("widget").jsonObject.getValue("title").jsonPrimitive.content)
+
+        // Clear removes widget card.
+        assertTrue(parse(host.invoke(gen2, "cap.widget_slot", "clear", "{}")).getValue("cleared").jsonPrimitive.boolean)
+        assertEquals("null", parse(host.invoke(gen2, "cap.widget_slot", "get", "{}")).getValue("widget").toString())
+
+        // Re-set then uninstall wipes widget slot storage.
+        assertTrue(parse(host.invoke(gen2, "cap.widget_slot", "set", """{"title":"Temp","value":"1"}""")).getValue("ok").jsonPrimitive.boolean)
+        host.revokePlugin("plugin.test", uninstall = true)
+        assertTrue(kvStores.getValue("plugin_widget_plugin.test").data.isEmpty())
+    }
+
+    @Test fun ywtbPortalAndTermStatsSupportBuiltInFallbacksAndDelegateOverrides() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val host = createHost(kvStores = kvStores)
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Default ywtb_portal catalog & search.
+        val portalList = parse(host.invoke(call, "cap.ywtb_portal", "list", "{}"))
+        assertEquals("builtin", portalList.getValue("source").jsonPrimitive.content)
+        val items = portalList.getValue("items").jsonArray
+        val ids = items.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet()
+        assertEquals(setOf("ehall", "jwxt", "lms", "library", "webvpn", "card", "ywtb", "mail"), ids)
+        assertTrue(items.all { it.jsonObject.getValue("url").jsonPrimitive.content.startsWith("https://") })
+
+        val searchZh = parse(host.invoke(call, "cap.ywtb_portal", "search", """{"query":"教务"}""")).getValue("items").jsonArray
+        assertEquals(1, searchZh.size)
+        assertEquals("jwxt", searchZh[0].jsonObject.getValue("id").jsonPrimitive.content)
+        val searchEn = parse(host.invoke(call, "cap.ywtb_portal", "search", """{"query":"card"}""")).getValue("items").jsonArray
+        assertEquals("card", searchEn[0].jsonObject.getValue("id").jsonPrimitive.content)
+
+        // Default term_stats cache_empty -> seeded cache -> delegate override.
+        val emptyStats = parse(host.invoke(call, "cap.term_stats", "summary", "{}"))
+        assertEquals("cache_empty", emptyStats.getValue("source").jsonPrimitive.content)
+        assertTrue(emptyStats.getValue("summary").jsonObject.isEmpty())
+
+        kvStores.getOrPut("plugin_term_stats_cache") { MapPrefs() }
+            .putString("summary", """{"term":"2025-2026-2","opens":42}""")
+        val cachedStats = parse(host.invoke(call, "cap.term_stats", "summary", "{}"))
+        assertEquals("cache", cachedStats.getValue("source").jsonPrimitive.content)
+        assertEquals(42, cachedStats.getValue("summary").jsonObject.getValue("opens").jsonPrimitive.int)
+
+        val overrideHost = createHost(
+            ywtbPortalOverride = { method, _ -> """{"ok":true,"source":"delegate","method":"$method"}""" },
+            termStatsOverride = { _, method, _ -> """{"ok":true,"source":"delegate","method":"$method"}""" },
+        )
+        overrideHost.registerPlugin(allCapabilitiesGrant())
+        assertEquals("delegate", parse(overrideHost.invoke(call, "cap.ywtb_portal", "list", "{}")).getValue("source").jsonPrimitive.content)
+        assertEquals("delegate", parse(overrideHost.invoke(call, "cap.term_stats", "summary", "{}")).getValue("source").jsonPrimitive.content)
+    }
+
+    @Test fun consentGatesAndUnsupportedFallbackProtectNewDataCapabilities() = runTest {
+        val protectedCaps = listOf("cap.dzpz_read", "cap.iclassface_read", "cap.inbox_read", "cap.ebook_shelf")
+        val call = PluginCapabilityCall("plugin.gates", 1, 1L)
+
+        // Undeclared -> capability_not_declared.
+        val undeclaredHost = createHost()
+        undeclaredHost.registerPlugin(
+            PluginCapabilityGrant("plugin.gates", 1, 1L, emptySet(), emptySet(), emptySet(), emptySet()),
+        )
+        for (cap in protectedCaps) {
+            assertEquals("capability_not_declared", parse(undeclaredHost.invoke(call, cap, "list", "{}")).getValue("error").jsonPrimitive.content)
+        }
+
+        // Declared without USER_CONSENT grant -> permission_denied.
+        val unconsentedHost = createHost()
+        unconsentedHost.registerPlugin(
+            PluginCapabilityGrant("plugin.gates", 1, 1L, protectedCaps.toSet(), emptySet(), emptySet(), emptySet()),
+        )
+        for (cap in protectedCaps) {
+            assertFalse(unconsentedHost.hasCapability("plugin.gates", cap))
+            assertEquals("permission_denied", parse(unconsentedHost.invoke(call, cap, "list", "{}")).getValue("error").jsonPrimitive.content)
+        }
+
+        // Granted with missing delegates -> capability_unsupported.
+        val minimalHost = createHost(omitOptionalDelegates = true)
+        minimalHost.registerPlugin(
+            PluginCapabilityGrant("plugin.gates", 1, 1L, protectedCaps.toSet(), emptySet(), protectedCaps.toSet(), emptySet()),
+        )
+        for (cap in protectedCaps) {
+            assertEquals("capability_unsupported", parse(minimalHost.invoke(call, cap, "list", "{}")).getValue("error").jsonPrimitive.content)
+        }
+
+        // Granted with delegates present -> ok.
+        val fullHost = createHost()
+        fullHost.registerPlugin(
+            PluginCapabilityGrant("plugin.gates", 1, 1L, protectedCaps.toSet(), emptySet(), protectedCaps.toSet(), emptySet()),
+        )
+        for (cap in protectedCaps) {
+            assertTrue(fullHost.hasCapability("plugin.gates", cap))
+            assertTrue(parse(fullHost.invoke(call, cap, "list", "{}")).getValue("ok").jsonPrimitive.boolean)
+        }
     }
 }

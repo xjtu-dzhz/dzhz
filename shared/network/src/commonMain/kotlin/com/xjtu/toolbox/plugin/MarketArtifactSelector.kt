@@ -39,81 +39,24 @@ object MarketArtifactSelector {
         val message: String,
     )
 
+    private sealed interface Evaluation {
+        data class Eligible(val candidate: Candidate) : Evaluation
+        data class Rejected(val failure: Failure) : Evaluation
+        data object Ignored : Evaluation
+    }
+
     fun select(entry: MarketEntry, env: PluginHostEnvironment): ArtifactSelectionResult {
         val envPlatform = normalizePlatform(env.platform)
         val supportedRuntimes = env.supportedRuntimes.map(MarketIndexParser::normalizeRuntime).toSet()
         val eligible = mutableListOf<Candidate>()
         var bestFailure: Failure? = null
 
-        fun recordFailure(exactPlatform: Boolean, specificity: Int, reasonCode: String, message: String) {
-            val current = bestFailure
-            if (current == null ||
-                (exactPlatform && !current.exactPlatform) ||
-                (exactPlatform == current.exactPlatform && specificity > current.specificity)
-            ) {
-                bestFailure = Failure(exactPlatform, specificity, reasonCode, message)
-            }
-        }
-
         for (artifact in entry.effectiveArtifacts()) {
-            if (!artifact.download.startsWith("https://")) continue
-            val artifactPlatform = normalizePlatform(artifact.platform)
-            val isWildcard = artifactPlatform == "all" || artifactPlatform == "any"
-            val exactPlatform = artifactPlatform == envPlatform
-            if (!isWildcard && !exactPlatform) continue
-
-            val runtime = MarketIndexParser.normalizeRuntime(artifact.runtime)
-            if (runtime !in supportedRuntimes) continue
-
-            if (runtime == "js-v1" && !env.jsEnabledByChannel) {
-                recordFailure(
-                    exactPlatform = exactPlatform,
-                    specificity = 4,
-                    reasonCode = "js_disabled_by_channel",
-                    message = NetworkStrings.current.artifactSelectJsDisabledByChannel,
-                )
-                continue
+            when (val result = evaluateArtifact(artifact, env, envPlatform, supportedRuntimes)) {
+                is Evaluation.Eligible -> eligible += result.candidate
+                is Evaluation.Rejected -> bestFailure = pickBetterFailure(bestFailure, result.failure)
+                Evaluation.Ignored -> Unit
             }
-
-            val sha256 = MarketIndexParser.normalizeSha256(artifact.sha256)
-            if (!MarketIndexParser.isValidSha256(sha256)) {
-                recordFailure(
-                    exactPlatform = exactPlatform,
-                    specificity = 1,
-                    reasonCode = "missing_sha256",
-                    message = NetworkStrings.current.artifactSelectMissingSha256,
-                )
-                continue
-            }
-
-            if (artifact.minHostVersionCode > env.hostVersionCode) {
-                recordFailure(
-                    exactPlatform = exactPlatform,
-                    specificity = 2,
-                    reasonCode = "host_too_old",
-                    message = NetworkStrings.current.artifactSelectHostTooOld(artifact.minHostVersionCode),
-                )
-                continue
-            }
-
-            val missingCaps = artifact.requiredCapabilities.filterNot { it in env.supportedCapabilities }
-            if (missingCaps.isNotEmpty()) {
-                recordFailure(
-                    exactPlatform = exactPlatform,
-                    specificity = 3,
-                    reasonCode = "missing_capability",
-                    message = NetworkStrings.current.artifactSelectMissingCapability(missingCaps.joinToString(", ")),
-                )
-                continue
-            }
-
-            val degraded = artifact.optionalCapabilities.filterNot { it in env.supportedCapabilities }
-            eligible += Candidate(
-                artifact = artifact.copy(runtime = runtime, sha256 = sha256),
-                exactPlatform = exactPlatform,
-                runtimeRank = runtimePriority(envPlatform, runtime),
-                degraded = degraded,
-            )
         }
 
         val chosen = eligible.minWithOrNull(
@@ -140,6 +83,86 @@ object MarketArtifactSelector {
                 message = NetworkStrings.current.artifactSelectNoCompatible(env.platform),
             )
         }
+    }
+
+    private fun evaluateArtifact(
+        artifact: MarketArtifact,
+        env: PluginHostEnvironment,
+        envPlatform: String,
+        supportedRuntimes: Set<String>,
+    ): Evaluation {
+        if (!artifact.download.startsWith("https://")) return Evaluation.Ignored
+        val artifactPlatform = normalizePlatform(artifact.platform)
+        val isWildcard = artifactPlatform == "all" || artifactPlatform == "any"
+        val exactPlatform = artifactPlatform == envPlatform
+        if (!isWildcard && !exactPlatform) return Evaluation.Ignored
+
+        val runtime = MarketIndexParser.normalizeRuntime(artifact.runtime)
+        if (runtime !in supportedRuntimes) return Evaluation.Ignored
+
+        val sha256 = MarketIndexParser.normalizeSha256(artifact.sha256)
+        val rejection = validateArtifact(artifact, runtime, sha256, exactPlatform, env)
+        if (rejection != null) return Evaluation.Rejected(rejection)
+
+        val degraded = artifact.optionalCapabilities.filterNot { it in env.supportedCapabilities }
+        return Evaluation.Eligible(
+            Candidate(
+                artifact = artifact.copy(runtime = runtime, sha256 = sha256),
+                exactPlatform = exactPlatform,
+                runtimeRank = runtimePriority(envPlatform, runtime),
+                degraded = degraded,
+            ),
+        )
+    }
+
+    private fun validateArtifact(
+        artifact: MarketArtifact,
+        runtime: String,
+        sha256: String,
+        exactPlatform: Boolean,
+        env: PluginHostEnvironment,
+    ): Failure? {
+        if (runtime == "js-v1" && !env.jsEnabledByChannel) {
+            return Failure(
+                exactPlatform = exactPlatform,
+                specificity = 4,
+                reasonCode = "js_disabled_by_channel",
+                message = NetworkStrings.current.artifactSelectJsDisabledByChannel,
+            )
+        }
+        if (!MarketIndexParser.isValidSha256(sha256)) {
+            return Failure(
+                exactPlatform = exactPlatform,
+                specificity = 1,
+                reasonCode = "missing_sha256",
+                message = NetworkStrings.current.artifactSelectMissingSha256,
+            )
+        }
+        if (artifact.minHostVersionCode > env.hostVersionCode) {
+            return Failure(
+                exactPlatform = exactPlatform,
+                specificity = 2,
+                reasonCode = "host_too_old",
+                message = NetworkStrings.current.artifactSelectHostTooOld(artifact.minHostVersionCode),
+            )
+        }
+        val missingCaps = artifact.requiredCapabilities.filterNot { it in env.supportedCapabilities }
+        if (missingCaps.isNotEmpty()) {
+            return Failure(
+                exactPlatform = exactPlatform,
+                specificity = 3,
+                reasonCode = "missing_capability",
+                message = NetworkStrings.current.artifactSelectMissingCapability(missingCaps.joinToString(", ")),
+            )
+        }
+        return null
+    }
+
+    private fun pickBetterFailure(current: Failure?, next: Failure): Failure {
+        if (current == null) return next
+        if (next.exactPlatform && !current.exactPlatform) return next
+        if (next.exactPlatform == current.exactPlatform && next.specificity > current.specificity) return next
+        return current
     }
 
     private fun normalizePlatform(raw: String): String = when (val value = raw.trim().lowercase()) {

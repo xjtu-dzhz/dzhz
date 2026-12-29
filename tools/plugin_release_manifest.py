@@ -144,13 +144,12 @@ def _extract_string_list(manifest: dict, key: str) -> list[str]:
     return [str(item).strip() for item in raw if isinstance(item, str) and item.strip()]
 
 
-def build_release_manifest(
+def _validate_manifest_inputs(
     specs: Sequence[ArtifactSpec],
     base_url: str,
-    channel: str = "stable",
-    notes: str = "",
-    notes_url: str = "",
-) -> tuple[dict, list[tuple[str, str]]]:
+    channel: str,
+    notes_url: str,
+) -> tuple[str, str, str]:
     if not specs:
         raise ManifestError("At least one --artifact must be provided")
 
@@ -166,8 +165,10 @@ def build_release_manifest(
     if notes_url and not notes_url.startswith("https://"):
         raise ManifestError(f"--notes-url must start with https:// (got '{notes_url}')")
 
-    inspected = [inspect_zip(spec, base_url) for spec in specs]
+    return base_url, channel, notes_url
 
+
+def _validate_unique_names(inspected: Sequence[InspectedArtifact]) -> None:
     seen_names: set[str] = set()
     for item in inspected:
         name = item.spec.path.name
@@ -175,6 +176,8 @@ def build_release_manifest(
             raise ManifestError(f"Duplicate artifact filename '{name}'; each artifact ZIP must have a unique filename")
         seen_names.add(name)
 
+
+def _validate_identity_fields(inspected: Sequence[InspectedArtifact]) -> None:
     first = inspected[0]
     identity_fields = ("id", "version", "versionCode", "pubkey")
     for item in inspected[1:]:
@@ -186,23 +189,33 @@ def build_release_manifest(
                     f"but {item.spec.path.name} has {item.manifest[field]!r}"
                 )
 
+
+def _normalize_min_host(manifest: dict, primary_key: str, fallback_key: str) -> int:
+    value = manifest.get(primary_key, manifest.get(fallback_key, 0))
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def _build_artifacts(
+    inspected: Sequence[InspectedArtifact],
+) -> tuple[list[dict], list[tuple[str, str]], InspectedArtifact | None]:
     artifacts_json: list[dict] = []
     checksums: list[tuple[str, str]] = []
     dex_artifact: InspectedArtifact | None = None
 
     for item in inspected:
-        min_host = item.manifest.get("minHostVersionCode", item.manifest.get("minAppVersionCode", 0))
-        if isinstance(min_host, bool) or not isinstance(min_host, int) or min_host < 0:
-            min_host = 0
-        req_caps = _extract_string_list(item.manifest, "requiredCapabilities")
-        opt_caps = _extract_string_list(item.manifest, "optionalCapabilities")
         artifacts_json.append(
             {
                 "platform": item.spec.platform,
                 "runtime": item.spec.runtime,
-                "minHostVersionCode": min_host,
-                "requiredCapabilities": req_caps,
-                "optionalCapabilities": opt_caps,
+                "minHostVersionCode": _normalize_min_host(
+                    item.manifest,
+                    "minHostVersionCode",
+                    "minAppVersionCode",
+                ),
+                "requiredCapabilities": _extract_string_list(item.manifest, "requiredCapabilities"),
+                "optionalCapabilities": _extract_string_list(item.manifest, "optionalCapabilities"),
                 "download": item.download,
                 "mirrors": [],
                 "sha256": item.sha256,
@@ -213,10 +226,25 @@ def build_release_manifest(
         if item.spec.runtime == "dex" and dex_artifact is None:
             dex_artifact = item
 
+    return artifacts_json, checksums, dex_artifact
+
+
+def build_release_manifest(
+    specs: Sequence[ArtifactSpec],
+    base_url: str,
+    channel: str = "stable",
+    notes: str = "",
+    notes_url: str = "",
+) -> tuple[dict, list[tuple[str, str]]]:
+    base_url, channel, notes_url = _validate_manifest_inputs(specs, base_url, channel, notes_url)
+    inspected = [inspect_zip(spec, base_url) for spec in specs]
+    _validate_unique_names(inspected)
+    _validate_identity_fields(inspected)
+
+    artifacts_json, checksums, dex_artifact = _build_artifacts(inspected)
+    first = inspected[0]
     author_name, author_url = _extract_author(first.manifest)
-    base_min_host = first.manifest.get("minAppVersionCode", first.manifest.get("minHostVersionCode", 0))
-    if isinstance(base_min_host, bool) or not isinstance(base_min_host, int) or base_min_host < 0:
-        base_min_host = 0
+    base_min_host = _normalize_min_host(first.manifest, "minAppVersionCode", "minHostVersionCode")
 
     release_doc: dict = {
         "schema": SCHEMA,
