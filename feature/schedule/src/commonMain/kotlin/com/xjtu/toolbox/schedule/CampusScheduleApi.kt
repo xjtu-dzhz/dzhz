@@ -26,7 +26,7 @@ class CampusScheduleApi(
         val term = api.term()
         val start = api.termStart()
         val startDate = start.startDate?.takeIf { it.isNotBlank() }
-            ?: error(ScheduleStrings.current.errTermStartMissing(start.term))
+            ?: error(ScheduleStrings.current.errTermStartMissing(start.term.orEmpty()))
         return CourseTable(
             term = term,
             termStart = LocalDate.parse(startDate),

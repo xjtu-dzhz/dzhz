@@ -110,7 +110,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     val loginRequired get() = problem?.loginRequired == true
     var errorMessage: String?
         get() = problem?.message
-        private set(value) { problem = value?.let { ScheduleLoadProblem(it) } }
+        private set(value) { problem = value?.let { ScheduleLoadProblem(UiText.Raw(it)) } }
     /** 网络失败、正显示缓存。 */
     var showingStaleData by mutableStateOf(false); private set
 
