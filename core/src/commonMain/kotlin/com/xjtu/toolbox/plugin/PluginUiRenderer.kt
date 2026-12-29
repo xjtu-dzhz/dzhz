@@ -211,7 +211,10 @@ private fun PluginLayoutNode(
         is UiScrollRowNode -> PluginScrollRow(node, onAction, modifier)
         is UiFlowRowNode -> CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
             FlowRowLayout(spacing = node.spacingDp.dp, modifier = modifier) {
-                node.children.forEach { PluginUiTree(it, onAction) }
+                node.children.forEach { child ->
+                    if (child is UiKeyedNode) key(child.key) { PluginUiTree(child.child, onAction) }
+                    else PluginUiTree(child, onAction)
+                }
             }
         }
         is UiCardNode -> PluginCard(node, onAction, modifier)
@@ -320,7 +323,10 @@ private fun PluginColumn(
             verticalArrangement = Arrangement.spacedBy(node.spacingDp.dp),
             horizontalAlignment = node.alignment.toHorizontalAlignment(),
         ) {
-            node.children.forEach { PluginUiTree(it, onAction) }
+            node.children.forEach { child ->
+                if (child is UiKeyedNode) key(child.key) { PluginUiTree(child.child, onAction) }
+                else PluginUiTree(child, onAction)
+            }
         }
     }
 }
@@ -340,15 +346,20 @@ private fun PluginRow(
             ),
             verticalAlignment = node.vertical.toVerticalAlignment(),
         ) {
-            node.children.forEach { child ->
-                // 权重节点只在 Row 里有意义：分到 weight 份宽度
-                if (child is UiWeightNode) {
-                    Box(Modifier.weight(child.weight.coerceAtLeast(0.01f))) {
-                        PluginUiTree(child.child, onAction)
+            node.children.forEach { rawChild ->
+                val childKey = (rawChild as? UiKeyedNode)?.key
+                val child = if (rawChild is UiKeyedNode) rawChild.child else rawChild
+                val renderRowChild: @Composable () -> Unit = {
+                    // 权重节点只在 Row 里有意义：分到 weight 份宽度
+                    if (child is UiWeightNode) {
+                        Box(Modifier.weight(child.weight.coerceAtLeast(0.01f))) {
+                            PluginUiTree(child.child, onAction)
+                        }
+                    } else {
+                        PluginUiTree(child, onAction)
                     }
-                } else {
-                    PluginUiTree(child, onAction)
                 }
+                if (childKey != null) key(childKey) { renderRowChild() } else renderRowChild()
             }
         }
     }
@@ -370,7 +381,13 @@ private fun PluginScrollRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             node.children.forEach { child ->
-                Box(Modifier.widthIn(max = 280.dp)) { PluginUiTree(child, onAction) }
+                if (child is UiKeyedNode) {
+                    key(child.key) {
+                        Box(Modifier.widthIn(max = 280.dp)) { PluginUiTree(child.child, onAction) }
+                    }
+                } else {
+                    Box(Modifier.widthIn(max = 280.dp)) { PluginUiTree(child, onAction) }
+                }
             }
         }
     }
@@ -413,7 +430,13 @@ private fun PluginGrid(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     row.forEach { child ->
-                        Box(Modifier.weight(1f)) { PluginUiTree(child, onAction) }
+                        if (child is UiKeyedNode) {
+                            key(child.key) {
+                                Box(Modifier.weight(1f)) { PluginUiTree(child.child, onAction) }
+                            }
+                        } else {
+                            Box(Modifier.weight(1f)) { PluginUiTree(child, onAction) }
+                        }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -740,13 +763,16 @@ internal fun shouldAcceptExternalFieldValue(current: TextFieldValue, incoming: S
 
 /** 将原始滑块数值夹到 `[min, max]`，若 `step > 0` 则吸附到最近的步进刻度。 */
 internal fun snapSliderValue(raw: Float, min: Float, max: Float, step: Float): Float {
-    val low = minOf(min, max)
-    val high = maxOf(min, max)
-    if (!raw.isFinite()) return low
-    if (high <= low) return low
+    val safeMin = if (min.isFinite()) min else 0f
+    val safeMax = if (max.isFinite()) max else safeMin
+    val low = minOf(safeMin, safeMax)
+    val high = maxOf(safeMin, safeMax)
+    if (!raw.isFinite() || high <= low) return low
     val clamped = raw.coerceIn(low, high)
     if (step <= 0f || !step.isFinite()) return clamped
-    val stepsFromMin = ((clamped - low) / step).roundToInt()
+    val ratio = (clamped - low) / step
+    if (!ratio.isFinite()) return clamped
+    val stepsFromMin = ratio.roundToInt()
     return (low + stepsFromMin * step).coerceIn(low, high)
 }
 
@@ -1185,30 +1211,47 @@ private fun PluginConfirmAction(
     }
 }
 
+private data class SanitizedSliderSpec(
+    val low: Float,
+    val high: Float,
+    val step: Float,
+    val stepCount: Int,
+)
+
+private fun sanitizeSliderSpec(min: Float, max: Float, step: Float): SanitizedSliderSpec {
+    val safeMin = if (min.isFinite()) min else 0f
+    val safeMax = if (max.isFinite()) max else 1f
+    val safeStep = if (step.isFinite() && step > 0f) step else 0f
+    val low = minOf(safeMin, safeMax)
+    val high = maxOf(safeMin, safeMax)
+    val range = high - low
+    val rawIntervals = if (safeStep > 0f && range > 0f) range / safeStep else 0f
+    val intervals = if (rawIntervals.isFinite() && rawIntervals <= 100f) rawIntervals.roundToInt() else 0
+    val stepCount = if (intervals in 2..100 && abs(intervals * safeStep - range) <= 1e-4f * range) {
+        intervals - 1
+    } else {
+        0
+    }
+    return SanitizedSliderSpec(low, high, safeStep, stepCount)
+}
+
 @Composable
 private fun PluginSlider(
     node: UiSliderNode,
     onAction: (String, String?) -> Unit,
     modifier: Modifier,
 ) {
-    val low = minOf(node.min, node.max)
-    val high = maxOf(node.min, node.max)
-    val external = snapSliderValue(node.value, low, high, node.step)
-    var localValue by remember(low, high, node.step) { mutableFloatStateOf(external) }
+    val spec = sanitizeSliderSpec(node.min, node.max, node.step)
+    val external = snapSliderValue(node.value, spec.low, spec.high, spec.step)
+    var localValue by remember(spec.low, spec.high, spec.step) { mutableFloatStateOf(external) }
     var dragging by remember { mutableStateOf(false) }
 
     LaunchedEffect(external, dragging) {
         if (!dragging) localValue = external
     }
 
-    val range = high - low
-    val intervals = if (node.step > 0f && range > 0f) (range / node.step).roundToInt() else 0
-    val stepCount = if (intervals in 2..100 && abs(intervals * node.step - range) <= 1e-4f * range) {
-        intervals - 1
-    } else {
-        0
-    }
-    val previewText = formatSliderValue(localValue, node.step) + node.unit
+    val previewText = formatSliderValue(localValue, spec.step) + node.unit
+    val interactive = node.enabled && spec.high > spec.low
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1229,7 +1272,7 @@ private fun PluginSlider(
             Text(
                 text = previewText,
                 style = DzhzTheme.type.small.copy(fontFeatureSettings = "tnum"),
-                color = if (node.enabled && high > low) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
+                color = if (interactive) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
@@ -1238,15 +1281,15 @@ private fun PluginSlider(
             value = localValue,
             onValueChange = { raw ->
                 dragging = true
-                localValue = snapSliderValue(raw, low, high, node.step)
+                localValue = snapSliderValue(raw, spec.low, spec.high, spec.step)
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = node.enabled && high > low,
-            valueRange = if (high > low) low..high else low..(low + 1f),
-            steps = stepCount,
+            enabled = interactive,
+            valueRange = if (spec.high > spec.low) spec.low..spec.high else spec.low..(spec.low + 1f),
+            steps = spec.stepCount,
             onValueChangeFinished = {
                 dragging = false
-                val snapped = snapSliderValue(localValue, low, high, node.step)
+                val snapped = snapSliderValue(localValue, spec.low, spec.high, spec.step)
                 localValue = snapped
                 if (node.actionId.isNotEmpty()) {
                     onAction(node.actionId, snapped.toString())
