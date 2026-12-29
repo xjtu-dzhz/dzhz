@@ -24,6 +24,7 @@ class L10nGuardTest {
         "shared/network",
         "feature/account",
         "core",
+        "feature/webvpn",
     )
 
     @Test
