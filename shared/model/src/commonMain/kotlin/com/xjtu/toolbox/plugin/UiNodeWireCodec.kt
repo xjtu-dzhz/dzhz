@@ -679,7 +679,8 @@ object UiNodeWireCodec {
 
     private fun JsonObject.floatOrDefault(key: String, default: Float): Float {
         val primitive = primitiveOrNull(key) ?: return default
-        return primitive.floatOrNull ?: primitive.doubleOrNull?.toFloat() ?: default
+        val parsed = primitive.floatOrNull ?: primitive.doubleOrNull?.toFloat() ?: return default
+        return if (parsed.isFinite()) parsed else default
     }
 
     private fun JsonObject.booleanOrDefault(key: String, default: Boolean): Boolean =

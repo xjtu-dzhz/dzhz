@@ -138,6 +138,12 @@ class PluginUiPrimitivesLogicTest {
         assertEquals(0f, snapSliderValue(Float.NaN, min = 0f, max = 10f, step = 1f))
         assertEquals(5f, snapSliderValue(8f, min = 5f, max = 5f, step = 1f))
         assertEquals(9f, snapSliderValue(9.9f, min = 0f, max = 10f, step = 3f))
+        assertTrue(snapSliderValue(0.5f, min = Float.NaN, max = 1f, step = 0.1f).isFinite())
+        assertTrue(snapSliderValue(0.5f, min = 0f, max = Float.POSITIVE_INFINITY, step = 0.1f).isFinite())
+        val decoded = assertIs<com.xjtu.toolbox.plugin.api.UiSliderNode>(
+            UiNodeWireCodec.decodeFromString("""{"type":"slider","min":"NaN","max":"Infinity","step":"NaN","value":"NaN"}"""),
+        )
+        assertTrue(decoded.min.isFinite() && decoded.max.isFinite() && decoded.step.isFinite() && decoded.value.isFinite())
     }
 
     @Test
