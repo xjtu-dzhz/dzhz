@@ -33,6 +33,7 @@ class L10nGuardTest {
         "feature/community",
         "feature/lms",
         "data",
+        "feature/settings",
     )
 
     @Test
