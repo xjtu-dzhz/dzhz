@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">XJTUToolBox Dev</string>
     <string name="pidai_reader_name">Pidai Dev</string>
+    <string name="pidai_share_name">Save to Pidai Dev</string>
 </resources>
