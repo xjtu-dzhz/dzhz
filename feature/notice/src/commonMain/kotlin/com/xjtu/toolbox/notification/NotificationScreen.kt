@@ -288,7 +288,7 @@ private fun NoticeBlockWordHost(
             onDismiss()
             val addition = vm.blockWords(notice.source, words)
             if (addition == null) showBriefMessage(strings.blockWordsAlreadyListed)
-            else showUndo(strings.undoBlockedWords(notice.source.localizedName(strings), addition.added.size)) { vm.undoBlockedWords(addition) }
+            else showUndo(strings.undoBlockedWords(addition.added.size, notice.source.localizedName(strings))) { vm.undoBlockedWords(addition) }
         },
     )
 }
