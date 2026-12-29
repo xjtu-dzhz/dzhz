@@ -46,7 +46,13 @@ private const val MATCH_PERIODS: Int = 11
 private const val MAX_MATCH_PARTICIPANTS: Int = 32
 
 private const val MAX_PINYIN_TEXT_CHARS: Int = 256
+private const val MAX_PINYIN_QUERY_CHARS: Int = 128
+private const val MAX_PINYIN_MATCH_TEXT_CHARS: Int = 1_024
+private const val MAX_PINYIN_SEARCH_ITEMS: Int = 500
+private const val MAX_PINYIN_FIELDS_PER_ITEM: Int = 16
+private const val MAX_PINYIN_TOTAL_WORKLOAD_CHARS: Int = 32_768
 private const val MAX_HTML_CHARS: Int = 1024 * 1024
+private const val MAX_HTML_NESTING_DEPTH: Int = 128
 private const val MAX_MARKDOWN_CHARS: Int = 512 * 1024
 private const val MAX_PARSE_ITEMS: Int = 500
 
@@ -89,7 +95,7 @@ private val CURATED_YWTB_PORTAL_LINKS: List<PortalLinkEntry> = listOf(
 
 internal fun widgetStoreNameFor(pluginId: String): String {
     require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-    val name = "$WIDGET_STORE_PREFIX$pluginId"
+    val name = "$WIDGET_STORE_PREFIX${pluginId.replace('.', '-')}"
     require(name !in PluginSharedCapabilityHost.HOST_STORE_NAMES) { "Plugin widget store collides with host store" }
     return name
 }
@@ -568,6 +574,9 @@ internal fun PluginSharedCapabilityHost.handlePinyinSearch(methodLower: String, 
 private fun PluginSharedCapabilityHost.pinyinMatchJson(args: JsonObject): String {
     val text = args["text"].pluginStringValue ?: return err("invalid_arguments")
     val query = args["query"].pluginStringValue ?: return err("invalid_arguments")
+    if (query.length > MAX_PINYIN_QUERY_CHARS || text.length > MAX_PINYIN_MATCH_TEXT_CHARS) {
+        return err("input_too_large")
+    }
     val fuzzy = args["fuzzy"].pluginBoolValue ?: true
     val kind = PinyinSearch.match(text, query, fuzzy)
     return buildJsonObject {
@@ -580,6 +589,9 @@ private fun PluginSharedCapabilityHost.pinyinMatchJson(args: JsonObject): String
 private fun PluginSharedCapabilityHost.pinyinSearchJson(args: JsonObject): String {
     val query = args["query"].pluginStringValue ?: return err("invalid_arguments")
     val items = args["items"] as? JsonArray ?: return err("invalid_arguments")
+    if (query.length > MAX_PINYIN_QUERY_CHARS || items.size > MAX_PINYIN_SEARCH_ITEMS) {
+        return err("input_too_large")
+    }
     val fuzzy = args["fuzzy"].pluginBoolValue ?: true
     if (query.isBlank()) {
         return buildJsonObject {
@@ -587,11 +599,19 @@ private fun PluginSharedCapabilityHost.pinyinSearchJson(args: JsonObject): Strin
             put("results", buildJsonArray {})
         }.toString()
     }
-    val ranked = items.mapIndexedNotNull { idx, elem ->
+    var workloadChars = 0
+    val ranked = mutableListOf<Triple<Int, PinyinSearch.Kind, JsonElement>>()
+    for ((idx, elem) in items.withIndex()) {
         val fields = extractPinyinFields(elem) ?: return err("invalid_arguments")
-        val kind = PinyinSearch.bestMatch(fields, query, fuzzy) ?: return@mapIndexedNotNull null
-        Triple(idx, kind, elem)
-    }.sortedBy { it.second }
+        if (fields.size > MAX_PINYIN_FIELDS_PER_ITEM || fields.any { it.length > MAX_PINYIN_MATCH_TEXT_CHARS }) {
+            return err("input_too_large")
+        }
+        workloadChars += fields.sumOf { it.length }
+        if (workloadChars > MAX_PINYIN_TOTAL_WORKLOAD_CHARS) return err("input_too_large")
+        val kind = PinyinSearch.bestMatch(fields, query, fuzzy) ?: continue
+        ranked += Triple(idx, kind, elem)
+    }
+    ranked.sortBy { it.second }
     return buildJsonObject {
         put("ok", true)
         put("results", buildJsonArray {
@@ -634,12 +654,26 @@ private fun PluginSharedCapabilityHost.pinyinReadingsJson(args: JsonObject): Str
     }.toString()
 }
 
+private fun exceedsHtmlNestingDepth(root: HtmlElement): Boolean {
+    val stack = ArrayDeque<Pair<HtmlElement, Int>>()
+    stack.addLast(root to 0)
+    while (stack.isNotEmpty()) {
+        val (el, depth) = stack.removeLast()
+        if (depth > MAX_HTML_NESTING_DEPTH) return true
+        for (child in el.childNodes()) {
+            if (child is HtmlElement) stack.addLast(child to depth + 1)
+        }
+    }
+    return false
+}
+
 internal fun PluginSharedCapabilityHost.handleHtmlParse(methodLower: String, args: JsonObject): String {
     val html = args["html"].pluginStringValue ?: return err("invalid_arguments")
     if (html.length > MAX_HTML_CHARS) return err("input_too_large")
     return when (methodLower) {
         "extracttext", "text" -> {
             val body = HtmlDom.parseBody(html)
+            if (exceedsHtmlNestingDepth(body)) return err("input_too_large")
             buildJsonObject {
                 put("ok", true)
                 put("text", body.text())
@@ -654,7 +688,9 @@ internal fun PluginSharedCapabilityHost.handleHtmlParse(methodLower: String, arg
 
 private fun PluginSharedCapabilityHost.htmlLinksJson(html: String, args: JsonObject): String {
     val limit = (args["limit"].strictIntOrNull() ?: 200).coerceIn(1, MAX_PARSE_ITEMS)
-    val links = HtmlDom.parseBody(html).elements().filter { it.tag == "a" && it.hasAttr("href") }.take(limit).toList()
+    val body = HtmlDom.parseBody(html)
+    if (exceedsHtmlNestingDepth(body)) return err("input_too_large")
+    val links = body.elements().filter { it.tag == "a" && it.hasAttr("href") }.take(limit).toList()
     return buildJsonObject {
         put("ok", true)
         put("links", buildJsonArray {
@@ -674,6 +710,7 @@ private fun PluginSharedCapabilityHost.htmlQueryJson(html: String, args: JsonObj
     val limit = (args["limit"].strictIntOrNull() ?: 100).coerceIn(1, MAX_PARSE_ITEMS)
     val parsedSelector = parseSimpleSelector(selector) ?: return err("invalid_arguments")
     val root = if (parsedSelector.tag in HEAD_SELECTOR_TAGS) HtmlDom.parseDocument(html) else HtmlDom.parseBody(html)
+    if (exceedsHtmlNestingDepth(root)) return err("input_too_large")
     val matched = root.elements().filter { matchesSimpleSelector(it, parsedSelector) }.take(limit).toList()
     return buildJsonObject {
         put("ok", true)
@@ -956,15 +993,28 @@ private fun matchesSimpleSelector(el: HtmlElement, selector: SimpleHtmlSelector)
     return selector.classes.all { el.hasClass(it) }
 }
 
-private fun isFenceLine(trimmed: String): Boolean =
-    trimmed.startsWith("```") || trimmed.startsWith("~~~")
+private fun fenceMarkerChar(trimmed: String): Char? = when {
+    trimmed.startsWith("```") -> '`'
+    trimmed.startsWith("~~~") -> '~'
+    else -> null
+}
 
 private fun parseAtxHeading(trimmed: String): Pair<Int, String>? {
     var level = 0
     while (level < trimmed.length && trimmed[level] == '#') level++
     if (level !in 1..6) return null
     if (level < trimmed.length && trimmed[level] != ' ' && trimmed[level] != '\t') return null
-    return level to trimmed.substring(level).trim().trimEnd('#').trim()
+    val body = trimmed.substring(level).trim()
+    val cleaned = stripClosingAtxHashes(body)
+    return level to cleaned
+}
+
+private fun stripClosingAtxHashes(body: String): String {
+    var end = body.length
+    while (end > 0 && body[end - 1] == '#') end--
+    if (end == body.length) return body
+    if (end == 0) return ""
+    return if (body[end - 1] == ' ' || body[end - 1] == '\t') body.substring(0, end).trim() else body
 }
 
 private data class ParsedInlineLink(
@@ -974,24 +1024,42 @@ private data class ParsedInlineLink(
     val endIndex: Int,
 )
 
-private fun tryParseInlineLink(line: String, index: Int): ParsedInlineLink? {
-    val isImage = line[index] == '!' && index + 1 < line.length && line[index + 1] == '['
-    if (!isImage && line[index] != '[') return null
-    val labelStart = if (isImage) index + 2 else index + 1
-    val labelEnd = line.indexOf(']', labelStart)
-    if (labelEnd < 0 || labelEnd + 1 >= line.length || line[labelEnd + 1] != '(') return null
-    val urlEnd = line.indexOf(')', labelEnd + 2)
-    if (urlEnd < 0) return null
-    val label = line.substring(labelStart, labelEnd).trim()
-    val url = line.substring(labelEnd + 2, urlEnd).trim().substringBefore(' ')
-    return ParsedInlineLink(label, url, isImage, urlEnd + 1)
+private class InlineLinkScanner(private val line: String) {
+    private var closeBracketIdx = -2
+    private var closeParenIdx = -2
+
+    fun tryParseAt(index: Int): ParsedInlineLink? {
+        val isImage = line[index] == '!' && index + 1 < line.length && line[index + 1] == '['
+        if (!isImage && line[index] != '[') return null
+        val labelStart = if (isImage) index + 2 else index + 1
+        val labelEnd = findCloseBracket(labelStart)
+        if (labelEnd < 0 || labelEnd + 1 >= line.length || line[labelEnd + 1] != '(') return null
+        val urlEnd = findCloseParen(labelEnd + 2)
+        if (urlEnd < 0) return null
+        val label = line.substring(labelStart, labelEnd).trim()
+        val url = line.substring(labelEnd + 2, urlEnd).trim().substringBefore(' ')
+        return ParsedInlineLink(label, url, isImage, urlEnd + 1)
+    }
+
+    private fun findCloseBracket(from: Int): Int {
+        if (closeBracketIdx == -1 || closeBracketIdx >= from) return closeBracketIdx
+        closeBracketIdx = line.indexOf(']', from)
+        return closeBracketIdx
+    }
+
+    private fun findCloseParen(from: Int): Int {
+        if (closeParenIdx == -1 || closeParenIdx >= from) return closeParenIdx
+        closeParenIdx = line.indexOf(')', from)
+        return closeParenIdx
+    }
 }
 
 private fun extractInlineLinksFromLine(line: String): List<ParsedInlineLink> {
     val out = mutableListOf<ParsedInlineLink>()
+    val scanner = InlineLinkScanner(line)
     var i = 0
     while (i < line.length && out.size < MAX_PARSE_ITEMS) {
-        val link = tryParseInlineLink(line, i)
+        val link = scanner.tryParseAt(i)
         if (link == null) {
             i++
             continue
@@ -1007,13 +1075,14 @@ private fun isStandaloneUnderscore(line: String, index: Int): Boolean {
     return index == 0 || line[index - 1].isWhitespace() || index == line.lastIndex || line[index + 1].isWhitespace()
 }
 
-private fun stripInlineMarkdown(line: String): String {
+private fun stripInlineMarkdown(line: String, allowLinks: Boolean = true): String {
     val sb = StringBuilder(line.length)
+    val scanner = if (allowLinks) InlineLinkScanner(line) else null
     var i = 0
     while (i < line.length) {
-        val link = tryParseInlineLink(line, i)
+        val link = scanner?.tryParseAt(i)
         if (link != null) {
-            sb.append(stripInlineMarkdown(link.label))
+            sb.append(stripInlineMarkdown(link.label, allowLinks = false))
             i = link.endIndex
             continue
         }
@@ -1028,12 +1097,15 @@ private fun stripInlineMarkdown(line: String): String {
 
 private fun markdownToPlainText(markdown: String): String {
     val out = mutableListOf<String>()
-    var inFence = false
+    var fenceChar: Char? = null
     for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
         val trimmed = rawLine.trim()
-        if (isFenceLine(trimmed)) {
-            inFence = !inFence
-        } else if (inFence) {
+        val marker = fenceMarkerChar(trimmed)
+        if (fenceChar == null && marker != null) {
+            fenceChar = marker
+        } else if (fenceChar != null && marker == fenceChar) {
+            fenceChar = null
+        } else if (fenceChar != null) {
             out += rawLine
         } else {
             appendPlainMarkdownLine(out, trimmed)
@@ -1064,16 +1136,17 @@ private fun stripBlockPrefix(trimmed: String): String {
 }
 
 private fun buildMarkdownHeadingsJson(markdown: String): JsonArray = buildJsonArray {
-    var inFence = false
+    var fenceChar: Char? = null
     var count = 0
     val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')
     for ((index, rawLine) in lines.withIndex()) {
         val trimmed = rawLine.trim()
-        if (isFenceLine(trimmed)) {
-            inFence = !inFence
+        val marker = fenceMarkerChar(trimmed)
+        if (marker != null && (fenceChar == null || fenceChar == marker)) {
+            fenceChar = if (fenceChar == null) marker else null
             continue
         }
-        if (inFence) continue
+        if (fenceChar != null) continue
         val heading = parseAtxHeading(trimmed) ?: continue
         add(buildJsonObject {
             put("level", heading.first)
@@ -1085,15 +1158,16 @@ private fun buildMarkdownHeadingsJson(markdown: String): JsonArray = buildJsonAr
 }
 
 private fun buildMarkdownLinksJson(markdown: String): JsonArray = buildJsonArray {
-    var inFence = false
+    var fenceChar: Char? = null
     var count = 0
     for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
         val trimmed = rawLine.trim()
-        if (isFenceLine(trimmed)) {
-            inFence = !inFence
+        val marker = fenceMarkerChar(trimmed)
+        if (marker != null && (fenceChar == null || fenceChar == marker)) {
+            fenceChar = if (fenceChar == null) marker else null
             continue
         }
-        if (inFence) continue
+        if (fenceChar != null) continue
         for (link in extractInlineLinksFromLine(rawLine)) {
             add(buildJsonObject {
                 put("text", link.label)

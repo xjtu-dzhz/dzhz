@@ -669,8 +669,8 @@ class PluginCapabilityAcceptanceTest {
         // Uninstall wipes storage, secure storage, and blobs.
         host.revokePlugin("plugin.test", uninstall = true)
         assertEquals(0L, host.blobCache.usedBytes("plugin.test"))
-        assertTrue(kvStores.getValue("plugin_kv_plugin.test").data.isEmpty())
-        assertTrue(secStores.getValue("plugin_sec_plugin.test").data.isEmpty())
+        assertTrue(kvStores.getValue("plugin_kv_plugin-test").data.isEmpty())
+        assertTrue(secStores.getValue("plugin_sec_plugin-test").data.isEmpty())
     }
 
     @Test fun codecBarcodeAndCryptoDispatchWorkEndToEnd() = runTest {
@@ -1013,7 +1013,7 @@ class PluginCapabilityAcceptanceTest {
 
         // Disable preserves widget slot storage.
         host.revokePlugin("plugin.test", uninstall = false)
-        assertFalse(kvStores.getValue("plugin_widget_plugin.test").data.isEmpty())
+        assertFalse(kvStores.getValue("plugin_widget_plugin-test").data.isEmpty())
         host.registerPlugin(allCapabilitiesGrant(versionCode = 2, generation = 2L))
         val gen2 = PluginCapabilityCall("plugin.test", versionCode = 2, generation = 2L)
         assertEquals("Next Class", parse(host.invoke(gen2, "cap.widget_slot", "get", "{}")).getValue("widget").jsonObject.getValue("title").jsonPrimitive.content)
@@ -1025,7 +1025,7 @@ class PluginCapabilityAcceptanceTest {
         // Re-set then uninstall wipes widget slot storage.
         assertTrue(parse(host.invoke(gen2, "cap.widget_slot", "set", """{"title":"Temp","value":"1"}""")).getValue("ok").jsonPrimitive.boolean)
         host.revokePlugin("plugin.test", uninstall = true)
-        assertTrue(kvStores.getValue("plugin_widget_plugin.test").data.isEmpty())
+        assertTrue(kvStores.getValue("plugin_widget_plugin-test").data.isEmpty())
     }
 
     @Test fun ywtbPortalAndTermStatsSupportBuiltInFallbacksAndDelegateOverrides() = runTest {
@@ -1109,5 +1109,115 @@ class PluginCapabilityAcceptanceTest {
             assertTrue(fullHost.hasCapability("plugin.gates", cap))
             assertTrue(parse(fullHost.invoke(call, cap, "list", "{}")).getValue("ok").jsonPrimitive.boolean)
         }
+    }
+
+    @Test fun httpRejectsOversizedHostnameAndUsesContentTypeHeaderDefault() = runTest {
+        var transportCalls = 0
+        val host = createHost(
+            httpHandler = {
+                transportCalls++
+                PluginHttpResponse(
+                    status = 200,
+                    headers = mapOf("Content-Type" to "image/png; charset=binary"),
+                    bodyBytes = byteArrayOf(1, 2, 3),
+                )
+            },
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        val hugeHost = "a.".repeat(5_000) + "example.com"
+        val rejected = parse(host.invoke(call, "cap.http", "request", """{"method":"GET","url":"https://$hugeHost/x"}"""))
+        assertEquals("bad_url", rejected.getValue("error").jsonPrimitive.content)
+        assertEquals(0, transportCalls)
+
+        val blobRes = parse(
+            host.invoke(
+                call,
+                "cap.http",
+                "request",
+                """{"method":"GET","url":"https://api.example.com/img","responseToBlob":true,"fileName":"pic.png"}""",
+            ),
+        )
+        assertTrue(blobRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("image/png", blobRes.getValue("mimeType").jsonPrimitive.content)
+        assertEquals(1, transportCalls)
+    }
+
+    @Test fun pinyinHtmlMarkdownAndStorageBoundsGuardAgainstDosAndDataLoss() = runTest {
+        val backing = mutableMapOf<String, MapPrefs>()
+        var failWriteKey: String? = null
+        val host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                keyValueFactory = { name ->
+                    val raw = backing.getOrPut(name) { MapPrefs() }
+                    object : com.xjtu.toolbox.platform.KeyValueStore by raw {
+                        override fun putStringDurably(key: String, value: String?) {
+                            if (key == failWriteKey) error("simulated_disk_full")
+                            raw.putString(key, value)
+                        }
+                    }
+                },
+            ),
+        )
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Major #1: bounded pinyin match/search inputs.
+        val bigText = "汉".repeat(2_000)
+        assertEquals(
+            "input_too_large",
+            parse(host.invoke(call, "cap.pinyin_search", "match", """{"text":"$bigText","query":"h"}""")).getValue("error").jsonPrimitive.content,
+        )
+        val bigQuery = "z".repeat(200)
+        assertEquals(
+            "input_too_large",
+            parse(host.invoke(call, "cap.pinyin_search", "search", """{"query":"$bigQuery","items":["test"]}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Major #2: bounded HTML nesting depth prevents StackOverflowError.
+        val deepHtml = "<div>".repeat(5_000) + "hi"
+        assertEquals(
+            "input_too_large",
+            parse(host.invoke(call, "cap.html_parse", "text", """{"html":"$deepHtml"}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Major #3: unmatched markdown brackets run in linear time.
+        val brackets = "[".repeat(100_000)
+        val startNs = System.nanoTime()
+        val mdRes = parse(host.invoke(call, "cap.markdown", "plainText", """{"markdown":"$brackets"}"""))
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue(mdRes.getValue("ok").jsonPrimitive.boolean)
+        assertTrue(elapsedMs < 2_000L, "Markdown bracket scan took ${elapsedMs}ms")
+
+        // Minors #967 & #1035: ATX heading hashes and matching code fence delimiters.
+        val fenceMd = "# C#\n```\n~~~\n# hidden\n```\n# Real Heading"
+        val headings = parse(host.invoke(call, "cap.markdown", "headings", """{"markdown":"${fenceMd.replace("\n", "\\n")}"}"""))
+            .getValue("headings").jsonArray
+            .map { it.jsonObject.getValue("text").jsonPrimitive.content }
+        assertEquals(listOf("C#", "Real Heading"), headings)
+
+        // Minor #553: invalid storage key returns invalid_arguments instead of quota_exceeded.
+        assertEquals(
+            "invalid_arguments",
+            parse(host.invoke(call, "cap.storage", "write", """{"key":"bad\nkey","value":"v"}""")).getValue("error").jsonPrimitive.content,
+        )
+
+        // Major #5: failed replace=true state_backup import preserves original snapshot.
+        assertTrue(parse(host.invoke(call, "cap.storage", "write", """{"key":"orig","value":"keep"}""")).getValue("ok").jsonPrimitive.boolean)
+        failWriteKey = "k2"
+        val failedImport = parse(
+            host.invoke(
+                call,
+                "cap.state_backup",
+                "importSnapshot",
+                """{"replace":true,"json":"{\"formatVersion\":1,\"pluginId\":\"plugin.test\",\"entries\":{\"k1\":\"v1\",\"k2\":\"v2\"}}"}""",
+            ),
+        )
+        assertEquals("internal_error", failedImport.getValue("error").jsonPrimitive.content)
+        failWriteKey = null
+        assertEquals("keep", parse(host.invoke(call, "cap.storage", "read", """{"key":"orig"}""")).getValue("value").jsonPrimitive.content)
     }
 }

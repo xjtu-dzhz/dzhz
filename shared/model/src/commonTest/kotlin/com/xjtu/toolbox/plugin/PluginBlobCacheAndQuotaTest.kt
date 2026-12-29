@@ -146,8 +146,8 @@ class PluginBlobCacheAndQuotaTest {
 
         val alpha = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory, maxTotalBytes = 20)
         val beta = PluginStorageQuotaStore("plugin.beta", storeFactory = factory, maxTotalBytes = 20)
-        assertEquals("plugin_kv_plugin.alpha", alpha.storeName)
-        assertEquals("plugin_kv_plugin.beta", beta.storeName)
+        assertEquals("plugin_kv_plugin-alpha", alpha.storeName)
+        assertEquals("plugin_kv_plugin-beta", beta.storeName)
 
         // "k1" (2) + "你好" (6 UTF-8 bytes) = 8 bytes.
         alpha.write("k1", "你好")
@@ -179,5 +179,105 @@ class PluginBlobCacheAndQuotaTest {
         assertNull(alpha.read("k1"))
         assertEquals(0, alpha.usedBytes())
         assertEquals("ok", beta.read("b"))
+    }
+
+    @Test fun webStylePrefixStoresDoNotCollideAcrossParentAndChildPluginIds() {
+        val localStorage = mutableMapOf<String, String>()
+        class FlatPrefixPrefs(private val name: String) : KeyValueStore {
+            private val pfx = "xjtu-toolbox.$name."
+            override fun getString(key: String): String? = localStorage[pfx + key]
+            override fun putString(key: String, value: String?) {
+                if (value == null) localStorage.remove(pfx + key) else localStorage[pfx + key] = value
+            }
+            override fun getBoolean(key: String, default: Boolean): Boolean = default
+            override fun putBoolean(key: String, value: Boolean) = Unit
+            override fun getInt(key: String, default: Int): Int = default
+            override fun putInt(key: String, value: Int) = Unit
+            override fun getStringSet(key: String): Set<String>? = null
+            override fun putStringSet(key: String, value: Set<String>) = Unit
+            override fun remove(key: String) { localStorage.remove(pfx + key) }
+            override fun contains(key: String): Boolean = pfx + key in localStorage
+            override fun keys(): Set<String> = localStorage.keys
+                .filter { it.startsWith(pfx) }
+                .map { it.removePrefix(pfx) }
+                .toSet()
+            override fun clear() {
+                localStorage.keys.filter { it.startsWith(pfx) }.toList().forEach { localStorage.remove(it) }
+            }
+        }
+        val factory: (String) -> KeyValueStore = { name -> FlatPrefixPrefs(name) }
+        val parent = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory)
+        val child = PluginStorageQuotaStore("plugin.alpha.beta", storeFactory = factory)
+
+        parent.write("beta.secret", "parent-value")
+        child.write("secret", "child-value")
+
+        assertEquals("parent-value", parent.read("beta.secret"))
+        assertEquals("child-value", child.read("secret"))
+        assertEquals(listOf("beta.secret"), parent.keys())
+        assertEquals(listOf("secret"), child.keys())
+
+        parent.clear()
+        assertNull(parent.read("beta.secret"))
+        assertEquals("child-value", child.read("secret"))
+    }
+
+    @Test fun blobCacheBoundsEntryCountAndRejectsOversizedMetadata() {
+        var seq = 0
+        val cache = PluginBlobCache(
+            maxBytesPerPlugin = 1024L,
+            maxEntriesPerPlugin = 2,
+            nowMs = { 10L },
+            idGenerator = { "e_${++seq}" },
+        )
+        val b1 = cache.put("plugin.alpha", ByteArray(0), name = "one")
+        val b2 = cache.put("plugin.alpha", ByteArray(0), name = "two")
+        val b3 = cache.put("plugin.alpha", ByteArray(0), name = "three")
+
+        assertNull(cache.stat("plugin.alpha", b1.blobId))
+        assertNotNull(cache.stat("plugin.alpha", b2.blobId))
+        assertNotNull(cache.stat("plugin.alpha", b3.blobId))
+
+        assertFailsWith<IllegalArgumentException> {
+            cache.put("plugin.alpha", ByteArray(0), name = "n".repeat(PluginBlobCache.MAX_BLOB_NAME_BYTES + 1))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            cache.put("plugin.alpha", ByteArray(0), mimeType = "x".repeat(PluginBlobCache.MAX_MIME_TYPE_BYTES + 1))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            cache.put("plugin.alpha", ByteArray(0), name = "bad\nname")
+        }
+    }
+
+    @Test fun storageImportIsAtomicOnFailureAndSupportsShrinkingMerge() {
+        val backing = mutableMapOf<String, MapPrefs>()
+        var failWriteKey: String? = null
+        val factory: (String) -> KeyValueStore = { name ->
+            val raw = backing.getOrPut(name) { MapPrefs() }
+            object : KeyValueStore by raw {
+                override fun putStringDurably(key: String, value: String?) {
+                    if (key == failWriteKey) error("disk_full")
+                    raw.putString(key, value)
+                }
+            }
+        }
+        val store = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory, maxTotalBytes = 10)
+        store.write("a", "1234567") // 8 bytes
+
+        // Mid-import failure must preserve original snapshot untouched.
+        failWriteKey = "k2"
+        assertFailsWith<IllegalStateException> {
+            store.importEntries(linkedMapOf("k1" to "x", "k2" to "y"), replace = true)
+        }
+        assertEquals("1234567", store.read("a"))
+        assertNull(store.read("k1"))
+        assertEquals(listOf("a"), store.keys())
+
+        // Shrinking key "a" while adding "b" fits final quota even though growing "b" first would overflow.
+        failWriteKey = null
+        store.importEntries(linkedMapOf("b" to "1234", "a" to "1"), replace = false)
+        assertEquals("1", store.read("a"))
+        assertEquals("1234", store.read("b"))
+        assertEquals(7, store.usedBytes())
     }
 }

@@ -18,7 +18,7 @@ data class PluginHttpResponse(
     val status: Int,
     val headers: Map<String, String> = emptyMap(),
     val bodyBytes: ByteArray = ByteArray(0),
-    val mimeType: String = "application/octet-stream",
+    val mimeType: String = "",
 )
 
 /**
@@ -33,6 +33,7 @@ object PluginHttpCapability {
     const val MAX_TEXT_RESPONSE_BYTES: Int = 2 * 1024 * 1024
     const val MAX_BLOB_RESPONSE_BYTES: Int = 16 * 1024 * 1024
     const val MAX_HEADER_COUNT: Int = 32
+    private const val MAX_DNS_HOST_LENGTH: Int = 253
 
     val ALLOWED_METHODS: Set<String> = setOf("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
     private val BODYLESS_METHODS: Set<String> = setOf("GET", "HEAD")
@@ -55,7 +56,9 @@ object PluginHttpCapability {
             val pattern = raw.trim().lowercase()
             if (pattern.isEmpty()) return "empty_domain"
             val hostPart = if (pattern.startsWith("*.")) pattern.removePrefix("*.") else pattern
-            if (!DOMAIN_PATTERN.matches(hostPart)) return "invalid_domain:$raw"
+            if (hostPart.length > MAX_DNS_HOST_LENGTH || !DOMAIN_PATTERN.matches(hostPart)) {
+                return "invalid_domain:$raw"
+            }
         }
         return null
     }
@@ -63,15 +66,19 @@ object PluginHttpCapability {
     /** Returns true if [host] matches an exact domain or `*.example.com` entry in [allowedDomains]. */
     fun isHostAllowed(host: String, allowedDomains: Set<String>): Boolean {
         val h = host.trim().lowercase()
-        if (!DOMAIN_PATTERN.matches(h)) return false
+        if (h.length > MAX_DNS_HOST_LENGTH || !DOMAIN_PATTERN.matches(h)) return false
         for (raw in allowedDomains) {
             val pattern = raw.trim().lowercase()
             if (pattern.startsWith("*.")) {
                 val suffix = pattern.removePrefix("*.")
-                if (DOMAIN_PATTERN.matches(suffix) && h.endsWith(".$suffix") && h.length > suffix.length + 1) {
+                if (suffix.length <= MAX_DNS_HOST_LENGTH &&
+                    DOMAIN_PATTERN.matches(suffix) &&
+                    h.endsWith(".$suffix") &&
+                    h.length > suffix.length + 1
+                ) {
                     return true
                 }
-            } else if (DOMAIN_PATTERN.matches(pattern) && h == pattern) {
+            } else if (pattern.length <= MAX_DNS_HOST_LENGTH && DOMAIN_PATTERN.matches(pattern) && h == pattern) {
                 return true
             }
         }
@@ -95,7 +102,9 @@ object PluginHttpCapability {
         url.any { it.isISOControl() || it.isWhitespace() || it == '\\' }
 
     private fun parseAuthorityHost(authority: String): String? {
-        if (authority.isEmpty() || authority.any { it in "@%[]" }) return null
+        if (authority.isEmpty() || authority.length > MAX_DNS_HOST_LENGTH + 6 || authority.any { it in "@%[]" }) {
+            return null
+        }
         val colon = authority.indexOf(':')
         val host = if (colon >= 0) {
             if (!isValidPortSuffix(authority, colon)) return null
@@ -103,6 +112,7 @@ object PluginHttpCapability {
         } else {
             authority.lowercase()
         }
+        if (host.isEmpty() || host.length > MAX_DNS_HOST_LENGTH) return null
         return host.takeIf { DOMAIN_PATTERN.matches(it) }
     }
 
@@ -132,7 +142,7 @@ object PluginHttpCapability {
         blobCache: PluginBlobCache,
         transport: suspend (PluginHttpRequest) -> PluginHttpResponse,
     ): String {
-        val ready = when (val prepared = prepareRequest(allowedDomains, method, url, headers, body, responseToBlob)) {
+        val ready = when (val prepared = prepareRequest(allowedDomains, method, url, headers, body, responseToBlob, fileName)) {
             is PreparedHttpRequest.Rejected -> return errorJson(prepared.reason)
             is PreparedHttpRequest.Ready -> prepared
         }
@@ -149,12 +159,16 @@ object PluginHttpCapability {
         headers: Map<String, String>,
         body: String?,
         responseToBlob: Boolean,
+        fileName: String,
     ): PreparedHttpRequest {
         val parsed = parseHttpsUrl(url) ?: return PreparedHttpRequest.Rejected("bad_url")
         if (!isHostAllowed(parsed.host, allowedDomains)) return PreparedHttpRequest.Rejected("domain_not_allowed")
         val methodUpper = method.trim().uppercase()
         if (methodUpper !in ALLOWED_METHODS) return PreparedHttpRequest.Rejected("bad_method")
         if (body != null && methodUpper in BODYLESS_METHODS) return PreparedHttpRequest.Rejected("bad_request")
+        if (responseToBlob && !PluginBlobCache.isValidMetadata("application/octet-stream", fileName)) {
+            return PreparedHttpRequest.Rejected("invalid_arguments")
+        }
         val normalizedHeaders = validateHeaders(headers) ?: return PreparedHttpRequest.Rejected("bad_headers")
         val limit = if (responseToBlob) MAX_BLOB_RESPONSE_BYTES else MAX_TEXT_RESPONSE_BYTES
         val request = PluginHttpRequest(
@@ -219,7 +233,8 @@ object PluginHttpCapability {
         fileName: String,
         blobCache: PluginBlobCache,
     ): String {
-        val mime = resolveMimeType(response)
+        val rawMime = resolveMimeType(response)
+        val mime = if (PluginBlobCache.isValidMetadata(rawMime, "")) rawMime else "application/octet-stream"
         val stat = try {
             blobCache.put(pluginId, response.bodyBytes, mimeType = mime, name = fileName)
         } catch (_: IllegalArgumentException) {
