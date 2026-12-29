@@ -391,5 +391,11 @@
   "zip_duplicate_filename": "压缩包里有重名文件",
   "zip_invalid": "不是有效的 zip 文件",
   "zip_too_large": "压缩包过大",
-  "zip_decompress_failed": "无法解压"
+  "zip_decompress_failed": "无法解压",
+  "browser_face_only_campus": "仅支持学校考勤与统一认证页面",
+  "browser_classroom_only_campus": "课堂仅支持校内教学页面，请重试",
+  "browser_face_content_blocked": "无法显示学校考勤内容，请重试",
+  "face_check_in_title": "人脸签到",
+  "face_check_in_preparing": "正在准备人脸验证…",
+  "classroom_loading_content": "正在加载课堂内容…"
 }

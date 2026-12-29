@@ -1132,5 +1132,22 @@
   "sports_dir_course_query_sub": "我的课程、选课与课程成绩",
   "sports_dir_live_run_note": "开跑后，看到「后台定位已开启」再锁屏或切换应用。需要精确定位和通知权限，可从通知中停止后台定位。",
   "sports_dir_start_live_run": "开始实时乐跑",
-  "sports_dir_open_service": "打开{title}"
+  "sports_dir_open_service": "打开{title}",
+  "face_check_in_title": "人脸签到",
+  "face_check_in_reload": "重新进入签到页",
+  "face_check_in_camera_denied": "未允许相机，无法完成人脸签到。可在应用设置中开启。",
+  "face_check_in_account_switched": "账号已切换，请重新进入签到页",
+  "face_check_in_camera_stopped": "已停止使用相机，请重新进入签到页",
+  "face_check_in_webview_account_unconfirmed": "无法确认网页账号，请更新系统 WebView 后重试",
+  "face_check_in_prepare_failed": "无法准备学校签到页，请重试",
+  "face_check_in_only_campus": "签到页仅支持学校考勤和统一认证",
+  "face_check_in_open_blocked": "无法继续打开签到页，请重新进入",
+  "face_check_in_page_switched": "页面已切换，请重新进入签到页",
+  "face_check_in_load_failed": "无法加载学校签到页，请检查校园 Wi-Fi 后重试",
+  "face_check_in_page_closed": "学校签到页已关闭，请重新进入",
+  "face_check_in_camera_dialog_title": "允许学校考勤使用相机？",
+  "face_check_in_camera_dialog_body": "仅本次允许 {host} 使用相机。学校将进行活体检测和身份验证，请先核对账号。",
+  "face_check_in_allow_once": "允许本次",
+  "browser_classroom_only_school_retry": "课堂仅支持学校页面，请返回重试",
+  "browser_classroom_only_campus": "仅支持校内教学页面"
 }

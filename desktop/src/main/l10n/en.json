@@ -231,5 +231,7 @@
   "agent_setting_quick_actions_on": "Home quick actions shown (applied immediately).",
   "agent_setting_quick_actions_off": "Home quick actions hidden (applied immediately).",
   "agent_setting_default_tab_set": "Start tab set to {value} (takes effect on next launch).",
-  "agent_setting_network_mode_set": "Connection mode set to {value}."
+  "agent_setting_network_mode_set": "Connection mode set to {value}.",
+  "face_check_in_desktop_title": "Use your phone for face check-in",
+  "face_check_in_desktop_body": "Connect to campus Wi-Fi in the classroom, then open Attendance → Face Check-in on your phone. Records will appear on desktop afterwards."
 }

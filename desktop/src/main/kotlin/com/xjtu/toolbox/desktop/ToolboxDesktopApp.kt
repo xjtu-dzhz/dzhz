@@ -1068,6 +1068,11 @@ private fun DesktopMiscPage(
         )
         // 扫一扫是 Android 顶栏的相机入口，桌面端没有这一屏。
         AppRoute.QrScan -> NotPortedScreen(onNavigate)
+        AppRoute.FaceCheckIn -> HostUnavailableScreen(
+            DesktopStrings.current.faceCheckInDesktopTitle,
+            listOf(DesktopStrings.current.faceCheckInDesktopBody),
+            onNavigate,
+        )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, DesktopStrings.current.siteSs) { site ->
             SsActivityScreen(
                 site = site,

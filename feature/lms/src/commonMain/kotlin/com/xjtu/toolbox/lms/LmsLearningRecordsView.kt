@@ -32,6 +32,7 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
                     ListRow(
                         course.name,
                         Modifier.clip(ContinuousRoundedShape(Corners.Block)),
+                        note = course.courseCode,
                         titleLines = Int.MAX_VALUE,
                         chevron = true,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -43,34 +44,68 @@ internal fun LmsRecentCourses(source: LmsSource, onOpenCourse: (LmsCourseSummary
     }
 }
 
-/** 录播、在线视频的课件小测。每道题的提交记录点开才取。 */
+/** 课件、录播、在线视频的小测。每个小测的提交记录点开才取。 */
 @Composable
 internal fun LmsCoursewareQuizzes(source: LmsSource, activity: LmsActivity) {
-    val online = activity.type == LmsActivityType.ONLINE_VIDEO
+    // 官方 H5 的课件和在线视频共用 activity/{id}/quizzes 和 quiz/{id}/my-submission。
     val strings = LmsStrings.current
-    key(source, activity.id, online) {
+    key(source, activity.id) {
         LearningRecordCard {
-            RecordResult({ source.coursewareQuizzes(activity.id, online) }) { quizzes ->
+            RecordResult({ source.coursewareQuizzes(activity.id) }) { quizzes ->
                 if (quizzes.isEmpty()) RecordLine(strings.quizzesEmpty)
                 quizzes.forEachIndexed { index, quiz ->
                     key(quiz.id) {
-                        val title = quiz.title.ifBlank { strings.quizFallbackTitle(index + 1) }
-                        val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
-                        Text(time + title, Modifier.padding(top = 8.dp))
-                        RecordSection(strings.mySubmission, { source.quizSubmission(quiz.id, online) }) { submission ->
-                            if (submission == null) {
-                                Text(strings.noSubmissionOpen)
-                            } else {
-                                Text(submission.submittedAt?.let { strings.submittedAt(formatLmsTime(it)) } ?: strings.tagSubmitted)
-                                submission.score?.let { Text(strings.scoreLabel(it)) }
-                                submission.answer?.let { Text(strings.myAnswer(it)) }
-                            }
-                        }
+                        QuizRecord(quiz, index, activity) { source.quizSubmission(quiz.id) }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun QuizRecord(quiz: LmsCoursewareQuiz, index: Int, activity: LmsActivity, load: suspend () -> LmsQuizSubmission?) {
+    val strings = LmsStrings.current
+    val file = activity.uploads.firstOrNull { it.referenceId == quiz.uploadReferenceId }
+    val title = quiz.title.ifBlank { file?.name.orEmpty() }.ifBlank { strings.quizFallbackTitle(index + 1) }
+    val time = quiz.timeSeconds?.let { "${videoTime(it)} · " }.orEmpty()
+    Text(time + title, Modifier.padding(top = 8.dp))
+    val times = quiz.submittedTimes ?: 0
+    val status = when {
+        times > 0 -> strings.quizSubmittedTimes(times)
+        quiz.hasSubmission == true -> strings.tagSubmitted
+        quiz.hasSubmission == false -> strings.quizNotSubmitted
+        else -> null
+    }
+    val summary = listOfNotNull(quiz.subjectCount?.let { strings.quizQuestionCount(it) }, status)
+    if (summary.isNotEmpty()) RecordLine(summary.joinToString(" · "), DzhzTheme.colors.muted)
+    if (quiz.hasSubmission == false && times == 0) return
+    RecordSection(strings.mySubmission, load) { submission ->
+        if (submission == null) {
+            Text(strings.quizNoSubmissionRecords)
+        } else {
+            val count = submission.submittedTimes?.let { times ->
+                submission.submitLimit?.let { strings.quizSubmittedTimesLimit(times, it) } ?: strings.quizSubmittedTimes(times)
+            }
+            Text(count ?: strings.tagSubmitted)
+            submission.submittedAt?.let { Text(strings.submittedAt(formatLmsTime(it))) }
+            submission.score?.let { Text(strings.scoreLabel(it)) }
+            submission.answer?.let { Text(strings.myAnswer(it)) }
+            submission.subjectAnswers.forEach { RecordLine(it) }
+        }
+    }
+}
+
+/** 学堂 H5 的活动入口。由用户在官方页播放、作答。 */
+internal fun learningActivityUrl(activity: LmsActivity): String? {
+    if (activity.courseId <= 0 || activity.id <= 0) return null
+    val path = when (activity.type) {
+        LmsActivityType.MATERIAL -> "material"
+        LmsActivityType.LESSON -> "lesson"
+        LmsActivityType.ONLINE_VIDEO -> "online-video"
+        else -> return null
+    }
+    return "$LMS_H5_BASE_URL/course/${activity.courseId}/$path/${activity.id}/info"
 }
 
 /** 在线视频还没看的片段。 */

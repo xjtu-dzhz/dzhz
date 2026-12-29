@@ -391,5 +391,11 @@
   "zip_duplicate_filename": "Archive contains duplicate filenames",
   "zip_invalid": "Not a valid ZIP file",
   "zip_too_large": "Archive is too large",
-  "zip_decompress_failed": "Failed to decompress"
+  "zip_decompress_failed": "Failed to decompress",
+  "browser_face_only_campus": "Only campus attendance and SSO pages are supported",
+  "browser_classroom_only_campus": "Classroom only supports campus teaching pages. Please try again.",
+  "browser_face_content_blocked": "Unable to display campus attendance content. Please try again.",
+  "face_check_in_title": "Face Check-in",
+  "face_check_in_preparing": "Preparing face verification…",
+  "classroom_loading_content": "Loading classroom content…"
 }

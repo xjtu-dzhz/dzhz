@@ -191,5 +191,14 @@
   "plugin.download_invalid_redirect": "插件下载重定向无效",
   "plugin.package_incomplete": "插件包下载不完整",
   "plugin.download_http_failed": "下载失败（HTTP {code}）",
-  "plugin.download_too_many_redirects": "插件下载重定向过多"
+  "plugin.download_too_many_redirects": "插件下载重定向过多",
+  "lms.site_name": "思源学堂",
+  "lms.quiz_status_not_started": "未开始",
+  "lms.quiz_status_ongoing": "进行中",
+  "lms.quiz_status_finished": "已结束",
+  "lms.quiz_data_unconfirmed": "无法确认学堂随堂测试数据",
+  "lms.interaction_format_invalid": "互动教材作答记录格式异常",
+  "lms.interaction_record_mismatch": "互动教材作答记录不匹配",
+  "lms.interaction_status_unknown": "无法识别互动教材作答状态",
+  "lms.question_number": "第 {index} 题"
 }

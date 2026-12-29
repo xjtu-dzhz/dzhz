@@ -231,5 +231,7 @@
   "agent_setting_quick_actions_on": "已显示首页常用功能（已即时生效）。",
   "agent_setting_quick_actions_off": "已隐藏首页常用功能（已即时生效）。",
   "agent_setting_default_tab_set": "已将启动页设为 {value}（下次启动生效）。",
-  "agent_setting_network_mode_set": "已将连接模式设为 {value}。"
+  "agent_setting_network_mode_set": "已将连接模式设为 {value}。",
+  "face_check_in_desktop_title": "请使用手机进行人脸签到",
+  "face_check_in_desktop_body": "在教室连接校园 Wi-Fi，打开手机版的「考勤」→「人脸签到」。签到后可在桌面版查看流水。"
 }

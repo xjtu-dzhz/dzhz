@@ -191,5 +191,14 @@
   "plugin.download_invalid_redirect": "Invalid plugin download redirect",
   "plugin.package_incomplete": "Plugin package download is incomplete",
   "plugin.download_http_failed": "Download failed (HTTP {code})",
-  "plugin.download_too_many_redirects": "Too many plugin download redirects"
+  "plugin.download_too_many_redirects": "Too many plugin download redirects",
+  "lms.site_name": "Siyuan LMS",
+  "lms.quiz_status_not_started": "Not started",
+  "lms.quiz_status_ongoing": "Ongoing",
+  "lms.quiz_status_finished": "Finished",
+  "lms.quiz_data_unconfirmed": "Unable to verify classroom quiz data",
+  "lms.interaction_format_invalid": "Invalid interactive material submission format",
+  "lms.interaction_record_mismatch": "Interactive material submission mismatch",
+  "lms.interaction_status_unknown": "Unknown interactive material submission status",
+  "lms.question_number": "Question {index}"
 }
