@@ -26,8 +26,10 @@ run_gradle_with_retry() {
     local max_attempts=3
     while true; do
         if bash ./gradlew --no-daemon --max-workers=2 \
-            -Dorg.gradle.internal.http.connectionTimeout=120000 \
-            -Dorg.gradle.internal.http.socketTimeout=120000 "$@"; then
+            -Dorg.gradle.internal.http.connectionTimeout=30000 \
+            -Dorg.gradle.internal.http.socketTimeout=120000 \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=2000 "$@"; then
             return 0
         fi
         if (( attempt >= max_attempts )); then
