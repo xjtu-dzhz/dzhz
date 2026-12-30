@@ -86,7 +86,9 @@ object PluginRepoUrlParser {
         val rawSegments = trimmedPath.split('/')
         validateRawPathSegments(rawSegments)
 
-        if (rawSegments.last().endsWith(".json", ignoreCase = true)) {
+        val isDirectManifest = rawSegments.last().endsWith(".json", ignoreCase = true) &&
+            (rawSegments.size != 2 || KNOWN_HOST_PRESETS[host] == null)
+        if (isDirectManifest) {
             return buildDirectManifestTarget(host, rawSegments)
         }
         return buildRepositoryTarget(host, rawSegments)

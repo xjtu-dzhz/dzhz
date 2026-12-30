@@ -117,9 +117,7 @@ class PluginSubscriptionStore(
     fun subscribe(preview: SubscriptionPreview): PluginRepoSubscription {
         val state = readState()
         val now = clockMs()
-        val existingIndex = state.subscriptions.indexOfFirst {
-            it.target.canonicalUrl.equals(preview.target.canonicalUrl, ignoreCase = true)
-        }
+        val existingIndex = state.subscriptions.indexOfFirst { matchesTarget(it, preview.target) }
         val updatedSubscriptions = state.subscriptions.toMutableList()
         val subscription = if (existingIndex >= 0) {
             val existing = updatedSubscriptions[existingIndex]
@@ -166,7 +164,9 @@ class PluginSubscriptionStore(
             throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
         }
         val updated = state.subscriptions.toMutableList()
-        updated[index] = updated[index].copy(trackBeta = enabled)
+        val existing = updated[index]
+        val toggled = existing.copy(trackBeta = enabled)
+        updated[index] = if (!enabled) toggled.clearBetaCache() else toggled
         writeState(state.copy(subscriptions = updated))
     }
 
@@ -197,37 +197,60 @@ class PluginSubscriptionStore(
                 throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
             }
             val current = state.subscriptions[index]
-            val now = clockMs()
-            val updated = if (outcome.isSuccess) {
-                val discovered = outcome.getOrThrow()
-                val boundIds = boundPluginIds(state, subscriptionId)
-                if (boundIds.isNotEmpty() && discovered.entry.id !in boundIds) {
-                    current.copy(
-                        lastCheckedAtMs = now,
-                        lastError = "plugin_id_mismatch:${discovered.entry.id}",
-                    )
-                } else {
-                    current.copy(
-                        cachedEntry = discovered.entry,
-                        releaseTag = discovered.releaseTag,
-                        availableReleaseNotes = discovered.releaseNotes,
-                        releaseUrl = discovered.releaseUrl,
-                        lastCheckedAtMs = now,
-                        lastError = null,
-                    )
-                }
-            } else {
-                val error = outcome.exceptionOrNull()
-                current.copy(
-                    lastCheckedAtMs = now,
-                    lastError = error?.message?.takeIf { it.isNotBlank() } ?: error?.let { it::class.simpleName } ?: "error",
-                )
-            }
+            val updated = applyRefreshOutcome(state, subscriptionId, current, outcome, clockMs())
             val list = state.subscriptions.toMutableList()
             list[index] = updated
             writeState(state.copy(subscriptions = list))
             updated
         }
+    }
+
+    private fun applyRefreshOutcome(
+        state: PersistedState,
+        subscriptionId: String,
+        current: PluginRepoSubscription,
+        outcome: Result<DiscoveredRepoRelease>,
+        now: Long,
+    ): PluginRepoSubscription {
+        val base = if (!current.trackBeta) current.clearBetaCache() else current
+        val discovered = outcome.getOrNull()
+        return if (discovered != null) {
+            applyRefreshSuccess(state, subscriptionId, base, discovered, now)
+        } else {
+            val error = outcome.exceptionOrNull()
+            val message = error?.message?.takeIf { it.isNotBlank() } ?: error?.let { it::class.simpleName } ?: "error"
+            base.copy(lastCheckedAtMs = now, lastError = message)
+        }
+    }
+
+    private fun applyRefreshSuccess(
+        state: PersistedState,
+        subscriptionId: String,
+        base: PluginRepoSubscription,
+        discovered: DiscoveredRepoRelease,
+        now: Long,
+    ): PluginRepoSubscription {
+        val boundIds = boundPluginIds(state, subscriptionId)
+        if (boundIds.isNotEmpty() && discovered.entry.id !in boundIds) {
+            return base.copy(
+                lastCheckedAtMs = now,
+                lastError = "plugin_id_mismatch:${discovered.entry.id}",
+            )
+        }
+        if (!base.trackBeta && discovered.entry.isBetaChannel()) {
+            return base.copy(
+                lastCheckedAtMs = now,
+                lastError = NetworkStrings.current.repoReleaseNoMatchingChannel(NetworkStrings.current.repoChannelStable),
+            )
+        }
+        return base.copy(
+            cachedEntry = discovered.entry,
+            releaseTag = discovered.releaseTag,
+            availableReleaseNotes = discovered.releaseNotes,
+            releaseUrl = discovered.releaseUrl,
+            lastCheckedAtMs = now,
+            lastError = null,
+        )
     }
 
     private fun boundPluginIds(state: PersistedState, subscriptionId: String): Set<String> =
@@ -308,31 +331,59 @@ class PluginSubscriptionStore(
             // Keep parameter intentionally referenced without inventing a fake signer check before ZIP download.
         }
 
-        return when (val selection = MarketArtifactSelector.select(entry, env)) {
-            is ArtifactSelectionResult.Incompatible -> UpdateResolution.Blocked(
-                source = source,
-                reasonCode = selection.reasonCode,
-                message = selection.message,
-            )
-            is ArtifactSelectionResult.Selected -> {
-                if (!MarketIndexParser.isValidSha256(selection.artifact.sha256)) {
-                    UpdateResolution.Blocked(
-                        source = source,
-                        reasonCode = "missing_sha256",
-                        message = NetworkStrings.current.repoUpdateBlockedMissingSha256,
-                    )
-                } else {
-                    UpdateResolution.UpdateAvailable(
-                        source = source,
-                        entry = entry,
-                        artifact = selection.artifact,
-                        notes = notes,
-                        degradedOptionalCapabilities = selection.degradedOptionalCapabilities,
-                    )
-                }
+        return selectUpdateResolution(source, entry, notes, env)
+    }
+
+    private fun selectUpdateResolution(
+        source: PluginUpdateSource,
+        entry: MarketEntry,
+        notes: String,
+        env: PluginHostEnvironment,
+    ): UpdateResolution = when (val selection = MarketArtifactSelector.select(entry, env)) {
+        is ArtifactSelectionResult.Incompatible -> UpdateResolution.Blocked(
+            source = source,
+            reasonCode = selection.reasonCode,
+            message = selection.message,
+        )
+        is ArtifactSelectionResult.Selected -> {
+            if (!MarketIndexParser.isValidSha256(selection.artifact.sha256)) {
+                UpdateResolution.Blocked(
+                    source = source,
+                    reasonCode = "missing_sha256",
+                    message = NetworkStrings.current.repoUpdateBlockedMissingSha256,
+                )
+            } else {
+                UpdateResolution.UpdateAvailable(
+                    source = source,
+                    entry = entry,
+                    artifact = selection.artifact,
+                    notes = notes,
+                    degradedOptionalCapabilities = selection.degradedOptionalCapabilities,
+                )
             }
         }
     }
+
+    private fun matchesTarget(existing: PluginRepoSubscription, target: RepoSubscriptionTarget): Boolean {
+        if (existing.id == subscriptionIdFor(target)) return true
+        val ignoreCase = target.forge != RepoForge.DIRECT_MANIFEST && existing.target.forge != RepoForge.DIRECT_MANIFEST
+        return existing.target.canonicalUrl.equals(target.canonicalUrl, ignoreCase = ignoreCase)
+    }
+
+    private fun MarketEntry?.isBetaChannel(): Boolean =
+        this?.channel?.equals("beta", ignoreCase = true) == true
+
+    private fun PluginRepoSubscription.clearBetaCache(): PluginRepoSubscription =
+        if (cachedEntry.isBetaChannel()) {
+            copy(
+                cachedEntry = null,
+                releaseTag = "",
+                availableReleaseNotes = "",
+                releaseUrl = "",
+            )
+        } else {
+            this
+        }
 
     private fun readState(): PersistedState {
         val raw = store.getString(STATE_KEY) ?: return PersistedState()
@@ -345,7 +396,7 @@ class PluginSubscriptionStore(
     }
 
     private fun subscriptionIdFor(target: RepoSubscriptionTarget): String =
-        "${target.host.lowercase()}:${target.projectPath.lowercase()}"
+        "${target.host.lowercase()}:${if (target.forge == RepoForge.DIRECT_MANIFEST) target.projectPath else target.projectPath.lowercase()}"
 
     companion object {
         private const val STATE_KEY = "state_v1"
