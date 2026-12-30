@@ -170,7 +170,7 @@ object PluginRepoAdapters {
     ): Result<DiscoveredRepoRelease> = runCatching {
         val raw = fetchJson(endpoint.url, "application/json")
         if (endpoint.protocol == RepoApiProtocol.DIRECT_MANIFEST) {
-            return@runCatching discoverFromDirectManifest(target, endpoint.url, raw, env)
+            return@runCatching discoverFromDirectManifest(target, endpoint.url, raw, trackBeta, env)
         }
         val releases = parseReleasesByProtocol(endpoint.protocol, raw)
         discoverFromReleases(target, releases, trackBeta, env, fetchJson)
@@ -180,10 +180,14 @@ object PluginRepoAdapters {
         target: RepoSubscriptionTarget,
         manifestUrl: String,
         manifestText: String,
+        trackBeta: Boolean,
         env: PluginHostEnvironment,
     ): DiscoveredRepoRelease {
         val manifest = PluginReleaseManifestParser.parse(manifestText)
         val baseEntry = manifest.toMarketEntry()
+        if (!trackBeta && baseEntry.channel.equals("beta", ignoreCase = true)) {
+            throw IOException(NetworkStrings.current.repoReleaseNoMatchingChannel(NetworkStrings.current.repoChannelStable))
+        }
         val entry = baseEntry.copy(
             notesUrl = baseEntry.notesUrl.ifBlank { manifestUrl },
             projectUrl = baseEntry.projectUrl.ifBlank { target.canonicalUrl },
@@ -332,7 +336,7 @@ object PluginRepoAdapters {
     ): MarketEntry {
         val version = release.tag.trim().let { if (it.startsWith("v", ignoreCase = true)) it.substring(1) else it }
         val commentVersionCode = VERSION_CODE_COMMENT_REGEX.find(release.body)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val versionCode = commentVersionCode?.takeIf { it > 0 } ?: PluginSemVer.syntheticVersionCode(version)
+        val versionCode = commentVersionCode?.takeIf { it > 0 } ?: 0
         val entryType = artifacts.first().runtime
         val hostKey = target.host.lowercase().replace('.', '_')
         val syntheticId = "repo.$hostKey.${target.projectPath.lowercase().replace('/', '.')}"
@@ -397,7 +401,7 @@ object PluginRepoAdapters {
         val assetObj = item as? JsonObject ?: return null
         val name = assetObj.str("name")
         val url = assetObj.str("browser_download_url")
-        if (name.isBlank() || !url.startsWith("https://")) return null
+        if (name.isBlank() || !isSafeAssetUrl(url)) return null
         val size = (assetObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L
         return RepoReleaseAsset(name = name, downloadUrl = url, size = size)
     }
@@ -424,7 +428,7 @@ object PluginRepoAdapters {
     private fun parseGitLabLink(item: JsonElement): RepoReleaseAsset? {
         val linkObj = item as? JsonObject ?: return null
         val url = linkObj.str("direct_asset_url").ifBlank { linkObj.str("url") }
-        if (!url.startsWith("https://")) return null
+        if (!isSafeAssetUrl(url)) return null
         val name = linkObj.str("name").ifBlank {
             url.substringBefore('?').substringBefore('#').substringAfterLast('/')
         }
@@ -432,6 +436,9 @@ object PluginRepoAdapters {
         val size = (linkObj["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L
         return RepoReleaseAsset(name = name, downloadUrl = url, size = size)
     }
+
+    private fun isSafeAssetUrl(url: String): Boolean =
+        runCatching { PluginRepoUrlParser.requireSafePublicHttpsUrl(url) }.isSuccess
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()

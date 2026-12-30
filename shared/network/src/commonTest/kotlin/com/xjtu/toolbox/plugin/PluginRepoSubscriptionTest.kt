@@ -405,6 +405,190 @@ class PluginRepoSubscriptionTest {
         assertNull(store.sourceBindings()["top.dzhz.plugin.pomodoro"])
     }
 
+    @Test
+    fun parsesKnownHostRepoEndingInJsonAndValidatesRedirects() {
+        val ghJsonRepo = PluginRepoUrlParser.parse("https://github.com/alice/plugin.json")
+        assertEquals(RepoForge.GITHUB, ghJsonRepo.forge)
+        assertEquals(RepoApiProtocol.GITHUB_REST, ghJsonRepo.protocol)
+        assertEquals("alice/plugin.json", ghJsonRepo.projectPath)
+        assertEquals("https://github.com/alice/plugin.json", ghJsonRepo.canonicalUrl)
+
+        val singleSegmentJson = PluginRepoUrlParser.parse("https://github.com/index.json")
+        assertEquals(RepoForge.DIRECT_MANIFEST, singleSegmentJson.forge)
+
+        val multiSegmentJson = PluginRepoUrlParser.parse("https://gitlab.com/group/sub/plugin.json")
+        assertEquals(RepoForge.DIRECT_MANIFEST, multiSegmentJson.forge)
+
+        val staticHostJson = PluginRepoUrlParser.parse("https://plugins.example.org/alice/plugin.json")
+        assertEquals(RepoForge.DIRECT_MANIFEST, staticHostJson.forge)
+
+        assertEquals(
+            "https://example.org/v1/manifest.json",
+            PluginRepoUrlParser.requireSafePublicHttpsUrl(" https://example.org/v1/manifest.json "),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            PluginRepoUrlParser.requireSafePublicHttpsUrl("https://127.0.0.1/manifest.json")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            PluginRepoUrlParser.requireSafePublicHttpsUrl("http://example.org/manifest.json")
+        }
+
+        val base = "https://example.org/dir/sub/current.json"
+        assertEquals(
+            "https://cdn.example.org/v2/next.json",
+            PluginRepoUrlParser.resolveRedirectHttpsUrl(base, "https://cdn.example.org/v2/next.json"),
+        )
+        assertEquals(
+            "https://example.org/dir/next.json?token=1:2",
+            PluginRepoUrlParser.resolveRedirectHttpsUrl(base, "../next.json?token=1:2"),
+        )
+        assertEquals(
+            "https://example.org/root/next.json",
+            PluginRepoUrlParser.resolveRedirectHttpsUrl(base, "/root/next.json"),
+        )
+        assertEquals(
+            "https://cdn.example.org/rel.json",
+            PluginRepoUrlParser.resolveRedirectHttpsUrl(base, "//cdn.example.org/rel.json"),
+        )
+        for (bad in listOf("http://example.org/a", "https://10.0.0.1/a", "javascript:alert(1)", "//192.168.1.1/a")) {
+            assertFailsWith<IllegalArgumentException>("Should reject redirect: $bad") {
+                PluginRepoUrlParser.resolveRedirectHttpsUrl(base, bad)
+            }
+        }
+    }
+
+    @Test
+    fun directManifestRejectsBetaWhenDisabledAndPreservesCaseSensitiveIds() = runTest {
+        val betaManifest = releaseManifestJson("2.0.0-beta.1", 200, "beta", shaBeta, id = "top.dzhz.plugin.beta")
+        val stableUpper = releaseManifestJson("1.0.0", 100, "stable", shaV1, id = "top.dzhz.plugin.upper")
+        val stableLower = releaseManifestJson("1.1.0", 110, "stable", shaV2, id = "top.dzhz.plugin.lower")
+
+        val upperUrl = "https://plugins.example.org/Plugins/Feed.json"
+        val lowerUrl = "https://plugins.example.org/plugins/feed.json"
+        val betaUrl = "https://plugins.example.org/beta/dzhz.plugin-release.json"
+
+        val responses = mapOf(
+            upperUrl to stableUpper,
+            lowerUrl to stableLower,
+            betaUrl to betaManifest,
+        )
+        val store = PluginSubscriptionStore(
+            store = InMemoryKeyValueStore(),
+            fetchJson = { url, _ -> responses[url] ?: error("Unexpected URL: $url") },
+            clockMs = { 500L },
+        )
+
+        assertFailsWith<IOException> {
+            store.previewRepository(betaUrl, trackBeta = false, env = harmonyEnv)
+        }
+        val betaPreview = store.previewRepository(betaUrl, trackBeta = true, env = harmonyEnv)
+        val betaSub = store.subscribe(betaPreview)
+        assertEquals("beta", betaSub.cachedEntry?.channel)
+
+        // Disabling beta clears any cached beta release metadata immediately.
+        store.setBetaChannel(betaSub.id, false)
+        val cleared = store.subscriptions().first { it.id == betaSub.id }
+        assertNull(cleared.cachedEntry)
+        assertEquals("", cleared.releaseTag)
+        assertEquals("", cleared.availableReleaseNotes)
+        assertEquals("", cleared.releaseUrl)
+
+        // Distinct case on direct manifest paths produces distinct subscriptions.
+        val subUpper = store.subscribe(store.previewRepository(upperUrl, false, harmonyEnv))
+        val subLower = store.subscribe(store.previewRepository(lowerUrl, false, harmonyEnv))
+        assertTrue(subUpper.id != subLower.id)
+        assertEquals("plugins.example.org:Plugins/Feed.json", subUpper.id)
+        assertEquals("plugins.example.org:plugins/feed.json", subLower.id)
+    }
+
+    @Test
+    fun rejectsPluginIdMismatchUnsafeAssetUrlsAndZeroesMissingFallbackVersionCode() = runTest {
+        var manifest = releaseManifestJson("1.0.0", 100, "stable", shaV1, id = "top.dzhz.plugin.expected")
+        val manifestUrl = "https://plugins.example.org/feed/dzhz.plugin-release.json"
+        val store = PluginSubscriptionStore(
+            store = InMemoryKeyValueStore(),
+            fetchJson = { url, _ ->
+                if (url == manifestUrl) manifest else error("Unexpected URL: $url")
+            },
+            clockMs = { 1000L },
+        )
+
+        val preview = store.previewRepository(manifestUrl, false, androidEnv)
+        val sub = store.subscribe(preview)
+        store.bindPluginSource(
+            "top.dzhz.plugin.expected",
+            PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
+        )
+
+        // Bound plugin ID mismatch during refresh preserves cached entry and records lastError.
+        manifest = releaseManifestJson("2.0.0", 200, "stable", shaV2, id = "top.dzhz.plugin.hijacked")
+        val refreshed = store.refreshOne(sub.id, androidEnv)
+        assertEquals("top.dzhz.plugin.expected", refreshed.cachedEntry?.id)
+        assertEquals(100, refreshed.cachedEntry?.versionCode)
+        assertEquals("plugin_id_mismatch:top.dzhz.plugin.hijacked", refreshed.lastError)
+
+        // Unbound mismatched entry also blocks resolution.
+        store.bindPluginSource(
+            "top.dzhz.plugin.other",
+            PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
+        )
+        val blocked = assertIs<UpdateResolution.Blocked>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.other", 1, "", emptyList(), androidEnv),
+        )
+        assertEquals("plugin_id_mismatch", blocked.reasonCode)
+
+        // Unsafe private-IP asset URLs are filtered out and missing versionCode comment yields 0.
+        val ghReleases = """
+            [
+              {
+                "tag_name": "v2.0.0",
+                "name": "NoComment",
+                "body": "Notes without version code comment",
+                "html_url": "https://github.com/alice/tool/releases/tag/v2.0.0",
+                "prerelease": false,
+                "draft": false,
+                "assets": [
+                  {"name": "tool-js-v1.zip", "browser_download_url": "https://github.com/alice/tool/releases/download/v2.0.0/tool-js-v1.zip", "size": 500},
+                  {"name": "evil.zip", "browser_download_url": "https://127.0.0.1/evil.zip", "size": 100},
+                  {"name": "SHA256SUMS", "browser_download_url": "https://github.com/alice/tool/releases/download/v2.0.0/SHA256SUMS"}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val parsedReleases = PluginRepoAdapters.parseReleases(RepoForge.GITHUB, ghReleases)
+        assertEquals(listOf("tool-js-v1.zip", "SHA256SUMS"), parsedReleases.single().assets.map { it.name })
+
+        val gitlabReleases = """
+            [
+              {
+                "tag_name": "v2.0.0",
+                "name": "GitLab",
+                "description": "",
+                "assets": {
+                  "links": [
+                    {"name": "bad.zip", "direct_asset_url": "https://192.168.1.5/bad.zip"},
+                    {"name": "good.zip", "direct_asset_url": "https://gitlab.com/alice/tool/good.zip"}
+                  ]
+                }
+              }
+            ]
+        """.trimIndent()
+        assertEquals(
+            listOf("good.zip"),
+            PluginRepoAdapters.parseReleases(RepoForge.GITLAB, gitlabReleases).single().assets.map { it.name },
+        )
+
+        val target = PluginRepoUrlParser.parse("https://github.com/alice/tool")
+        val discovered = PluginRepoAdapters.discoverLatest(target, false, harmonyEnv) { url, _ ->
+            when (url) {
+                "https://api.github.com/repos/alice/tool/releases?per_page=15" -> ghReleases
+                "https://github.com/alice/tool/releases/download/v2.0.0/SHA256SUMS" -> "$shaV1  tool-js-v1.zip\n"
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        assertEquals(0, discovered.entry.versionCode)
+    }
+
     private fun singleReleaseJson(tag: String, manifestUrl: String): String = """
         [
           {

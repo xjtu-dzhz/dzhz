@@ -7,12 +7,14 @@ import argparse
 import hashlib
 import json
 import sys
+import urllib.parse
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
 SCHEMA = 1
+MAX_VERSION_CODE = 2_147_483_647
 SUPPORTED_RUNTIMES = {"dex", "js", "js-v1", "web", "web-ui", "declarative"}
 SUPPORTED_CHANNELS = {"stable", "beta"}
 
@@ -114,12 +116,19 @@ def inspect_zip(spec: ArtifactSpec, base_url: str) -> InspectedArtifact:
             raise ManifestError(f"{path}: missing or empty '{required_str}' in dzhz.plugin.json")
 
     version_code = manifest.get("versionCode")
-    if isinstance(version_code, bool) or not isinstance(version_code, int) or version_code <= 0:
-        raise ManifestError(f"{path}: invalid 'versionCode' in dzhz.plugin.json (must be positive int)")
+    if (
+        isinstance(version_code, bool)
+        or not isinstance(version_code, int)
+        or version_code <= 0
+        or version_code > MAX_VERSION_CODE
+    ):
+        raise ManifestError(
+            f"{path}: invalid 'versionCode' in dzhz.plugin.json (must be int in 1..{MAX_VERSION_CODE})"
+        )
 
     sha256 = compute_sha256(path)
     size = path.stat().st_size
-    download = f"{base_url.rstrip('/')}/{path.name}"
+    download = f"{base_url.rstrip('/')}/{urllib.parse.quote(path.name, safe='')}"
     return InspectedArtifact(spec=spec, manifest=manifest, sha256=sha256, size=size, download=download)
 
 
@@ -243,26 +252,27 @@ def build_release_manifest(
 
     artifacts_json, checksums, dex_artifact = _build_artifacts(inspected)
     first = inspected[0]
-    author_name, author_url = _extract_author(first.manifest)
-    base_min_host = _normalize_min_host(first.manifest, "minAppVersionCode", "minHostVersionCode")
+    primary = dex_artifact if dex_artifact is not None else first
+    author_name, author_url = _extract_author(primary.manifest)
+    base_min_host = _normalize_min_host(primary.manifest, "minAppVersionCode", "minHostVersionCode")
 
     release_doc: dict = {
         "schema": SCHEMA,
         "id": first.manifest["id"].strip(),
         "name": first.manifest["name"].strip(),
-        "summary": str(first.manifest.get("summary", "")).strip(),
+        "summary": str(primary.manifest.get("summary", "")).strip(),
         "version": first.manifest["version"].strip(),
         "versionCode": first.manifest["versionCode"],
         "channel": channel,
         "type": "dex" if dex_artifact is not None else first.spec.runtime,
         "author": author_name,
         "authorUrl": author_url,
-        "projectUrl": str(first.manifest.get("projectUrl", "")).strip(),
+        "projectUrl": str(primary.manifest.get("projectUrl", "")).strip(),
         "notes": notes,
         "notesUrl": notes_url,
         "minAppVersionCode": base_min_host,
-        "requiredCapabilities": _extract_string_list(first.manifest, "requiredCapabilities"),
-        "optionalCapabilities": _extract_string_list(first.manifest, "optionalCapabilities"),
+        "requiredCapabilities": _extract_string_list(primary.manifest, "requiredCapabilities"),
+        "optionalCapabilities": _extract_string_list(primary.manifest, "optionalCapabilities"),
         "tags": _extract_string_list(first.manifest, "tags"),
         "iconName": str(first.manifest.get("iconName", "")).strip(),
         "artifacts": artifacts_json,
