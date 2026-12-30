@@ -85,7 +85,8 @@ def fill_baked_corners(img: Image.Image) -> Image.Image:
 
 
 def main() -> None:
-    cleaned = fill_baked_corners(Image.open(SOURCE))
+    with Image.open(SOURCE) as src:
+        cleaned = fill_baked_corners(src)
     final = cleaned.resize((SIZE, SIZE), Image.LANCZOS)
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     final.save(TARGET, "PNG", optimize=True)

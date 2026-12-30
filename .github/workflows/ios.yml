@@ -152,7 +152,9 @@ jobs:
 
           assert_running() {
             local udid="$1"
-            if ! xcrun simctl spawn "$udid" launchctl list | grep -q "com.xjtu.toolbox"; then
+            local procs
+            procs=$(xcrun simctl spawn "$udid" launchctl list)
+            if ! printf '%s\n' "$procs" | grep -Fq "com.xjtu.toolbox"; then
               echo "::error::DaizongBox 进程已退出（模拟器 $udid）"
               return 1
             fi
@@ -168,7 +170,7 @@ jobs:
           xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-eula.png
           xcrun simctl terminate "$IPHONE_UDID" com.xjtu.toolbox || true
 
-          # 2. iPhone 演示账号主界面与深链（不联网，验证首页、课表、设置可正常渲染）
+          # 2. iPhone 演示账号主界面与 URL scheme 唤起（不联网，验证首页可正常渲染且 xjtu:// 已注册不崩溃）
           container=$(xcrun simctl get_app_container "$IPHONE_UDID" com.xjtu.toolbox data)
           seed_dir="$container/Library/Application Support/xjtu-dzhz"
           mkdir -p "$seed_dir"
@@ -179,15 +181,11 @@ jobs:
           assert_running "$IPHONE_UDID"
           xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-home.png
 
-          xcrun simctl openurl "$IPHONE_UDID" "xjtu://schedule"
-          sleep 4
-          assert_running "$IPHONE_UDID"
-          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-schedule.png
-
+          # 无交互模拟器首次 simctl openurl 会弹出系统「Open in 岱宗盒子?」确认框，此处核验 xjtu:// 已注册且不闪退
           xcrun simctl openurl "$IPHONE_UDID" "xjtu://settings"
           sleep 4
           assert_running "$IPHONE_UDID"
-          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-settings.png
+          xcrun simctl io "$IPHONE_UDID" screenshot build/out/ios-simulator-iphone-deeplink.png
           xcrun simctl shutdown "$IPHONE_UDID" || true
 
           # 3. iPad 宽屏演示模式冒烟（若镜像装有 iPad 模拟器）
@@ -211,7 +209,8 @@ jobs:
           crashes=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name 'DaizongBox*' -newer "$marker" 2>/dev/null || true)
           if [ -n "$crashes" ]; then
             echo "::error::模拟器运行期间检测到崩溃报告：$crashes"
-            head -n 80 $(echo "$crashes" | head -n 1) || true
+            first_crash=$(printf '%s\n' "$crashes" | head -n 1)
+            head -n 80 "$first_crash" || true
             exit 1
           fi
           ls -lh build/out/ios-simulator-*.png

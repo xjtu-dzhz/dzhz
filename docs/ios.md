@@ -84,7 +84,7 @@
 
 1. **检查前置条件**：
    - 个人 Apple Account 已开启 **双重认证（Two-Factor Authentication）**。
-   - 中国大陆个人注册要求年满 **14 周岁**。
+   - 已达到所在地区的法定成年年龄（中国大陆为年满 **18 周岁**）。
    - 账号中的姓名必须与本人有效身份证件上的**法定姓名一致**（不要使用网名、英文别名或组织名，否则会触发人工审核延迟或拒审）。
 2. **通过 Apple Developer App 提交注册**：
    - 在 iPhone / iPad 的 App Store 安装官方 **Apple Developer** 应用。
@@ -98,7 +98,7 @@
 
 1. **自有设备长期自用（Xcode 本地签名）**：
    - 在 Mac 上执行 `cd iosApp && xcodegen`，用 Xcode 打开生成的 `iosApp.xcodeproj`。
-   - 将 `iosApp` 与 `ToolboxWidgets` 两个 target 的 Signing Team 设为你的个人团队，按需将 Bundle ID 改为你的唯一标识（例如 `com.<你的域名>.dzhz` 与 `com.<你的域名>.dzhz.widget`）；如需启用主屏小组件，在两个 target 中配置你自己的 App Group，并同步修改 `ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosWidgets.kt` 与 `iosApp/Widget/WidgetData.swift` 中的 `APP_GROUP` 常量。
+   - 将 `iosApp` 与 `ToolboxWidgets` 两个 target 的 Signing Team 设为你的个人团队，按需将 Bundle ID 改为你的唯一标识（例如 `com.<你的域名>.dzhz` 与 `com.<你的域名>.dzhz.widget`）；如需启用主屏小组件，在两个 target 中配置你自己的 App Group，并同步修改 `iosApp/iosApp/iosApp.entitlements`、`iosApp/Widget/Widget.entitlements`、`ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosWidgets.kt`（`APP_GROUP`）与 `iosApp/Widget/WidgetData.swift`（`group`）中的 App Group 标识。
    - 连接真机运行或 Archive 导出，签名有效期为 1 年。
 2. **小范围分发（Ad-Hoc）**：
    - 在开发者后台登记成员设备的 UDID（每年同类设备最多 100 台），在 Xcode Archive 导出时选择 **Release Testing / Ad-Hoc**，即可把签名后的 `.ipa` 发给已登记设备直接安装。
@@ -118,5 +118,5 @@
 ## 本地构建与 CI 产物
 
 - 本地构建步骤、模块结构与开发约定见 [`iosApp/README.md`](../iosApp/README.md)。
-- 自动化构建与模拟器验证流水线定义在 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml)：除产出上述三份产物外，CI 会运行 `:ios:iosSimulatorArm64Test`，并在 iPhone / iPad 模拟器中完成冷启动协议页、演示账号主界面及 `xjtu://schedule`、`xjtu://settings` 深链冒烟截图校验。
+- 自动化构建与模拟器验证流水线定义在 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml)：除产出上述三份产物外，CI 会运行 `:ios:iosSimulatorArm64Test`，并在 iPhone / iPad 模拟器中完成冷启动协议页、演示账号主界面与 `xjtu://` URL scheme 唤起冒烟截图校验。
 - 模拟器与演示模式通过不代表真实校园网络、CAS / MFA 或真机重签已全部验收；真机首次试用仍建议按 [`iosApp/README.md`](../iosApp/README.md) 中的步骤实测登录、退出与换号隔离。
