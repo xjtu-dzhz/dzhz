@@ -29,8 +29,13 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
     fun close() = http.close()
 
     internal suspend fun getRest(url: String, headers: Map<String, String>): GithubHttpResponse {
-        require(url.startsWith(GITHUB_API_BASE + "/"))
-        return http.prepareGet(url) {
+        require(url.startsWith("$GITHUB_API_BASE/"))
+        require(url.none { it.isWhitespace() || it.isISOControl() || it == '\\' })
+        val parsed = Url(url)
+        require(parsed.protocol == URLProtocol.HTTPS && parsed.host == "api.github.com" &&
+            parsed.port == 443 && parsed.user == null && parsed.password == null)
+        require(headers.keys.none { it.equals(HttpHeaders.Cookie, true) })
+        return http.prepareGet(parsed) {
             headers.forEach { (name, value) -> header(name, value) }
         }.execute { response ->
             val limit = 2_000_000L

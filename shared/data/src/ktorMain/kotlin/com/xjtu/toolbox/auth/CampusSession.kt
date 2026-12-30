@@ -74,13 +74,13 @@ internal class CampusSession(
     private val academicHooks: AcademicSiteHooks? = CampusLifeSiteHooks,
     private val siteExtension: CampusSiteExtension? = CampusLifeDomainsExtension,
     internal val allSitesViaWebVpn: Boolean = false,
-    private val validationClock: TimeSource = TimeSource.Monotonic,
+    internal val validationClock: TimeSource = TimeSource.Monotonic,
     private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
     internal val lock = Mutex()
     private val identityType = MutableStateFlow(account.accountType)
     internal val sites = mutableMapOf<LoginType, XJTULogin>()
-    private val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
+    internal val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
     internal val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
     internal var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
     internal val hello = MutableStateFlow<HelloProfile?>(null)
@@ -788,6 +788,21 @@ internal class CampusSession(
             (sites[LoginType.YWTB] as? YwtbLogin)?.idToken
         }
 
+    /** A network notification must never replay a business request or authenticate a site. */
+    internal suspend fun refreshNetworkRoute(online: () -> Boolean?, current: () -> Boolean) {
+        if (networkMode() != SettingsStore.NETWORK_AUTO || !lifetime.isActive) return
+        val probe = networkChanges.changed(online() != false) {
+            lifetime.isActive && current() && networkMode() == SettingsStore.NETWORK_AUTO && online() != false
+        } ?: return
+        try {
+            probe.join()
+        } catch (cancelled: CancellationException) {
+            // 页面离开时只取消本次探测，避免干扰随后到达的新事件。
+            probe.cancel()
+            throw cancelled
+        }
+    }
+
     private suspend fun probeOnCampus(currentToken: suspend () -> String?): Boolean? {
         val revision = networkChanges.revision()
         val previous = verdicts.read(false)
@@ -821,6 +836,10 @@ internal class CampusSession(
 
     internal suspend fun invalidateSite(type: LoginType, site: XJTULogin) = lock.withLock {
         if (sites[type] === site) removeSite(type)
+    }
+
+    internal suspend fun invalidateSite(type: LoginType) = lock.withLock {
+        removeSite(type)
     }
 
     internal fun removeSite(type: LoginType) {

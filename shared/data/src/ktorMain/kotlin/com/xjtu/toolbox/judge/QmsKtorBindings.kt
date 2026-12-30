@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.judge
 
+import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.qms
 
@@ -13,3 +14,7 @@ internal actual suspend fun QmsSite.requestQms(query: QmsRequest): Pair<Int, Str
 /** 基于当前 [CampusSession] 创建学生评教数据源。 */
 internal fun CampusSession.judge(interactive: Boolean = true): QmsJudgeSource =
     QmsJudgeSource(object : QmsSite({ query -> qms(query, interactive) }) {})
+
+/** 基于 [KtorAccounts] 与会话代次创建学生评教数据源。 */
+internal fun KtorAccounts.judge(epoch: Long, interactive: Boolean = true): QmsJudgeSource =
+    QmsJudgeSource(object : QmsSite({ query -> withAccount(epoch) { it.qms(query, interactive) } }) {})

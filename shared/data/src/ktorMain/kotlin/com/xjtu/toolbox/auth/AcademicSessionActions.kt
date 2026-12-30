@@ -249,6 +249,17 @@ internal suspend fun CampusSession.sessionApi(
             invalidateSite(type, site)
         } else {
             if (response.code in 300..399) throw CampusHttpError(response.code)
+            // 复用用户已发起的同一只读请求，不为预热再发一次，也不把列表、写入或旧登录当作探活。
+            if (read && site is SsLogin && request.url == SsLogin.MY_APPLICATIONS_URL &&
+                SsLogin.validatesSession(response, text) && lock.tryLock()
+            ) {
+                try {
+                    currentCoroutineContext().ensureActive()
+                    if (lifetime.isActive && sites[type] === site) validatedAt[site] = validationClock.markNow()
+                } finally {
+                    lock.unlock()
+                }
+            }
             return@inSession response.code to text
         }
     }

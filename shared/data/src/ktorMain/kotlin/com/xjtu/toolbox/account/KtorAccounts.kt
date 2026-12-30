@@ -162,6 +162,17 @@ internal class KtorAccounts(
         networkMode = { mode },
     )
 
+    /** 系统换网不属于偏好变更。只探测已提交的会话，不持有账号事务锁或触发登录。 */
+    suspend fun onNetworkChanged(epoch: Long, online: () -> Boolean?) {
+        val owner = committed.value ?: return
+        fun current() = ownsSession(epoch, owner.account.accountId) && committed.value === owner &&
+            networkMode() == SettingsStore.NETWORK_AUTO &&
+            owner.usesNetworkMode(SettingsStore.NETWORK_AUTO, allSitesViaWebVpn())
+        withContext(Dispatchers.IO) {
+            if (current()) owner.refreshNetworkRoute(online, ::current)
+        }
+    }
+
     /** 与偏好变更分开。只在事件发生时已提交的自动会话上探测，切号后不替新账号执行。 */
     fun onNetworkChanged(online: Boolean, enabled: () -> Boolean = { true }) {
         val owner = committed.value ?: return
@@ -229,8 +240,11 @@ internal class KtorAccounts(
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
             if (!cookiesOnly) {
                 val savedIds = runCatching { store.list().map { it.accountId } }.getOrNull()
-                AccountPreferences.clearSavedData(accountId, keep, savedIds)
-                deleteData(accountId)
+                val cleanup = AccountCleanup()
+                cleanup.step { AccountPreferences.clearSavedData(accountId, keep, savedIds) }
+                if (keep.isEmpty()) cleanup.step { AccountPreferences.clearSharedKeys(accountId) }
+                cleanup.step { deleteData(accountId) }
+                cleanup.finish()
             }
         }
     }

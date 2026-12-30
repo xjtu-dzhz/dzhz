@@ -113,6 +113,38 @@ internal fun CampusSession.degree(
     },
 )
 
+/** 基于 [KtorAccounts] 与会话代次构建培养方案数据源。 */
+internal fun KtorAccounts.degree(
+    epoch: Long,
+    source: JwxtScheduleSource,
+    cache: ScheduleCacheStore,
+    interactive: Boolean = true,
+): DegreeSource = AppDegreeSourceCore(
+    request = DegreeJwxtRequest { url, form, headers ->
+        withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = interactive) }
+    },
+    grades = {
+        withAccount(epoch) { owner ->
+            KtorScores(owner, interactive = interactive, preciseInteractive = interactive)
+                .getGrade(null)
+                .degreeGrades()
+        }
+    },
+    currentCourses = {
+        withAccount(epoch) { owner ->
+            val current = { ownsSession(epoch, owner.account.accountId) }
+            collectDegreeCurrentCourses(
+                currentTerm = { ScheduleCache.readCurrentTerm(cache) },
+                loadCourses = { term ->
+                    loadDegreeCourses(source, cache, term, current) { code ->
+                        SourceSchedule(fetchSchedule(epoch, source, code, false, current).courses)
+                    }
+                },
+            )
+        }
+    },
+)
+
 private suspend fun loadDegreeCourses(
     source: JwxtScheduleSource,
     cache: ScheduleCacheStore,

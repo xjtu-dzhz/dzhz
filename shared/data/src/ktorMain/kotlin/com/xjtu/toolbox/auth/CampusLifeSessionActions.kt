@@ -18,6 +18,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileQuery
 import com.xjtu.toolbox.hello.MajorHistoryStore
 import com.xjtu.toolbox.hello.parseHelloProfile
+import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.library.LibraryBookingQuery
@@ -63,6 +64,9 @@ internal suspend fun CampusSession.qrCall(call: CasQrLogin.Request): CasQrLogin.
     lifetime.ensureActive()
     val expired = response.code == 401 || response.casLoginRedirect() ||
         (owner.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true
+    if (expired) {
+        invalidateSite(type, owner)
+    }
     CasQrLogin.Response(response.code, if (call.confirm) response.casText() else "", expired)
 }
 
@@ -80,7 +84,7 @@ internal suspend fun CampusSession.venueBrowserCookies(url: String): List<String
     }
 }
 
-/** 执行一次场馆业务请求；仅在确认会话失效时重登重试一次。 */
+/** 执行一次场馆业务请求；仅在确认会话失效且为可重放只读请求时重登重试一次。 */
 internal suspend fun CampusSession.venueRequest(request: CasRequest): CasResponse = inSession {
     VenueOrigins.checkBusinessRequest(request)
     repeat(2) { attempt ->
@@ -90,8 +94,8 @@ internal suspend fun CampusSession.venueRequest(request: CasRequest): CasRespons
             if (response.code in 300..399) throw CasOriginRejected()
             return@inSession response
         }
-        if (attempt != 0) throw AuthExpiredException(LoginType.VENUE.label)
         invalidateSite(LoginType.VENUE, auth)
+        if (attempt != 0 || !VenueEndpoint.canReplay(request)) throw AuthExpiredException(LoginType.VENUE.label)
     }
     throw AuthExpiredException(LoginType.VENUE.label)
 }
@@ -147,28 +151,34 @@ internal suspend fun CampusSession.readSchoolInbox(
 
 /** 读取餐券系统只读接口。 */
 internal suspend fun CampusSession.readCoupon(request: CasRequest, interactive: Boolean): String {
-    require(request.url in setOf(CouponProtocol.LIST_URL, CouponProtocol.DETAIL_URL) && request.json != null)
+    require(request.url == CouponProtocol.LIST_URL || request.url == CouponProtocol.DETAIL_URL)
+    require(request.json != null && request.headers == CouponProtocol.headers)
     return readAuthenticated(LoginType.COUPON, interactive, CouponLogin::isAuthFailureBody) { site ->
         val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json)
+        CasRequest(request.url, request.headers + (HttpHeaders.Authorization to token), json = request.json)
     }.casText()
 }
 
 /** 激活餐券（写操作，失败或过期时绝不自动重发）。 */
 internal suspend fun CampusSession.activateCoupon(request: CasRequest): String = inSession {
-    require(request.url == CouponProtocol.ACTIVATE_URL && request.json != null && !accessGuardActive())
+    require(request.url == CouponProtocol.ACTIVATE_URL)
+    require(request.json != null && request.headers == CouponProtocol.headers && !accessGuardActive())
     val site = lock.withLock { sites[LoginType.COUPON] as? CouponLogin }
         ?: throw AuthExpiredException(LoginType.COUPON.label)
     val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
+    currentCoroutineContext().ensureActive()
     val response = exchangeAtSite(
         LoginType.COUPON,
         site,
-        CasRequest(request.url, CouponProtocol.headers + (HttpHeaders.Authorization to token), json = request.json),
+        CasRequest(request.url, request.headers + (HttpHeaders.Authorization to token), json = request.json),
         followRedirects = false,
     )
     currentCoroutineContext().ensureActive()
     val text = response.casText()
-    if (response.code == 401 || response.casLoginRedirect() || CouponLogin.isAuthFailureBody(text)) {
+    if ((site.client.isolatedOrigins as? RestrictedCasOrigins)?.requiresLogin(response) == true ||
+        response.casLoginRedirect() || response.code in listOf(401, 403) ||
+        (response.code in 200..299 && CouponProtocol.isActivationAuthFailure(text))
+    ) {
         invalidateSite(LoginType.COUPON, site)
         throw AuthExpiredException(LoginType.COUPON.label)
     }
@@ -179,8 +189,12 @@ internal suspend fun CampusSession.activateCoupon(request: CasRequest): String =
 /** 读取餐券图片资源。 */
 internal suspend fun CampusSession.readCouponImage(url: String): ByteArray? = inSession {
     val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return@inSession null
+    if (target.encodedPath == Url(CouponProtocol.ACTIVATE_URL).encodedPath) return@inSession null
     val login = lock.withLock { sites[LoginType.COUPON] }
     val transport = login?.client ?: if (!allSitesViaWebVpn) client else return@inSession null
+    if (transport.isolatedOrigins is CampusLifeOrigins && !CampusLifeOrigins.acceptsCouponImage(target)) {
+        return@inSession null
+    }
     val response = transport.exchange(CasRequest(target.toString()), followRedirects = false)
     currentCoroutineContext().ensureActive()
     lifetime.ensureActive()
@@ -373,6 +387,7 @@ internal suspend fun CampusSession.helloProfile(): HelloProfile = inSession {
                 ),
                 followRedirects = false,
             )
+            if (response.code !in 200..299) throw AuthExpiredException()
             val profile = parseHelloProfile(response.casText(), "个人信息系统")
             currentCoroutineContext().ensureActive()
             lifetime.ensureActive()
@@ -456,6 +471,17 @@ internal suspend fun CampusSession.fetchProfile(): UserInfo = inSession {
     YwtbProfile.parse(response.code, response.casText())
 }
 
-/** 校内浏览器链接的票据透传，当前仅对活动详情页签发。 */
-internal suspend fun CampusSession.schoolBrowserCookies(url: String): List<String> =
-    activityBrowserCookies(url)
+/** 校内浏览器链接的票据透传：在学与证明页面走电子凭证网关票据，其余仅对活动详情页签发。 */
+internal suspend fun CampusSession.schoolBrowserCookies(url: String): List<String> {
+    val vpn = gatewayCodec ?: return emptyList()
+    val original = vpn.fromVpnUrl(url) ?: return emptyList()
+    if (!EnrollmentCertificate.matches(original)) return activityBrowserCookies(url)
+    if (vpn.toVpnUrl(original) != url) return emptyList()
+    return inSession {
+        lock.withLock {
+            val source = sites[LoginType.DZPZ]?.client ?: return@withLock emptyList()
+            if (source.isolatedOrigins?.throughVpn != true) return@withLock emptyList()
+            source.officialBrowserCookies(url.substringBefore('#')).also { lifetime.ensureActive() }
+        }
+    }
+}
