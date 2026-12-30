@@ -383,11 +383,11 @@ class PluginSharedCapabilityHost(
         "cap.html_parse" -> handleHtmlParse(methodLower, args)
         "cap.markdown" -> handleMarkdown(methodLower, args)
         // Group 6 — Network, CAS & Campus Wi-Fi (6)
-        "cap.http" -> handleHttp(call.pluginId, grant.httpDomains, args, forceBlob = false)
-        "cap.bg_download" -> handleHttp(call.pluginId, grant.httpDomains, args, forceBlob = true)
+        "cap.http" -> handleHttp(call, grant.httpDomains, args, forceBlob = false)
+        "cap.bg_download" -> handleHttp(call, grant.httpDomains, args, forceBlob = true)
         "cap.cas_site" -> handleCasSite(grant, args)
         "cap.network_status" -> handleNetworkStatus()
-        "cap.http_wifi_bind" -> handleWifiHttp(call.pluginId, grant.httpDomains, args)
+        "cap.http_wifi_bind" -> handleWifiHttp(call, grant.httpDomains, args)
         "cap.wifi_info" -> handleWifiInfo()
         // Group 7 — Files, PDF, Images & Archives (5)
         "cap.file_pick" -> handleFilePick(args)
@@ -449,7 +449,7 @@ class PluginSharedCapabilityHost(
         }.toString()
         "back", "registerback", "unregisterback", "handleback" -> buildJsonObject {
             put("ok", true)
-            put("handled", true)
+            put("handled", false)
         }.toString()
         else -> err("unsupported_method")
     }
@@ -782,26 +782,26 @@ class PluginSharedCapabilityHost(
     }
 
     private suspend fun handleHttp(
-        pluginId: String,
+        call: PluginCapabilityCall,
         allowedDomains: Set<String>,
         args: JsonObject,
         forceBlob: Boolean,
     ): String {
         val transport = delegates.httpTransport ?: return err("capability_unsupported")
-        return executeHttpWithTransport(pluginId, allowedDomains, args, forceBlob, transport)
+        return executeHttpWithTransport(call, allowedDomains, args, forceBlob, transport)
     }
 
     private suspend fun handleWifiHttp(
-        pluginId: String,
+        call: PluginCapabilityCall,
         allowedDomains: Set<String>,
         args: JsonObject,
     ): String {
         val wifi = delegates.wifi ?: return err("capability_unsupported")
-        return executeHttpWithTransport(pluginId, allowedDomains, args, forceBlob = false, wifi::requestWifiBound)
+        return executeHttpWithTransport(call, allowedDomains, args, forceBlob = false, wifi::requestWifiBound)
     }
 
     private suspend fun executeHttpWithTransport(
-        pluginId: String,
+        call: PluginCapabilityCall,
         allowedDomains: Set<String>,
         args: JsonObject,
         forceBlob: Boolean,
@@ -827,7 +827,7 @@ class PluginSharedCapabilityHost(
         val responseToBlob = forceBlob || args["responseToBlob"].pluginBoolValue == true
         val fileName = args["fileName"].pluginStringValue.orEmpty()
         return PluginHttpCapability.execute(
-            pluginId = pluginId,
+            pluginId = call.pluginId,
             allowedDomains = allowedDomains,
             method = method,
             url = url,
@@ -837,7 +837,21 @@ class PluginSharedCapabilityHost(
             fileName = fileName,
             blobCache = blobCache,
             transport = transport,
+            storeBlob = { data, mimeType, name -> storeBlobIfActive(call, data, mimeType, name) },
         )
+    }
+
+    private fun storeBlobIfActive(
+        call: PluginCapabilityCall,
+        data: ByteArray,
+        mimeType: String,
+        name: String,
+    ): BlobStat? = synchronizedBlock(lock) {
+        val active = grants[call.pluginId]?.let {
+            it.active && it.versionCode == call.versionCode && it.generation == call.generation
+        } == true
+        if (!active) return@synchronizedBlock null
+        blobCache.put(call.pluginId, data, mimeType = mimeType, name = name)
     }
 
     private suspend fun handleCasSite(grant: PluginCapabilityGrant, args: JsonObject): String {
@@ -1922,17 +1936,30 @@ class PluginSharedCapabilityHost(
         if (line.encodeToByteArray().size <= 75) return line
         val out = StringBuilder()
         var currentBytes = 0
-        for (ch in line) {
-            val chBytes = ch.toString().encodeToByteArray().size
+        var i = 0
+        while (i < line.length) {
+            val end = nextCodePointEnd(line, i)
+            val cluster = line.substring(i, end)
+            val clusterBytes = cluster.encodeToByteArray().size
             val limit = if (out.isEmpty()) 75 else 74
-            if (currentBytes + chBytes > limit && currentBytes > 0) {
+            if (currentBytes + clusterBytes > limit && currentBytes > 0) {
                 out.append("\r\n ")
                 currentBytes = 0
             }
-            out.append(ch)
-            currentBytes += chBytes
+            out.append(cluster)
+            currentBytes += clusterBytes
+            i = end
         }
         return out.toString()
+    }
+
+    private fun nextCodePointEnd(text: String, index: Int): Int {
+        val next = index + 1
+        return if (text[index].isHighSurrogate() && next < text.length && text[next].isLowSurrogate()) {
+            next + 1
+        } else {
+            next
+        }
     }
 
     companion object {
