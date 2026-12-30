@@ -432,6 +432,8 @@ abstract class SiteSession(
 
     /** 会话是否处于「近期确认有效」窗口内。 */
     private fun isFresh(): Boolean {
+        // 没登过、没确认过的时刻是 0：设备刚开机几分钟时直接相减会算成「刚确认过」
+        if (!hasLogin || lastValidatedAt == 0L) return false
         val age = elapsedRealtimeMs() - lastValidatedAt
         return isRecentSiteValidation(age)
     }
