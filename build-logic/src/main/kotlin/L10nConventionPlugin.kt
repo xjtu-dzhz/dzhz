@@ -1,3 +1,4 @@
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -81,11 +82,22 @@ class L10nConventionPlugin : Plugin<Project> {
         // 将生成目录挂进对应的 Kotlin sourceSet，Gradle 自动建立任务依赖
         val kmp = target.extensions.findByType(KotlinMultiplatformExtension::class.java)
         if (kmp != null) {
-            val targetSet = if (kmp.sourceSets.findByName("commonMain") != null) "commonMain" else "wasmJsMain"
+            val hasCommonKt = target.layout.projectDirectory.dir("src/commonMain/kotlin").asFile.exists()
+            val targetSet = if (hasCommonKt || kmp.sourceSets.findByName("wasmJsMain") == null) {
+                "commonMain"
+            } else {
+                "wasmJsMain"
+            }
             kmp.sourceSets.getByName(targetSet).kotlin.srcDir(generateTask.flatMap { it.outputDir })
         } else {
             val kotlinExt = target.extensions.findByType(KotlinProjectExtension::class.java)
             kotlinExt?.sourceSets?.findByName("main")?.kotlin?.srcDir(generateTask.flatMap { it.outputDir })
+            target.pluginManager.withPlugin("com.android.application") {
+                val androidComponents = target.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+                androidComponents.onVariants { variant ->
+                    variant.sources.kotlin?.addGeneratedSourceDirectory(generateTask, GenerateL10nTask::outputDir)
+                }
+            }
         }
     }
 }
@@ -267,11 +279,16 @@ internal data class L10nEntry(
  * - 整句尾标：以 `(?)` 结尾（前导空格可有可无），表示整条译文待确认；
  * - 行内片段：`[?term?]`（兼容 Markdown、跨语言与众包平台），仅标记句中局部待定术语。
  *
- * 当前编译阶段将每个非空 `[?term?]` 展开为 `term (?)`，尾标 `(?)` 保持原样；
- * 句中单纯提及 `"(?)"` 的说明文字不会被误计为待定译文。
+ * 编译期将每个非空 `[?term?]` 以及整句尾标 `(?)` 编译为不可见起止区间
+ * `RANGE_START + term + RANGE_END`（Unicode Cf / Default_Ignorable_Code_Point），
+ * 由运行期 `TbdTextDecorator`（`LocalTextDecorator`）渲染为点状基线下划线 + 上标 `?` 徽标；
+ * 句中单纯提及 `"(?)"` 的说明文字不会被误计或改写。
  */
 internal object L10nTbd {
     const val MARKER = "(?)"
+    /** 与 `:shared:model` 中的 `L10nTbdMarkers.START` / `END` 保持一致。 */
+    const val RANGE_START = '\u2063'
+    const val RANGE_END = '\u2064'
     private val INLINE_REGEX = Regex("\\[\\?(.*?)\\?\\]")
 
     fun hasInlineTbd(raw: String): Boolean =
@@ -279,9 +296,28 @@ internal object L10nTbd {
 
     fun isTbd(raw: String): Boolean = raw.trimEnd().endsWith(MARKER) || hasInlineTbd(raw)
 
-    fun compile(raw: String): String = INLINE_REGEX.replace(raw) { match ->
-        val term = match.groupValues[1]
-        if (term.isBlank()) match.value else "$term $MARKER"
+    fun compile(raw: String): String {
+        val hasInline = hasInlineTbd(raw)
+        val trimmedEnd = raw.trimEnd()
+        val hasTrailing = trimmedEnd.endsWith(MARKER)
+        if (hasInline) {
+            val base = if (hasTrailing) {
+                trimmedEnd.removeSuffix(MARKER).trimEnd()
+            } else {
+                raw
+            }
+            return INLINE_REGEX.replace(base) { match ->
+                val term = match.groupValues[1]
+                if (term.isBlank()) match.value else "$RANGE_START$term$RANGE_END"
+            }
+        }
+        if (hasTrailing) {
+            val body = trimmedEnd.removeSuffix(MARKER).trimEnd()
+            if (body.isNotEmpty()) {
+                return "$RANGE_START$body$RANGE_END"
+            }
+        }
+        return raw
     }
 }
 
@@ -725,6 +761,8 @@ internal object L10nCodegen {
                 '\n' -> append("\\n")
                 '\r' -> append("\\r")
                 '\t' -> append("\\t")
+                L10nTbd.RANGE_START -> append("\\u2063")
+                L10nTbd.RANGE_END -> append("\\u2064")
                 else -> append(c)
             }
         }

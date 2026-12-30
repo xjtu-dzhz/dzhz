@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -43,7 +44,7 @@ class ScheduleReminder(
         } catch (e: Exception) {
             if (e is CancellationException || e is AccountSwitchedFailure) throw e
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "$label 拉取失败")
+            Log.w(TAG, "$label fetch failed")
             null
         }
 
@@ -54,8 +55,8 @@ class ScheduleReminder(
         ): ScheduleReminderReading {
             val term = source.currentTerm()
             require(term.isNotBlank())
-            val courses = optionalReminderRead("课表") { schedule(term) }
-            val exams = optionalReminderRead("考试表") { source.examSchedule(term) }
+            val courses = optionalReminderRead("schedule") { schedule(term) }
+            val exams = optionalReminderRead("exams") { source.examSchedule(term) }
             return ScheduleReminderReading(term, courses, exams)
         }
     }
@@ -127,11 +128,13 @@ class ScheduleReminder(
                 publish {
                     if (!current()) return@publish
                     val prefs = scheduleDiffStore(account)
-                    val summary = prefs.withFreshSnapshot {
-                        ScheduleDiff.summarize(ScheduleDiff.diffAndStore(prefs, term, served.courses, served.sourceKey))
-                    } ?: return@publish
-                    InboxStore.post(OwnInbox.scheduleChange(summary), account)
-                    send(ReminderMessage(ReminderMessage.SCHEDULE, "课表有变动", summary, AppRoute.Schedule))
+                    val changes = ScheduleDiff.diffAndStore(
+                        prefs, term, served.courses, served.sourceKey, clock().toEpochMilliseconds(),
+                    )
+                    val summary = ScheduleDiff.summarize(changes) ?: return@publish
+                    val lines = changes.map { it.line() }
+                    InboxStore.post(OwnInbox.scheduleChange(lines.joinToString("\n")), account)
+                    send(ReminderMessage(ReminderMessage.SCHEDULE, DataStrings.current.scheduleReminderChangedTitle, summary, AppRoute.Schedule, lines = lines, recipient = account))
                     scheduleChanged()
                 }
             }
@@ -139,7 +142,7 @@ class ScheduleReminder(
         } catch (e: Exception) {
             if (e is CancellationException || e is AccountSwitchedFailure) throw e
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "课表检查失败，考试照常查")
+            Log.w(TAG, "Schedule check failed; proceeding with exam check")
             e
         }
         if (!current()) return
@@ -149,11 +152,11 @@ class ScheduleReminder(
             isCurrent = current,
             publishIfCurrent = publish,
             now = { clock().toLocalDateTime(CampusTimeZone) },
-            fetch = { optional("考试表", exams) },
+            fetch = { optional("exams", exams) },
             post = { InboxStore.postDurably(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
             deliver = {
                 send(ReminderMessage(
-                    ReminderMessage.EXAM_CHANGE, "考试安排有变", it.lines.first(), AppRoute.Schedule, lines = it.lines,
+                    ReminderMessage.EXAM_CHANGE, DataStrings.current.examChangeTitle, it.lines.first(), AppRoute.Schedule, lines = it.lines,
                 ))
             },
             onExams = { items ->
