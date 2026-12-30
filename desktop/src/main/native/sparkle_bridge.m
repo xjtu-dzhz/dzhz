@@ -29,22 +29,29 @@ static void runOnMainAsync(DZBlock block) {
     }
 }
 
-// 只在 AppKit 主线程调用；startUpdater 失败只记一次失败状态，不重复重试，交由 Kotlin 回退通用更新检查。
+// 只在 AppKit 主线程调用；startUpdater 失败或异常只记一次失败状态，不重复重试，交由 Kotlin 回退通用更新检查。
 static SPUUpdater *startOwnerUpdater(void) {
     if (gStarted) return gController.updater;
     if (gStartFailed) return nil;
-    gController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
-                                                               updaterDelegate:nil
-                                                            userDriverDelegate:nil];
-    NSError *error = nil;
-    if (![gController.updater startUpdater:&error]) {
-        NSLog(@"[SparkleBridge] startUpdater failed: %@", error);
+    @try {
+        gController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
+                                                                   updaterDelegate:nil
+                                                                userDriverDelegate:nil];
+        NSError *error = nil;
+        if (gController == nil || ![gController.updater startUpdater:&error]) {
+            NSLog(@"[SparkleBridge] startUpdater failed: %@", error);
+            gStartFailed = YES;
+            gController = nil;
+            return nil;
+        }
+        gStarted = YES;
+        return gController.updater;
+    } @catch (NSException *exception) {
+        NSLog(@"[SparkleBridge] startUpdater threw %@: %@", exception.name, exception.reason);
         gStartFailed = YES;
         gController = nil;
         return nil;
     }
-    gStarted = YES;
-    return gController.updater;
 }
 
 JNIEXPORT jboolean JNICALL

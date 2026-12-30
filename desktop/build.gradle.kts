@@ -576,8 +576,13 @@ abstract class EmbedSparkle : DefaultTask() {
     }
 
     private fun resolveSparklePublicKey(exec: ExecOperations): String {
-        val envPub = System.getenv("SPARKLE_ED_PUBLIC_KEY")?.trim()
-        if (!envPub.isNullOrEmpty()) return envPub
+        val envPub = System.getenv("SPARKLE_ED_PUBLIC_KEY")?.filter { !it.isWhitespace() }
+        if (!envPub.isNullOrEmpty()) {
+            val decoded = runCatching { Base64.getDecoder().decode(envPub) }
+                .getOrElse { throw GradleException("SPARKLE_ED_PUBLIC_KEY 不是合法的 Base64", it) }
+            check(decoded.size == 32) { "SPARKLE_ED_PUBLIC_KEY 解码后应为 32 字节 Ed25519 公钥，实际 ${decoded.size}" }
+            return envPub
+        }
         val envPriv = System.getenv("SPARKLE_ED_PRIVATE_KEY")?.filter { !it.isWhitespace() }
         val keyFile = File(System.getProperty("user.home"), ".config/xjtu-dzhz/sparkle-dev-ed25519.key")
         val seedB64: String = if (!envPriv.isNullOrEmpty()) {
@@ -595,7 +600,8 @@ abstract class EmbedSparkle : DefaultTask() {
             }
             keyFile.readText().trim()
         }
-        val seed = Base64.getDecoder().decode(seedB64)
+        val seed = runCatching { Base64.getDecoder().decode(seedB64) }
+            .getOrElse { throw GradleException("SPARKLE_ED_PRIVATE_KEY 不是合法的 Base64", it) }
         check(seed.size == 32) { "SPARKLE_ED_PRIVATE_KEY 解码后应为 32 字节 seed，实际 ${seed.size}" }
         val pkcs8 = byteArrayOf(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20) + seed
         val tmpDer = File(temporaryDir, "ed25519-seed.der").apply { writeBytes(pkcs8) }

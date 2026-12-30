@@ -117,6 +117,7 @@ jobs:
           [ ! -e "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" ]
           pub_key=$(plutil -extract SUPublicEDKey raw "$plist")
           [ -n "$pub_key" ]
+          [ "$(printf '%s' "$pub_key" | base64 -d | wc -c | tr -d ' ')" = "32" ]
           [ -n "$(plutil -extract SUFeedURL raw "$plist")" ]
           codesign --verify --deep --strict --verbose=2 "$app"
 
@@ -139,9 +140,14 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
           dmg_dir="desktop/build/compose/binaries/main-release/dmg"
-          cp "$dmg_dir"/xjtu-dzhz-*.dmg "$work/"
-          dmg_name=$(basename "$(ls "$dmg_dir"/xjtu-dzhz-*.dmg | head -n1)" .dmg)
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY_NAME" --json body --jq .body > "$work/$dmg_name.md" || true
+          dmg_files=("$dmg_dir"/xjtu-dzhz-*.dmg)
+          [ -f "${dmg_files[0]}" ] || { echo "找不到待签名的 .dmg" >&2; exit 1; }
+          cp "${dmg_files[0]}" "$work/"
+          dmg_name=$(basename "${dmg_files[0]}" .dmg)
+          release_body=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY_NAME" --json body --jq .body || true)
+          if [ -n "$release_body" ]; then
+            printf '%s\n' "$release_body" > "$work/$dmg_name.md"
+          fi
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | desktop/build/sparkle/extracted/bin/generate_appcast \
             --ed-key-file - \
             --download-url-prefix "https://github.com/$GITHUB_REPOSITORY_NAME/releases/download/$RELEASE_TAG/" \
