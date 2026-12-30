@@ -66,7 +66,7 @@ class DiscussionDetailViewModel(
         val read = commentReactions.beginRead()
         return load().map { page ->
             page.copy(items = page.items.map { comment ->
-                comment.copy(reactions = commentReactions.receive(comment.id, comment.reactions, read))
+                comment.copy(reactions = commentReactions.reconcile(comment.id, comment.reactions, read))
             })
         }
     }
@@ -221,10 +221,19 @@ class DiscussionDetailViewModel(
             // 展开这一楼并重拉，新回复立刻能看到
             replies(target.comment).expand()
         }
-        is EditorTarget.EditComment -> repo.editComment(target.comment.id, body).map {
-            patchComment(it.copy(reactions = commentReactions.current(it.id, it.reactions)))
+        is EditorTarget.EditComment -> {
+            val read = commentReactions.beginRead()
+            repo.editComment(target.comment.id, body).map {
+                patchComment(it.copy(reactions = commentReactions.reconcile(it.id, it.reactions, read)))
+            }
         }
-        EditorTarget.EditDiscussion -> repo.edit(discussion.id, title.orEmpty(), body).map { discussion = it.keepPinned() }
+        EditorTarget.EditDiscussion -> {
+            val read = postReactions.beginRead()
+            repo.edit(discussion.id, title.orEmpty(), body).map {
+                postReactions.receive(it.id, it.reactions, read)
+                discussion = it.keepPinned()
+            }
+        }
     }
 
     /** 单帖接口不带置顶（GitHub 的 Discussion 没有这个字段，只有仓库级 pinnedDiscussions），沿用列表里的。 */

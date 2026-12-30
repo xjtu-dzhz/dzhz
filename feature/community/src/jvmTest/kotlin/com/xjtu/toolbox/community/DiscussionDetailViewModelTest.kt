@@ -231,9 +231,100 @@ class DiscussionDetailViewModelTest {
         runCurrent()
         val confirmed = listOf(GithubReaction(LIKE, 3, true))
         assertEquals(confirmed, state.receive(post.id, confirmed, state.beginRead()))
-        repo.reactResult.complete(Result.failure(GithubDiscussionException("timeout")))
+        repo.reactResult.complete(Result.failure(java.net.SocketTimeoutException()))
         runCurrent()
         assertEquals(confirmed, state.current(post.id, emptyList()))
+    }
+
+    @Test
+    fun editResponsesUpdateTrackedCountsAndKeepPendingEmoji() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val likes = listOf(GithubReaction(LIKE, 6, false))
+        val floor = GithubDiscussionComment(id = "F", body = "old", author = "fixture", isAnswer = false,
+            reactions = likes)
+        val repo = FakeRepo(post.copy(reactions = likes)).apply { floors = listOf(floor) }
+        val vm = DiscussionDetailViewModel(repo.detail, repo)
+        try {
+            runCurrent()
+            repo.reactResult = CompletableDeferred()
+            vm.reactComment(floor, "HEART")
+            vm.reactDiscussion("HEART")
+            val updated = listOf(GithubReaction(LIKE, 7, false))
+            repo.detail = post.copy(reactions = updated)
+            repo.floors = listOf(floor.copy(reactions = updated))
+            vm.submit(EditorTarget.EditComment(floor), null, "new").getOrThrow()
+            vm.submit(EditorTarget.EditDiscussion, "new", "new").getOrThrow()
+            val expected = updated.toggled("HEART")
+            assertEquals(expected, vm.loader.state.value.items.single().reactions)
+            assertEquals(expected, vm.discussion.reactions)
+            repo.reactResult.complete(Result.success(Unit))
+            runCurrent()
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun lateDetailReadUpdatesListWithoutScreenCallback() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val initial = post.copy(canReact = true, reactions = listOf(GithubReaction(LIKE, 6, false)))
+        val repo = FakeRepo(initial)
+        val forum = DiscussionsViewModel("fixture", "repo", repo)
+        val response = CompletableDeferred<GithubDiscussion>()
+        repo.delayedDetail = response
+        val detail = DiscussionDetailViewModel(initial, repo, forum)
+        try {
+            runCurrent()
+            val liked = listOf(GithubReaction(LIKE, 7, true))
+            response.complete(initial.copy(reactions = liked))
+            runCurrent()
+            assertEquals(liked, forum.state.value.items.single().reactions)
+            forum.toggleLike(post.id)
+            runCurrent()
+            assertEquals(listOf(LIKE to false), repo.calls)
+            assertEquals(initial.reactions, detail.discussion.reactions)
+        } finally {
+            detail.viewModelScope.cancel()
+            forum.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun readStartedBeforeToggleCannotConfirmTimedOutWrite() = runTest {
+        val repo = FakeRepo(post).apply { reactResult = CompletableDeferred() }
+        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        val stale = state.beginRead()
+        var failure: Throwable? = null
+        state.toggle(post.id, LIKE, emptyList()) { failure = it }
+        runCurrent()
+        state.receive(post.id, listOf(GithubReaction(LIKE, 1, true)), stale)
+        val timeout = java.net.SocketTimeoutException()
+        repo.reactResult.complete(Result.failure(timeout))
+        runCurrent()
+        assertEquals(timeout, failure)
+        assertEquals(emptyList(), state.current(post.id, emptyList()))
+    }
+
+    @Test
+    fun rejectedUnlikeRollsBackAndReportsErrorDespiteMatchingRead() = runTest {
+        val repo = FakeRepo(post)
+        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        state.toggle(post.id, LIKE, emptyList())
+        runCurrent()
+        val liked = listOf(GithubReaction(LIKE, 1, true))
+        assertEquals(liked, state.receive(post.id, emptyList(), state.beginRead()))
+        var failure: Throwable? = null
+        repo.reactResult = CompletableDeferred()
+        state.toggle(post.id, LIKE, liked) { failure = it }
+        runCurrent()
+        assertEquals(emptyList(), state.receive(post.id, emptyList(), state.beginRead()))
+        val denied = GithubApiException(403)
+        repo.reactResult.complete(Result.failure(denied))
+        runCurrent()
+        assertEquals(denied, failure)
+        assertEquals(liked, state.current(post.id, emptyList()))
     }
 
     private class FakeRepo(var detail: GithubDiscussion) : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
@@ -245,7 +336,13 @@ class DiscussionDetailViewModelTest {
         var replies = 0
         var floors = emptyList<GithubDiscussionComment>()
 
-        override suspend fun detail(owner: String, name: String, number: Int) = Result.success(detail)
+        var delayedDetail: CompletableDeferred<GithubDiscussion>? = null
+        override suspend fun detail(owner: String, name: String, number: Int) =
+            Result.success(delayedDetail?.await() ?: detail)
+        override suspend fun edit(id: String, title: String, body: String) =
+            Result.success(detail.copy(title = title, body = body))
+        override suspend fun editComment(id: String, body: String) =
+            Result.success(floors.single { it.id == id }.copy(body = body))
         override suspend fun comments(id: String, cursor: String?) = Result.success(GithubDiscussionComments(floors, null))
         override suspend fun deleteComment(id: String) = Result.success(Unit)
         val calls = mutableListOf<Pair<String, Boolean>>()

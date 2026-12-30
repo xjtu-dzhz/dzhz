@@ -207,7 +207,7 @@ class DiscussionsViewModel(
                 // 翻页可能重复返回置顶帖，列表保留原条目时也不要用重复项更新详情。
                 val existing = if (more) mutable.value.items.mapTo(mutableSetOf()) { it.id } else emptySet()
                 val posts = page.items.filterNot { it.id in existing }.distinctBy { it.id }.map {
-                    it.copy(reactions = reactions.receive(it.id, it.reactions, read))
+                    it.copy(reactions = reactions.reconcile(it.id, it.reactions, read))
                 }
                 mutable.update { it.copy(loading = false, loaded = true, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
