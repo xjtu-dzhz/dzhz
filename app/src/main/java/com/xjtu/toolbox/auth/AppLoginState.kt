@@ -349,7 +349,6 @@ class AppLoginState internal constructor(
             siteLogins.clear()
         }
         passwordInvalidatedDialogVisible = false
-        rejectedCredentials = null
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
         campusCardCacheVersion++  // 触发首页校园卡卡片重读（切到新账号命名空间缓存）
     }
@@ -400,28 +399,17 @@ class AppLoginState internal constructor(
     /** [prepareCredentialsForLogin] 之前会话层的凭据与账号类型，失败时由 [discardPreparedCredentials] 还原。 */
     private var credentialsBeforeAttempt: Pair<Pair<String, String>?, XJTULogin.AccountType>? = null
 
-    /** 正在尝试的那组凭据；失败且被判密码错时转存到 [rejectedCredentials]。 */
-    private var attemptedCredentials: Pair<String, String>? = null
-
-    /** 最近一次被 CAS 明确拒绝的凭据，见 [prepareCredentialsForLogin]。 */
-    private var rejectedCredentials: Pair<String, String>? = null
-
     /**
      * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
      * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
      */
     fun prepareCredentialsForLogin(username: String, password: String) {
         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
-        attemptedCredentials = username to password
-        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次（哪怕和原来的一样：
-        // 熔断可能是别的原因误触发的，不给验就只能杀进程）。唯独刚被统一认证明确拒掉的那一组原样重交不放行，
-        // 免得同一个错密码被反复提交、招来限流锁号。
-        val confirmable = (username to password) != rejectedCredentials
-        if (confirmable) passwordInvalidatedDialogVisible = false
-        sessionManager?.let {
-            it.setCredentials(username, password, userConfirmed = confirmable)
-            it.accountType = selectedCasAccountType()
-        }
+        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次；刚被明确拒掉的那一组原样重交不放行，
+        // 见 CasGate.confirmByUser（各端同一条规则）
+        val released = sessionManager?.setCredentials(username, password, userConfirmed = true) ?: true
+        if (released) passwordInvalidatedDialogVisible = false
+        sessionManager?.accountType = selectedCasAccountType()
     }
 
     /**
@@ -431,9 +419,6 @@ class AppLoginState internal constructor(
      * 首页统计都拿会话层凭据自动登录，会反复用错密码撞 CAS，招来限流甚至锁号。
      */
     fun discardPreparedCredentials() {
-        // 这次失败若是 CAS 明确判了密码错（熔断已上），记下这组凭据，原样重试时不解熔断
-        if (passwordInvalidatedLatch) rejectedCredentials = attemptedCredentials
-        attemptedCredentials = null
         val (previous, previousType) = credentialsBeforeAttempt ?: return
         credentialsBeforeAttempt = null
         val sm = sessionManager ?: return
@@ -443,8 +428,6 @@ class AppLoginState internal constructor(
 
     internal fun finishPreparedLogin() {
         credentialsBeforeAttempt = null
-        attemptedCredentials = null
-        rejectedCredentials = null
     }
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */

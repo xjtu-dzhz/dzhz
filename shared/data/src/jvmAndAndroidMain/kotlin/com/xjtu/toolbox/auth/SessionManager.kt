@@ -209,19 +209,26 @@ class SessionManager : MfaDialogSource {
     /**
      * [userConfirmed]：用户在登录界面亲手确认过这组密码（哪怕和原来一样）。这时也解除熔断，让它去统一认证实际验一次——
      * 被拒了会再熔断；不解除的话，熔断后用户只能杀进程或切号。后台恢复会话时传 false，只有凭据真变了才解除。
+     * 放不放行由 [CasGate.confirmByUser] 定，各端一样：刚确认过又被拒的同一组不再放行。
+     *
+     * 换了密码不必去动「拒过」名单：名单按密码认，新密码本来就不在里面。
+     *
+     * @return 这组密码能不能去统一认证验；[userConfirmed] 为 false 时恒为 true。
      */
-    fun setCredentials(username: String, password: String, userConfirmed: Boolean = false) {
+    fun setCredentials(username: String, password: String, userConfirmed: Boolean = false): Boolean {
+        // 在锁外问：第一次要打开加密存储
+        val released = !userConfirmed || CasGate.confirmByUser(username, password)
         synchronized(accountStateLock) {
             val old = credentials
             credentials = username to password
-            // 换了密码或用户亲手确认：统一认证那边的「拒过」名单也放行这个账号
-            if (userConfirmed || (old != null && old != credentials)) CasGate.forgetRejected(username)
-            if ((userConfirmed || (old != null && old != credentials)) && _passwordInvalidated.value) {
+            val lifted = (userConfirmed && released) || (old != null && old != credentials)
+            if (lifted && _passwordInvalidated.value) {
                 _passwordInvalidated.value = false
                 _passwordInvalidatedSite.value = ""
                 Log.i(TAG, "Credentials updated, password invalidation cleared")
             }
         }
+        return released
     }
 
     /**
@@ -345,7 +352,8 @@ class SessionManager : MfaDialogSource {
                 cachedRsaKey = cachedRsaKey,
                 cookieJar = backend.cookieJar,
             )
-            var result = login.login(creds.first, creds.second)
+            login.background = !foreground
+            var result = webVpnAttempt { login.login(creds.first, creds.second) }
             while (true) {
                 checkSessionGuard()
                 when (result.state) {
@@ -392,13 +400,21 @@ class SessionManager : MfaDialogSource {
                         if (ctx.flow == MFAFlow.MFA_DETECT) ctx.sendVerifyCode()
                         if (!verifyMfaWithUser("webvpn", "WebVPN（非校园网接入）", ctx)) throw MfaCancelledException("WebVPN")
                         checkSessionGuard()
-                        result = login.login()
+                        result = webVpnAttempt { login.login() }
                     }
                     LoginState.REQUIRE_CAPTCHA -> throw IOException("WebVPN 需要图形验证码")
-                    LoginState.REQUIRE_ACCOUNT_CHOICE -> result = login.login(accountType = accountType)
+                    LoginState.REQUIRE_ACCOUNT_CHOICE -> result = webVpnAttempt { login.login(accountType = accountType) }
                 }
             }
         }
+    }
+
+    /** 闸门因为密码早被拒过而没放行时，和当场被拒一样熔断。 */
+    private inline fun webVpnAttempt(attempt: () -> LoginResult): LoginResult = try {
+        throughGate("WebVPN", attempt)
+    } catch (e: PasswordInvalidatedException) {
+        reportPasswordInvalidated("webvpn", "WebVPN")
+        throw e
     }
 
     // ── 会话预热 ─────────────────────────────────────────
@@ -410,7 +426,7 @@ class SessionManager : MfaDialogSource {
      *
      * 只走静默路径：后台优先级、撞到短信验证就放弃。这一边从没登录过（直连没有 TGC、经网关没有
      * 网关票据）就不碰，不在后台替用户首次登录；登录过而统一认证也过期了，照常补登一次。
-     * 失败静默吞掉，最多回到「点开时再登」。
+     * 失败静默吞掉，最多回到「点开时再登」。统一认证要短信验证时整轮停下，后面的站点一样过不去。
      */
     suspend fun warmUp(siteKeys: List<String>) = withContext(Dispatchers.IO) {
         val creds = credentials ?: return@withContext
@@ -423,6 +439,9 @@ class SessionManager : MfaDialogSource {
                 site.ensureLogin(creds.first, creds.second, silent = true)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: MfaRequiredException) {
+                Log.d(TAG, "warm-up stopped at $key: ${e.message}")
+                return@withContext
             } catch (e: Exception) {
                 Log.d(TAG, "warm-up skipped $key: ${e.message}")
             }
