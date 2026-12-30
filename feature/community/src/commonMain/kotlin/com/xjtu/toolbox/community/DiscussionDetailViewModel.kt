@@ -25,13 +25,13 @@ class DiscussionDetailViewModel(
     private val repo: GithubDiscussionsRepository,
     forum: DiscussionsViewModel? = null,
 ) : ViewModel() {
-    private val postReactions = forum?.reactions ?: DiscussionReactionState(repo, viewModelScope) { _, _ -> }
+    private val postReactions = forum?.reactions ?: ReactionSender(repo, viewModelScope) { _, _ -> }
     private var post by mutableStateOf(initial)
     var discussion: GithubDiscussion
         get() = post.copy(reactions = postReactions.current(post.id, post.reactions))
         private set(value) { post = value }
 
-    private val commentReactions = DiscussionReactionState(repo, viewModelScope) { id, reactions ->
+    private val commentReactions = ReactionSender(repo, viewModelScope) { id, reactions ->
         findComment(id)?.let { patchComment(it.copy(reactions = reactions)) }
     }
     val loader = DiscussionCommentsLoader(viewModelScope) { cursor ->
@@ -111,6 +111,10 @@ class DiscussionDetailViewModel(
         }
     }
 
+    /**
+     * 投票先改界面再发请求。失败时只在它还是自己改成的样子时撤回：
+     * 这期间整帖刷新过，界面上已是服务端的真实状态，不能拿点击前的快照盖回去。
+     */
     fun vote(option: GithubPollOption) {
         val before = discussion.poll ?: return
         val optimistic = before.votedFor(option.id)

@@ -10,13 +10,17 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** 同一账号的列表与详情共用。所有入口都在主线程按对象、表情分别提交。 */
-internal class DiscussionReactionState(
+internal class ReactionSender(
     private val repo: GithubDiscussionsRepository,
     private val scope: CoroutineScope,
     private val time: TimeSource = TimeSource.Monotonic,
     private val publish: (String, List<GithubReaction>) -> Unit,
 ) {
-    private class Change(val mine: Boolean, val started: Long) {
+    private class Change(
+        val mine: Boolean,
+        val started: Long,
+        val onFailure: (Throwable) -> Unit = {},
+    ) {
         var confirmed: TimeMark? = null
         var seenOnServer = false
     }
@@ -72,31 +76,47 @@ internal class DiscussionReactionState(
         track(id, initial)
         val row = rows.getValue(id)
         val previous = row.changes[content]
-        if (previous != null && previous.confirmed == null) return
         val next = current(id, initial).toggled(content)
-        val change = Change(next.mine(content), ++sequence)
+        val change = Change(next.mine(content), ++sequence, onFailure)
         row.changes[content] = change
         visible[id] = next
         publish(id, next)
+        // 同一表情只发一个请求，连点时先更新界面，等当前请求结束再提交最后的选择。
+        if (previous != null && previous.confirmed == null) return
         scope.launch {
-            val result = repo.react(id, content, change.mine)
-            // 提交结束前发出的读请求不能在此后用旧结果覆盖已确认的操作或回滚。
-            row.lastRead = ++sequence
-            result.fold(onSuccess = {
-                change.confirmed = time.markNow()
-            }, onFailure = { error ->
-                // 仅当传输中断、写入结果未知时才采信后续读取。明确的 API 拒绝必须回滚并提示。
-                val network = classifyNetworkFailure(error)
-                if (change.seenOnServer && (network == NetworkFailure.TIMEOUT || network == NetworkFailure.IO)) {
-                    row.changes.remove(content)
-                    return@fold
+            var saved = !change.mine
+            var protection = previous
+            var request = change
+            while (true) {
+                val error = repo.react(id, content, request.mine).exceptionOrNull()
+                // 提交结束前发出的读请求不能覆盖已确认的操作或回滚。
+                row.lastRead = ++sequence
+                val wanted = row.changes.getValue(content)
+                if (error == null || request.confirmedByRead(error)) {
+                    saved = request.mine
+                    protection = Change(saved, request.started).also { it.confirmed = time.markNow() }
                 }
-                if (previous == null) row.changes.remove(content) else row.changes[content] = previous
-                val reverted = current(id, next).toggled(content)
-                visible[id] = reverted
-                publish(id, reverted)
-                onFailure(error)
-            })
+                // 即使请求失败，GitHub 也可能已收到操作，仍需发出后续撤回。
+                if (wanted.mine != request.mine) {
+                    request = wanted
+                    continue
+                }
+                if (protection == null) row.changes.remove(content) else row.changes[content] = protection
+                if (wanted.mine != saved) {
+                    val reverted = current(id, next).toggled(content)
+                    visible[id] = reverted
+                    publish(id, reverted)
+                    wanted.onFailure(checkNotNull(error))
+                }
+                break
+            }
         }
+    }
+
+    // 只有传输中断时才采信后续读取。明确的 API 拒绝必须回滚并提示。
+    private fun Change.confirmedByRead(error: Throwable): Boolean {
+        if (!seenOnServer) return false
+        val network = classifyNetworkFailure(error)
+        return network == NetworkFailure.TIMEOUT || network == NetworkFailure.IO
     }
 }

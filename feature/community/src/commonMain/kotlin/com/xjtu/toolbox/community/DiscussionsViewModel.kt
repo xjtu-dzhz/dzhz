@@ -9,7 +9,6 @@ import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +52,8 @@ data class DiscussionsUiState(
     /** 刚发布失败时 GitHub 给的原因（例如该分类只有维护者能发帖）。 */
     val submitMessage: String? = null,
     val submitMessageText: UiText? = null,
+    /** 列表上点赞没成功的说明，界面提示后清掉。 */
+    val message: String? = null,
     val composing: Boolean = false,
     val created: GithubDiscussion? = null
 ) {
@@ -127,7 +128,7 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
-    internal val reactions = DiscussionReactionState(repository, viewModelScope) { id, updated ->
+    internal val reactions = ReactionSender(repository, viewModelScope) { id, updated ->
         mutable.update { state ->
             state.copy(items = state.items.map { if (it.id == id) it.copy(reactions = updated) else it })
         }
@@ -274,14 +275,17 @@ class DiscussionsViewModel(
         }
     }
 
-    /** 列表页直接点赞 / 取消赞：先本地乐观更新，请求失败再回滚。 */
+    /** 列表页直接点赞 / 取消赞；不能回应的帖子，自己赞过的仍能撤回。 */
     fun toggleLike(discussionId: String) {
         val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
         if (!target.canReact && !target.reactions.mine(LIKE)) return
         reactions.toggle(target.id, LIKE, target.reactions) {
-            showFailure(failureText(CommunityStrings.current.actionReact, it))
+            val message = failureText(CommunityStrings.current.actionReact, it)
+            mutable.update { state -> state.copy(message = message) }
         }
     }
+
+    fun consumeMessage() { mutable.update { it.copy(message = null) } }
 
     fun loadCategories() {
         if (categoriesJob?.isActive == true) return

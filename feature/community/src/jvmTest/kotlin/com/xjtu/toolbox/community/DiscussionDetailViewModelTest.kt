@@ -50,6 +50,84 @@ class DiscussionDetailViewModelTest {
         }
     }
 
+    /** 第一个请求没收到回应，不知道赞上没有：期间点的撤回仍要发出去。 */
+    @Test
+    fun withdrawalIsSentEvenWhenTheFirstRequestFailed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post)
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            val reacting = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = reacting
+            vm.reactDiscussion(LIKE)
+            runCurrent()
+            vm.reactDiscussion(LIKE)
+            repo.reactResult = CompletableDeferred(Result.success(Unit))
+            reacting.complete(Result.failure(java.net.SocketTimeoutException("断网（假）")))
+            runCurrent()
+            assertEquals(listOf(true, false), repo.calls.map { it.second })
+            assertEquals(false, vm.discussion.reactions.mine(LIKE))
+            assertNull(vm.message)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** 服务端已经记下了赞、只是回应没收到：期间刷新到的结果留着，不能再撤掉。 */
+    @Test
+    fun failedReactionKeepsALikeTheRefreshConfirmed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post.copy(reactions = listOf(GithubReaction(LIKE, 2, mine = false))))
+        val vm = DiscussionDetailViewModel(repo.detail, repo)
+        try {
+            runCurrent()
+            val reacting = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = reacting
+            vm.reactDiscussion(LIKE)
+            runCurrent()
+            val confirmed = listOf(GithubReaction(LIKE, 4, mine = true))
+            repo.detail = post.copy(reactions = confirmed)
+            vm.reloadAll()
+            runCurrent()
+            reacting.complete(Result.failure(java.net.SocketTimeoutException("断网（假）")))
+            runCurrent()
+            assertEquals(confirmed, vm.discussion.reactions)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** 赞的请求还没回来就点第二下：界面立刻撤回，等第一个请求回来再发撤回，不能两个一起在路上。 */
+    @Test
+    fun secondTapWhileTheFirstIsInFlightWins() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post)
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            val reacting = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = reacting
+            vm.reactDiscussion(LIKE)
+            runCurrent()
+            vm.reactDiscussion(LIKE)
+            assertEquals(false, vm.discussion.reactions.mine(LIKE), "第二下点了就变")
+            runCurrent()
+            assertEquals(listOf(true), repo.calls.map { it.second }, "第一个没回来之前不发第二个")
+
+            reacting.complete(Result.success(Unit))
+            runCurrent()
+            assertEquals(listOf(true, false), repo.calls.map { it.second })
+            assertEquals(false, vm.discussion.reactions.mine(LIKE))
+            assertNull(vm.message)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun replyInFlightBlocksSecondSendAndReportsSuccessOnce() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -104,6 +182,42 @@ class DiscussionDetailViewModelTest {
     }
 
     @Test
+    fun rejectedDetailWithdrawalRestoresPendingListLikeOnBothPages() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val initial = post.copy(canReact = true)
+        val repo = FakeRepo(initial)
+        val forum = DiscussionsViewModel("fixture", "repo", repo)
+        val detail = DiscussionDetailViewModel(initial, repo, forum)
+        try {
+            runCurrent()
+            val first = CompletableDeferred<Result<Unit>>()
+            repo.reactResult = first
+            forum.toggleLike(post.id)
+            runCurrent()
+            detail.reactDiscussion(LIKE)
+            runCurrent()
+            assertEquals(listOf(LIKE to true), repo.calls)
+            assertEquals(0, forum.state.value.items.single().reactions.count(LIKE))
+            assertEquals(0, detail.discussion.reactions.count(LIKE))
+
+            repo.reactResult = CompletableDeferred(Result.failure(GithubDiscussionException("withdraw failed")))
+            first.complete(Result.success(Unit))
+            runCurrent()
+            assertEquals(listOf(LIKE to true, LIKE to false), repo.calls)
+            for (item in listOf(detail.discussion, forum.state.value.items.single())) {
+                assertEquals(1, item.reactions.count(LIKE))
+                assertEquals(true, item.reactions.mine(LIKE))
+            }
+            assertEquals(true, detail.message.orEmpty().contains("withdraw failed"))
+            assertNull(forum.state.value.message)
+        } finally {
+            detail.viewModelScope.cancel()
+            forum.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun listLikeSurvivesOpeningAndReopeningDetailAndStaleReads() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val initial = post.copy(canReact = true)
@@ -122,9 +236,11 @@ class DiscussionDetailViewModelTest {
             forum.toggleLike(post.id)
             detail.onShown()
             checkBoth(1, true)
-            // 详情仍在 60 秒复用期；旧的详情回写、刷新、跨页连点都不能撤销正在提交的赞。
+            // 跨页连点立即同步，旧详情和刷新不能覆盖最后一次点击。
             forum.replace(initial)
             detail.reactDiscussion(LIKE)
+            checkBoth(0, false)
+            forum.toggleLike(post.id)
             detail.reloadAll()
             forum.load()
             runCurrent()
@@ -212,7 +328,7 @@ class DiscussionDetailViewModelTest {
     @Test
     fun lateResponsesCannotUndoANewerWriteAndProtectionExpires() = runTest {
         val time = kotlin.time.TestTimeSource()
-        val state = DiscussionReactionState(FakeRepo(post), this, time) { _, _ -> }
+        val state = ReactionSender(FakeRepo(post), this, time) { _, _ -> }
         val stale = state.beginRead()
         state.toggle(post.id, LIKE, emptyList())
         runCurrent()
@@ -226,7 +342,7 @@ class DiscussionDetailViewModelTest {
     @Test
     fun timeoutAfterServerConfirmedLikeDoesNotRemoveIt() = runTest {
         val repo = FakeRepo(post).apply { reactResult = CompletableDeferred() }
-        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        val state = ReactionSender(repo, this) { _, _ -> }
         state.toggle(post.id, LIKE, emptyList())
         runCurrent()
         val confirmed = listOf(GithubReaction(LIKE, 3, true))
@@ -294,7 +410,7 @@ class DiscussionDetailViewModelTest {
     @Test
     fun readStartedBeforeToggleCannotConfirmTimedOutWrite() = runTest {
         val repo = FakeRepo(post).apply { reactResult = CompletableDeferred() }
-        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        val state = ReactionSender(repo, this) { _, _ -> }
         val stale = state.beginRead()
         var failure: Throwable? = null
         state.toggle(post.id, LIKE, emptyList()) { failure = it }
@@ -310,7 +426,7 @@ class DiscussionDetailViewModelTest {
     @Test
     fun rejectedUnlikeRollsBackAndReportsErrorDespiteMatchingRead() = runTest {
         val repo = FakeRepo(post)
-        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        val state = ReactionSender(repo, this) { _, _ -> }
         state.toggle(post.id, LIKE, emptyList())
         runCurrent()
         val liked = listOf(GithubReaction(LIKE, 1, true))
