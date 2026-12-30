@@ -47,6 +47,7 @@ object ArchiveRegistry {
         "data_cache_meta",
         "serve",
         "serve_schedule",
+        "cas_gate",
         "agent_config_fallback",
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
