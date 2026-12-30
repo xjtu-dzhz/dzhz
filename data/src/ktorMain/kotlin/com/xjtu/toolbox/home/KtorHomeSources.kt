@@ -1,0 +1,96 @@
+package com.xjtu.toolbox.home
+
+import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.attendance.AttendanceSite
+import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.libraryRequest
+import com.xjtu.toolbox.auth.readScores
+import com.xjtu.toolbox.degree.AppDegreeSourceCore
+import com.xjtu.toolbox.degree.DegreeJwxtRequest
+import com.xjtu.toolbox.degree.degreeGrades
+import com.xjtu.toolbox.jwapp.JwappApiCore
+import com.xjtu.toolbox.library.LibraryLog
+import com.xjtu.toolbox.library.LibraryPages
+import com.xjtu.toolbox.library.LibraryService
+import com.xjtu.toolbox.library.MyBookingInfo
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+
+/** 绑定静默站点请求，供首页与后台刷新复用。 */
+internal class KtorHomeSources(
+    private val accounts: KtorAccounts,
+    private val epoch: Long,
+    private val account: String,
+    private val cache: ScheduleCacheStore,
+    private val onSeatCardUpdated: (String, MyBookingInfo?) -> (suspend (() -> Boolean) -> Unit)? = { _, _ -> null },
+) {
+    private fun isCurrent() = accounts.ownsSession(epoch, account)
+    private var pendingPlan: (suspend (() -> Boolean) -> Unit)? = null
+
+    private val attendance = AppAttendanceSource(AttendanceSite(accounts, epoch, interactive = false))
+    private val scores = JwappApiCore { url, json, _ ->
+        accounts.withAccount(epoch) { it.readScores(url, json, interactive = false) }
+    }
+    private val degree = AppDegreeSourceCore(
+        request = DegreeJwxtRequest { url, form, headers ->
+            accounts.withAccount(epoch) {
+                it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = false)
+            }
+        },
+        grades = { scores.getGrade().degreeGrades() },
+    )
+    private val library = LibraryService(
+        exchange = { request ->
+            accounts.withAccount(epoch) { it.libraryRequest(request.copy(interactive = false)) }
+        },
+        onMyPage = { html, url, booking ->
+            val cards = LibraryPages.parseCards(html, url)
+            accounts.withIdentityLock {
+                if (!isCurrent()) return@withIdentityLock
+                pendingPlan = onSeatCardUpdated(account, booking)
+                LibraryLog.recordCards(account, cards)
+                LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
+            }
+        },
+    )
+
+    suspend fun attendance() = attendance.getKqtjCurrentWeek()
+
+    suspend fun scores(): HomeStat? {
+        val terms = scores.getGrade()
+        val current = runCatching { scores.getCurrentTerm() }.getOrNull() ?: ScheduleCache.readCurrentTerm(cache)
+        val term = terms.firstOrNull { it.termCode == current } ?: terms.firstOrNull() ?: return null
+        return HomeStat(
+            value = "${term.scoreList.size} 门",
+            detail = term.termName.ifBlank { term.termCode },
+        )
+    }
+
+    suspend fun degree(): HomeStat? {
+        val home = degree.fetchHome()
+        val required = home.required?.let { "需 ${it} 学分" }
+        return HomeStat(value = "${home.grades.size} 门", detail = required ?: home.planName.ifBlank { null })
+    }
+
+    suspend fun library(): MyBookingInfo? {
+        val booking = try {
+            library.fetchMyBooking().getOrNull()
+        } catch (error: Throwable) {
+            accounts.withIdentityLock { pendingPlan = null }
+            throw error
+        }
+        val plan = accounts.withIdentityLock { pendingPlan.also { pendingPlan = null } }
+        plan?.invoke(::isCurrent)
+        return booking
+    }
+
+    fun libraryStat(booking: MyBookingInfo?): HomeStat? = booking?.let {
+        HomeStat(
+            value = it.seatId.ifBlank { it.statusText.ifBlank { "已预约" } },
+            detail = listOf(it.area, it.statusText).filter { s -> s.isNotBlank() }.joinToString(" · ").ifBlank { null },
+            lines = listOf(HomeLine(it.area.ifBlank { "图书馆预约" }, "app:${AppRoute.Library.id}", it.statusText.ifBlank { null })),
+        )
+    }
+}

@@ -1,0 +1,308 @@
+package com.xjtu.toolbox.mobile
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
+import com.xjtu.toolbox.home.EXAM_KEY
+import com.xjtu.toolbox.home.HomeCard
+import com.xjtu.toolbox.home.HomeGlanceItem
+import com.xjtu.toolbox.home.HomeHero
+import com.xjtu.toolbox.home.HomeHost
+import com.xjtu.toolbox.home.HomeIcons
+import com.xjtu.toolbox.home.HomeNextUp
+import com.xjtu.toolbox.home.HomeQuickRoutes
+import com.xjtu.toolbox.home.HomeScheduleStats
+import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.HomeTone
+import com.xjtu.toolbox.home.HomeWeatherDay
+import com.xjtu.toolbox.home.KtorHomeSources
+import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.home.MobileHomeTab
+import com.xjtu.toolbox.home.homeDateLabel
+import com.xjtu.toolbox.l10n.L10nTbdSource
+import com.xjtu.toolbox.main.HomeTabFrame
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.ui.rememberCampusNow
+import io.github.dzhz.ui.page.LocalPageVisible
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+
+@Composable
+internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openProfile: () -> Unit) {
+    val workspace = context.workspace
+    val scope = rememberCoroutineScope()
+    val now = rememberCampusNow()
+    val state = remember(workspace) { KtorHomeState(ktorSettings.pinnedQuickRoutes) }
+    val revision by KtorSignals.scheduleRevision.collectAsState()
+    val demo = workspace.demo
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
+
+    LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now) {
+        state.show(withContext(Dispatchers.Default) { readKtorHome(workspace, now) })
+    }
+    val visible = LocalPageVisible.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(workspace, visible, lifecycle) {
+        if (demo != null) return@LaunchedEffect
+        state.showSaved(readSavedKtorStats(workspace))
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { visible.value }.filter { it }.collect { state.refresh(workspace) }
+        }
+    }
+
+    val settingsOpen = remember { mutableStateOf(false) }
+    MobileHomeTab(
+        host = KtorHomeHost(context, state, scope, now.date, openProfile) { settingsOpen.value = true },
+        showSettingsSheet = settingsOpen,
+        frame = frame,
+    )
+}
+
+internal class KtorHomeData(
+    val nextUp: HomeNextUp?,
+    val scheduleMissing: Boolean,
+    val weekNumber: Int,
+    val stats: Map<String, HomeStat>,
+    val weatherDay: HomeWeatherDay? = null,
+)
+
+private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): KtorHomeData {
+    val today = now.date
+    workspace.demo?.let { demo ->
+        return KtorHomeData(demo.nextUp(now), false, demo.schoolCalendar.currentTerm.currentWeek(today), demo.homeStats(today))
+    }
+    val cache = workspace.cache
+    val host = workspace.schedule
+    val term = ScheduleCache.readCurrentTerm(cache)
+    val schedule = ScheduleCache.readCurrentTermSchedule(cache, host.rememberCourseNames)
+    val start = schedule?.start
+    val missing = schedule == null || start == null
+    val custom = if (term == null) emptyList()
+    else host.customCourses.getByTerm(workspace.accountId, term).map { it.toCourseItem() }
+    val holidays = if (missing) emptySet() else host.holidays.peekCached(cache).keys
+    val courses = schedule?.courses.orEmpty() + custom
+    return KtorHomeData(
+        weatherDay = HomeWeatherDay.from(today, start, courses, holidays),
+        nextUp = if (missing) null else HomeHero.find(
+            courses = courses,
+            startOfTerm = start,
+            holidayDates = holidays,
+            now = now,
+            route = AppRoute.Schedule,
+        ),
+        scheduleMissing = missing,
+        weekNumber = HomeHero.weekNumber(start, today),
+        stats = HomeScheduleStats.of(cache, term, today),
+    )
+}
+
+private suspend fun readSavedKtorStats(workspace: KtorWorkspace): Map<String, HomeStat> =
+    withContext(Dispatchers.Default) {
+        buildMap {
+            for (route in listOf(AppRoute.CampusCard, AppRoute.Library, AppRoute.JwappScore, AppRoute.DegreeProgress, AppRoute.Fitness)) {
+                MobileHomeSummaries.read(workspace.cache, route.id)?.let { put(route.id, it) }
+            }
+        }
+    }
+
+@Stable
+internal class KtorHomeState(pinned: List<String>?) {
+    var nextUp by mutableStateOf<HomeNextUp?>(null)
+    var weatherDay by mutableStateOf<HomeWeatherDay?>(null)
+    var loaded by mutableStateOf(false)
+    var scheduleMissing by mutableStateOf(false)
+    var weekNumber by mutableIntStateOf(0)
+    private var local by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+    private var remote by mutableStateOf<Map<String, HomeStat>>(emptyMap())
+    val stats: Map<String, HomeStat> get() = remote + local
+    var refreshing by mutableStateOf(false)
+        private set
+    var pinnedQuick by mutableStateOf(pinned)
+
+    fun show(data: KtorHomeData) {
+        nextUp = data.nextUp
+        weatherDay = data.weatherDay
+        scheduleMissing = data.scheduleMissing
+        weekNumber = data.weekNumber
+        local = data.stats
+        loaded = true
+    }
+
+    fun showSaved(saved: Map<String, HomeStat>) {
+        if (remote.isEmpty()) remote = saved
+    }
+
+    suspend fun refresh(workspace: KtorWorkspace, force: Boolean = false) {
+        if (workspace.isDemo || refreshing) return
+        if (!force && workspace.platform.isOnline() == false) return
+        refreshing = true
+        try {
+            val latest = withContext(Dispatchers.Default) {
+                val out = remote.toMutableMap()
+                val sources = KtorHomeSources(
+                    accounts = workspace.accounts,
+                    epoch = workspace.epoch,
+                    account = workspace.accountId,
+                    cache = workspace.cache,
+                    onSeatCardUpdated = { owner, booking ->
+                        workspace.platform.notifications.updateSeatCard(owner, booking)
+                    },
+                )
+                try {
+                    val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
+                    if (cardSnapshot != null) {
+                        val balance = cardSnapshot.cardInfo.balance
+                        val stat = HomeStat("¥$balance", "校园卡余额")
+                        out[AppRoute.CampusCard.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, AppRoute.CampusCard, stat.value, stat.detail)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    val booking = sources.library()
+                    val stat = sources.libraryStat(booking)
+                    if (stat != null) {
+                        out[AppRoute.Library.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, AppRoute.Library, stat.value, stat.detail, stat.lines)
+                    } else {
+                        out.remove(AppRoute.Library.id)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    workspace.reportArchives.homeStat()?.let { stat ->
+                        out[AppRoute.TermReport.id] = stat
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                out
+            }
+            if (workspace.isCurrent()) remote = latest
+        } finally {
+            refreshing = false
+        }
+    }
+}
+
+internal class KtorHomeHost(
+    private val context: KtorPageContext,
+    private val state: KtorHomeState,
+    private val scope: CoroutineScope,
+    today: LocalDate,
+    private val openProfile: () -> Unit,
+    private val openHomeSettings: () -> Unit,
+) : HomeHost {
+    private val workspace get() = context.workspace
+    private val demo get() = workspace.demo
+    private val showQuickActions = ktorSettings.showQuickActions
+
+    override val appVersion: String get() = workspace.platform.appVersion
+    override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)
+
+    override val honoredCards: Set<HomeCard> =
+        if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
+
+    override val openableRouteIds: Set<String> = KTOR_OPENABLE_ROUTE_IDS
+    override val fitCardGroups: Boolean get() = true
+
+    override val quickRoutes: List<AppRoute>
+        get() = if (!showQuickActions) emptyList() else {
+            HomeQuickRoutes.resolve(state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds), audience)
+                .filter { it.id in openableRouteIds }
+        }
+
+    override val quickEditable: Boolean get() = showQuickActions
+
+    override fun onQuickRoutesChange(routes: List<AppRoute>) {
+        val ids = routes.map { it.id }
+        state.pinnedQuick = ids
+        ktorSettings.pinnedQuickRoutes = ids
+    }
+
+    override val audience: AccountType get() = workspace.accountType
+    override val showsCampusWeather: Boolean get() = demo == null
+
+    @Composable
+    override fun weatherDay() = state.weatherDay
+
+    override val greetingName: String =
+        demo?.student?.name ?: workspace.nickname.orEmpty()
+    override val dateLabel: String = homeDateLabel(today)
+    override val weekNumber: Int get() = state.weekNumber
+    override val studySeatAccount: String get() = workspace.accountId
+    override val bulletins: List<Bulletin> get() = if (demo == null) workspace.bulletins.launch.hero else emptyList()
+
+    override val nextUp: HomeNextUp?
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.loaded, scheduleMissing = state.scheduleMissing)
+
+    override val glances: List<HomeGlanceItem>
+        get() = buildList {
+            state.stats[AppRoute.CampusCard.id]?.let { card ->
+                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡余额", card.value, card.detail, route = AppRoute.CampusCard))
+            }
+            state.stats[EXAM_KEY]?.let { exam ->
+                add(
+                    HomeGlanceItem(
+                        icon = HomeHero.EXAM_ICON,
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        value = exam.value,
+                        caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
+                        tone = HomeTone.ACCENT,
+                        route = AppRoute.Schedule,
+                    ),
+                )
+            }
+        }
+
+    override val stats: Map<String, HomeStat> get() = state.stats
+
+    override val canPullRefresh: Boolean get() = demo == null
+    override val pullRefreshing: Boolean get() = state.refreshing
+
+    override fun onPullRefresh() {
+        scope.launch { state.refresh(workspace, force = true) }
+    }
+
+    override fun onRoute(route: AppRoute) = context.open(route)
+    override fun onProfile() = openProfile()
+    override fun onOpenLink(link: String) {
+        if (link.startsWith("tel:")) scope.launch { workspace.platform.openExternalBrowser(link) }
+        else context.openWeb(link)
+    }
+    override fun onBulletinTap(bulletin: Bulletin) = workspace.bulletins.launch.onHeroTap(bulletin)
+    override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
+        context.open(AppRoute.NoticeDetail.of(bulletin))
+    override fun onBulletinDismiss(bulletin: Bulletin) = workspace.bulletins.launch.dismissHero(bulletin)
+    override val hasHomeSettings: Boolean get() = true
+    override fun onOpenHomeSettings() = openHomeSettings()
+}

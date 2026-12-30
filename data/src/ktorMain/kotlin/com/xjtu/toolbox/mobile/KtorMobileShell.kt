@@ -1,0 +1,496 @@
+package com.xjtu.toolbox.mobile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.xjtu.toolbox.agent.AgentPendingPrompt
+import com.xjtu.toolbox.agent.ChatterFactsLoader
+import com.xjtu.toolbox.agent.MobileAgentVoice
+import com.xjtu.toolbox.agent.PidaiStage
+import com.xjtu.toolbox.agent.PidaiStageEnv
+import com.xjtu.toolbox.agent.PidaiStageHost
+import com.xjtu.toolbox.agent.ProactiveReminderLoop
+import com.xjtu.toolbox.agent.ProactiveRules
+import com.xjtu.toolbox.agent.ProactiveSource
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.SiteLoginGateResult
+import com.xjtu.toolbox.cache.SavedPagesHost
+import com.xjtu.toolbox.data.SiteUsageStore
+import com.xjtu.toolbox.home.AppServices
+import com.xjtu.toolbox.home.BottomBarRules
+import com.xjtu.toolbox.home.BottomBarTabs
+import com.xjtu.toolbox.main.AgentRoutePage
+import com.xjtu.toolbox.main.AppRouter
+import com.xjtu.toolbox.main.AppRouterHost
+import com.xjtu.toolbox.main.BarTab
+import com.xjtu.toolbox.main.BottomTab
+import com.xjtu.toolbox.main.MainTabState
+import com.xjtu.toolbox.main.MobileMainScreen
+import com.xjtu.toolbox.main.MobileSearchHost
+import com.xjtu.toolbox.main.MobileTabPages
+import com.xjtu.toolbox.main.MobileWindowLayers
+import com.xjtu.toolbox.main.ProvideMobileWindow
+import com.xjtu.toolbox.main.SiteLoginHost
+import com.xjtu.toolbox.main.pidaiPageTitle
+import com.xjtu.toolbox.main.pidaiTabTitle
+import com.xjtu.toolbox.main.rememberMainTabs
+import com.xjtu.toolbox.main.rememberTopSubRoute
+import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.MobileNavHost
+import com.xjtu.toolbox.nav.MobilePageHost
+import com.xjtu.toolbox.nav.PageAsTab
+import com.xjtu.toolbox.nav.XjtuDeepLink
+import com.xjtu.toolbox.platform.elapsedRealtimeMs
+import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.shell.ShellProactiveSource
+import com.xjtu.toolbox.ui.skin.AppSkins
+import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.glass.glassBarSupported
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.pageStackOf
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** HarmonyOS / Ktor 客户端可打开的路由集合，与 `ktorPageEntries` 一一对应。 */
+internal val KTOR_OPENABLE_ROUTE_IDS: Set<String> = listOf(
+    AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
+    AppRoute.JwappScore, AppRoute.Transcript, AppRoute.DegreeProgress, AppRoute.SchoolCourse, AppRoute.Judge,
+    AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Iclassface, AppRoute.SchoolCalendar, AppRoute.Fitness, AppRoute.Certificates,
+    AppRoute.CampusCard, AppRoute.Coupon, AppRoute.Library, AppRoute.Venue, AppRoute.EmptyRoom, AppRoute.CampusBus, AppRoute.CampusMap(),
+    AppRoute.YellowPage, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
+    AppRoute.Lms(), AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.DownloadManager(),
+    AppRoute.OfficialServices, AppRoute.WebVpnConverter, AppServices.XJTU_LINKS,
+    AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,
+    AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
+    AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
+    AppRoute.PluginWeb(""),
+    AppRoute.Settings, AppRoute.Accounts,
+).map { it.id }.toSet()
+
+internal val KTOR_BAR_RULES = BottomBarRules(openableRouteIds = KTOR_OPENABLE_ROUTE_IDS, agentTab = false)
+
+internal fun ktorBarIds(accountType: AccountType): List<String> =
+    BottomBarTabs.barIds(ktorSettings.bottomBar, accountType, KTOR_BAR_RULES)
+
+internal fun ktorDefaultTab(accountType: AccountType): String =
+    BottomBarTabs.defaultTab(ktorSettings.defaultTab, ktorBarIds(accountType))
+
+@Stable
+internal class KtorPageContext(
+    val workspace: KtorWorkspace,
+    val back: () -> Unit,
+    val open: (AppRoute) -> Unit,
+    val navigator: AppNavigator,
+    val tabs: MainTabState,
+    val tabId: String? = null,
+) {
+    val platform: KtorMobilePlatform get() = workspace.platform
+    val demo get() = workspace.demo
+    val isDemo: Boolean get() = demo != null
+
+    fun openWeb(url: String) {
+        if (url.isNotBlank()) open(AppRoute.Browser(url))
+    }
+}
+
+internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHost, AppRouterHost {
+    private val usageStore = SiteUsageStore()
+    override val login: SiteLoginHost = KtorSiteLogins(workspace)
+    override val isDemo: Boolean get() = workspace.isDemo
+    override val demoActive: Boolean get() = workspace.options.demo
+    override val hasCredentials: Boolean get() = login.hasCredentials
+    override fun isOnline(): Boolean? = workspace.platform.isOnline()
+    override fun recordOpenUsage(route: AppRoute) {
+        if (route.id.none { it == '?' || it == '/' }) usageStore.recordSiteUse(route.id)
+    }
+    override fun recordSiteUse(type: LoginType) {
+        if (!workspace.isDemo) usageStore.recordSiteUse(type)
+    }
+    override fun onUnknownRoute(id: String) = showFailure("无法识别的链接")
+}
+
+private class KtorSiteLogins(private val workspace: KtorWorkspace) : SiteLoginHost {
+    override val accountId: String get() = workspace.accountId
+    override val hasCredentials: Boolean get() = !workspace.isDemo && workspace.isCurrent()
+    override val sessionKey: Any? get() = if (workspace.isDemo) null else workspace.epoch to workspace.accountId
+    override val awaitingMfaInput: StateFlow<Boolean> = workspace.accounts.mfa.awaitingMfaInput
+    override fun hasLogin(type: LoginType): Boolean =
+        !workspace.isDemo && workspace.accounts.isSiteReady(workspace.epoch, type)
+    override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> =
+        if (workspace.isDemo) CompletableDeferred(SiteLoginGateResult("演示模式不支持此操作"))
+        else workspace.accounts.siteLogin(workspace.epoch, workspace.accountId, type)
+}
+
+@Composable
+internal fun KtorSiteGate(
+    context: KtorPageContext,
+    type: LoginType,
+    content: @Composable (KtorWorkspace) -> Unit,
+) {
+    val workspace = context.workspace
+    if (workspace.isDemo || !workspace.isCurrent()) {
+        KtorPageBox { ErrorState(message = "请先登录${type.label}", onRetry = null, modifier = Modifier.fillMaxSize()) }
+        return
+    }
+    var attempt by remember(workspace, type) { mutableIntStateOf(0) }
+    var ready by remember(workspace, type) {
+        mutableStateOf(workspace.accounts.isSiteReady(workspace.epoch, type))
+    }
+    var failure by remember(workspace, type) { mutableStateOf<SiteLoginGateResult?>(null) }
+    LaunchedEffect(workspace, type, attempt) {
+        if (ready) return@LaunchedEffect
+        failure = null
+        val result = workspace.accounts.siteLogin(workspace.epoch, workspace.accountId, type).await()
+        if (result.ok) ready = true else failure = result
+    }
+    val failed = failure
+    when {
+        ready -> content(workspace)
+        failed != null -> KtorPageBox {
+            ErrorState(
+                title = "登录${type.label}失败",
+                message = failed.error.orEmpty(),
+                onRetry = { attempt++ },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        else -> KtorPageBox { LoadingState("正在登录${type.label}…", Modifier.fillMaxSize()) }
+    }
+}
+
+@Composable
+internal fun KtorMainShell(
+    workspace: KtorWorkspace,
+    appearanceTick: Int,
+    look: KtorLook,
+    setBack: ((() -> Boolean)?) -> Unit,
+) {
+    val demo = workspace.isDemo
+    val type = workspace.accountType
+    remember(workspace) {
+        SavedPagesHost.open = if (demo) null else ({ _ -> workspace.cache })
+        workspace
+    }
+    LaunchedEffect(workspace) { ExpandOrigins.clear() }
+    val backStack = remember(workspace) { pageStackOf(AppRoute.Main) }
+    val navigator = remember(backStack) { AppNavigator(backStack) }
+    val tabs = rememberMainTabs({ ktorDefaultTab(type) }, { ktorBarIds(type) }, demo)
+    val host = remember(workspace) { KtorPageHost(workspace) }
+    val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
+    val context = remember(workspace, router) { KtorPageContext(workspace, router::back, router::open, navigator, tabs) }
+    val topRoute by rememberTopSubRoute(backStack)
+    val expiry = remember(router) { KtorAuthExpiry(router) }
+    val corner = LocalWindowCornerRadiusPx.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    DisposableEffect(router, setBack) {
+        setBack {
+            when {
+                topRoute != null -> {
+                    router.back()
+                    true
+                }
+                else -> false
+            }
+        }
+        onDispose { setBack(null) }
+    }
+
+    val proactive = remember(workspace) { ShellProactiveSource(workspace.schedule, workspace.accountId) }
+    val pidai = rememberKtorPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
+    if (!demo) {
+        LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
+        LaunchedEffect(workspace, lifecycle) {
+            workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
+        }
+        ProactiveReminderLoop(proactive, workspace.accountId)
+        KtorLaunchIntentEffect(workspace, router)
+    }
+
+    expiry.Reopen()
+
+    CompositionLocalProvider(LocalAuthExpiry provides expiry) {
+        ProvideMobileWindow(router = router, glassStyle = glassBarSupported) {
+            MobileWindowLayers(
+                router = router,
+                tabs = tabs,
+                stage = pidai,
+                topRoute = { topRoute },
+                pages = {
+                    MobileNavHost(
+                        backStack = backStack,
+                        onBack = router::back,
+                        screenCornerPx = corner,
+                        onReturnHome = {},
+                        pages = { expand -> ktorPageEntries(host, context, expand) },
+                    ) {
+                        KtorMainTabs(context, router, tabs, host, expiry, appearanceTick, look, corner)
+                    }
+                },
+                pidai = {
+                    PidaiStageHost(stage = pidai, top = topRoute, open = router::open, demo = demo) { onNavigate, onBack ->
+                        AgentRoutePage(onBack, inHoverPanel = true) { frame, header ->
+                            KtorAgentContent(workspace, onNavigate, frame, header)
+                        }
+                    }
+                },
+            )
+            KtorPaymentCodeOverlay(router, context, host.login)
+        }
+    }
+}
+
+@Composable
+private fun KtorMainTabs(
+    context: KtorPageContext,
+    router: AppRouter,
+    tabs: MainTabState,
+    host: KtorPageHost,
+    expiry: KtorAuthExpiry,
+    appearanceTick: Int,
+    look: KtorLook,
+    corner: Float,
+) {
+    val workspace = context.workspace
+    val demo = workspace.isDemo
+    val bar = remember(appearanceTick, workspace, AppSkins.current) { BarTab.barOf(ktorBarIds(workspace.accountType)) }
+    val accounts by workspace.accounts.state.collectAsState()
+    MobileMainScreen(
+        router = router,
+        tabs = tabs,
+        bar = bar,
+        host = host,
+        pages = MobileTabPages(
+            home = { frame -> KtorHomeScreen(context, frame) { tabs.select(BottomTab.PROFILE) } },
+            agent = { frame, header -> KtorAgentContent(workspace, router::open, frame, header) },
+            schedule = { frame, header -> KtorScheduleContent(context, frame, header) },
+            study = rememberKtorStudyTab(context),
+            profile = { frame -> KtorProfileScreen(context, frame) },
+            route = { route, onBack ->
+                key(expiry.round(route)) {
+                    val page = remember(context, onBack, route) {
+                        KtorPageContext(workspace, onBack, router::open, context.navigator, context.tabs, tabId = route.id)
+                    }
+                    PageAsTab(route, onBack) { expand -> ktorPageEntries(host, page, expand) }
+                }
+            },
+        ),
+        searchHost = MobileSearchHost(
+            accountType = workspace.accountType,
+            openWithWebVpn = if (demo) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
+        ),
+        isLoggedIn = true,
+        accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
+        glassStyle = glassBarSupported,
+        sideOnRight = look.wideNavigationOnRight,
+        screenCornerPx = corner,
+        isRestoring = false,
+        restoreStep = "",
+        canExit = false,
+        sheets = {},
+    )
+}
+
+@Composable
+private fun KtorLaunchIntentEffect(workspace: KtorWorkspace, router: AppRouter) {
+    LaunchedEffect(workspace) {
+        workspace.platform.markLaunchRestored(workspace.epoch)
+        while (workspace.isCurrent()) {
+            val intent = workspace.platform.nextLaunchIntent()
+            if (intent.shared) {
+                if (workspace.agent.receiveShared(intent.text, intent.images)) router.open(AppRoute.Agent)
+            } else {
+                val handled = workspace.noticeDelivery.handleIntent(
+                    text = intent.text,
+                    open = router::open,
+                    forwardToAgent = { forward ->
+                        AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+                        router.open(AppRoute.Agent)
+                    },
+                )
+                if (!handled) {
+                    val link = XjtuDeepLink.parse(intent.text)
+                    if (link != null) {
+                        link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
+                        router.open(link.route)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class KtorPidaiStageEnv(
+    private val workspace: KtorWorkspace,
+    private val source: ProactiveSource,
+) : PidaiStageEnv {
+    override fun captureSession(): () -> Boolean = workspace::isCurrent
+    override fun voiceKey(): String = runCatching { workspace.agent.loadConfig().voiceKey }.getOrDefault("")
+    override fun pokeLine(): String? = ProactiveRules.pickOnTap(source)?.also(ProactiveRules::markTapped)?.text
+}
+
+@Composable
+internal fun rememberKtorMobileAgentVoice(workspace: KtorWorkspace): MobileAgentVoice {
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return remember(workspace, lifecycle) {
+        val bridge = workspace.platform.voice
+        MobileAgentVoice(
+            scope = scope,
+            permission = bridge::requestMicrophonePermission,
+            capture = bridge.systemSpeechCapture,
+            recognize = bridge::transcribeSpeech,
+            available = {
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    workspace.agent.isCurrentAccount() &&
+                    workspace.agent.voiceAvailable(workspace.agent.loadConfig())
+            },
+            notify = ::showBriefMessage,
+            autoSendTranscript = false,
+            offlineRecognizer = {
+                if (workspace.agent.loadConfig().offlineVoice) bridge::transcribeOffline else null
+            },
+        )
+    }
+}
+
+@Composable
+private fun rememberKtorPidaiStage(
+    workspace: KtorWorkspace,
+    source: ProactiveSource,
+    top: () -> AppRoute?,
+    tabTitle: () -> String?,
+): PidaiStage {
+    val voice = rememberKtorMobileAgentVoice(workspace)
+    return remember(workspace, voice) {
+        PidaiStage(
+            voice = voice,
+            env = KtorPidaiStageEnv(workspace, source),
+            routeTitle = { pidaiPageTitle(top(), tabTitle) },
+            pageKey = { top() ?: tabTitle() },
+        )
+    }
+}
+
+private const val REOPEN_COOLDOWN_MS = 30_000L
+
+@Stable
+internal class KtorAuthExpiry(private val router: AppRouter) : AuthExpiryHandler {
+    private var pending by mutableStateOf<AppRoute?>(null)
+    private var rounds by mutableIntStateOf(0)
+    private val roundOf = mutableMapOf<String, Int>()
+    private val lastAt = mutableMapOf<String, Long>()
+
+    fun round(route: AppRoute): Int = if (rounds == 0) 0 else roundOf[route.id] ?: 0
+
+    override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
+        onBack()
+        val now = elapsedRealtimeMs()
+        if (now - (lastAt[route.id] ?: -REOPEN_COOLDOWN_MS) < REOPEN_COOLDOWN_MS) return
+        lastAt[route.id] = now
+        pending = route
+    }
+
+    @Composable
+    fun Reopen() {
+        LaunchedEffect(pending) {
+            val route = pending ?: return@LaunchedEffect
+            delay(100)
+            SavedPagesHost.awaitSettled()
+            roundOf[route.id] = (roundOf[route.id] ?: 0) + 1
+            rounds++
+            pending = null
+            router.open(route)
+        }
+    }
+}
+
+@Composable
+internal fun KtorPageBox(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.card)) { content() }
+}
+
+@Composable
+internal fun KtorUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
+    val colors = DzhzTheme.colors
+    Box(
+        modifier = Modifier.fillMaxSize().background(colors.page).padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "当前平台暂不支持「${BottomBarTabs.label(route)}」",
+                color = colors.ink,
+                style = DzhzTheme.type.title,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "请在其他客户端使用此功能",
+                color = colors.muted,
+                style = DzhzTheme.type.small,
+                textAlign = TextAlign.Center,
+            )
+            PillButton("返回", onClick = onBack, primary = true)
+        }
+    }
+}
+
+@Composable
+internal fun KtorNoDemoPage(title: String, context: KtorPageContext) {
+    val colors = DzhzTheme.colors
+    Box(
+        modifier = Modifier.fillMaxSize().background(colors.page).padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, color = colors.ink, style = DzhzTheme.type.title)
+            Text("演示模式下暂不提供此功能", color = colors.muted, style = DzhzTheme.type.small)
+            PillButton("返回", onClick = context.back, primary = true)
+        }
+    }
+}
