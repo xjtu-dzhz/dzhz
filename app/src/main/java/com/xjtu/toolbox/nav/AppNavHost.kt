@@ -922,10 +922,10 @@ private class PageEnv(
         }
         page<AppRoute.Browser> { browser -> SchoolWebPage(browser, loginState, demo, router, back) }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
-        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
+        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 AppOfficialServicesPage）。
         page<AppRoute.OfficialServices> {
             WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
-                com.xjtu.toolbox.officialservices.OfficialServicesScreen(
+                com.xjtu.toolbox.officialservices.AppOfficialServicesPage(
                     site = site,
                     manager = loginState.sessionManager,
                     onBack = back,

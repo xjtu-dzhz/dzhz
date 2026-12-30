@@ -523,8 +523,6 @@
   "official_a11y_detail": "Service details",
   "official_a11y_open": "Open",
   "official_a11y_zone_count": "{count} items",
-  "official_uses_ten_thousand": "{value}0k(?)",
-  "official_uses_hundred_million": "{value}00M(?)",
   "official_campus_only": "Campus-only",
   "official_zone_services_count": "{count} services",
   "official_uses_count": "{count} uses",

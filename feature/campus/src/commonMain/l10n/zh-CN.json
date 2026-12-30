@@ -523,8 +523,6 @@
   "official_a11y_detail": "服务详情",
   "official_a11y_open": "打开",
   "official_a11y_zone_count": "{count} 项",
-  "official_uses_ten_thousand": "{value}万",
-  "official_uses_hundred_million": "{value}亿",
   "official_campus_only": "校内服务",
   "official_zone_services_count": "{count} 项服务",
   "official_uses_count": "{count} 次使用",
