@@ -205,12 +205,12 @@ class ShellChecks(unittest.TestCase):
             upstream = commit('README', 'before HarmonyOS')
             name = 'shell-exceptions.txt'
             commit(name, '2 a ArkUI Button')
-            # When upstream predates the exception file and only one commit added it, allow that initial snapshot.
+            # When upstream predates the exception file (or a new branch is created with all-zero before SHA),
+            # allow that single initial snapshot. Empty base still requires a previous snapshot.
             self.assertEqual(history_limit(folder, name, upstream), {'a ArkUI Button': 2})
+            self.assertEqual(history_limit(folder, name, '0' * 40), {'a ArkUI Button': 2})
             with self.assertRaises(ValueError):
                 history_limit(folder, name, '')
-            with self.assertRaises(ValueError):
-                history_limit(folder, name, '0' * 40)
             base = commit(name, '1 a ArkUI Button')
             self.assertFalse(allowances('1 a ArkUI Button') - history_limit(folder, name, upstream))
             commit(name, '2 a ArkUI Button\n1 b Compose CustomPage')
