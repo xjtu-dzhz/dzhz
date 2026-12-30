@@ -1,9 +1,9 @@
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -25,7 +25,14 @@ class HomeScheduleTest {
         accountId = "owner", courseName = "自修（假）", termCode = term, weekBits = "1", dayOfWeek = 1,
         startSection = 0, endSection = 0, startMinuteOfDay = 450, endMinuteOfDay = 480,
     )
-    private val cache = DemoScheduleHost().cache(null)
+    private val cache = object : ScheduleCacheStore {
+        private val entries = mutableMapOf<String, String>()
+        override fun readJson(key: String, ttlMs: Long) = entries[key]
+        override fun writeJson(key: String, json: String) { entries[key] = json }
+        override fun readJsonStale(key: String) = entries[key]
+        override fun dropJson(key: String) { entries.remove(key) }
+        override fun ageMsOfJson(key: String): Long? = null
+    }
 
     private fun sync() {
         ScheduleCache.writeCurrentTerm(cache, term)
