@@ -2,6 +2,7 @@ package com.xjtu.toolbox.community
 
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -470,6 +471,44 @@ class DiscussionDetailViewModelTest {
         runCurrent()
         assertEquals(timeout, failure)
         assertEquals(emptyList(), state.current(post.id, emptyList()))
+    }
+
+    /** 赞还在路上就撤回，期间刷新读到的「没赞过」是旧状态，不能当成撤回已经生效。 */
+    @Test
+    fun readBeforeTheWithdrawalIsSentCannotConfirmIt() = runTest {
+        val liking = CompletableDeferred<Result<Unit>>()
+        val withdrawing = CompletableDeferred<Result<Unit>>()
+        val repo = FakeRepo(post).apply { reactResult = liking }
+        val state = ReactionSender(repo, this) { _, _ -> }
+        var failure: Throwable? = null
+        state.toggle(post.id, LIKE, emptyList())
+        runCurrent()
+        state.toggle(post.id, LIKE, emptyList()) { failure = it }
+        state.receive(post.id, emptyList(), state.beginRead())
+        repo.reactResult = withdrawing
+        liking.complete(Result.success(Unit))
+        runCurrent()
+        val timeout = java.net.SocketTimeoutException()
+        withdrawing.complete(Result.failure(timeout))
+        runCurrent()
+        assertEquals(timeout, failure)
+        assertEquals(listOf(GithubReaction(LIKE, 1, true)), state.current(post.id, emptyList()))
+    }
+
+    /** 连点后立即退出社区：最后那一下照样送到 GitHub。 */
+    @Test
+    fun lastTapIsSentAfterLeavingThePage() = runTest {
+        val liking = CompletableDeferred<Result<Unit>>()
+        val repo = FakeRepo(post).apply { reactResult = liking }
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val state = ReactionSender(repo, page) { _, _ -> }
+        state.toggle(post.id, LIKE, emptyList())
+        runCurrent()
+        state.toggle(post.id, LIKE, emptyList())
+        page.cancel()
+        liking.complete(Result.success(Unit))
+        runCurrent()
+        assertEquals(listOf(LIKE to true, LIKE to false), repo.calls)
     }
 
     @Test
