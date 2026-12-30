@@ -104,6 +104,9 @@ suspend fun resolveLessonReplay(
     return replay?.let { LessonReplayLink(course.id, it.id) } ?: fallback
 }
 
+private fun LmsActivityType.isReplayableLesson() =
+    this == LmsActivityType.LESSON || this == LmsActivityType.LECTURE_LIVE
+
 private suspend fun matchingLesson(
     courseId: Int,
     activities: List<LmsActivity>,
@@ -111,18 +114,24 @@ private suspend fun matchingLesson(
     start: LocalDateTime,
     end: LocalDateTime,
 ): LmsActivity? {
-    val lessons = activities.filter { it.type == LmsActivityType.LESSON && it.id > 0 }.distinctBy { it.id }
-    var match: LmsActivity? = null
+    val lessons = activities.filter { it.type.isReplayableLesson() && it.id > 0 }.distinctBy { it.id }
+    val exactMatches = mutableListOf<LmsActivity>()
+    val tolerantMatches = mutableListOf<LmsActivity>()
     for (brief in lessons) {
         if (!brief.couldBeOn(start.date)) continue
         val detail = metadata(brief)
-        if (detail.id != brief.id || detail.type != LmsActivityType.LESSON) return null
+        if (detail.id != brief.id || !detail.type.isReplayableLesson()) return null
         if (detail.courseId != 0 && detail.courseId != courseId) return null
-        if (!detail.matchesTime(brief, start, end)) continue
-        if (match != null) return null
-        match = detail
+        val recordedStart = lessonTime(detail.lessonStart ?: brief.lessonStart, detail.startTime ?: brief.startTime)
+        val recordedEnd = lessonTime(detail.lessonEnd ?: brief.lessonEnd, detail.endTime ?: brief.endTime)
+        if (recordedStart.sameMinute(start) && recordedEnd.sameMinute(end)) {
+            exactMatches += detail
+        } else if (matchesTolerant(recordedStart, recordedEnd, start, end)) {
+            tolerantMatches += detail
+        }
     }
-    return match
+    if (exactMatches.isNotEmpty()) return exactMatches.singleOrNull()
+    return tolerantMatches.singleOrNull()
 }
 
 private fun LmsActivity.couldBeOn(date: LocalDate): Boolean {
@@ -131,11 +140,29 @@ private fun LmsActivity.couldBeOn(date: LocalDate): Boolean {
     return start == date && end == date
 }
 
-private fun LmsActivity.matchesTime(brief: LmsActivity, start: LocalDateTime, end: LocalDateTime): Boolean {
-    val recordedStart = lessonTime(lessonStart ?: brief.lessonStart, startTime ?: brief.startTime)
-    val recordedEnd = lessonTime(lessonEnd ?: brief.lessonEnd, endTime ?: brief.endTime)
-    return recordedStart.sameMinute(start) && recordedEnd.sameMinute(end)
+private fun matchesTolerant(
+    recordedStart: LocalDateTime?,
+    recordedEnd: LocalDateTime?,
+    start: LocalDateTime,
+    end: LocalDateTime,
+): Boolean {
+    if (recordedStart == null || recordedEnd == null) return false
+    if (recordedStart.date != start.date || recordedEnd.date != end.date) return false
+    val recStart = recordedStart.minuteOfDay()
+    val recEnd = recordedEnd.minuteOfDay()
+    val schStart = start.minuteOfDay()
+    val schEnd = end.minuteOfDay()
+    if (recEnd <= recStart || schEnd <= schStart) return false
+    val startDiff = kotlin.math.abs(recStart - schStart)
+    val endDiff = kotlin.math.abs(recEnd - schEnd)
+    if (startDiff <= 15 && endDiff <= 20) return true
+    val overlap = minOf(recEnd, schEnd) - maxOf(recStart, schStart)
+    val scheduledLen = schEnd - schStart
+    val recordedLen = recEnd - recStart
+    return overlap > 0 && overlap * 100 >= scheduledLen * 60 && overlap * 100 >= recordedLen * 60
 }
+
+private fun LocalDateTime.minuteOfDay(): Int = hour * 60 + minute
 
 private fun LocalDateTime?.sameMinute(target: LocalDateTime): Boolean =
     this != null && date == target.date && hour == target.hour && minute == target.minute

@@ -4,6 +4,7 @@ import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusSession
+import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -45,7 +46,12 @@ internal fun CampusSession.courseLinks(
         override suspend fun lessonReplayFor(session: LessonSession): LessonReplayLink? {
             if (!canRefreshSilently()) return null
             return cache.replay(session, lms::myCourses, lms::courseActivities, lms::lessonMetadata) { lesson ->
-                !lesson.replayCode.isNullOrBlank() && lms.activityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+                if (lesson.type == LmsActivityType.LECTURE_LIVE) {
+                    lesson.liveReplayVideos.isNotEmpty() ||
+                        (!lesson.replayCode.isNullOrBlank() && lms.activityDetail(lesson.id, lesson).liveReplayVideos.isNotEmpty())
+                } else {
+                    !lesson.replayCode.isNullOrBlank() && lms.activityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+                }
             }
         }
     }

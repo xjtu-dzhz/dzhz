@@ -88,6 +88,42 @@ class LessonReplayTest {
         }
     }
 
+    @Test
+    fun matchesFortyFiveMinutePeriodOffsetAndLectureLive() = runTest {
+        val morning = LessonSession(
+            CourseItem(courseName = "Calculus", courseCode = "MATH100101-05", startSection = 1, endSection = 2),
+            date,
+        )
+        val fortyFive = lesson(30, "2026-09-15 08:00:00", "2026-09-15 09:40:00")
+        assertEquals(
+            LessonReplayLink(12, 30),
+            resolveLessonReplay(morning, listOf(course), { listOf(fortyFive) }, { it }, { true }),
+        )
+        val live = LmsActivity(
+            id = 31, courseId = 12, type = LmsActivityType.LECTURE_LIVE,
+            startTime = "2026-09-15 14:30:00", endTime = "2026-09-15 16:20:00",
+        )
+        assertEquals(
+            LessonReplayLink(12, 31),
+            resolveLessonReplay(schedule, listOf(course), { listOf(live) }, { it }, { true }),
+        )
+    }
+
+    @Test
+    fun multipleOverlappingCandidatesRemainAmbiguous() = runTest {
+        val first = lesson(32, "2026-09-15 14:25:00", "2026-09-15 16:15:00")
+        val second = lesson(33, "2026-09-15 14:35:00", "2026-09-15 16:25:00")
+        assertEquals(
+            LessonReplayLink(12),
+            resolveLessonReplay(
+                schedule, listOf(course),
+                activities = { listOf(first, second) },
+                metadata = { it },
+                hasReplay = { fail("Ambiguous overlap must not request playback") },
+            ),
+        )
+    }
+
     private fun lesson(id: Int, start: String, end: String) =
         LmsActivity(id = id, courseId = 12, type = LmsActivityType.LESSON, startTime = start, endTime = end)
 }
