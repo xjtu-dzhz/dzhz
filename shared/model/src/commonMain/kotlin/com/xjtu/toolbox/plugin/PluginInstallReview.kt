@@ -29,12 +29,7 @@ fun PluginInstallReview.installRecord(signerSha256: String, installedAt: Long): 
         manifest = manifest,
     )
 
-// Keep in sync with PluginCapabilityMatrix.CAPABILITY_ALIASES and docs/plugin-v3.d.ts.
-private val PLUGIN_CAPABILITY_ALIASES: Map<String, String> = mapOf(
-    "cap.back_handler" to "core.ui",
-)
-
-private fun canonicalCapabilityId(id: String): String = PLUGIN_CAPABILITY_ALIASES[id] ?: id
+private fun canonicalCapabilityId(id: String): String = PluginCapabilityMatrix.canonicalId(id)
 
 /** Returns sensitive capabilities newly introduced compared with the previous declaration or grants. */
 fun PluginInstallReview.newSensitiveCapabilities(sensitiveSet: Set<String>): List<String> {
