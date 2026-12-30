@@ -260,7 +260,7 @@ private fun RecordList(
                                 else Tag(status.localizedName(strings), color = if (status == WaterType.ABSENCE) DzhzTheme.colors.danger else SemanticColors.current.warning.foreground)
                             },
                             chevron = expandable,
-                            onClick = if (expandable) ({ selected = if (expanded) null else record }) else null,
+                            onClick = { selected = if (expanded) null else record }.takeIf { expandable },
                         )
                         if (expanded) {
                             val target = link

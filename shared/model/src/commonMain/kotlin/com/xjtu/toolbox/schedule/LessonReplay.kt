@@ -48,9 +48,9 @@ private fun lessonTime(raw: String?, scheduled: String?): LocalDateTime? {
 internal fun lessonReplayCourse(courses: List<LmsCourseSummary>, session: LessonSession): LmsCourseSummary? {
     val code = session.course.courseCode.trim()
     val available = courses.filter { course ->
-        course.id > 0 &&
-            (course.startDate.lessonDate()?.let { it <= session.date } ?: true) &&
-            (course.endDate.lessonDate()?.let { it >= session.date } ?: true)
+        val firstDay = course.startDate.lessonDate() ?: session.date
+        val lastDay = course.endDate.lessonDate() ?: session.date
+        course.id > 0 && session.date in firstDay..lastDay
     }.distinctBy { it.id }
     val exact = available.filter { code.isNotEmpty() && it.courseCode.trim().equals(code, ignoreCase = true) }
     if (exact.isNotEmpty()) return exact.singleOrNull()
@@ -88,32 +88,54 @@ suspend fun resolveLessonReplay(
     val end = XjtuTime.getClassTime(session.course.endSection, summer)?.end ?: return fallback
     if (start >= end) return fallback
 
-    val only = try {
-        val lessons = activities(course.id).filter { it.type == LmsActivityType.LESSON && it.id > 0 }.distinctBy { it.id }
-        var match: LmsActivity? = null
-        for (brief in lessons) {
-            val briefStart = lessonTime(brief.lessonStart, brief.startTime)
-            val briefEnd = lessonTime(brief.lessonEnd, brief.endTime)
-            if (briefStart != null && briefStart.date != session.date) continue
-            if (briefEnd != null && briefEnd.date != session.date) continue
-            val detail = metadata(brief)
-            if (detail.id != brief.id || detail.type != LmsActivityType.LESSON ||
-                (detail.courseId != 0 && detail.courseId != course.id)
-            ) return fallback
-            val lessonStart = lessonTime(detail.lessonStart ?: brief.lessonStart, detail.startTime ?: brief.startTime)
-            val lessonEnd = lessonTime(detail.lessonEnd ?: brief.lessonEnd, detail.endTime ?: brief.endTime)
-            if (lessonStart?.date != session.date || lessonEnd?.date != session.date) continue
-            if (lessonStart.hour != start.hour || lessonStart.minute != start.minute ||
-                lessonEnd.hour != end.hour || lessonEnd.minute != end.minute
-            ) continue
-            if (match != null) return fallback
-            match = detail
-        }
-        match?.takeIf { hasReplay(it) }
+    val replay = try {
+        matchingLesson(
+            course.id,
+            activities(course.id),
+            metadata,
+            LocalDateTime(session.date, start),
+            LocalDateTime(session.date, end),
+        )?.takeIf { hasReplay(it) }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         null
     }
-    return only?.let { LessonReplayLink(course.id, it.id) } ?: fallback
+    return replay?.let { LessonReplayLink(course.id, it.id) } ?: fallback
 }
+
+private suspend fun matchingLesson(
+    courseId: Int,
+    activities: List<LmsActivity>,
+    metadata: suspend (LmsActivity) -> LmsActivity,
+    start: LocalDateTime,
+    end: LocalDateTime,
+): LmsActivity? {
+    val lessons = activities.filter { it.type == LmsActivityType.LESSON && it.id > 0 }.distinctBy { it.id }
+    var match: LmsActivity? = null
+    for (brief in lessons) {
+        if (!brief.couldBeOn(start.date)) continue
+        val detail = metadata(brief)
+        if (detail.id != brief.id || detail.type != LmsActivityType.LESSON) return null
+        if (detail.courseId != 0 && detail.courseId != courseId) return null
+        if (!detail.matchesTime(brief, start, end)) continue
+        if (match != null) return null
+        match = detail
+    }
+    return match
+}
+
+private fun LmsActivity.couldBeOn(date: LocalDate): Boolean {
+    val start = lessonTime(lessonStart, startTime)?.date ?: date
+    val end = lessonTime(lessonEnd, endTime)?.date ?: date
+    return start == date && end == date
+}
+
+private fun LmsActivity.matchesTime(brief: LmsActivity, start: LocalDateTime, end: LocalDateTime): Boolean {
+    val recordedStart = lessonTime(lessonStart ?: brief.lessonStart, startTime ?: brief.startTime)
+    val recordedEnd = lessonTime(lessonEnd ?: brief.lessonEnd, endTime ?: brief.endTime)
+    return recordedStart.sameMinute(start) && recordedEnd.sameMinute(end)
+}
+
+private fun LocalDateTime?.sameMinute(target: LocalDateTime): Boolean =
+    this != null && date == target.date && hour == target.hour && minute == target.minute
