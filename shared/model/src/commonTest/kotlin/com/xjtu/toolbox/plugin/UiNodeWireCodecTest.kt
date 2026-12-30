@@ -39,6 +39,7 @@ import com.xjtu.toolbox.plugin.api.UiTextNode
 import com.xjtu.toolbox.plugin.api.UiTextSpan
 import com.xjtu.toolbox.plugin.api.UiTextStyle
 import com.xjtu.toolbox.plugin.api.UiWeightNode
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -431,6 +432,90 @@ class UiNodeWireCodecTest {
         assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(nested, strict = true) }
     }
 
+    @Test
+    fun `strict mode rejects non-array spans and options unless absent or null`() {
+        val badRichText = buildJsonObject {
+            put("type", "rich_text")
+            put("spans", "not-an-array")
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(badRichText, strict = true) }
+        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(badRichText, strict = false)).spans)
+
+        val objectSpans = buildJsonObject {
+            put("type", "rich_text")
+            put("spans", buildJsonObject { put("text", "oops") })
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(objectSpans, strict = true) }
+
+        val nullSpans = buildJsonObject {
+            put("type", "rich_text")
+            put("spans", JsonNull)
+        }
+        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(nullSpans, strict = true)).spans)
+
+        val absentSpans = buildJsonObject { put("type", "rich_text") }
+        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(absentSpans, strict = true)).spans)
+
+        val badSelect = buildJsonObject {
+            put("type", "select")
+            put("options", 123)
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(badSelect, strict = true) }
+        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(badSelect, strict = false)).options)
+
+        val objectOptions = buildJsonObject {
+            put("type", "select")
+            put("options", buildJsonObject { put("key", "a") })
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(objectOptions, strict = true) }
+
+        val nullOptions = buildJsonObject {
+            put("type", "select")
+            put("options", JsonNull)
+        }
+        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(nullOptions, strict = true)).options)
+
+        val absentOptions = buildJsonObject { put("type", "select") }
+        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(absentOptions, strict = true)).options)
+    }
+
+    @Test
+    fun `missing child fallback counts against depth and node limits`() {
+        val allowedDepth = nestedFillWidthMissingChild(UiNodeWireCodec.MAX_UI_TREE_DEPTH - 1)
+        UiNodeWireCodec.decode(allowedDepth, strict = false)
+
+        val exceededDepth = nestedFillWidthMissingChild(UiNodeWireCodec.MAX_UI_TREE_DEPTH)
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(exceededDepth, strict = false) }
+
+        val halfLimit = UiNodeWireCodec.MAX_UI_TREE_NODES / 2
+        val allowedCount = buildJsonObject {
+            put("type", "column")
+            put(
+                "children",
+                buildJsonArray {
+                    repeat(halfLimit - 1) {
+                        add(buildJsonObject { put("type", "fill_width") })
+                    }
+                    add(buildJsonObject { put("type", "spacer") })
+                },
+            )
+        }
+        UiNodeWireCodec.decode(allowedCount, strict = false)
+
+        val exceededCount = buildJsonObject {
+            put("type", "column")
+            put(
+                "children",
+                buildJsonArray {
+                    repeat(halfLimit) {
+                        add(buildJsonObject { put("type", "fill_width") })
+                    }
+                },
+            )
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(exceededCount, strict = false) }
+    }
+
     private fun nestedFillWidth(depth: Int): UiNode {
         var current: UiNode = UiSpacerNode(0)
         repeat(depth - 1) {
@@ -441,6 +526,18 @@ class UiNodeWireCodecTest {
 
     private fun nestedFillWidthJson(depth: Int) = run {
         var current = buildJsonObject { put("type", "spacer") }
+        repeat(depth - 1) {
+            val child = current
+            current = buildJsonObject {
+                put("type", "fill_width")
+                put("child", child)
+            }
+        }
+        current
+    }
+
+    private fun nestedFillWidthMissingChild(depth: Int) = run {
+        var current = buildJsonObject { put("type", "fill_width") }
         repeat(depth - 1) {
             val child = current
             current = buildJsonObject {
