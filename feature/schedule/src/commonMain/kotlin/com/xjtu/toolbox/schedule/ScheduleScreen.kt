@@ -81,6 +81,7 @@ import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.motion.SkeletonList
 import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import com.xjtu.toolbox.ui.components.GapNote
 import io.github.dzhz.ui.theme.SemanticColors
 import androidx.compose.foundation.verticalScroll
@@ -495,13 +496,10 @@ private fun ScheduleDialogs(
                 onDismissRequest = { s.showChangeHistory = false },
             ) {
                 val entries = records
-                if (entries.isNullOrEmpty()) {
-                    Text(
-                        if (entries == null) strings.diffHistoryLoading else strings.diffHistoryEmpty,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        style = DzhzTheme.type.body,
-                        color = DzhzTheme.colors.muted,
-                    )
+                if (entries == null) {
+                    LoadingState(strings.diffHistoryLoading, compact = true)
+                } else if (entries.isEmpty()) {
+                    EmptyState(strings.diffHistoryEmpty, compact = true)
                 } else {
                     PageList(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
