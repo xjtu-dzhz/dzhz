@@ -11,6 +11,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val JS_RUNTIME_PROTOCOL_V1 = "js-v1"
 
@@ -142,6 +143,7 @@ class PluginJsRuntime(
     private var nextSessionSeq: Long = 1L
     private val activePlugins = mutableMapOf<String, LoadedPlugin>()
     private val loadingGenerations = mutableMapOf<String, Long>()
+    private val loadingPlugins = mutableMapOf<String, LoadedPlugin>()
 
     fun isJsAllowed(): Boolean = policy.allowJsPlugins
 
@@ -257,7 +259,12 @@ class PluginJsRuntime(
             scope = CoroutineScope(SupervisorJob() + dispatcher),
         )
         val accepted = synchronizedBlock(lock) {
-            loadingGenerations[record.id] == generation
+            if (loadingGenerations[record.id] != generation) {
+                false
+            } else {
+                loadingPlugins[record.id] = loaded
+                true
+            }
         }
         if (!accepted) {
             loaded.scope.cancel()
@@ -279,9 +286,9 @@ class PluginJsRuntime(
             engineVersion = engine.version,
             scriptSha256 = scriptSha256,
         )
-        val cachedBytecode = codeCache?.read(cacheKey)
         val entryName = record.manifest.jsEntry.ifBlank { "plugin.mjs" }
         try {
+            val cachedBytecode = runCatching { codeCache?.read(cacheKey) }.getOrNull()
             val producedBytecode = withContext(dispatcher) {
                 withTimeout(limits.asyncTimeoutMs) {
                     loaded.instance.evaluateModule(scriptSource, entryName, cachedBytecode)
@@ -317,6 +324,9 @@ class PluginJsRuntime(
                 false
             } else {
                 loadingGenerations.remove(loaded.pluginId)
+                if (loadingPlugins[loaded.pluginId] === loaded) {
+                    loadingPlugins.remove(loaded.pluginId)
+                }
                 activePlugins[loaded.pluginId] = loaded
                 true
             }
@@ -325,7 +335,7 @@ class PluginJsRuntime(
             throw PluginJsFaultException("plugin_retired_during_load")
         }
         if (producedBytecode != null) {
-            codeCache?.write(cacheKey, producedBytecode)
+            runCatching { codeCache?.write(cacheKey, producedBytecode) }
         }
     }
 
@@ -385,17 +395,29 @@ class PluginJsRuntime(
     }
 
     fun retirePlugin(pluginId: String, uninstall: Boolean = false) {
-        val (loaded, sessions) = synchronizedBlock(lock) {
+        val (initializing, loaded, sessions) = synchronizedBlock(lock) {
             loadingGenerations.remove(pluginId)
-            val current = activePlugins.remove(pluginId) ?: return@synchronizedBlock null to emptyList()
+            val init = loadingPlugins.remove(pluginId)
+            if (init != null && !init.faulted) {
+                init.faulted = true
+                init.faultReason = if (uninstall) "uninstalled" else "retired"
+            }
+            val current = activePlugins.remove(pluginId)
+            if (current == null) {
+                return@synchronizedBlock Triple(init, null, emptyList())
+            }
             current.faulted = true
             current.faultReason = if (uninstall) "uninstalled" else "retired"
             val snapshot = current.sessions.values.toList()
             current.sessions.clear()
-            current to snapshot
+            Triple(init, current, snapshot)
         }
         for (session in sessions) {
             session.closeFromRuntime()
+        }
+        if (initializing != null && initializing !== loaded) {
+            initializing.scope.cancel()
+            runCatching { initializing.instance.close() }
         }
         if (loaded != null) {
             loaded.scope.cancel()
@@ -488,26 +510,26 @@ class PluginJsRuntime(
         block: suspend () -> T,
     ): T {
         checkActiveAndMemory(loaded)
-        return try {
-            val result = withContext(dispatcher) {
-                withTimeout(timeoutMs) { block() }
+        val wrapped = withContext(dispatcher) {
+            try {
+                withTimeoutOrNull(timeoutMs) { Result.success(block()) }
+            } catch (e: PluginJsTimeoutException) {
+                recordTimeout(loaded, label)
+                throw e
             }
-            checkActiveAndMemory(loaded)
-            synchronizedBlock(lock) {
-                if (activePlugins[loaded.pluginId] === loaded && !loaded.faulted) {
-                    loaded.consecutiveTimeouts = 0
-                }
-            }
-            result
-        } catch (_: TimeoutCancellationException) {
+        }
+        if (wrapped == null) {
             recordTimeout(loaded, label)
             throw PluginJsTimeoutException("$label:${loaded.pluginId}")
-        } catch (e: PluginJsTimeoutException) {
-            recordTimeout(loaded, label)
-            throw e
-        } catch (e: CancellationException) {
-            throw e
         }
+        val result = wrapped.getOrThrow()
+        checkActiveAndMemory(loaded)
+        synchronizedBlock(lock) {
+            if (activePlugins[loaded.pluginId] === loaded && !loaded.faulted) {
+                loaded.consecutiveTimeouts = 0
+            }
+        }
+        return result
     }
 
     private fun recordTimeout(loaded: LoadedPlugin, label: String) {
@@ -528,6 +550,9 @@ class PluginJsRuntime(
             loaded.faultReason = reason
             if (loadingGenerations[loaded.pluginId] == loaded.generation) {
                 loadingGenerations.remove(loaded.pluginId)
+            }
+            if (loadingPlugins[loaded.pluginId] === loaded) {
+                loadingPlugins.remove(loaded.pluginId)
             }
             if (activePlugins[loaded.pluginId] === loaded) {
                 activePlugins.remove(loaded.pluginId)

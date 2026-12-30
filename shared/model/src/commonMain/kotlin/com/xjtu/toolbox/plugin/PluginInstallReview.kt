@@ -76,9 +76,12 @@ fun PluginInstallReview.installRecordWithCapabilities(
     deniedCapabilities: List<String>,
     updateSource: String = previousRecord?.updateSource.orEmpty(),
 ): PluginRecord {
-    val granted = grantedCapabilities.distinct()
+    val granted = grantedCapabilities.map(::canonicalCapabilityId).distinct()
     val grantedSet = granted.toSet()
-    val denied = deniedCapabilities.distinct().filterNot { it in grantedSet }
+    val denied = deniedCapabilities
+        .map(::canonicalCapabilityId)
+        .distinct()
+        .filterNot { it in grantedSet }
     return installRecord(signerSha256, installedAt).copy(
         grantedCapabilities = granted,
         deniedCapabilities = denied,

@@ -302,8 +302,10 @@ class CrossPlatformJsHarness(
             sessions.values.map { it.page }.also { sessions.clear() }
         }
         for (page in toDestroy) {
-            page.attachInvalidator(null)
-            page.onDestroy()
+            runCatching {
+                page.attachInvalidator(null)
+                page.onDestroy()
+            }
         }
     }
 }
