@@ -434,10 +434,10 @@ private class PageEnv(
             WithSite("qms") { JudgeScreen(site = it, onBack = back) }
         }
         page<AppRoute.SsActivity> {
-            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) {
+            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) { site ->
                 val locationContext = androidx.compose.ui.platform.LocalContext.current
                 com.xjtu.toolbox.ss.SsActivityScreen(
-                    site = it,
+                    source = remember(site) { com.xjtu.toolbox.ss.SsActivityApi(site) },
                     onBack = back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },

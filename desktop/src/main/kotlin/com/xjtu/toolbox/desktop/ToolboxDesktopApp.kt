@@ -86,6 +86,7 @@ import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
 import com.xjtu.toolbox.shell.ProvideBottomPadding
 import com.xjtu.toolbox.shell.ShellPageInsets
+import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.ScheduleScreen
@@ -1075,7 +1076,7 @@ private fun DesktopMiscPage(
         )
         AppRoute.SsActivity -> DesktopSiteGate(auth, DesktopAuth.SS_SITE_KEY, DesktopStrings.current.siteSs) { site ->
             SsActivityScreen(
-                site = site,
+                source = remember(site) { SsActivityApi(site) },
                 onBack = back,
                 onOpenWeb = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
             )
