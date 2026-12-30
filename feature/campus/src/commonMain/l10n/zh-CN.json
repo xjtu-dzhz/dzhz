@@ -637,5 +637,7 @@
   "yellowpage_count": "{count, plural, one {# 个} other {# 个}}",
   "yellowpage_updated_at": " · 更新于 {time}",
   "yellowpage_empty_title": "没有找到相关机构",
-  "yellowpage_empty_subtitle": "可搜简称或电话"
+  "yellowpage_empty_subtitle": "可搜简称或电话",
+  "card_save_and_share": "存图分享",
+  "card_share_meal_report": "分享干饭人账单"
 }

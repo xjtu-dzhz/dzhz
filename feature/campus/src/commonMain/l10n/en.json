@@ -637,5 +637,7 @@
   "yellowpage_count": "{count, plural, one {# item} other {# items}}",
   "yellowpage_updated_at": " · Updated {time}",
   "yellowpage_empty_title": "No matching departments",
-  "yellowpage_empty_subtitle": "Try an abbreviation or phone number"
+  "yellowpage_empty_subtitle": "Try an abbreviation or phone number",
+  "card_save_and_share": "Save & share",
+  "card_share_meal_report": "Share meal report"
 }
