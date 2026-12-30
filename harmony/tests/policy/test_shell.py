@@ -204,11 +204,13 @@ class ShellChecks(unittest.TestCase):
             git('init', '-q')
             upstream = commit('README', 'before HarmonyOS')
             name = 'shell-exceptions.txt'
-            commit(name, '2 a ArkUI Button')
+            first = commit(name, '2 a ArkUI Button')
             # When upstream predates the exception file (or a new branch is created with all-zero before SHA),
-            # allow that single initial snapshot. Empty base still requires a previous snapshot.
+            # allow that single initial snapshot. When base already contains the file, compare against base.
+            # Empty base still requires a previous snapshot.
             self.assertEqual(history_limit(folder, name, upstream), {'a ArkUI Button': 2})
             self.assertEqual(history_limit(folder, name, '0' * 40), {'a ArkUI Button': 2})
+            self.assertEqual(history_limit(folder, name, first), {'a ArkUI Button': 2})
             with self.assertRaises(ValueError):
                 history_limit(folder, name, '')
             base = commit(name, '1 a ArkUI Button')

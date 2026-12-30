@@ -491,8 +491,11 @@ def history_limit(repo, path, base):
     base_exists = valid_base and bool(git('ls-tree', '--name-only', base, '--', path))
     # A manual rerun has no push base. HEAD^ may already contain the change.
     revisions = git('log', '--topo-order', '-2', '--format=%H', 'HEAD', '--', path).splitlines()
-    if len(revisions) == 1 and ((valid_base and not base_exists) or base == '0' * 40):
-        return allowances(git('show', revisions[0] + ':' + path))
+    if len(revisions) == 1:
+        if base_exists:
+            return allowances(git('show', base + ':' + path))
+        if (valid_base and not base_exists) or base == '0' * 40:
+            return allowances(git('show', revisions[0] + ':' + path))
     if len(revisions) != 2:
         raise ValueError('Missing previous shell exception list')
     limit = allowances(git('show', revisions[1] + ':' + path))
