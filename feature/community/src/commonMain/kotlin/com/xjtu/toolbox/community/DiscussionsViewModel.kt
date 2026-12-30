@@ -9,6 +9,7 @@ import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,8 +127,11 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
-    /** 正在提交点赞请求的帖子 ID，避免连点造成并发翻转。 */
-    private val reactingIds = mutableSetOf<String>()
+    internal val reactions = DiscussionReactionState(repository, viewModelScope) { id, updated ->
+        mutable.update { state ->
+            state.copy(items = state.items.map { if (it.id == id) it.copy(reactions = updated) else it })
+        }
+    }
 
     init { load(); loadCategories() }
 
@@ -196,12 +200,18 @@ class DiscussionsViewModel(
         val cursor = if (more) current.nextCursor else null
         mutable.update { it.copy(loading = true, loadError = false) }
         loadJob = viewModelScope.launch {
+            val read = reactions.beginRead()
             val result = repository.list(owner, name, cursor, current.listQuery())
             if (!isActive) return@launch
             result.fold(onSuccess = { page ->
+                // 翻页可能重复返回置顶帖，列表保留原条目时也不要用重复项更新详情。
+                val existing = if (more) mutable.value.items.mapTo(mutableSetOf()) { it.id } else emptySet()
+                val posts = page.items.filterNot { it.id in existing }.distinctBy { it.id }.map {
+                    it.copy(reactions = reactions.receive(it.id, it.reactions, read))
+                }
                 mutable.update { it.copy(loading = false, loaded = true, repositoryId = page.repositoryId,
                     viewerPermission = page.viewerPermission ?: it.viewerPermission,
-                    items = (if (more) it.items + page.items else page.items).distinctBy(GithubDiscussion::id),
+                    items = if (more) it.items + posts else posts,
                     nextCursor = page.nextCursor?.takeUnless { next -> next == cursor }) }
             }, onFailure = { mutable.update { it.copy(loading = false, loadError = true) } })
         }
@@ -256,38 +266,20 @@ class DiscussionsViewModel(
         // 详情接口不提供置顶状态，由列表接口决定帖子所在的分组。
         mutable.update { state ->
             state.copy(items = state.items.map { item ->
-                if (item.id == discussion.id) discussion.copy(pinned = item.pinned) else item
+                if (item.id == discussion.id) discussion.copy(
+                    pinned = item.pinned,
+                    reactions = reactions.current(item.id, discussion.reactions),
+                ) else item
             })
         }
     }
 
     /** 列表页直接点赞 / 取消赞：先本地乐观更新，请求失败再回滚。 */
     fun toggleLike(discussionId: String) {
-        if (discussionId in reactingIds) return
         val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
-        if (!target.canReact) return
-        val add = !target.reactions.mine(LIKE)
-        val previous = target.reactions
-        val optimistic = previous.toggled(LIKE)
-        reactingIds += discussionId
-        mutable.update { state ->
-            state.copy(items = state.items.map { item ->
-                if (item.id == discussionId) item.copy(reactions = optimistic) else item
-            })
-        }
-        viewModelScope.launch {
-            try {
-                val result = repository.react(discussionId, LIKE, add)
-                if (result.isFailure) {
-                    mutable.update { state ->
-                        state.copy(items = state.items.map { item ->
-                            if (item.id == discussionId) item.copy(reactions = previous) else item
-                        })
-                    }
-                }
-            } finally {
-                reactingIds -= discussionId
-            }
+        if (!target.canReact && !target.reactions.mine(LIKE)) return
+        reactions.toggle(target.id, LIKE, target.reactions) {
+            showFailure(failureText(CommunityStrings.current.actionReact, it))
         }
     }
 

@@ -103,6 +103,139 @@ class DiscussionDetailViewModelTest {
         }
     }
 
+    @Test
+    fun listLikeSurvivesOpeningAndReopeningDetailAndStaleReads() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val initial = post.copy(canReact = true)
+        val repo = FakeRepo(initial)
+        val forum = DiscussionsViewModel("fixture", "repo", repo)
+        val detail = DiscussionDetailViewModel(initial, repo, forum)
+        fun checkBoth(count: Int, mine: Boolean) {
+            for (item in listOf(detail.discussion, forum.state.value.items.single())) {
+                assertEquals(count, item.reactions.count(LIKE))
+                assertEquals(mine, item.reactions.mine(LIKE))
+            }
+        }
+        try {
+            runCurrent()
+            repo.reactResult = CompletableDeferred()
+            forum.toggleLike(post.id)
+            detail.onShown()
+            checkBoth(1, true)
+            // 详情仍在 60 秒复用期；旧的详情回写、刷新、跨页连点都不能撤销正在提交的赞。
+            forum.replace(initial)
+            detail.reactDiscussion(LIKE)
+            detail.reloadAll()
+            forum.load()
+            runCurrent()
+            checkBoth(1, true)
+            assertEquals(listOf(LIKE to true), repo.calls)
+            repo.reactResult.complete(Result.success(Unit))
+            runCurrent()
+            detail.reloadAll()
+            runCurrent()
+            checkBoth(1, true)
+
+            repo.detail = initial.copy(reactions = listOf(GithubReaction(LIKE, 4, true)))
+            forum.load()
+            runCurrent()
+            checkBoth(4, true)
+            repo.reactResult = CompletableDeferred()
+            detail.reactDiscussion(LIKE)
+            checkBoth(3, false)
+            forum.load()
+            runCurrent()
+            checkBoth(3, false)
+            repo.reactResult.complete(Result.failure(GithubDiscussionException("failed")))
+            runCurrent()
+            checkBoth(4, true)
+        } finally {
+            detail.viewModelScope.cancel()
+            forum.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun firstOpenDuringLikeAndLaterFailureKeepOtherEmoji() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post.copy(canReact = true))
+        val forum = DiscussionsViewModel("fixture", "repo", repo)
+        runCurrent()
+        val pending = CompletableDeferred<Result<Unit>>()
+        repo.reactResult = pending
+        forum.toggleLike(post.id)
+        val detail = DiscussionDetailViewModel(forum.state.value.items.single(), repo, forum)
+        try {
+            runCurrent()
+            assertEquals(1, detail.discussion.reactions.count(LIKE))
+            repo.reactResult = CompletableDeferred(Result.success(Unit))
+            detail.reactDiscussion("HEART")
+            runCurrent()
+            pending.complete(Result.failure(GithubDiscussionException("failed")))
+            runCurrent()
+            val expected = listOf(GithubReaction("HEART", 1, true))
+            assertEquals(expected, detail.discussion.reactions)
+            assertEquals(expected, forum.state.value.items.single().reactions)
+        } finally {
+            detail.viewModelScope.cancel()
+            forum.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun replyLikeSurvivesExpandingStalePreviewAndRefresh() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val reply = GithubDiscussionComment(id = "R", body = "reply", author = "fixture", isAnswer = false)
+        val floor = reply.copy(id = "F", previewReplies = listOf(reply), replyCount = 3)
+        val repo = FakeRepo(post).apply { floors = listOf(floor) }
+        val detail = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            val replies = detail.replies(floor)
+            repo.reactResult = CompletableDeferred()
+            detail.reactComment(reply, LIKE)
+            replies.expand()
+            runCurrent()
+            assertEquals(1, replies.loader.state.value.items.single().reactions.count(LIKE))
+            repo.reactResult.complete(Result.failure(GithubDiscussionException("failed")))
+            runCurrent()
+            assertEquals(0, replies.preview.single().reactions.count(LIKE))
+            assertEquals(0, replies.loader.state.value.items.single().reactions.count(LIKE))
+        } finally {
+            detail.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun lateResponsesCannotUndoANewerWriteAndProtectionExpires() = runTest {
+        val time = kotlin.time.TestTimeSource()
+        val state = DiscussionReactionState(FakeRepo(post), this, time) { _, _ -> }
+        val stale = state.beginRead()
+        state.toggle(post.id, LIKE, emptyList())
+        runCurrent()
+        val liked = listOf(GithubReaction(LIKE, 1, true))
+        assertEquals(liked, state.receive(post.id, emptyList(), stale))
+        assertEquals(liked, state.receive(post.id, emptyList(), state.beginRead()))
+        time += kotlin.time.Duration.parse("16s")
+        assertEquals(emptyList(), state.receive(post.id, emptyList(), state.beginRead()))
+    }
+
+    @Test
+    fun timeoutAfterServerConfirmedLikeDoesNotRemoveIt() = runTest {
+        val repo = FakeRepo(post).apply { reactResult = CompletableDeferred() }
+        val state = DiscussionReactionState(repo, this) { _, _ -> }
+        state.toggle(post.id, LIKE, emptyList())
+        runCurrent()
+        val confirmed = listOf(GithubReaction(LIKE, 3, true))
+        assertEquals(confirmed, state.receive(post.id, confirmed, state.beginRead()))
+        repo.reactResult.complete(Result.failure(GithubDiscussionException("timeout")))
+        runCurrent()
+        assertEquals(confirmed, state.current(post.id, emptyList()))
+    }
+
     private class FakeRepo(var detail: GithubDiscussion) : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
@@ -115,7 +248,16 @@ class DiscussionDetailViewModelTest {
         override suspend fun detail(owner: String, name: String, number: Int) = Result.success(detail)
         override suspend fun comments(id: String, cursor: String?) = Result.success(GithubDiscussionComments(floors, null))
         override suspend fun deleteComment(id: String) = Result.success(Unit)
-        override suspend fun react(subjectId: String, content: String, add: Boolean) = reactResult.await()
+        val calls = mutableListOf<Pair<String, Boolean>>()
+        override suspend fun react(subjectId: String, content: String, add: Boolean): Result<Unit> {
+            calls += content to add
+            return reactResult.await()
+        }
+        override suspend fun list(owner: String, name: String, cursor: String?, query: DiscussionQuery) =
+            Result.success(GithubDiscussionPage("repo", listOf(detail), null))
+        override suspend fun categories(owner: String, name: String) = Result.success(listOf(detail.category))
+        override suspend fun replies(commentId: String, cursor: String?) =
+            Result.success(GithubDiscussionComments(floors.single().previewReplies, null))
         override suspend fun reply(discussionId: String, body: String): Result<String> {
             replies++
             return replyResult.await()
