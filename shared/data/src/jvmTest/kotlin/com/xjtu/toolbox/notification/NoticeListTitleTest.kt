@@ -2,22 +2,33 @@ package com.xjtu.toolbox.notification
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import org.jsoup.Jsoup
 
-/** 列表条目取标题：两份解析（手机 / 桌面的 jsoup、公共层的 HtmlDom）对同一段列表要给出一样的标题。 */
+/** 列表条目的标题、日期和链接，按各学院实际的模板写。 */
 class NoticeListTitleTest {
 
-    private fun jsoupTitles(html: String) =
-        Jsoup.parse(html).select("li > a").map { noticeTitleOf(it) }
-
-    private fun commonPage(source: NotificationSource, html: String) =
+    private fun items(source: NotificationSource, html: String) =
         CampusNoticeSite(source).page(1, { false }) { html }.items
 
     private fun check(source: NotificationSource, html: String, titles: List<String>, dates: List<String>) {
-        assertEquals(titles, jsoupTitles(html), "jsoup")
-        val items = commonPage(source, html)
-        assertEquals(titles, items.map { it.title }, "公共层")
+        val items = items(source, html)
+        assertEquals(titles, items.map { it.title })
         assertEquals(dates, items.map { it.date.toString() }, "日期不受影响")
+    }
+
+    /** 已读、去重、收纳都按链接认同一条通知：同一篇从列表第一页、第二页看到，链接必须一样，不能带着 `..`。 */
+    @Test
+    fun `相对链接去掉两个点，各种写法落到同一个地址`() {
+        fun links(vararg hrefs: String) =
+            items(NotificationSource.JWC, list("list", *hrefs.map { """<a href="$it">关于开展课程建设的通知</a>""" }.toTypedArray())).map { it.link }
+        assertEquals(
+            listOf(
+                "https://dean.xjtu.edu.cn/info/1175/1.htm",
+                "https://dean.xjtu.edu.cn/info/1175/2.htm",
+                "https://dean.xjtu.edu.cn/jxxx/info/1175/3.htm",
+                "https://dean.xjtu.edu.cn/content.jsp?urltype=a.b&wbnewsid=4",
+            ),
+            links("../info/1175/1.htm", "/jxxx/jxtz2/../../info/1175/2.htm", "./info/1175/3.htm", "../../content.jsp?urltype=a.b&wbnewsid=4"),
+        )
     }
 
     private fun list(container: String, vararg rows: String) =

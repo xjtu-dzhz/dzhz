@@ -102,7 +102,7 @@ class NotificationFakeUpstream {
         const val OA_ID_5 = "402881e5906d1a4f01906d4b3a5a0005"
         const val OA_ID_6 = "402881e5906d1a4f01906d4b3a5a0006"
 
-        /** 详情页（`OaNoticeCrawler` 里的 `DETAIL_URL`）：条目链接就是「它 + `processInsId=<id>`」。 */
+        /** 详情页（见 `OaNotices`）：条目链接就是「它 + `processInsId=<id>`」。 */
         const val OA_DETAIL_URL = "https://oa.xjtu.edu.cn/zxgg_infonew.jsp"
 
         /** OA 列表页（= `NotificationSource.OA.baseUrl` 的路径）。 */
@@ -132,7 +132,7 @@ class NotificationFakeUpstream {
 
         // ── 站内检索（博达 CMS 的全文检索表单）──
 
-        /** 首页上的检索表单 action（`SiteSearch.FORM_ACTION_RE` 认的就是这个形状）。 */
+        /** 首页上的检索表单 action（`VsbSearch.action` 认的就是这个形状）。 */
         const val SEARCH_ACTION = "search.jsp?wbtreeid=1002"
 
         const val SEARCH_KEYWORD = "放假"
@@ -200,7 +200,7 @@ class NotificationFakeUpstream {
     val cletListCalls = AtomicInteger()
     val oaListCalls = AtomicInteger()
 
-    /** 教务处的首页被取过几次（检索表单就在它上面 —— `SiteSearch.actionFor` 的那一枪）。 */
+    /** 教务处的首页被取过几次（检索表单就在它上面 —— `VsbSearch.actionOf` 的那一枪）。 */
     val searchFormCalls = AtomicInteger()
 
     /** 最近一次检索：关键词（Base64 解回来）与页码。 */
