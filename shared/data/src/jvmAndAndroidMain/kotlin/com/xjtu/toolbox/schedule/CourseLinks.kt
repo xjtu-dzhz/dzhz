@@ -8,6 +8,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsCourseSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -44,6 +45,22 @@ object CourseLinks {
         caches().lms(course) {
             val site = manager?.ensureSite(LoginType.LMS, userInitiated = false, silent = true) ?: return@lms null
             withContext(Dispatchers.IO) { LmsApi(site).getMyCourses() }
+        }
+
+    suspend fun lessonReplayFor(manager: SessionManager?, session: LessonSession): LessonReplayLink? =
+        withContext(Dispatchers.IO) {
+            val cache = caches()
+            val site = try {
+                manager?.ensureSite(LoginType.LMS, userInitiated = false, silent = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: return@withContext null
+            val api = LmsApi(site)
+            cache.replay(session, api::getMyCourses, api::getCourseActivities, api::getLessonMetadata) { lesson ->
+                !lesson.replayCode.isNullOrBlank() && api.getActivityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+            }
         }
 
     suspend fun attendanceIndex(
