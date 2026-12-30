@@ -53,6 +53,7 @@ class DiscussionDetailViewModel(
     val deleted = deletedChannel.receiveAsFlow()
     private var loadedAt = 0L
 
+    /** 整帖以哪一次读取为准，比它早发出的结果晚到了也不用。 */
     private var latestDetailRead = 0L
 
     init {
@@ -64,10 +65,14 @@ class DiscussionDetailViewModel(
         load: suspend () -> Result<GithubDiscussionComments>,
     ): Result<GithubDiscussionComments> {
         val read = commentReactions.beginRead()
+        fun GithubDiscussionComment.reconciled() = copy(reactions = commentReactions.reconcile(id, reactions, read))
         return load().map { page ->
-            page.copy(items = page.items.map { comment ->
-                comment.copy(reactions = commentReactions.reconcile(comment.id, comment.reactions, read))
-            })
+            val items = page.items.map { floor ->
+                floor.reconciled().copy(previewReplies = floor.previewReplies.map { it.reconciled() })
+            }
+            val latest = (items + items.flatMap { it.previewReplies }).associate { it.id to it.reactions }
+            floorReplies.values.forEach { it.syncReactions(latest) }
+            page.copy(items = items)
         }
     }
 
@@ -235,6 +240,8 @@ class DiscussionDetailViewModel(
             val read = postReactions.beginRead()
             repo.edit(discussion.id, title.orEmpty(), body).map {
                 postReactions.receive(it.id, it.reactions, read)
+                // 还没回来的刷新可能是编辑之前的内容
+                latestDetailRead = read
                 discussion = it.keepPinned()
             }
         }

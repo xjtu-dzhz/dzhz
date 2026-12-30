@@ -381,6 +381,55 @@ class DiscussionDetailViewModelTest {
         }
     }
 
+    /** 进帖的刷新还没回来就改了标题：旧内容晚到时不能把新标题盖掉。 */
+    @Test
+    fun lateReloadDoesNotUndoAnEdit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repo = FakeRepo(post)
+        val response = CompletableDeferred<GithubDiscussion>()
+        repo.delayedDetail = response
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            vm.submit(EditorTarget.EditDiscussion, "新标题（假）", "新正文（假）").getOrThrow()
+            response.complete(post)
+            runCurrent()
+            assertEquals("新标题（假）", vm.discussion.title)
+            assertEquals("新正文（假）", vm.discussion.body)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** 预览、展开后的列表各读各的：哪边读到新的回应，另一边也要跟上，收起来不能退回旧数字。 */
+    @Test
+    fun previewAndExpandedRepliesShowTheSameReactions() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        fun likes(count: Int, mine: Boolean) = listOf(GithubReaction(LIKE, count, mine))
+        val reply = GithubDiscussionComment(id = "R", body = "reply", author = "fixture", isAnswer = false, reactions = likes(1, false))
+        val floor = reply.copy(id = "F", previewReplies = listOf(reply), replyCount = 3)
+        val repo = FakeRepo(post).apply { floors = listOf(floor) }
+        val vm = DiscussionDetailViewModel(post, repo)
+        try {
+            runCurrent()
+            val replies = vm.replies(floor)
+            repo.floors = listOf(floor.copy(previewReplies = listOf(reply.copy(reactions = likes(4, true)))))
+            replies.expand()
+            runCurrent()
+            assertEquals(likes(4, true), replies.preview.single().reactions)
+
+            repo.floors = listOf(floor.copy(previewReplies = listOf(reply.copy(reactions = likes(5, true)))))
+            vm.reloadAll()
+            runCurrent()
+            assertEquals(likes(5, true), replies.preview.single().reactions)
+            assertEquals(likes(5, true), replies.loader.state.value.items.single().reactions)
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun lateDetailReadUpdatesListWithoutScreenCallback() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
