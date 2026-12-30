@@ -42,7 +42,7 @@
 安装后在「设置 → 更新」检查新版本；Android 端想提前体验开发中的功能可以开启「接收预览版更新」，预览版与正式版能互相覆盖安装。
 
 > [!NOTE]
-> macOS 版暂无 Intel（x86_64）构建，且未做 Apple 开发者签名与公证。请把 `xjtu-dzhz.app` 拖入「应用程序」（`/Applications`）后，首次在访达中右键选择「打开」（或在「系统设置 → 隐私与安全性」中点「仍要打开」）；若提示「已损坏」，在终端执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app` 后再打开。macOS 端在「设置 → 更新」检查到新版后会打开发布页，需手动下载新 `.dmg` 覆盖安装（不会自动安装），详见 [`docs/desktop.md`](docs/desktop.md#macos-安装包)。
+> macOS 版暂无 Intel（x86_64）构建，且未做 Apple 开发者签名与公证。请把 `xjtu-dzhz.app` 拖入「应用程序」（`/Applications`）后，首次在访达中右键选择「打开」（或在「系统设置 → 隐私与安全性」中点「仍要打开」）；若提示「已损坏」，在终端执行 `xattr -dr com.apple.quarantine /Applications/xjtu-dzhz.app` 后再打开。macOS 端在「设置 → 更新」检查到新版后会出现「更新到 v…」一行，需再点击该行打开发布页，然后手动下载新 `.dmg` 覆盖安装（不会自动安装），详见 [`docs/desktop.md`](docs/desktop.md#macos-安装包)。
 
 > [!NOTE]
 > 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！
