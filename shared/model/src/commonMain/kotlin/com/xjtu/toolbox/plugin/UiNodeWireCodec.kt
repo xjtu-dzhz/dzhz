@@ -415,7 +415,7 @@ object UiNodeWireCodec {
             )
 
             "rich_text" -> UiRichTextNode(
-                spans = element.arrayOrEmpty("spans").mapNotNull { item ->
+                spans = element.arrayOrEmpty("spans", strict).mapNotNull { item ->
                     val obj = item as? JsonObject ?: if (strict) {
                         throw IllegalArgumentException("Expected JsonObject span in rich_text")
                     } else {
@@ -528,7 +528,7 @@ object UiNodeWireCodec {
             "select" -> UiSelectNode(
                 label = element.stringOrDefault("label"),
                 value = element.stringOrDefault("value"),
-                options = element.arrayOrEmpty("options").mapNotNull { item ->
+                options = element.arrayOrEmpty("options", strict).mapNotNull { item ->
                     val obj = item as? JsonObject ?: if (strict) {
                         throw IllegalArgumentException("Expected JsonObject option in select")
                     } else {
@@ -631,6 +631,7 @@ object UiNodeWireCodec {
             if (strict) {
                 throw IllegalArgumentException("Missing or invalid child object '$key'")
             }
+            guard.enter(depth)
             return UiSpacerNode(0)
         }
         return decodeNode(raw, depth, guard, strict)
@@ -686,7 +687,15 @@ object UiNodeWireCodec {
     private fun JsonObject.booleanOrDefault(key: String, default: Boolean): Boolean =
         primitiveOrNull(key)?.booleanOrNull ?: default
 
-    private fun JsonObject.arrayOrEmpty(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
+    private fun JsonObject.arrayOrEmpty(key: String, strict: Boolean): JsonArray {
+        val raw = this[key] ?: return JsonArray(emptyList())
+        if (raw is JsonNull) return JsonArray(emptyList())
+        return raw as? JsonArray ?: if (strict) {
+            throw IllegalArgumentException("Expected array for '$key'")
+        } else {
+            JsonArray(emptyList())
+        }
+    }
 
     private fun <E : Enum<E>> JsonObject.enumOrDefault(
         key: String,

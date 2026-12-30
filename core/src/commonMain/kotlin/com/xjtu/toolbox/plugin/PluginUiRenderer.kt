@@ -135,6 +135,7 @@ import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
@@ -758,9 +759,9 @@ internal fun formatCountdown(ms: Long): String {
     }
 }
 
-/** 记录每个 `endsAtMs` 是否已经触发过归零回调，避免重组或暂停恢复导致重复触发。 */
+/** 记录每个 `endsAtMs:dueActionId` 是否已经触发过归零回调，避免重组、切回旧截止时间或暂停恢复导致重复触发。 */
 internal class CountdownDueTracker {
-    private var firedEndsAtMs: Long? = null
+    private val firedKeys = mutableSetOf<String>()
 
     fun shouldFire(
         endsAtMs: Long,
@@ -769,9 +770,7 @@ internal class CountdownDueTracker {
         dueActionId: String,
     ): Boolean {
         if (dueActionId.isEmpty() || paused || remainingMs > 0L) return false
-        if (firedEndsAtMs == endsAtMs) return false
-        firedEndsAtMs = endsAtMs
-        return true
+        return firedKeys.add("$endsAtMs:$dueActionId")
     }
 }
 
@@ -788,10 +787,13 @@ internal fun snapSliderValue(raw: Float, min: Float, max: Float, step: Float): F
     if (!raw.isFinite() || high <= low) return low
     val clamped = raw.coerceIn(low, high)
     if (step <= 0f || !step.isFinite()) return clamped
-    val ratio = (clamped - low) / step
+    val lowD = low.toDouble()
+    val stepD = step.toDouble()
+    val ratio = (clamped.toDouble() - lowD) / stepD
     if (!ratio.isFinite()) return clamped
-    val stepsFromMin = ratio.roundToInt()
-    return (low + stepsFromMin * step).coerceIn(low, high)
+    val stepsFromMin = round(ratio)
+    val snapped = lowD + stepsFromMin * stepD
+    return if (snapped.isFinite()) snapped.coerceIn(lowD, high.toDouble()).toFloat() else clamped
 }
 
 /** 将 `:core` 的平台无关 [PluginUiNode] 树转换为 `:plugin:api` 的 [UiNode] 树。 */
@@ -971,7 +973,7 @@ private fun PluginField(
     modifier: Modifier,
 ) {
     var fieldValue by remember(node.actionId) { mutableStateOf(TextFieldValue(node.value)) }
-    LaunchedEffect(node.value) {
+    LaunchedEffect(node.value, fieldValue.composition == null) {
         if (shouldAcceptExternalFieldValue(fieldValue, node.value)) {
             fieldValue = fieldValue.withIncomingText(node.value)
         }
@@ -1013,7 +1015,7 @@ private fun PluginDebouncedField(
     var latestUserText by remember(node.actionId) { mutableStateOf<String?>(null) }
     var emitToken by remember(node.actionId) { mutableIntStateOf(0) }
 
-    LaunchedEffect(node.value) {
+    LaunchedEffect(node.value, fieldValue.composition == null) {
         if (latestUserText == null && shouldAcceptExternalFieldValue(fieldValue, node.value)) {
             fieldValue = fieldValue.withIncomingText(node.value)
         }
@@ -1262,7 +1264,7 @@ private fun PluginSlider(
     val spec = sanitizeSliderSpec(node.min, node.max, node.step)
     val external = snapSliderValue(node.value, spec.low, spec.high, spec.step)
     var localValue by remember(spec.low, spec.high, spec.step) { mutableFloatStateOf(external) }
-    var dragging by remember { mutableStateOf(false) }
+    var dragging by remember(node.min, node.max, node.step) { mutableStateOf(false) }
 
     LaunchedEffect(external, dragging) {
         if (!dragging) localValue = external
@@ -1317,16 +1319,61 @@ private fun PluginSlider(
     }
 }
 
-private fun formatSliderValue(value: Float, step: Float): String {
-    val integerStep = step >= 1f && step == step.roundToInt().toFloat()
-    if (integerStep || value == value.roundToInt().toFloat()) {
-        return value.roundToInt().toString()
+private const val SLIDER_FORMAT_MAX_LONG_MAGNITUDE = 9e18
+
+internal fun formatSliderValue(value: Float, step: Float): String {
+    val valueD = value.toDouble()
+    if (!valueD.isFinite()) return value.toString()
+    val normalized = if (valueD == 0.0) 0.0 else valueD
+    val stepD = if (step.isFinite() && step > 0f) step.toDouble() else 0.0
+    if (isIntegerSliderFormat(normalized, stepD)) {
+        return formatWholeSliderValue(normalized, value)
     }
-    val scaled = (value * 100f).roundToInt()
-    val sign = if (scaled < 0) "-" else ""
+    val decimals = sliderPreviewDecimals(normalized, stepD) ?: return value.toString()
+    return formatFixedSliderValue(normalized, decimals, value)
+}
+
+private fun isIntegerSliderFormat(value: Double, step: Double): Boolean {
+    val integerStep = step >= 1.0 && step == round(step)
+    return integerStep || value == round(value)
+}
+
+private fun formatWholeSliderValue(value: Double, raw: Float): String {
+    val rounded = round(value)
+    if (abs(rounded) >= SLIDER_FORMAT_MAX_LONG_MAGNITUDE) return raw.toString()
+    return rounded.toLong().toString()
+}
+
+private fun sliderPreviewDecimals(value: Double, step: Double): Int? {
+    val reference = if (step > 0.0) step else abs(value)
+    if (reference < 5e-7) return null
+    val minScaled = if (step > 0.0) 1.0 else 10.0
+    var decimals = 2
+    var scale = 100.0
+    while (decimals < 6 && reference * scale < minScaled) {
+        decimals++
+        scale *= 10.0
+    }
+    while (step > 0.0 && decimals < 6 && !isNearlyWhole(step * scale)) {
+        decimals++
+        scale *= 10.0
+    }
+    return decimals
+}
+
+private fun isNearlyWhole(scaled: Double): Boolean =
+    abs(scaled - round(scaled)) <= maxOf(1e-4, abs(scaled) * 1e-6)
+
+private fun formatFixedSliderValue(value: Double, decimals: Int, raw: Float): String {
+    var scale = 1L
+    repeat(decimals) { scale *= 10L }
+    val scaledDouble = round(value * scale.toDouble())
+    if (abs(scaledDouble) >= SLIDER_FORMAT_MAX_LONG_MAGNITUDE) return raw.toString()
+    val scaled = scaledDouble.toLong()
+    val sign = if (scaled < 0L) "-" else ""
     val absScaled = abs(scaled)
-    val intPart = absScaled / 100
-    val frac = (absScaled % 100).toString().padStart(2, '0').trimEnd('0')
+    val intPart = absScaled / scale
+    val frac = (absScaled % scale).toString().padStart(decimals, '0').trimEnd('0')
     return if (frac.isEmpty()) "$sign$intPart" else "$sign$intPart.$frac"
 }
 

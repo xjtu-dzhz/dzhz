@@ -115,7 +115,7 @@ class PluginUiPrimitivesLogicTest {
     }
 
     @Test
-    fun `CountdownDueTracker fires at most once per endsAtMs`() {
+    fun `CountdownDueTracker fires at most once per endsAtMs and dueActionId`() {
         val tracker = CountdownDueTracker()
         assertFalse(tracker.shouldFire(endsAtMs = 1000L, remainingMs = 0L, paused = false, dueActionId = ""))
         assertFalse(tracker.shouldFire(endsAtMs = 1000L, remainingMs = 0L, paused = true, dueActionId = "done"))
@@ -126,6 +126,12 @@ class PluginUiPrimitivesLogicTest {
 
         assertTrue(tracker.shouldFire(endsAtMs = 2000L, remainingMs = 0L, paused = false, dueActionId = "done"))
         assertFalse(tracker.shouldFire(endsAtMs = 2000L, remainingMs = 0L, paused = false, dueActionId = "done"))
+
+        // Returning to an earlier deadline with the same action must not re-fire.
+        assertFalse(tracker.shouldFire(endsAtMs = 1000L, remainingMs = 0L, paused = false, dueActionId = "done"))
+        // Distinct action id at an already-fired deadline should still fire once.
+        assertTrue(tracker.shouldFire(endsAtMs = 1000L, remainingMs = 0L, paused = false, dueActionId = "notify"))
+        assertFalse(tracker.shouldFire(endsAtMs = 1000L, remainingMs = 0L, paused = false, dueActionId = "notify"))
     }
 
     @Test
@@ -138,12 +144,34 @@ class PluginUiPrimitivesLogicTest {
         assertEquals(0f, snapSliderValue(Float.NaN, min = 0f, max = 10f, step = 1f))
         assertEquals(5f, snapSliderValue(8f, min = 5f, max = 5f, step = 1f))
         assertEquals(9f, snapSliderValue(9.9f, min = 0f, max = 10f, step = 3f))
+        assertEquals(3_000_000_000f, snapSliderValue(3_000_000_000f, min = 0f, max = 4_000_000_000f, step = 1f))
+        assertEquals(0.5f, snapSliderValue(0.5f, min = 0f, max = 1f, step = 1e-12f))
+        assertEquals(Float.MAX_VALUE, snapSliderValue(Float.MAX_VALUE, min = 0f, max = Float.MAX_VALUE, step = 2e38f))
         assertTrue(snapSliderValue(0.5f, min = Float.NaN, max = 1f, step = 0.1f).isFinite())
         assertTrue(snapSliderValue(0.5f, min = 0f, max = Float.POSITIVE_INFINITY, step = 0.1f).isFinite())
         val decoded = assertIs<com.xjtu.toolbox.plugin.api.UiSliderNode>(
             UiNodeWireCodec.decodeFromString("""{"type":"slider","min":"NaN","max":"Infinity","step":"NaN","value":"NaN"}"""),
         )
         assertTrue(decoded.min.isFinite() && decoded.max.isFinite() && decoded.step.isFinite() && decoded.value.isFinite())
+    }
+
+    @Test
+    fun `formatSliderValue avoids integer overflow and adapts precision`() {
+        assertEquals("42", formatSliderValue(42.3f, step = 1f))
+        assertEquals("3000000000", formatSliderValue(3_000_000_000f, step = 1f))
+        assertEquals("-3000000000", formatSliderValue(-3_000_000_000f, step = 10f))
+        assertEquals((1e25f).toString(), formatSliderValue(1e25f, step = 1e20f))
+        assertEquals("0", formatSliderValue(-0.0f, step = 0.1f))
+        assertEquals("0.37", formatSliderValue(0.37f, step = 0f))
+        assertEquals("0.5", formatSliderValue(0.5f, step = 0.25f))
+        assertEquals("-0.05", formatSliderValue(-0.05f, step = 0.01f))
+        assertEquals("0.125", formatSliderValue(0.125f, step = 0.001f))
+        assertEquals("0.0005", formatSliderValue(0.0005f, step = 0.0001f))
+        assertEquals("0.000003", formatSliderValue(0.000003f, step = 0.000001f))
+        assertEquals((1e-9f).toString(), formatSliderValue(1e-9f, step = 1e-10f))
+        assertEquals("0.0025", formatSliderValue(0.0025f, step = 0f))
+        assertEquals("1.5", formatSliderValue(1.5f, step = 1.5f))
+        assertEquals("NaN", formatSliderValue(Float.NaN, step = 1f))
     }
 
     @Test
