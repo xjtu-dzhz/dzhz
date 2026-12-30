@@ -1,5 +1,8 @@
-import java.util.Base64
+import java.math.BigInteger
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.interfaces.EdECPrivateKey
+import java.util.Base64
 import java.nio.file.attribute.PosixFilePermissions
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -515,7 +518,7 @@ abstract class EmbedSparkle : DefaultTask() {
 
         // SUPublicEDKey：CI 正式发版用 SPARKLE_ED_PRIVATE_KEY 推导（保证与 appcast 签名同源）；
         // 本地开发未配置时生成并复用 ~/.config/xjtu-dzhz/sparkle-dev-ed25519.key。
-        val pubKeyB64 = resolveSparklePublicKey(exec)
+        val pubKeyB64 = resolveSparklePublicKey()
         val plist = File(contents, "Info.plist").absolutePath
         setPlist(exec, plist, "SUFeedURL", "-string", feedUrl.get())
         setPlist(exec, plist, "SUPublicEDKey", "-string", pubKeyB64)
@@ -575,7 +578,7 @@ abstract class EmbedSparkle : DefaultTask() {
         exec.exec { commandLine("plutil", "-insert", key, typeFlag, value, plist) }
     }
 
-    private fun resolveSparklePublicKey(exec: ExecOperations): String {
+    private fun resolveSparklePublicKey(): String {
         val envPub = System.getenv("SPARKLE_ED_PUBLIC_KEY")?.filter { !it.isWhitespace() }
         if (!envPub.isNullOrEmpty()) {
             val decoded = runCatching { Base64.getDecoder().decode(envPub) }
@@ -590,36 +593,62 @@ abstract class EmbedSparkle : DefaultTask() {
         } else {
             if (!keyFile.isFile) {
                 keyFile.parentFile.mkdirs()
-                val derOut = ByteArrayOutputStream()
-                exec.exec { commandLine("openssl", "genpkey", "-algorithm", "Ed25519", "-outform", "DER"); standardOutput = derOut }
-                val der = derOut.toByteArray()
-                check(der.size == 48) { "openssl Ed25519 DER 长度异常：${der.size}" }
-                val b64 = Base64.getEncoder().encodeToString(der.copyOfRange(16, 48))
-                keyFile.writeText(b64)
-                keyFile.setPosixFilePermissionsSafe()
+                // 直接用 JDK 21 内置 Ed25519 生成，不依赖系统 openssl（macOS 自带 LibreSSL 不支持 Ed25519）
+                val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+                val generatedSeed = (kp.private as EdECPrivateKey).bytes.orElseThrow()
+                check(generatedSeed.size == 32) { "JDK Ed25519 seed 长度异常：${generatedSeed.size}" }
+                writeOwnerOnlyText(keyFile, Base64.getEncoder().encodeToString(generatedSeed))
             }
             keyFile.readText().trim()
         }
         val seed = runCatching { Base64.getDecoder().decode(seedB64) }
             .getOrElse { throw GradleException("SPARKLE_ED_PRIVATE_KEY 不是合法的 Base64", it) }
         check(seed.size == 32) { "SPARKLE_ED_PRIVATE_KEY 解码后应为 32 字节 seed，实际 ${seed.size}" }
-        val pkcs8 = byteArrayOf(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20) + seed
-        val tmpDer = File(temporaryDir, "ed25519-seed.der").apply { writeBytes(pkcs8) }
-        try {
-            val pubDerOut = ByteArrayOutputStream()
-            exec.exec { commandLine("openssl", "pkey", "-inform", "DER", "-in", tmpDer.absolutePath, "-pubout", "-outform", "DER"); standardOutput = pubDerOut }
-            val pubDer = pubDerOut.toByteArray()
-            check(pubDer.size == 44) { "openssl 公钥 DER 长度异常：${pubDer.size}" }
-            return Base64.getEncoder().encodeToString(pubDer.copyOfRange(12, 44))
-        } finally {
-            tmpDer.delete()
-        }
+        // 全程在内存按 RFC 8032 推导 Ed25519 公钥：不落临时私钥文件，也不依赖外部 openssl
+        return Base64.getEncoder().encodeToString(ed25519PublicKeyFromSeed(seed))
     }
 
-    private fun File.setPosixFilePermissionsSafe() {
+    private fun writeOwnerOnlyText(file: File, content: String) {
+        val path = file.toPath()
+        Files.deleteIfExists(path)
         runCatching {
-            Files.setPosixFilePermissions(toPath(), PosixFilePermissions.fromString("rw-------"))
+            Files.createFile(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        }.onFailure {
+            if (!Files.exists(path)) Files.createFile(path)
         }
+        file.writeText(content)
+    }
+
+    private fun ed25519PublicKeyFromSeed(seed: ByteArray): ByteArray {
+        val p = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
+        val d = BigInteger.valueOf(-121665).multiply(BigInteger.valueOf(121666).modInverse(p)).mod(p)
+        val bx = BigInteger("15112221349535400772501151409588531511454012693041857206046113283949847762202")
+        val by = BigInteger.valueOf(4).multiply(BigInteger.valueOf(5).modInverse(p)).mod(p)
+        fun add(p1: Pair<BigInteger, BigInteger>, p2: Pair<BigInteger, BigInteger>): Pair<BigInteger, BigInteger> {
+            val (x1, y1) = p1
+            val (x2, y2) = p2
+            val dxy = d.multiply(x1).mod(p).multiply(x2).mod(p).multiply(y1).mod(p).multiply(y2).mod(p)
+            val x3 = x1.multiply(y2).add(x2.multiply(y1)).mod(p).multiply(BigInteger.ONE.add(dxy).modInverse(p)).mod(p)
+            val y3 = y1.multiply(y2).add(x1.multiply(x2)).mod(p).multiply(BigInteger.ONE.subtract(dxy).mod(p).modInverse(p)).mod(p)
+            return x3 to y3
+        }
+        val h = MessageDigest.getInstance("SHA-512").digest(seed)
+        h[0] = (h[0].toInt() and 248).toByte()
+        h[31] = ((h[31].toInt() and 127) or 64).toByte()
+        val scalar = BigInteger(1, ByteArray(32) { h[31 - it] })
+        var acc = BigInteger.ZERO to BigInteger.ONE
+        var base = bx to by
+        for (bit in 0 until 256) {
+            if (scalar.testBit(bit)) acc = add(acc, base)
+            base = add(base, base)
+        }
+        val yBytes = acc.second.toByteArray()
+        val out = ByteArray(32) { i ->
+            val idx = yBytes.size - 1 - i
+            if (idx >= 0) yBytes[idx] else 0
+        }
+        if (acc.first.testBit(0)) out[31] = (out[31].toInt() or 0x80).toByte()
+        return out
     }
 }
 
