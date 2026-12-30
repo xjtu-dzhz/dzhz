@@ -21,10 +21,15 @@ class PluginJsPageSession internal constructor(
     private val onFault: (String) -> Unit = {},
 ) {
     private val lock = Any()
+    private val publishLock = Any()
     private var closed = false
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
     private var latestAppliedSeq: Long = 0L
+    private var lastPublishedSeq: Long = -1L
+    private var pendingPublishSeq: Long = -1L
+    private var pendingPublishTree: String? = null
+    private var publishing = false
     private var pendingInvalidateSeq: Long = -1L
     private var coalesceJob: Job? = null
 
@@ -37,12 +42,12 @@ class PluginJsPageSession internal constructor(
         applyRender(initialSeq, tree)
     }
 
-    suspend fun dispatchAction(actionId: String, value: String?) {
+    suspend fun dispatchAction(actionId: String, value: String?, userGesture: Boolean = true) {
         val seq = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
             ++latestInputSeq
         } ?: return
-        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value)
+        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
         if (updatedTree != null) {
             applyRender(seq, updatedTree)
         }
@@ -72,6 +77,32 @@ class PluginJsPageSession internal constructor(
         }
     }
 
+    /** Marks the session closed and dispatches `onLifecycle("destroy")` on the plugin scope before unregistering. */
+    fun destroyAsync() {
+        val shouldNotify = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock false
+            closed = true
+            coalesceJob?.cancel()
+            coalesceJob = null
+            runtime.activeGeneration(pluginId) == generation
+        }
+        if (!shouldNotify) {
+            runtime.unregisterSession(loaded, sessionId)
+            return
+        }
+        loaded.scope.launch(runtime.dispatcher) {
+            try {
+                runtime.runUiLifecycle(loaded, sessionId, "destroy")
+            } catch (_: CancellationException) {
+                // Plugin retired while destroying session.
+            } catch (_: Exception) {
+                // Teardown errors must not prevent unregistering the session.
+            } finally {
+                runtime.unregisterSession(loaded, sessionId)
+            }
+        }
+    }
+
     /**
      * Applies a rendered UiNode JSON tree if the session is still open, bound to the active
      * plugin generation, within the tree byte budget, and not older than the latest input/applied seq.
@@ -86,10 +117,50 @@ class PluginJsPageSession internal constructor(
             latestAppliedSeq = appliedSeq
             true
         }
-        if (accepted) {
-            onTreeJson(treeJson)
+        if (!accepted) return false
+        return publishTree(appliedSeq, treeJson)
+    }
+
+    private fun publishTree(appliedSeq: Long, treeJson: String): Boolean {
+        var accepted = false
+        val shouldDrain = synchronizedBlock(publishLock) {
+            val minPublishSeq = maxOf(lastPublishedSeq, pendingPublishSeq)
+            if (appliedSeq < minPublishSeq) return@synchronizedBlock false
+            accepted = true
+            pendingPublishSeq = appliedSeq
+            pendingPublishTree = treeJson
+            if (publishing) return@synchronizedBlock false
+            publishing = true
+            true
+        }
+        if (shouldDrain) {
+            drainPendingPublishes()
         }
         return accepted
+    }
+
+    private fun drainPendingPublishes() {
+        while (true) {
+            val nextTree = synchronizedBlock(publishLock) {
+                val tree = pendingPublishTree
+                if (tree == null) {
+                    publishing = false
+                    null
+                } else {
+                    lastPublishedSeq = pendingPublishSeq
+                    pendingPublishTree = null
+                    tree
+                }
+            } ?: return
+            try {
+                onTreeJson(nextTree)
+            } catch (e: Throwable) {
+                synchronizedBlock(publishLock) {
+                    publishing = false
+                }
+                throw e
+            }
+        }
     }
 
     internal fun scheduleInvalidate(appliedSeq: Long) {
@@ -117,8 +188,8 @@ class PluginJsPageSession internal constructor(
             throw e
         } catch (_: PluginJsTimeoutException) {
             // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
-        } catch (_: PluginJsFaultException) {
-            // Fault or retirement already notified and closed this session.
+        } catch (e: PluginJsFaultException) {
+            notifyFault(e.reason)
         }
     }
 
