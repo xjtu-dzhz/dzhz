@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
  * 顶层会话管家。维护两个 [SessionBackend]、注册所有 [SiteSession]，
@@ -279,30 +278,23 @@ class SessionManager : MfaDialogSource {
     }
 
     // ── 站点登录失败冷却 ─────────────────────────────────
-    private val loginFailedAt = ConcurrentHashMap<String, Long>()
-    private val loginCooldownMs = TimeUnit.SECONDS.toMillis(60)
+    private val loginCooldown = SiteLoginCooldown()
 
     @Throws(LoginCooldownException::class)
-    fun checkLoginCooldown(siteKey: String, siteName: String) {
-        val failedAt = loginFailedAt[siteKey] ?: return
-        val remainMs = loginCooldownMs - (System.currentTimeMillis() - failedAt)
-        if (remainMs > 0) {
-            recordDiagnostic("WARN", siteKey, "登录失败冷却中，${((remainMs + 999) / 1000).coerceAtLeast(1)} 秒后可重试")
-            throw LoginCooldownException(
-                siteName = siteName.ifEmpty { siteKey },
-                retryAfterSeconds = ((remainMs + 999) / 1000).coerceAtLeast(1)
-            )
-        }
-        loginFailedAt.remove(siteKey, failedAt)
+    fun checkLoginCooldown(siteKey: String, siteName: String) = try {
+        loginCooldown.check(siteKey, siteName)
+    } catch (e: LoginCooldownException) {
+        recordDiagnostic("WARN", siteKey, "登录失败冷却中，${e.retryAfterSeconds} 秒后可重试")
+        throw e
     }
 
     fun reportLoginFailure(siteKey: String) {
-        loginFailedAt[siteKey] = System.currentTimeMillis()
+        loginCooldown.failed(siteKey)
         recordDiagnostic("WARN", siteKey, "登录失败，进入 60 秒冷却")
     }
 
     fun clearLoginFailure(siteKey: String) {
-        loginFailedAt.remove(siteKey)
+        loginCooldown.cleared(siteKey)
         recordDiagnostic("INFO", siteKey, "登录失败冷却已清除")
     }
 
@@ -520,7 +512,7 @@ class SessionManager : MfaDialogSource {
         cachedRsaKey = null
         _passwordInvalidated.value = false
         _passwordInvalidatedSite.value = ""
-        loginFailedAt.clear()
+        loginCooldown.clear()
         recordDiagnostic("INFO", "account", "SessionManager reconfigured for suffix=$accountSuffix")
     }
 
