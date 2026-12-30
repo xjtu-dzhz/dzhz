@@ -5,6 +5,7 @@ import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsCourseSummary
@@ -48,7 +49,7 @@ object CourseLinks {
         }
 
     suspend fun lessonReplayFor(manager: SessionManager?, session: LessonSession): LessonReplayLink? =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO + SilentReAuth()) {
             val cache = caches()
             val site = try {
                 manager?.ensureSite(LoginType.LMS, userInitiated = false, silent = true)

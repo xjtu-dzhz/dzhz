@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.fail
 
 class LessonReplayTest {
     private val date = LocalDate(2026, 9, 15)
@@ -50,7 +51,7 @@ class LessonReplayTest {
             schedule, listOf(course),
             activities = { listOf(target, target.copy(id = 29)) },
             metadata = { it },
-            hasReplay = { error("Ambiguous result must not request playback") },
+            hasReplay = { fail("Ambiguous result must not request playback") },
         ))
         assertEquals(fallback, resolveLessonReplay(
             schedule, listOf(course),
@@ -62,7 +63,7 @@ class LessonReplayTest {
             schedule, listOf(course),
             activities = { listOf(target.copy(endTime = "2026-09-15 15:20:00")) },
             metadata = { it },
-            hasReplay = { error("Different end slot must not request playback") },
+            hasReplay = { fail("Different end slot must not request playback") },
         ))
     }
 
