@@ -249,7 +249,7 @@ private val FOOD_SUB_RULES: List<Pair<String, Array<String>>> = listOf(
     ),
 )
 
-private const val FOOD_OTHER = "其他"
+private const val FOOD_OTHER = "其他" // l10n-ignore
 
 /** 这笔餐饮属于哪类主食，认不出时为 null。 */
 fun foodSubCategory(tx: Transaction): String? {
@@ -262,7 +262,7 @@ fun foodSubCategory(tx: Transaction): String? {
 fun breakdownFood(transactions: List<Transaction>): Map<String, Double> {
     val out = mutableMapOf<String, Double>()
     for (tx in transactions) {
-        if (tx.amount >= 0 || categoryOf(tx) != "餐饮") continue
+        if (tx.amount >= 0 || categoryOf(tx) != "餐饮") continue // l10n-ignore
         val sub = foodSubCategory(tx) ?: FOOD_OTHER
         out[sub] = (out[sub] ?: 0.0) + (-tx.amount)
     }
