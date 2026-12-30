@@ -7,13 +7,14 @@ import shutil
 deps = Path('.deps')
 out = deps / 'icons'
 shutil.rmtree(out, ignore_errors=True)
+ui_root = Path('../thirdparty/compose-dzhz-ui') if Path('../thirdparty/compose-dzhz-ui/ui/src/commonMain').is_dir() else deps / 'dzhz-ui'
 roots = [
     Path('../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf'),
     Path('../data/src/reportMain'),
     Path('../core/src/commonMain'),
     Path('client/src'),
-    deps / 'dzhz-ui/ui/src/commonMain',
-    deps / 'dzhz-ui/markdown/src/commonMain',
+    ui_root / 'ui/src/commonMain',
+    ui_root / 'markdown/src/commonMain',
     Path('../shared/designsystem/src'),
     Path('../shared/navigation/src'),
 ]

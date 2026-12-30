@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p .deps
 # Only promote a verified source archive. A throttled runner may need another
 # Maven Central mirror. Never feed a mirror error page or partial ZIP to Gradle.
 fetch_source() (
@@ -8,6 +9,7 @@ fetch_source() (
     if [[ -f "$dest" ]] && printf '%s  %s\n' "$sha" "$dest" | sha256sum -c --status; then
         return 0
     fi
+    mkdir -p "$(dirname "$dest")"
     tmp=$(mktemp "$dest.XXXXXXXX")
     trap 'rm -f -- "$tmp"' EXIT
     for base in https://repo.maven.apache.org/maven2 \
