@@ -100,18 +100,12 @@ object HomeStats {
         runCatching { DataCache(context, accountId).invalidate(VERIFY_PREFIX + route.id) }
     }
 
-    /** 失败后的重试间隔。见 [markFailed]。 */
-    const val FAILURE_RETRY_MS = 30L * 60 * 1000L
-
-    /** 「拉成功但没数据」的重试间隔。见 [markEmpty]。 */
-    const val EMPTY_RETRY_MS = 1L * 60 * 60 * 1000L
-
     fun markFetched(context: Context, route: AppRoute, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching { DataCache(context, accountId).put(stampKey(route.id), System.currentTimeMillis().toString()) }
     }
 
     /**
-     * 失败后打一个「[FAILURE_RETRY_MS] 后就到期」的时间戳。
+     * 失败后打一个「[HomeRefreshPolicy.FAILURE_RETRY_MS] 后就到期」的时间戳。
      *
      * 不能直接按成功处理：真机上出现过一次——WebVPN 网关被误判失败连带考勤拉取失败，
      * 结果按 2 天 TTL 打了正常戳，**故障修好后仍要等两天首页才会再试**。
@@ -120,13 +114,13 @@ object HomeStats {
      */
     fun markFailed(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + FAILURE_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = true)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }
 
     /**
-     * 「请求成功但没拿到内容」按 [EMPTY_RETRY_MS] 重试，**不打满 TTL**。
+     * 「请求成功但没拿到内容」按 [HomeRefreshPolicy.EMPTY_RETRY_MS] 重试，**不打满 TTL**。
      *
      * 若空结果也按成功打满 TTL（评教/体测/黄页是 7 天），那么取数逻辑一旦有 bug，
      * 修好后仍要等整个周期才会重试。空结果与软失败在外部无法区分，
@@ -134,7 +128,7 @@ object HomeStats {
      */
     fun markEmpty(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + EMPTY_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = false)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }

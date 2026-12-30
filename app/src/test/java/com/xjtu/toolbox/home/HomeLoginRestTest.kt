@@ -129,7 +129,7 @@ class HomeLoginRestTest {
         HelloProfileStore.ensure(app, accounts)
         assertEquals("用户自己打开页面照常取", 2, logins.get())
 
-        DataCache(app, account).put("hello_profile_failed_at", (System.currentTimeMillis() - HomeStats.FAILURE_RETRY_MS).toString())
+        DataCache(app, account).put("hello_profile_failed_at", (System.currentTimeMillis() - HomeRefreshPolicy.FAILURE_RETRY_MS).toString())
         homeRound()
         assertEquals("歇够半小时再试", 3, logins.get())
     }
