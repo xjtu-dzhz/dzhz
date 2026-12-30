@@ -58,11 +58,16 @@ import com.xjtu.toolbox.score.l10n.ScoreStrings
 import com.xjtu.toolbox.score.l10n.ScoreStringsTable
 import com.xjtu.toolbox.util.formatFixed
 
-/** 分数的字色分档：不及格红、90 以上主题色、80 以上主题次色、其余正文色。 */
+/** 分数的字色分档：不及格红、90 以上主题色、其余正文色。 */
 @Composable
 private fun scoreColor(scoreItem: ScoreItem): Color {
-    val passed = ScoreCalculator.isPassed(scoreItem)
-    return if (passed) DzhzTheme.colors.ink else DzhzTheme.colors.danger
+    // 跨模块的属性不能自动转非空，先落成本地 val
+    val value = scoreItem.scoreValue
+    return when {
+        !ScoreCalculator.isPassed(scoreItem) -> DzhzTheme.colors.danger
+        value != null && value >= 90 -> DzhzTheme.colors.accent
+        else -> DzhzTheme.colors.ink
+    }
 }
 
 /** 分数下面那一小行：没过写原因，过了写绩点。 */
