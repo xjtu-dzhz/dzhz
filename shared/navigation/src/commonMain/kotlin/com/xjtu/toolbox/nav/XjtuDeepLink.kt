@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.plugin.PLUGIN_ID_PATTERN
+
 /**
  * `xjtu://<host>?…` 深链的解析（三端共用；Android 的 Intent 入口与桌面的通知点击 / 命令行参数都走这里）。
  *
@@ -13,7 +15,6 @@ object XjtuDeepLink {
 
     private const val SCHEME = "xjtu"
     private const val MAX_LENGTH = 2048
-    private val PLUGIN_ID_REGEX = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$")
     private val PLUGIN_PAGE_REGEX = Regex("^[A-Za-z0-9._-]{1,64}$")
 
     fun parse(raw: String): Target? {
@@ -59,7 +60,7 @@ object XjtuDeepLink {
             segments.size > 2 -> return null
             else -> query["page"].orEmpty().trim()
         }
-        if (pluginId.length > 128 || !PLUGIN_ID_REGEX.matches(pluginId)) return null
+        if (!PLUGIN_ID_PATTERN.matches(pluginId)) return null
         if (page.isNotEmpty() && !PLUGIN_PAGE_REGEX.matches(page)) return null
         return Target(AppRoute.Plugin(pluginId, page))
     }
@@ -94,7 +95,7 @@ object XjtuDeepLink {
     }
 
     private fun pluginLinkFor(route: AppRoute.Plugin): String? {
-        if (route.pluginId.length > 128 || !PLUGIN_ID_REGEX.matches(route.pluginId)) return null
+        if (!PLUGIN_ID_PATTERN.matches(route.pluginId)) return null
         if (route.page.isNotEmpty() && !PLUGIN_PAGE_REGEX.matches(route.page)) return null
         return if (route.page.isEmpty()) {
             "$SCHEME://plugin/${route.pluginId}"

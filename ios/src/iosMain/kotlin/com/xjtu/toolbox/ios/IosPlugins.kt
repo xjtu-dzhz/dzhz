@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
-import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.inbox.SelfTodo
@@ -49,6 +48,7 @@ import com.xjtu.toolbox.plugin.PluginCapabilityGrant
 import com.xjtu.toolbox.plugin.PluginCapabilityMatrix
 import com.xjtu.toolbox.plugin.PluginCatalog
 import com.xjtu.toolbox.plugin.PluginCatalogSettings
+import com.xjtu.toolbox.plugin.PluginCryptoOps
 import com.xjtu.toolbox.plugin.PluginEntryReader
 import com.xjtu.toolbox.plugin.PluginFeedbackDelegate
 import com.xjtu.toolbox.plugin.PluginFiles
@@ -66,6 +66,7 @@ import com.xjtu.toolbox.plugin.PluginPlatform
 import com.xjtu.toolbox.plugin.PluginPlatformDelegates
 import com.xjtu.toolbox.plugin.PluginQuietRequests
 import com.xjtu.toolbox.plugin.PluginRecord
+import com.xjtu.toolbox.plugin.PluginRepoUrlParser
 import com.xjtu.toolbox.plugin.PluginScreenUxDelegate
 import com.xjtu.toolbox.plugin.PluginScreenUxLeases
 import com.xjtu.toolbox.plugin.PluginSharedCapabilityHost
@@ -85,7 +86,7 @@ import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.plugin.IosJscPluginJsEngine
-import io.github.dzhz.ui.platform.decodeImage
+import io.github.dzhz.ui.platform.decodeImageFull
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.ktor.client.HttpClient
@@ -192,6 +193,7 @@ private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
 private const val MAX_SCHEDULE_DRAFT_BYTES = 16_384
 private const val MAX_DRAFT_TITLE_CHARS = 120
 private const val MAX_HOME_PINS_PER_PLUGIN = 16
+private const val MAX_SUBSCRIPTION_REDIRECTS = 5
 private val iosEffectiveHostVersion: Int get() = IOS_BUILD.coerceAtLeast(120)
 
 @Serializable
@@ -637,7 +639,7 @@ internal class IosPluginHost(
         if (key in avatarCache) return avatarCache[key]
         val decoded = runCatching {
             val bytes = readPackageFile(record.id, path) ?: return@runCatching null
-            decodeImage(bytes)
+            decodeImageFull(bytes)
         }.getOrNull()
         avatarCache[key] = decoded
         return decoded
@@ -656,7 +658,9 @@ internal class IosPluginHost(
     override suspend fun pickPackage(): ByteArray? = pickIosZip()
 
     override suspend fun inspectLocal(bytes: ByteArray): PluginInstallReview =
-        withContext(Dispatchers.IO) { archiveStore.prepare(bytes) }
+        withContext(Dispatchers.IO) {
+            overlayReview(archiveStore.prepare(bytes))
+        }
 
     override fun unsupportedReason(entry: MarketEntry): String? =
         when (val selection = MarketArtifactSelector.select(entry, hostEnvironment)) {
@@ -687,7 +691,7 @@ internal class IosPluginHost(
             val bytes = catalog.download(downloadEntry)
             val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
             val sourceEntry = downloadEntry.copy(rawType = normalizedType)
-            archiveStore.prepare(bytes, source = sourceEntry)
+            overlayReview(archiveStore.prepare(bytes, source = sourceEntry))
         }
 
     override suspend fun commit(pending: PluginInstallReview) {
@@ -700,7 +704,7 @@ internal class IosPluginHost(
         denied: List<String>,
         updateSource: String,
     ) = withContext(Dispatchers.IO) {
-        val review = pending as PluginArchiveStore.Review
+        val review = (pending as? IosOverlaidReview)?.raw ?: (pending as PluginArchiveStore.Review)
         val previous = review.previousRecord
         if (previous != null) {
             jsRuntime.retirePlugin(previous.id, uninstall = false)
@@ -775,7 +779,7 @@ internal class IosPluginHost(
         val archiveBytes = archiveStore.bytes(record)
         val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
             ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
-        val actualSha = casSha256(scriptBytes).toHex()
+        val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
         if (actualSha != entryFile.sha256) {
             throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
         }
@@ -841,6 +845,16 @@ internal class IosPluginHost(
         runCatching { pluginHttpClient.close() }
     }
 
+    private class IosOverlaidReview(
+        val raw: PluginArchiveStore.Review,
+        override val previousRecord: PluginRecord?,
+    ) : PluginInstallReview {
+        override val manifest: PluginManifest get() = raw.manifest
+    }
+
+    private fun overlayReview(review: PluginArchiveStore.Review): PluginInstallReview =
+        IosOverlaidReview(review, review.previousRecord?.let(::applyPersistedConsent))
+
     private fun applyPersistedConsent(record: PluginRecord): PluginRecord {
         val raw = consentStore.getString(record.id) ?: return record
         val consent = runCatching {
@@ -862,21 +876,42 @@ internal class IosPluginHost(
     }
 
     private suspend fun fetchSubscriptionJson(url: String, accept: String): String {
-        if (!url.startsWith("https://")) {
+        var currentUrl = try {
+            PluginRepoUrlParser.requireSafePublicHttpsUrl(url)
+        } catch (_: IllegalArgumentException) {
             throw IllegalArgumentException(IosStrings.current.pluginsCatalogInvalidUrl)
         }
-        return pluginHttpClient.prepareGet(url) {
-            header(HttpHeaders.Accept, accept)
-        }.execute { response ->
-            if (!response.status.isSuccess()) {
-                throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
-            }
-            val bytes = response.bodyAsChannel().readRemaining(MAX_PACKAGE_BYTES + 1).readByteArray()
-            if (bytes.size > MAX_PACKAGE_BYTES) {
-                throw IOException(IosStrings.current.pluginsFileTooLarge)
-            }
-            bytes.decodeToString()
+        for (hop in 0..MAX_SUBSCRIPTION_REDIRECTS) {
+            val (nextUrl, body) = executeSubscriptionStep(currentUrl, accept, allowRedirect = hop < MAX_SUBSCRIPTION_REDIRECTS)
+            if (body != null) return body
+            currentUrl = nextUrl ?: throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
         }
+        throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
+    }
+
+    private suspend fun executeSubscriptionStep(
+        url: String,
+        accept: String,
+        allowRedirect: Boolean,
+    ): Pair<String?, String?> = pluginHttpClient.prepareGet(url) {
+        header(HttpHeaders.Accept, accept)
+    }.execute { response ->
+        val code = response.status.value
+        if (code in 300..399) {
+            if (!allowRedirect) throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
+            val location = response.headers[HttpHeaders.Location]
+                ?: throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
+            val resolved = PluginRepoUrlParser.resolveRedirectHttpsUrl(url, location)
+            return@execute resolved to null
+        }
+        if (!response.status.isSuccess()) {
+            throw IOException(IosStrings.current.pluginsCatalogLoadFailed)
+        }
+        val bytes = response.bodyAsChannel().readRemaining(MAX_PACKAGE_BYTES + 1).readByteArray()
+        if (bytes.size > MAX_PACKAGE_BYTES) {
+            throw IOException(IosStrings.current.pluginsFileTooLarge)
+        }
+        null to bytes.decodeToString()
     }
 
     private suspend fun executePluginHttp(request: PluginHttpRequest): PluginHttpResponse =

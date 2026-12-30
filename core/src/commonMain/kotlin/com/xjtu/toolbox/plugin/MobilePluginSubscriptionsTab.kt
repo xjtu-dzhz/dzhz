@@ -713,9 +713,18 @@ private fun AddSubscriptionDialog(
     var previewing by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<SubscriptionPreview?>(null) }
+    var previewRequestSeq by remember { mutableStateOf(0) }
+
+    fun invalidatePreview() {
+        previewRequestSeq++
+        preview = null
+        previewError = null
+        previewing = false
+    }
 
     fun runPreview() {
         if (previewing) return
+        val reqId = ++previewRequestSeq
         previewing = true
         previewError = null
         preview = null
@@ -723,13 +732,20 @@ private fun AddSubscriptionDialog(
         val beta = trackBeta
         scope.launch {
             try {
-                preview = store.previewRepository(targetUrl, beta, env)
+                val result = store.previewRepository(targetUrl, beta, env)
+                if (reqId == previewRequestSeq && url == targetUrl && trackBeta == beta) {
+                    preview = result
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                previewError = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginSubPreviewFailed
+                if (reqId == previewRequestSeq && url == targetUrl && trackBeta == beta) {
+                    previewError = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginSubPreviewFailed
+                }
             } finally {
-                previewing = false
+                if (reqId == previewRequestSeq) {
+                    previewing = false
+                }
             }
         }
     }
@@ -755,8 +771,7 @@ private fun AddSubscriptionDialog(
                     value = url,
                     onValueChange = {
                         url = it
-                        preview = null
-                        previewError = null
+                        invalidatePreview()
                     },
                     label = strings.pluginSubUrlLabel,
                     singleLine = true,
@@ -773,8 +788,7 @@ private fun AddSubscriptionDialog(
                     checked = trackBeta,
                     onCheckedChange = {
                         trackBeta = it
-                        preview = null
-                        previewError = null
+                        invalidatePreview()
                     },
                 )
                 PillButton(

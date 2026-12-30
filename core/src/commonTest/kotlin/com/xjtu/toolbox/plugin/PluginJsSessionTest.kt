@@ -100,6 +100,7 @@ class PluginJsSessionTest {
             seq: Long,
             actionId: String,
             value: String?,
+            userGesture: Boolean,
         ): String? = onActionHandler(sessionId, seq, actionId, value)
 
         override suspend fun onBack(sessionId: String): Boolean = true

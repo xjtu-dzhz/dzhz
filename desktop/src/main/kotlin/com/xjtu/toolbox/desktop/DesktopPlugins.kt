@@ -24,6 +24,7 @@ import com.xjtu.toolbox.desktop.l10n.DesktopStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.StoreWriteGate
 import com.xjtu.toolbox.platform.dataRootDir
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.plugin.ArtifactSelectionResult
@@ -155,6 +156,7 @@ private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginF
     }
 
     override fun replace(key: String, bytes: ByteArray) {
+        check(StoreWriteGate.allowsWrites) { "store_read_only" }
         val target = safeFile(key)
         val tmp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.tmp")
         try {
@@ -178,6 +180,7 @@ private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginF
     }
 
     override fun remove(key: String) {
+        check(StoreWriteGate.allowsWrites) { "store_read_only" }
         safeFile(key).delete()
     }
 
@@ -188,6 +191,7 @@ private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginF
         runCatching { safeFile(key).takeIf { it.isFile }?.length() }.getOrNull()
 
     fun clearTemporaryFiles(): Int {
+        if (!StoreWriteGate.allowsWrites) return 0
         var removed = 0
         directory().listFiles()?.forEach { file ->
             if (file.isFile && file.name.endsWith(".tmp") && file.delete()) {
@@ -282,9 +286,9 @@ private object DesktopPluginBackend {
         else -> DesktopStrings.current.pluginDesktopRuntimeUnsupported(manifest.type)
     }
 
-    fun mergedRecords(): List<PluginRecord> = store.records.value.map { record ->
+    fun applyDecision(record: PluginRecord): PluginRecord {
         val decision = decisions.get(record.id)
-        if (decision != null && decision.versionCode == record.versionCode) {
+        return if (decision != null && decision.versionCode == record.versionCode) {
             record.copy(
                 grantedCapabilities = decision.granted,
                 deniedCapabilities = decision.denied,
@@ -294,6 +298,8 @@ private object DesktopPluginBackend {
             record
         }
     }
+
+    fun mergedRecords(): List<PluginRecord> = store.records.value.map(::applyDecision)
 
     fun readPackageAvatar(record: PluginRecord, path: String): ImageBitmap? {
         if (path.isBlank() || !isSafePluginPath(path)) return null
@@ -434,9 +440,22 @@ internal class DesktopPluginHost(
         picked.readBytes()
     }
 
+    private class DesktopOverlaidReview(
+        val raw: PluginArchiveStore.Review,
+        override val previousRecord: PluginRecord?,
+    ) : PluginInstallReview {
+        override val manifest: PluginManifest get() = raw.manifest
+    }
+
+    private fun overlayReview(review: PluginArchiveStore.Review): PluginInstallReview =
+        DesktopOverlaidReview(review, review.previousRecord?.let(DesktopPluginBackend::applyDecision))
+
+    private fun unwrapReview(pending: PluginInstallReview): PluginArchiveStore.Review =
+        (pending as? DesktopOverlaidReview)?.raw ?: requireNotNull(pending as? PluginArchiveStore.Review)
+
     override suspend fun inspectLocal(bytes: ByteArray): PluginInstallReview =
         withContext(Dispatchers.IO) {
-            DesktopPluginBackend.store.prepare(bytes)
+            overlayReview(DesktopPluginBackend.store.prepare(bytes))
         }
 
     override suspend fun inspectMarket(entry: MarketEntry): PluginInstallReview =
@@ -465,13 +484,13 @@ internal class DesktopPluginHost(
                         optionalCapabilities = artifact.optionalCapabilities,
                     )
                     val bytes = DesktopPluginBackend.catalogClient.download(effectiveEntry)
-                    DesktopPluginBackend.store.prepare(bytes, effectiveEntry)
+                    overlayReview(DesktopPluginBackend.store.prepare(bytes, effectiveEntry))
                 }
             }
         }
 
     override suspend fun commit(pending: PluginInstallReview) {
-        val review = requireNotNull(pending as? PluginArchiveStore.Review)
+        val review = unwrapReview(pending)
         withContext(Dispatchers.IO) {
             DesktopPluginBackend.store.commit(review)
         }
@@ -484,7 +503,7 @@ internal class DesktopPluginHost(
         denied: List<String>,
         updateSource: String,
     ) {
-        val review = requireNotNull(pending as? PluginArchiveStore.Review)
+        val review = unwrapReview(pending)
         withContext(Dispatchers.IO) {
             DesktopPluginBackend.store.commit(review)
             DesktopPluginBackend.decisions.put(

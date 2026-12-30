@@ -162,7 +162,9 @@ class PluginEmulatorInstrumentedTest {
         compose.onNodeWithText(AppStrings.current.pluginsTabMarket).assertIsDisplayed()
 
         compose.onNodeWithText(AppStrings.current.pluginsTabSubscriptions).performClick()
+        compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
+        Thread.sleep(500L)
         compose.onNodeWithText(AppStrings.current.pluginsSubEmptyTitle).assertIsDisplayed()
 
         saveScreenshot("android-emulator-plugins-subscriptions.png")

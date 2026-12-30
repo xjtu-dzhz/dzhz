@@ -1187,8 +1187,8 @@ fun MobilePluginDetailScreen(
     val subscribedMatch = remember(host.subscriptionStore, binding, pluginId) {
         resolveSubscribedMatch(host.subscriptionStore, binding, pluginId)
     }
-    val candidateEntry = resolveCandidateEntry(binding, market, subscribedMatch)
-    val candidateSource = resolveCandidateSource(binding, market, subscribedMatch)
+    val candidateEntry = resolveCandidateEntry(pluginId, binding, market, subscribedMatch)
+    val candidateSource = resolveCandidateSource(pluginId, binding, market, subscribedMatch)
 
     if (record == null && candidateEntry == null) {
         PluginDetailNotFoundScreen(
@@ -1370,23 +1370,26 @@ private fun resolveSubscribedMatch(
 }
 
 private fun resolveCandidateEntry(
+    pluginId: String,
     binding: PluginUpdateSource?,
     market: MarketEntry?,
     subscribedMatch: PluginRepoSubscription?,
-): MarketEntry? = if (binding is PluginUpdateSource.RepoSubscription) {
-    subscribedMatch?.cachedEntry
-} else {
-    market ?: subscribedMatch?.cachedEntry
+): MarketEntry? = when (binding) {
+    is PluginUpdateSource.RepoSubscription -> subscribedMatch?.cachedEntry?.takeIf { it.id == pluginId }
+    PluginUpdateSource.Market -> market
+    null -> market ?: subscribedMatch?.cachedEntry?.takeIf { it.id == pluginId }
 }
 
 private fun resolveCandidateSource(
+    pluginId: String,
     binding: PluginUpdateSource?,
     market: MarketEntry?,
     subscribedMatch: PluginRepoSubscription?,
 ): PluginUpdateSource = when {
     binding is PluginUpdateSource.RepoSubscription -> binding
+    binding is PluginUpdateSource.Market -> PluginUpdateSource.Market
     market != null -> PluginUpdateSource.Market
-    subscribedMatch != null -> PluginUpdateSource.RepoSubscription(
+    subscribedMatch?.cachedEntry?.id == pluginId -> PluginUpdateSource.RepoSubscription(
         subscribedMatch.id,
         subscribedMatch.target.canonicalUrl,
     )

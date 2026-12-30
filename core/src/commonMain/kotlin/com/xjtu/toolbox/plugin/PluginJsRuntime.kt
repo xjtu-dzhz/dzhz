@@ -74,7 +74,13 @@ interface PluginJsSandboxInstance {
     suspend fun render(sessionId: String): String
 
     /** Returns an updated UiNode JSON tree, or null when the plugin calls invalidate asynchronously. */
-    suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?): String?
+    suspend fun onAction(
+        sessionId: String,
+        seq: Long,
+        actionId: String,
+        value: String?,
+        userGesture: Boolean = true,
+    ): String?
 
     suspend fun onBack(sessionId: String): Boolean
 
@@ -212,11 +218,11 @@ class PluginJsRuntime(
             argsJson: String,
             inUserGesture: Boolean,
         ): String {
-            if (activeGeneration(pluginId) != generation) {
+            if (!isGenerationAllowed(pluginId, generation)) {
                 return """{"ok":false,"error":"plugin_retired"}"""
             }
             val result = rawBridge.invoke(capId, method, argsJson, inUserGesture)
-            return if (activeGeneration(pluginId) != generation) {
+            return if (!isGenerationAllowed(pluginId, generation)) {
                 """{"ok":false,"error":"plugin_retired"}"""
             } else {
                 result
@@ -251,13 +257,7 @@ class PluginJsRuntime(
             scope = CoroutineScope(SupervisorJob() + dispatcher),
         )
         val accepted = synchronizedBlock(lock) {
-            if (loadingGenerations[record.id] != generation) {
-                false
-            } else {
-                loadingGenerations.remove(record.id)
-                activePlugins[record.id] = loaded
-                true
-            }
+            loadingGenerations[record.id] == generation
         }
         if (!accepted) {
             loaded.scope.cancel()
@@ -308,12 +308,21 @@ class PluginJsRuntime(
         cacheKey: PluginJsCodeCacheKey,
         producedBytecode: ByteArray?,
     ) {
-        if (activeGeneration(loaded.pluginId) != loaded.generation) {
-            throw PluginJsFaultException("plugin_retired_during_load")
-        }
         if (loaded.instance.memoryUsageBytes() > limits.maxHeapBytes) {
             tripFault(loaded, "memory_limit_exceeded")
             throw PluginJsFaultException("memory_limit_exceeded")
+        }
+        val promoted = synchronizedBlock(lock) {
+            if (loaded.faulted || loadingGenerations[loaded.pluginId] != loaded.generation) {
+                false
+            } else {
+                loadingGenerations.remove(loaded.pluginId)
+                activePlugins[loaded.pluginId] = loaded
+                true
+            }
+        }
+        if (!promoted) {
+            throw PluginJsFaultException("plugin_retired_during_load")
         }
         if (producedBytecode != null) {
             codeCache?.write(cacheKey, producedBytecode)
@@ -425,8 +434,9 @@ class PluginJsRuntime(
         seq: Long,
         actionId: String,
         value: String?,
+        userGesture: Boolean = true,
     ): String? = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_action_timeout") {
-        loaded.instance.onAction(sessionId, seq, actionId, value)
+        loaded.instance.onAction(sessionId, seq, actionId, value, userGesture)
     }
 
     internal suspend fun runUiBack(
@@ -516,6 +526,9 @@ class PluginJsRuntime(
             if (loaded.faulted) return@synchronizedBlock null
             loaded.faulted = true
             loaded.faultReason = reason
+            if (loadingGenerations[loaded.pluginId] == loaded.generation) {
+                loadingGenerations.remove(loaded.pluginId)
+            }
             if (activePlugins[loaded.pluginId] === loaded) {
                 activePlugins.remove(loaded.pluginId)
             }

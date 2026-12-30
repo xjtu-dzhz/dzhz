@@ -55,13 +55,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
 import java.net.Proxy
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
@@ -76,6 +80,7 @@ internal object PluginV3AndroidBridge {
     private const val HOME_PINS_STORE_NAME = "plugin_home_pins"
     private const val SCHEDULE_DRAFT_STORE_NAME = "plugin_schedule_drafts"
     private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
+    private const val MAX_SUBSCRIPTION_REDIRECTS = 5
     private const val MAX_MEDIA_BLOB_BYTES = 16 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION = 4_096
     private const val MAX_IMAGE_PIXELS = 4_096L * 4_096L
@@ -100,17 +105,23 @@ internal object PluginV3AndroidBridge {
             .build()
     }
 
+    private val publicOnlyDns = Dns { hostname ->
+        validatePublicInetAddresses(hostname, Dns.SYSTEM.lookup(hostname))
+    }
+
     private val subscriptionHttpClient by lazy {
         HttpClients.base.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .dns(publicOnlyDns)
             .addNetworkInterceptor { chain ->
                 val req = chain.request()
                 if (!req.url.isHttps) {
                     throw IOException("https_required")
                 }
+                PluginRepoUrlParser.requireSafePublicHttpsUrl(req.url.toString())
                 chain.proceed(req)
             }
             .build()
@@ -289,26 +300,107 @@ internal object PluginV3AndroidBridge {
         networkStatus = { readNetworkStatus(appContext) },
     )
 
-    private suspend fun fetchHttpsJson(url: String, accept: String): String = withContext(Dispatchers.IO) {
-        if (!url.startsWith("https://", ignoreCase = true)) {
-            throw IllegalArgumentException("https_required")
-        }
-        val req = Request.Builder()
-            .url(url)
-            .header("Accept", accept)
-            .build()
-        subscriptionHttpClient.newCall(req).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code}")
+    internal fun validatePublicInetAddresses(
+        hostname: String,
+        addresses: List<InetAddress>,
+    ): List<InetAddress> {
+        if (addresses.isEmpty()) throw UnknownHostException(hostname)
+        for (address in addresses) {
+            if (!isPublicInetAddress(address)) {
+                throw IOException("blocked_private_address")
             }
-            val source = response.body.source()
-            source.request(MAX_JSON_RESPONSE_BYTES.toLong() + 1L)
-            val available = source.buffer.size
-            if (available > MAX_JSON_RESPONSE_BYTES.toLong()) {
-                throw IOException("response_too_large")
-            }
-            source.readByteArray(available).decodeToString()
         }
+        return addresses
+    }
+
+    internal fun isPublicInetAddress(address: InetAddress): Boolean {
+        if (
+            address.isAnyLocalAddress ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) {
+            return false
+        }
+        val bytes = address.address
+        return when (bytes.size) {
+            4 -> !isBlockedIpv4Bytes(bytes, offset = 0)
+            16 -> !isBlockedIpv6Bytes(bytes)
+            else -> false
+        }
+    }
+
+    private fun isBlockedIpv6Bytes(bytes: ByteArray): Boolean {
+        // Unique local addresses (fc00::/7)
+        if ((bytes[0].toInt() and 0xFE) == 0xFC) return true
+        // IPv4-mapped IPv6 (::ffff:a.b.c.d)
+        val isIpv4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
+            bytes[10] == 0xFF.toByte() &&
+            bytes[11] == 0xFF.toByte()
+        return isIpv4Mapped && isBlockedIpv4Bytes(bytes, offset = 12)
+    }
+
+    private fun isBlockedIpv4Bytes(bytes: ByteArray, offset: Int): Boolean {
+        val a = bytes[offset].toInt() and 0xFF
+        val b = bytes[offset + 1].toInt() and 0xFF
+        return a == 0 ||
+            a == 10 ||
+            a == 127 ||
+            a >= 224 ||
+            (a == 100 && b in 64..127) ||
+            (a == 169 && b == 254) ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168)
+    }
+
+    private suspend fun fetchHttpsJson(url: String, accept: String): String =
+        fetchHttpsJsonWithClient(subscriptionHttpClient, url, accept)
+
+    internal suspend fun fetchHttpsJsonWithClient(
+        client: OkHttpClient,
+        initialUrl: String,
+        accept: String,
+    ): String = withContext(Dispatchers.IO) {
+        var currentUrl = PluginRepoUrlParser.requireSafePublicHttpsUrl(initialUrl)
+        for (hop in 0..MAX_SUBSCRIPTION_REDIRECTS) {
+            val req = Request.Builder()
+                .url(currentUrl)
+                .header("Accept", accept)
+                .build()
+            val (nextUrl, body) = executeSubscriptionRequest(
+                client = client,
+                req = req,
+                currentUrl = currentUrl,
+                allowRedirect = hop < MAX_SUBSCRIPTION_REDIRECTS,
+            )
+            if (body != null) return@withContext body
+            currentUrl = nextUrl ?: throw IOException("redirect_missing_location")
+        }
+        throw IOException("too_many_redirects")
+    }
+
+    private fun executeSubscriptionRequest(
+        client: OkHttpClient,
+        req: Request,
+        currentUrl: String,
+        allowRedirect: Boolean,
+    ): Pair<String?, String?> = client.newCall(req).execute().use { response ->
+        if (response.code in 300..399) {
+            if (!allowRedirect) throw IOException("HTTP ${response.code}")
+            val location = response.header("Location") ?: throw IOException("HTTP ${response.code}")
+            return@use PluginRepoUrlParser.resolveRedirectHttpsUrl(currentUrl, location) to null
+        }
+        if (!response.isSuccessful) {
+            throw IOException("HTTP ${response.code}")
+        }
+        val source = response.body.source()
+        source.request(MAX_JSON_RESPONSE_BYTES.toLong() + 1L)
+        val available = source.buffer.size
+        if (available > MAX_JSON_RESPONSE_BYTES.toLong()) {
+            throw IOException("response_too_large")
+        }
+        null to source.readByteArray(available).decodeToString()
     }
 
     private suspend fun executeOkHttp(request: PluginHttpRequest): PluginHttpResponse = withContext(Dispatchers.IO) {

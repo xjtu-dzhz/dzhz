@@ -40,8 +40,14 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +56,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import java.io.IOException
+import java.net.InetAddress
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
@@ -272,5 +280,72 @@ class PluginRobolectricSimulatorTest {
         assertTrue(route.getValue("ok").jsonPrimitive.boolean)
         assertTrue(route.getValue("distanceMeters").jsonPrimitive.int > 0)
         assertTrue(route.getValue("walkMinutes").jsonPrimitive.int >= 1)
+    }
+
+    @Test
+    fun subscriptionFetchRejectsLoopbackAndPrivateRedirects() = runBlocking {
+        val blockedTargets = listOf(
+            "https://127.0.0.1:8443/internal.json",
+            "https://192.168.1.1/admin.json",
+            "http://example.com/downgrade.json",
+        )
+        for (target in blockedTargets) {
+            var calls = 0
+            val client = OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor { chain ->
+                    calls++
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(302)
+                        .message("Found")
+                        .header("Location", target)
+                        .body("".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+                .build()
+            val error = runCatching {
+                PluginV3AndroidBridge.fetchHttpsJsonWithClient(
+                    client = client,
+                    initialUrl = "https://github.com/org/repo/releases/latest",
+                    accept = "application/json",
+                )
+            }.exceptionOrNull()
+            assertTrue("Expected redirect to $target to fail", error is IllegalArgumentException)
+            assertEquals("Must not follow unsafe redirect to $target", 1, calls)
+        }
+    }
+
+    @Test
+    fun subscriptionDnsValidatorRejectsPrivateAndMappedAddresses() {
+        val blocked = listOf(
+            "127.0.0.1",
+            "0.0.0.0",
+            "10.0.0.5",
+            "100.64.0.1",
+            "169.254.169.254",
+            "172.16.0.10",
+            "192.168.1.1",
+            "240.0.0.1",
+            "::1",
+            "fc00::1",
+            "::ffff:127.0.0.1",
+        )
+        for (ip in blocked) {
+            val address = InetAddress.getByName(ip)
+            assertFalse("Expected $ip to be rejected", PluginV3AndroidBridge.isPublicInetAddress(address))
+            val error = runCatching {
+                PluginV3AndroidBridge.validatePublicInetAddresses("example.com", listOf(address))
+            }.exceptionOrNull()
+            assertTrue("Expected IOException for $ip", error is IOException)
+        }
+        val publicAddr = InetAddress.getByName("93.184.216.34")
+        assertTrue(PluginV3AndroidBridge.isPublicInetAddress(publicAddr))
+        assertEquals(
+            listOf(publicAddr),
+            PluginV3AndroidBridge.validatePublicInetAddresses("example.com", listOf(publicAddr)),
+        )
     }
 }

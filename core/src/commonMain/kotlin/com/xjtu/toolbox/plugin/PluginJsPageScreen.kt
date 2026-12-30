@@ -85,7 +85,7 @@ fun PluginJsPageScreen(
     DisposableEffect(session, screenUxLeases) {
         onDispose {
             screenUxLeases?.releaseSession(session.pluginId, session.sessionId)
-            session.close()
+            session.destroyAsync()
         }
     }
 
@@ -165,6 +165,20 @@ fun PluginJsPageScreen(
                                     session = session,
                                     actionId = actionId,
                                     value = value,
+                                    userGesture = true,
+                                    genericError = strings.pluginJsErrorGeneric,
+                                    timeoutMessage = strings.pluginJsActionTimeout,
+                                    onFault = { localFault = it },
+                                )
+                            }
+                        },
+                        onAutoAction = { actionId, value ->
+                            scope.launch {
+                                dispatchJsAction(
+                                    session = session,
+                                    actionId = actionId,
+                                    value = value,
+                                    userGesture = false,
                                     genericError = strings.pluginJsErrorGeneric,
                                     timeoutMessage = strings.pluginJsActionTimeout,
                                     onFault = { localFault = it },
@@ -216,12 +230,13 @@ private suspend fun dispatchJsAction(
     session: PluginJsPageSession,
     actionId: String,
     value: String?,
+    userGesture: Boolean,
     genericError: String,
     timeoutMessage: String,
     onFault: (String) -> Unit,
 ) {
     try {
-        session.dispatchAction(actionId, value)
+        session.dispatchAction(actionId, value, userGesture = userGesture)
     } catch (e: CancellationException) {
         throw e
     } catch (e: PluginJsFaultException) {

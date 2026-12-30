@@ -72,7 +72,7 @@ internal fun PluginsSubscriptionsTab(
     demo: Boolean,
     installedVersionCodes: Map<String, Int>,
     installedVersionNames: Map<String, String>,
-    onInstallEntry: (entry: MarketEntry, installedVersion: String?) -> Unit,
+    onInstallEntry: (entry: MarketEntry, installedVersion: String?, source: PluginUpdateSource?) -> Unit,
     modifier: Modifier = Modifier,
     glassTop: Dp,
     scrollBehavior: GlassTopBarScrollBehavior?,
@@ -218,7 +218,13 @@ internal fun PluginsSubscriptionsTab(
             target = target,
             onInstall = { entry ->
                 notesTarget = null
-                onInstallEntry(entry, installedVersionNames[entry.id])
+                val installEntry = materializeSelectedArtifact(entry, hostEnv)
+                if (installEntry == null) {
+                    showBriefMessage(AppStrings.current.pluginsSubIncompatibleLabel(reason = "unsupported_artifact"))
+                } else {
+                    val source = PluginUpdateSource.RepoSubscription(target.id, target.target.canonicalUrl)
+                    onInstallEntry(installEntry, installedVersionNames[installEntry.id], source)
+                }
             },
             onDismiss = { notesTarget = null },
         )
@@ -241,6 +247,23 @@ internal fun PluginsSubscriptionsTab(
             onDismiss = { unsubscribeTarget = null },
         )
     }
+}
+
+private fun materializeSelectedArtifact(entry: MarketEntry, hostEnv: PluginHostEnvironment): MarketEntry? {
+    if (entry.artifacts.isEmpty()) return entry
+    val selected = MarketArtifactSelector.select(entry, hostEnv) as? ArtifactSelectionResult.Selected ?: return null
+    val artifact = selected.artifact
+    val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
+    return entry.copy(
+        download = artifact.download,
+        mirrors = artifact.mirrors,
+        sha256 = artifact.sha256,
+        size = artifact.size,
+        isWeb = artifact.runtime == "web",
+        isWebUi = artifact.runtime == "web-ui",
+        minAppVersionCode = artifact.minHostVersionCode,
+        rawType = normalizedType,
+    )
 }
 
 private fun CoroutineScope.launchRefreshSubscriptions(
@@ -292,6 +315,9 @@ private fun CoroutineScope.launchRefreshOneSubscription(
             onReload()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: IllegalArgumentException) {
+            // Subscription was removed while refresh was in flight.
+            onReload()
         } finally {
             onRefreshingIdChange(null)
         }
@@ -605,6 +631,14 @@ private fun AddSubscriptionDialog(
     var loading by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<SubscriptionPreview?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var previewRequestSeq by remember { mutableStateOf(0) }
+
+    fun invalidatePreview() {
+        previewRequestSeq++
+        preview = null
+        error = null
+        loading = false
+    }
 
     fun loadPreview() {
         if (demo || store == null) {
@@ -613,20 +647,30 @@ private fun AddSubscriptionDialog(
             return
         }
         if (loading) return
+        val reqId = ++previewRequestSeq
+        val targetUrl = rawUrl
+        val targetBeta = trackBeta
         loading = true
         error = null
         preview = null
         scope.launch {
             try {
-                preview = withContext(Dispatchers.IO) {
-                    store.previewRepository(rawUrl, trackBeta, hostEnv)
+                val result = withContext(Dispatchers.IO) {
+                    store.previewRepository(targetUrl, targetBeta, hostEnv)
+                }
+                if (reqId == previewRequestSeq && rawUrl == targetUrl && trackBeta == targetBeta) {
+                    preview = result
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: e::class.simpleName.orEmpty()
+                if (reqId == previewRequestSeq && rawUrl == targetUrl && trackBeta == targetBeta) {
+                    error = e.message ?: e::class.simpleName.orEmpty()
+                }
             } finally {
-                loading = false
+                if (reqId == previewRequestSeq) {
+                    loading = false
+                }
             }
         }
     }
@@ -645,8 +689,7 @@ private fun AddSubscriptionDialog(
                 value = rawUrl,
                 onValueChange = {
                     rawUrl = it
-                    preview = null
-                    error = null
+                    invalidatePreview()
                 },
                 label = AppStrings.current.pluginsSubUrlLabel,
                 singleLine = true,
@@ -657,7 +700,7 @@ private fun AddSubscriptionDialog(
                 checked = trackBeta,
                 onCheckedChange = {
                     trackBeta = it
-                    preview = null
+                    invalidatePreview()
                 },
             )
             PillButton(

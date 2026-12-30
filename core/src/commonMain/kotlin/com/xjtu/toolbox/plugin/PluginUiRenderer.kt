@@ -146,11 +146,29 @@ import kotlinx.coroutines.delay
  * 所有组件都用盒子自己的，所以插件页面和 App 内页看起来是一套东西，
  * 深色模式、莫奈取色、字阶也都自动跟着走，插件不用管。
  */
+private val LocalUiAutoAction = compositionLocalOf<((String, String?) -> Unit)?>(defaultFactory = { null })
+
 @Composable
 fun PluginUiTree(
     node: UiNode,
     onAction: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
+    onAutoAction: ((String, String?) -> Unit)? = null,
+) {
+    if (onAutoAction != null) {
+        CompositionLocalProvider(LocalUiAutoAction provides onAutoAction) {
+            PluginUiNodeDispatch(node, onAction, modifier)
+        }
+    } else {
+        PluginUiNodeDispatch(node, onAction, modifier)
+    }
+}
+
+@Composable
+private fun PluginUiNodeDispatch(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier,
 ) {
     when (node) {
         is UiColumnNode,
@@ -893,7 +911,7 @@ private fun PluginCountdown(
     onAction: (String, String?) -> Unit,
     modifier: Modifier,
 ) {
-    val currentOnAction by rememberUpdatedState(onAction)
+    val currentOnAutoAction by rememberUpdatedState(LocalUiAutoAction.current ?: onAction)
     val tracker = remember { CountdownDueTracker() }
     var nowMs by remember(node.endsAtMs, node.pausedRemainingMs) {
         mutableLongStateOf(Clock.System.now().toEpochMilliseconds())
@@ -906,7 +924,7 @@ private fun PluginCountdown(
             nowMs = currentNow
             val remaining = (node.endsAtMs - currentNow).coerceAtLeast(0L)
             if (tracker.shouldFire(node.endsAtMs, remaining, paused = false, node.dueActionId)) {
-                currentOnAction(node.dueActionId, null)
+                currentOnAutoAction(node.dueActionId, null)
             }
             val openEndedCountUp = node.countUp && node.durationMs <= 0L
             if (remaining <= 0L && !openEndedCountUp) break

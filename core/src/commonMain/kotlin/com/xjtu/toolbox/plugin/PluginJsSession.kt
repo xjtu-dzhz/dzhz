@@ -37,12 +37,12 @@ class PluginJsPageSession internal constructor(
         applyRender(initialSeq, tree)
     }
 
-    suspend fun dispatchAction(actionId: String, value: String?) {
+    suspend fun dispatchAction(actionId: String, value: String?, userGesture: Boolean = true) {
         val seq = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
             ++latestInputSeq
         } ?: return
-        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value)
+        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
         if (updatedTree != null) {
             applyRender(seq, updatedTree)
         }
@@ -69,6 +69,32 @@ class PluginJsPageSession internal constructor(
             }
         } else {
             runtime.runUiLifecycle(loaded, sessionId, event)
+        }
+    }
+
+    /** Marks the session closed and dispatches `onLifecycle("destroy")` on the plugin scope before unregistering. */
+    fun destroyAsync() {
+        val shouldNotify = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock false
+            closed = true
+            coalesceJob?.cancel()
+            coalesceJob = null
+            runtime.activeGeneration(pluginId) == generation
+        }
+        if (!shouldNotify) {
+            runtime.unregisterSession(loaded, sessionId)
+            return
+        }
+        loaded.scope.launch(runtime.dispatcher) {
+            try {
+                runtime.runUiLifecycle(loaded, sessionId, "destroy")
+            } catch (_: CancellationException) {
+                // Plugin retired while destroying session.
+            } catch (_: Exception) {
+                // Teardown errors must not prevent unregistering the session.
+            } finally {
+                runtime.unregisterSession(loaded, sessionId)
+            }
         }
     }
 

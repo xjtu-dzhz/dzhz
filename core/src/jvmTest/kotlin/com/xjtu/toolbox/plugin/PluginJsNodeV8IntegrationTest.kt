@@ -312,6 +312,7 @@ class PluginJsNodeV8IntegrationTest {
             seq: Long,
             actionId: String,
             value: String?,
+            userGesture: Boolean,
         ): String? {
             val res = send(
                 buildJsonObject {

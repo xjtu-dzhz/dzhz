@@ -242,12 +242,12 @@ internal fun PluginsPage(
                 demo = demo,
                 installedVersionCodes = records.associate { it.id to it.versionCode },
                 installedVersionNames = records.associate { it.id to it.versionName.ifBlank { "${it.versionCode}" } },
-                onInstallEntry = { entry, installedVersion ->
+                onInstallEntry = { entry, installedVersion, source ->
                     when {
                         demo -> showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
                         entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
                             showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
-                        install == null -> install = marketInstall(context, scope, manager, entry, installedVersion)
+                        install == null -> install = marketInstall(context, scope, manager, entry, installedVersion, source)
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -296,7 +296,8 @@ private fun marketInstall(
     manager: PluginManager,
     entry: MarketEntry,
     installedVersion: String?,
-): InstallFlow = InstallFlow(entry, installedVersion).also { flow ->
+    source: PluginUpdateSource? = null,
+): InstallFlow = InstallFlow(entry, installedVersion, source).also { flow ->
     flow.prepare(scope, AppStrings.current.pluginsDownloadFailed) { manager.inspectFile(PluginMarket.download(context, entry)) }
 }
 
@@ -304,13 +305,21 @@ private fun marketInstall(
 @Composable
 private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () -> Unit) {
     flow ?: return
+    val context = LocalContext.current
     InstallDialog(
         flow = flow,
         onConfirm = { ready ->
             flow.committing = true
             // 挂在 PluginWork 上：装到一半离开这一页也要装完
             PluginWork.launch {
-                val result = runCatching { withContext(Dispatchers.IO) { manager.commit(ready) } }
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        manager.commit(ready)
+                        flow.source?.let { source ->
+                            PluginV3AndroidBridge.subscriptionStore(context).bindPluginSource(ready.manifest.id, source)
+                        }
+                    }
+                }
                 manager.refresh()
                 withContext(Dispatchers.Main) {
                     flow.committing = false
@@ -339,7 +348,11 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
 
 /** 一次安装 / 更新：先取包校验（[ready] 为空时在进行），用户确认后落盘。[entry] 为空表示从文件安装。 */
 /** [installedVersion]：从市场更新时已装的版本，下载校验期间弹窗就按「更新」显示；从文件装时校验后才知道。 */
-private class InstallFlow(val entry: MarketEntry?, val installedVersion: String?) {
+private class InstallFlow(
+    val entry: MarketEntry?,
+    val installedVersion: String?,
+    val source: PluginUpdateSource? = null,
+) {
     var ready by mutableStateOf<PendingPluginInstall?>(null)
     var error by mutableStateOf<String?>(null)
     var committing by mutableStateOf(false)

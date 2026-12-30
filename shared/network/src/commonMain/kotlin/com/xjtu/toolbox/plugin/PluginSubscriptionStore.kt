@@ -200,14 +200,22 @@ class PluginSubscriptionStore(
             val now = clockMs()
             val updated = if (outcome.isSuccess) {
                 val discovered = outcome.getOrThrow()
-                current.copy(
-                    cachedEntry = discovered.entry,
-                    releaseTag = discovered.releaseTag,
-                    availableReleaseNotes = discovered.releaseNotes,
-                    releaseUrl = discovered.releaseUrl,
-                    lastCheckedAtMs = now,
-                    lastError = null,
-                )
+                val boundIds = boundPluginIds(state, subscriptionId)
+                if (boundIds.isNotEmpty() && discovered.entry.id !in boundIds) {
+                    current.copy(
+                        lastCheckedAtMs = now,
+                        lastError = "plugin_id_mismatch:${discovered.entry.id}",
+                    )
+                } else {
+                    current.copy(
+                        cachedEntry = discovered.entry,
+                        releaseTag = discovered.releaseTag,
+                        availableReleaseNotes = discovered.releaseNotes,
+                        releaseUrl = discovered.releaseUrl,
+                        lastCheckedAtMs = now,
+                        lastError = null,
+                    )
+                }
             } else {
                 val error = outcome.exceptionOrNull()
                 current.copy(
@@ -221,6 +229,12 @@ class PluginSubscriptionStore(
             updated
         }
     }
+
+    private fun boundPluginIds(state: PersistedState, subscriptionId: String): Set<String> =
+        state.bindings.entries
+            .filter { (_, src) -> src is PluginUpdateSource.RepoSubscription && src.subscriptionId == subscriptionId }
+            .map { it.key }
+            .toSet()
 
     suspend fun refreshAll(env: PluginHostEnvironment): List<PluginRepoSubscription> {
         val ids = mutex.withLock { readState().subscriptions.map { it.id } }
@@ -270,6 +284,13 @@ class PluginSubscriptionStore(
                         message = NetworkStrings.current.repoSubscriptionNotFound,
                     )
                 val cached = sub.cachedEntry ?: return UpdateResolution.UpToDate
+                if (cached.id != pluginId) {
+                    return UpdateResolution.Blocked(
+                        source = source,
+                        reasonCode = "plugin_id_mismatch",
+                        message = "plugin_id_mismatch",
+                    )
+                }
                 cached to sub.availableReleaseNotes.ifBlank { cached.notes }
             }
             PluginUpdateSource.Market -> {
@@ -328,25 +349,47 @@ class PluginSubscriptionStore(
 
     companion object {
         private const val STATE_KEY = "state_v1"
+        private const val MAX_REDIRECTS = 5
         private val stateJson = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
 
         private fun defaultFetchJson(): suspend (url: String, accept: String) -> String {
-            val client by lazy { createToolboxClient() }
-            return { url, accept ->
-                if (!url.startsWith("https://")) {
-                    throw IllegalArgumentException(NetworkStrings.current.repoUrlHttpsRequired)
+            val client by lazy {
+                createToolboxClient().config {
+                    followRedirects = false
                 }
-                val response = client.get(url) {
+            }
+            return { url, accept -> fetchWithValidatedRedirects(client, url, accept) }
+        }
+
+        private suspend fun fetchWithValidatedRedirects(
+            client: io.ktor.client.HttpClient,
+            initialUrl: String,
+            accept: String,
+        ): String {
+            var currentUrl = PluginRepoUrlParser.requireSafePublicHttpsUrl(initialUrl)
+            for (hop in 0..MAX_REDIRECTS) {
+                val response = client.get(currentUrl) {
                     header(HttpHeaders.Accept, accept)
                 }
-                if (!response.status.isSuccess()) {
-                    throw IOException(NetworkStrings.current.repoHttpError(response.status.value))
+                val code = response.status.value
+                if (code in 300..399) {
+                    if (hop == MAX_REDIRECTS) {
+                        throw IOException(NetworkStrings.current.repoHttpError(code))
+                    }
+                    val location = response.headers[HttpHeaders.Location]
+                        ?: throw IOException(NetworkStrings.current.repoHttpError(code))
+                    currentUrl = PluginRepoUrlParser.resolveRedirectHttpsUrl(currentUrl, location)
+                    continue
                 }
-                response.bodyAsText()
+                if (!response.status.isSuccess()) {
+                    throw IOException(NetworkStrings.current.repoHttpError(code))
+                }
+                return response.bodyAsText()
             }
+            throw IOException(NetworkStrings.current.repoHttpError(310))
         }
     }
 }

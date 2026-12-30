@@ -92,6 +92,73 @@ object PluginRepoUrlParser {
         return buildRepositoryTarget(host, rawSegments)
     }
 
+    /** Validates that [rawUrl] is a safe public HTTPS URL (implicit or explicit port 443, no userinfo/private hosts). */
+    fun requireSafePublicHttpsUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        requireSafeRawUrl(trimmed)
+        val (authority, _) = splitHttpsAuthorityAndPath(trimmed)
+        parseAndValidatePublicHost(authority)
+        return trimmed
+    }
+
+    /** Resolves an HTTP `Location` header against [baseUrl] and validates the resulting public HTTPS URL. */
+    fun resolveRedirectHttpsUrl(baseUrl: String, location: String): String {
+        val safeBase = requireSafePublicHttpsUrl(baseUrl)
+        val target = location.trim()
+        requireSafeRawUrl(target)
+        val resolved = when {
+            "://" in target || hasSchemePrefixBeforeDelimiter(target) -> target
+            target.startsWith("//") -> "https:$target"
+            target.startsWith("/") -> extractHttpsOrigin(safeBase) + target
+            else -> resolveRelativeRedirect(safeBase, target)
+        }
+        return requireSafePublicHttpsUrl(resolved)
+    }
+
+    private fun hasSchemePrefixBeforeDelimiter(url: String): Boolean {
+        val colon = url.indexOf(':')
+        if (colon < 0) return false
+        val slash = url.indexOf('/')
+        val query = url.indexOf('?')
+        val hash = url.indexOf('#')
+        val firstDelim = listOf(slash, query, hash).filter { it >= 0 }.minOrNull() ?: Int.MAX_VALUE
+        return colon < firstDelim
+    }
+
+    private fun extractHttpsOrigin(httpsUrl: String): String {
+        val (authority, _) = splitHttpsAuthorityAndPath(httpsUrl)
+        return "https://$authority"
+    }
+
+    private fun resolveRelativeRedirect(baseUrl: String, relative: String): String {
+        val (authority, rawPath) = splitHttpsAuthorityAndPath(baseUrl)
+        val baseDir = rawPath.substringBeforeLast('/', missingDelimiterValue = "")
+        val suffix = extractQueryAndFragment(relative)
+        val relPath = relative.substringBefore('#').substringBefore('?')
+        val combined = if (baseDir.isEmpty()) relPath else "$baseDir/$relPath"
+        val normalized = normalizeRelativeSegments(combined)
+        return "https://$authority/$normalized$suffix"
+    }
+
+    private fun extractQueryAndFragment(url: String): String {
+        val query = url.indexOf('?')
+        val hash = url.indexOf('#')
+        val start = listOf(query, hash).filter { it >= 0 }.minOrNull() ?: return ""
+        return url.substring(start)
+    }
+
+    private fun normalizeRelativeSegments(path: String): String {
+        val stack = ArrayDeque<String>()
+        for (segment in path.split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (stack.isNotEmpty()) stack.removeLast()
+                else -> stack.addLast(segment)
+            }
+        }
+        return stack.joinToString("/")
+    }
+
     /** Pure-Kotlin RFC 3986 UTF-8 byte percent-encoding (used for GitLab project paths). */
     fun percentEncodePath(path: String): String {
         val bytes = path.encodeToByteArray()

@@ -76,13 +76,19 @@ class XjtuDeepLinkTest {
         assertEquals("xjtu://plugin/top.dzhz.pomodoro/timer", XjtuDeepLink.linkFor(paged))
         assertEquals(paged, XjtuDeepLink.parse("xjtu://plugin?id=top.dzhz.pomodoro&page=timer")?.route)
 
+        assertEquals(AppRoute.Plugin("demo"), XjtuDeepLink.parse("xjtu://plugin/demo")?.route)
+        assertEquals("xjtu://plugin/demo", XjtuDeepLink.linkFor(AppRoute.Plugin("demo")))
+        assertEquals(AppRoute.Plugin("not_reverse_dns"), XjtuDeepLink.parse("xjtu://plugin/not_reverse_dns")?.route)
+
         listOf(
             "xjtu://plugin/../evil",
-            "xjtu://plugin/not_reverse_dns",
+            "xjtu://plugin/Bad-Id",
+            "xjtu://plugin/a",
+            "xjtu://plugin/${"a".repeat(33)}",
             "xjtu://plugin/top.dzhz.pomodoro/a/b",
             "xjtu://plugin/top.dzhz.pomodoro/bad page",
             "xjtu://plugin",
         ).forEach { assertNull(XjtuDeepLink.parse(it), "应当拒绝：$it") }
-        assertNull(XjtuDeepLink.linkFor(AppRoute.Plugin("not_reverse_dns")))
+        assertNull(XjtuDeepLink.linkFor(AppRoute.Plugin("Bad-Id")))
     }
 }

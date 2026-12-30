@@ -429,6 +429,7 @@ private class IosJscSandboxInstance(
         val outcome = try {
             deferred.await()
         } finally {
+            synchronizedBlock(stateLock) { pendingCalls.remove(callId) }
             if (userGesture) {
                 inUserGestureDepth = (inUserGestureDepth - 1).coerceAtLeast(0)
             }
@@ -507,6 +508,7 @@ private class IosJscSandboxInstance(
         seq: Long,
         actionId: String,
         value: String?,
+        userGesture: Boolean,
     ): String? {
         val argsJson = buildJsonArray {
             add(JsonPrimitive(sessionId))
@@ -514,7 +516,7 @@ private class IosJscSandboxInstance(
             add(JsonPrimitive(actionId))
             if (value == null) add(JsonNull) else add(JsonPrimitive(value))
         }.toString()
-        val outcome = invokeExport("onAction", argsJson, limits.uiTimeoutMs, userGesture = true)
+        val outcome = invokeExport("onAction", argsJson, limits.uiTimeoutMs, userGesture = userGesture)
         return if (outcome.kind == "undefined" || outcome.kind == "null") null else outcome.payload
     }
 

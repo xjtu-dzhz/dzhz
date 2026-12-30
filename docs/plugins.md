@@ -917,6 +917,6 @@ python3 tools/plugin_release_manifest.py \
 | 验证层级 | 载体 / 工作流 | 覆盖范围 |
 |---|---|---|
 | **Robolectric SDK 35 Compose 模拟测试** | `:app` 单元测试（`app/src/test/java/com/xjtu/toolbox/plugin/`）与 `:shared:data` / `:shared:network` / `:core` JVM 测试 | 校验包结构、验签与 TOFU、88 项能力授权与降级策略、`UiNodeWireCodec` 31 节点编解码、`PluginJsRuntime` 超时/内存/防乱序熔断、协议驱动的开源仓库/清单订阅与多产物选包，以及 Robolectric SDK 35 下的 Compose UI 渲染与授权交互 |
-| **Android x86_64 KVM 真模拟机** | `plugin-emulator-verify.yml` | 在真实 Android x86_64 KVM 模拟器中验证插件安装、`DexClassLoader` 与运行时生命周期、系统权限弹窗、通知/提醒与端到端页面交互（弥补 Robolectric 无法覆盖的真实 ART/系统服务差异） |
+| **Android x86_64 KVM 真模拟机** | `plugin-emulator-verify.yml` | 在真实 Android x86_64 KVM 模拟器中运行 `PluginEmulatorInstrumentedTest`（3 项）：验证 `PluginUiTree` 交互与中文渲染、三栏「已安装 / 我的订阅 / 在线市场」界面及截图采集、Android 88 项能力桥接与协议驱动开源仓库 URL 解析（`DexClassLoader` 与完整包安装链路由 JVM/Robolectric 与后续集成测试覆盖） |
 | **macOS iOS 真模拟器** | `.github/workflows/ios.yml`（Apple Silicon `macos-latest`） | 编译 `:ios:compileKotlinIosArm64` 与 `:ios:compileKotlinIosSimulatorArm64`，通过 XcodeGen + `xcodebuild` 生成 `dzhz-ios-simulator.zip`（arm64 模拟器包）与临时签名 `dzhz-ios.ipa` / `dzhz-ios-no-widget.ipa`，核对 `compose-resources`、`Info.plist` 与扩展签名，并在 iOS 模拟器中验证插件管理与跨端渲染链路 |
 
