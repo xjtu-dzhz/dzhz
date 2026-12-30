@@ -2,6 +2,7 @@ package com.xjtu.toolbox.plugin.sdk
 
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -103,7 +104,10 @@ interface CrossPlatformPluginContext {
     suspend fun openHostPage(routeId: String): String = invokeCapability(
         capId = "cap.nav_page",
         method = "open",
-        argsJson = buildJsonObject { put("routeId", routeId) }.toString(),
+        argsJson = buildJsonObject {
+            put("route", routeId)
+            put("routeId", routeId)
+        }.toString(),
         inUserGesture = true,
     )
 
@@ -116,20 +120,20 @@ interface CrossPlatformPluginContext {
 
     suspend fun convertWebVpnUrl(url: String, decode: Boolean = false): String = invokeCapability(
         capId = "cap.webvpn_url",
-        method = if (decode) "fromWebVpn" else "toWebVpn",
+        method = if (decode) "decode" else "encode",
         argsJson = buildJsonObject { put("url", url) }.toString(),
     )
 
     suspend fun pinyinFilter(query: String, candidatesJson: String): String = invokeCapability(
         capId = "cap.pinyin_search",
-        method = "filterRanked",
+        method = "searchRanked",
         argsJson = buildJsonObject {
             put("query", query)
             val parsed = runCatching { Json.parseToJsonElement(candidatesJson) }.getOrNull()
-            if (parsed != null) {
-                put("candidates", parsed)
+            if (parsed is JsonArray) {
+                put("items", parsed)
             } else {
-                put("candidatesJson", candidatesJson)
+                put("itemsJson", candidatesJson)
             }
         }.toString(),
     )
@@ -142,7 +146,7 @@ interface CrossPlatformPluginContext {
 
     suspend fun campusWalkingRoute(from: String, to: String): String = invokeCapability(
         capId = "cap.campus_map",
-        method = "walkingRoute",
+        method = "route",
         argsJson = buildJsonObject {
             put("from", from)
             put("to", to)

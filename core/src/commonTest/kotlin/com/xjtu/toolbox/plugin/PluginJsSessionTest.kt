@@ -14,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,6 +23,10 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PluginJsSessionTest {
@@ -551,5 +556,269 @@ class PluginJsSessionTest {
         harness.onLifecycle("s1", "stop")
         harness.close()
         assertEquals(listOf("start", "resume", "pause", "stop", "destroy"), events)
+    }
+
+    @Test
+    fun loadingGenerationIsIsolatedUntilEvaluateCompletes() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rec = jsRecord("top.dzhz.loading")
+        var activeDuringEval: Long? = -1L
+        var hasCapDuringEval = false
+        var invokeDuringEval = ""
+        var openDuringEvalFailed = false
+        lateinit var runtime: PluginJsRuntime
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = object : PluginJsSandboxInstance {
+                override suspend fun evaluateModule(source: String, entryName: String, cachedBytecode: ByteArray?): ByteArray? {
+                    activeDuringEval = runtime.activeGeneration(rec.id)
+                    hasCapDuringEval = bridge.hasCapability("cap.storage")
+                    invokeDuringEval = bridge.invoke("cap.storage", "read", "{}", false)
+                    openDuringEvalFailed = runCatching {
+                        runtime.openPageSession(rec.id, "main", onTreeJson = {})
+                    }.exceptionOrNull() is PluginJsFaultException
+                    return null
+                }
+                override suspend fun openPage(pageId: String, sessionId: String) = Unit
+                override suspend fun render(sessionId: String) = "{}"
+                override suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?, userGesture: Boolean): String? = "{}"
+                override suspend fun onBack(sessionId: String) = false
+                override suspend fun onLifecycle(sessionId: String, event: String) = Unit
+                override suspend fun executeTool(name: String, argsJson: String) = "{}"
+                override suspend fun onReminderElapsed(endsAtMs: Long) = Unit
+                override fun memoryUsageBytes() = 1024L
+                override fun close() = Unit
+            }
+        }
+        runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        val gen = runtime.loadPlugin(rec, "export {}", "sha-load") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = capId == "cap.storage"
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "ok"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        assertNull(activeDuringEval)
+        assertTrue(hasCapDuringEval)
+        assertEquals("ok", invokeDuringEval)
+        assertTrue(openDuringEvalFailed)
+        assertEquals(gen, runtime.activeGeneration(rec.id))
+    }
+
+    @Test
+    fun retiringDuringLoadRejectsPromotionAndClosesInstance() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rec = jsRecord("top.dzhz.retire-load")
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var closedOnRetire = false
+        lateinit var capturedBridge: PluginJsHostBridge
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance {
+                capturedBridge = bridge
+                return object : PluginJsSandboxInstance {
+                    override suspend fun evaluateModule(source: String, entryName: String, cachedBytecode: ByteArray?): ByteArray? {
+                        entered.complete(Unit)
+                        gate.await()
+                        return null
+                    }
+                    override suspend fun openPage(pageId: String, sessionId: String) = Unit
+                    override suspend fun render(sessionId: String) = "{}"
+                    override suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?, userGesture: Boolean): String? = "{}"
+                    override suspend fun onBack(sessionId: String) = false
+                    override suspend fun onLifecycle(sessionId: String, event: String) = Unit
+                    override suspend fun executeTool(name: String, argsJson: String) = "{}"
+                    override suspend fun onReminderElapsed(endsAtMs: Long) = Unit
+                    override fun memoryUsageBytes() = 1024L
+                    override fun close() {
+                        closedOnRetire = true
+                    }
+                }
+            }
+        }
+        val runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        var loadFailure: Throwable? = null
+        val loadJob = launch {
+            loadFailure = runCatching {
+                runtime.loadPlugin(rec, "export {}", "sha-retire") {
+                    object : PluginJsHostBridge {
+                        override fun hasCapability(capId: String) = capId == "cap.storage"
+                        override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "ok"
+                        override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                    }
+                }
+            }.exceptionOrNull()
+        }
+        runCurrent()
+        assertTrue(entered.isCompleted)
+        assertNull(runtime.activeGeneration(rec.id))
+        runtime.retirePlugin(rec.id)
+        assertFalse(capturedBridge.hasCapability("cap.storage"))
+        assertTrue(capturedBridge.invoke("cap.storage", "read", "{}", false).contains("plugin_retired"))
+        gate.complete(Unit)
+        loadJob.join()
+        assertTrue(loadFailure is PluginJsFaultException)
+        assertNull(runtime.activeGeneration(rec.id))
+        assertTrue(closedOnRetire)
+    }
+
+    @Test
+    fun flushPendingInvalidateNotifiesFaultOnPluginJsFaultException() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var failRender = false
+        lateinit var sandbox: ScriptableSandbox
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(
+                meta = meta,
+                bridge = bridge,
+                onRenderHandler = {
+                    if (failRender) throw PluginJsFaultException("render_boom")
+                    """{"type":"text","text":"ok"}"""
+                },
+            ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(
+            engine = engine,
+            limits = PluginJsLimits(invalidateCoalesceMs = 16L),
+            dispatcher = dispatcher,
+        )
+        runtime.loadPlugin(jsRecord("top.dzhz.invfault"), "export {}", "sha-inv") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val faults = mutableListOf<String>()
+        val session = runtime.openPageSession("top.dzhz.invfault", "main", onTreeJson = {}, onFault = { faults += it })
+        session.start()
+
+        failRender = true
+        sandbox.bridge.onInvalidate(session.sessionId, 0L)
+        advanceTimeBy(20L)
+        runCurrent()
+
+        assertEquals(listOf("render_boom"), faults)
+    }
+
+    @Test
+    fun applyRenderSerializesOutOfOrderDelivery() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(meta = meta, bridge = bridge)
+        }
+        val runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        runtime.loadPlugin(jsRecord("top.dzhz.publish"), "export {}", "sha-pub") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val events = mutableListOf<String>()
+        lateinit var session: PluginJsPageSession
+        session = runtime.openPageSession(
+            "top.dzhz.publish",
+            "main",
+            onTreeJson = { tree ->
+                events += "start:$tree"
+                if (tree == "tree1") {
+                    assertTrue(session.applyRender(2L, "tree2"))
+                    assertTrue(session.applyRender(3L, "tree3"))
+                    assertFalse(session.applyRender(2L, "tree2-stale"))
+                }
+                events += "end:$tree"
+            },
+        )
+        session.start()
+        events.clear()
+
+        assertTrue(session.applyRender(1L, "tree1"))
+        assertEquals(listOf("start:tree1", "end:tree1", "start:tree3", "end:tree3"), events)
+        assertFalse(session.applyRender(2L, "tree2-late"))
+        assertEquals(listOf("start:tree1", "end:tree1", "start:tree3", "end:tree3"), events)
+    }
+
+    @Test
+    fun pluginV3SdkHelpersUseAlignedHostProtocolMethodsAndKeys() = runTest {
+        data class Call(val capId: String, val method: String, val argsJson: String, val inUserGesture: Boolean)
+        val calls = mutableListOf<Call>()
+        val ctx = object : CrossPlatformPluginContext {
+            override val pluginId = "top.dzhz.sdk"
+            override val hostVersionCode = 120
+            override val platform = "kmp"
+            override val isDarkTheme = false
+            override val primaryColor = 0
+            override fun hasCapability(capId: String) = true
+            override suspend fun invokeCapability(capId: String, method: String, argsJson: String, inUserGesture: Boolean): String {
+                calls += Call(capId, method, argsJson, inUserGesture)
+                return "{}"
+            }
+            override suspend fun readStorage(key: String): String? = null
+            override suspend fun writeStorage(key: String, value: String) = true
+            override suspend fun syncReminder(nextJson: String?, completedJson: String?, dismiss: Boolean) = true
+            override suspend fun setFocusUntilMs(untilMs: Long?) = true
+            override suspend fun schoolTool(name: String, argsJson: String) = "{}"
+            override suspend fun currentUserProfile() = "{}"
+            override suspend fun siteRequest(siteId: String, method: String, url: String, headersJson: String, body: String?) = "{}"
+            override suspend fun openPackageFile(path: String): ByteArray? = null
+            override fun toast(message: String) = Unit
+            override fun log(message: String) = Unit
+        }
+
+        ctx.openHostPage("schedule")
+        ctx.convertWebVpnUrl("https://ehall.xjtu.edu.cn/", decode = false)
+        ctx.convertWebVpnUrl("https://webvpn.xjtu.edu.cn/abc", decode = true)
+        ctx.pinyinFilter("gdsx", """["高等数学"]""")
+        ctx.pinyinFilter("gdsx", "not-json")
+        ctx.campusWalkingRoute("主楼A", "钱学森图书馆")
+
+        assertEquals("cap.nav_page", calls[0].capId)
+        assertEquals("open", calls[0].method)
+        assertTrue(calls[0].inUserGesture)
+        val navArgs = Json.parseToJsonElement(calls[0].argsJson).jsonObject
+        assertEquals("schedule", navArgs.getValue("route").jsonPrimitive.content)
+        assertEquals("schedule", navArgs.getValue("routeId").jsonPrimitive.content)
+
+        assertEquals("cap.webvpn_url", calls[1].capId)
+        assertEquals("encode", calls[1].method)
+        assertEquals("cap.webvpn_url", calls[2].capId)
+        assertEquals("decode", calls[2].method)
+
+        assertEquals("cap.pinyin_search", calls[3].capId)
+        assertEquals("searchRanked", calls[3].method)
+        val pinyinArgs = Json.parseToJsonElement(calls[3].argsJson).jsonObject
+        assertEquals("高等数学", pinyinArgs.getValue("items").jsonArray.single().jsonPrimitive.content)
+
+        assertEquals("cap.pinyin_search", calls[4].capId)
+        assertEquals("searchRanked", calls[4].method)
+        val pinyinFallback = Json.parseToJsonElement(calls[4].argsJson).jsonObject
+        assertEquals("not-json", pinyinFallback.getValue("itemsJson").jsonPrimitive.content)
+
+        assertEquals("cap.campus_map", calls[5].capId)
+        assertEquals("route", calls[5].method)
     }
 }

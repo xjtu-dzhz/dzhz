@@ -340,6 +340,44 @@ class PluginJsManifestAndReviewTest {
     }
 
     @Test
+    fun installReviewCanonicalizesCapabilityAliases() {
+        val prevManifest = jsManifest(
+            requiredCapabilities = listOf("cap.back_handler"),
+        ).toRuntimeManifest()
+        val prevRecord = PluginRecord(
+            id = prevManifest.id,
+            versionCode = 1,
+            versionName = "1.0.0",
+            enabled = true,
+            installedAt = 100L,
+            manifest = prevManifest,
+            grantedCapabilities = listOf("cap.back_handler"),
+        )
+        val upgradeReview = object : PluginInstallReview {
+            override val manifest = jsManifest(
+                requiredCapabilities = listOf("core.ui"),
+                optionalCapabilities = listOf("cap.back_handler"),
+            ).copy(versionCode = 2, version = "2.0.0").toRuntimeManifest()
+            override val previousRecord = prevRecord
+        }
+        assertEquals(emptyList(), upgradeReview.newSensitiveCapabilities(setOf("core.ui")))
+        assertEquals(emptyList(), upgradeReview.missingRequiredCapabilities(setOf("core.ui")))
+        assertEquals(emptyList(), upgradeReview.degradedOptionalCapabilities(setOf("core.ui")))
+
+        val freshReview = object : PluginInstallReview {
+            override val manifest = jsManifest(
+                requiredCapabilities = listOf("cap.back_handler", "core.ui"),
+                optionalCapabilities = listOf("cap.back_handler"),
+            ).toRuntimeManifest()
+            override val previousRecord: PluginRecord? = null
+        }
+        assertEquals(listOf("core.ui"), freshReview.newSensitiveCapabilities(setOf("core.ui")))
+        assertEquals(listOf("core.ui"), freshReview.newSensitiveCapabilities(setOf("cap.back_handler")))
+        assertEquals(listOf("core.ui"), freshReview.missingRequiredCapabilities(emptySet()))
+        assertEquals(listOf("core.ui"), freshReview.degradedOptionalCapabilities(emptySet()))
+    }
+
+    @Test
     fun registeredKmpToolsIncludesCompatibleJsPlugins() {
         val jsValid = PluginRecord(
             id = "top.dzhz.jstool",

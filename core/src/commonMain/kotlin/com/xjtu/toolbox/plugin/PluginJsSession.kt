@@ -21,10 +21,15 @@ class PluginJsPageSession internal constructor(
     private val onFault: (String) -> Unit = {},
 ) {
     private val lock = Any()
+    private val publishLock = Any()
     private var closed = false
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
     private var latestAppliedSeq: Long = 0L
+    private var lastPublishedSeq: Long = -1L
+    private var pendingPublishSeq: Long = -1L
+    private var pendingPublishTree: String? = null
+    private var publishing = false
     private var pendingInvalidateSeq: Long = -1L
     private var coalesceJob: Job? = null
 
@@ -112,10 +117,50 @@ class PluginJsPageSession internal constructor(
             latestAppliedSeq = appliedSeq
             true
         }
-        if (accepted) {
-            onTreeJson(treeJson)
+        if (!accepted) return false
+        return publishTree(appliedSeq, treeJson)
+    }
+
+    private fun publishTree(appliedSeq: Long, treeJson: String): Boolean {
+        var accepted = false
+        val shouldDrain = synchronizedBlock(publishLock) {
+            val minPublishSeq = maxOf(lastPublishedSeq, pendingPublishSeq)
+            if (appliedSeq < minPublishSeq) return@synchronizedBlock false
+            accepted = true
+            pendingPublishSeq = appliedSeq
+            pendingPublishTree = treeJson
+            if (publishing) return@synchronizedBlock false
+            publishing = true
+            true
+        }
+        if (shouldDrain) {
+            drainPendingPublishes()
         }
         return accepted
+    }
+
+    private fun drainPendingPublishes() {
+        while (true) {
+            val nextTree = synchronizedBlock(publishLock) {
+                val tree = pendingPublishTree
+                if (tree == null) {
+                    publishing = false
+                    null
+                } else {
+                    lastPublishedSeq = pendingPublishSeq
+                    pendingPublishTree = null
+                    tree
+                }
+            } ?: return
+            try {
+                onTreeJson(nextTree)
+            } catch (e: Throwable) {
+                synchronizedBlock(publishLock) {
+                    publishing = false
+                }
+                throw e
+            }
+        }
     }
 
     internal fun scheduleInvalidate(appliedSeq: Long) {
@@ -143,8 +188,8 @@ class PluginJsPageSession internal constructor(
             throw e
         } catch (_: PluginJsTimeoutException) {
             // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
-        } catch (_: PluginJsFaultException) {
-            // Fault or retirement already notified and closed this session.
+        } catch (e: PluginJsFaultException) {
+            notifyFault(e.reason)
         }
     }
 
