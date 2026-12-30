@@ -1,16 +1,15 @@
 package com.xjtu.toolbox.attendance
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -22,16 +21,24 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.util.todayOnCampus
 import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Tag
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberReportedScrollState
 import io.github.dzhz.ui.lists.ListRow
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.surface.AppInsetColor
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CancellationException
@@ -104,6 +111,7 @@ private fun FaceCheckInForm(
 ) {
     val words = AttendanceStrings.current
     val colors = DzhzTheme.colors
+    val semantic = SemanticColors.current
     var info by remember { mutableStateOf<FaceCheckInInfo?>(null) }
     var location by remember(selection) { mutableStateOf<FaceCheckInLocation?>(null) }
     var locating by remember(selection) { mutableStateOf(true) }
@@ -164,55 +172,91 @@ private fun FaceCheckInForm(
     val place = location
     val blocked = selection != null && (place == null || place.blocked)
     val canOpen = foreground && selectable && service != false && !blocked && info != null
+    val locationTint = when {
+        blocked && !locating -> semantic.danger.foreground
+        place != null && place.classroom.isNotBlank() && !locating -> semantic.success.foreground
+        else -> colors.muted
+    }
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberReportedScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (returned) SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                Text(words.faceResult, style = DzhzTheme.type.small)
-                latest?.let { Text(listOf(words.faceLatest, it).joinToString(" · "), style = DzhzTheme.type.note, color = colors.muted) }
+            if (returned) {
+                NoticeBar(
+                    text = latest?.let { listOf(words.faceLatest, it).joinToString(" · ") } ?: words.faceResult,
+                    title = if (latest != null) words.faceResult else null,
+                    tone = NoticeTone.Info,
+                )
             }
             FaceCameraPreview()
-            SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(words.faceLocation, Modifier.weight(1f), style = DzhzTheme.type.small, color = colors.muted)
+            SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    IconTile(SoftIcons.Pin.duo, locationTint, size = 40.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(words.faceLocation, style = DzhzTheme.type.note, color = colors.muted)
+                        val label = when {
+                            !selectable -> words.faceUnknown
+                            locating -> words.faceLocating
+                            place == null -> words.faceLocationError
+                            else -> place.classroom.ifBlank { words.faceUnlocated }
+                        }
+                        Text(label, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                    }
                     TextLink(words.faceReload, refresh)
                 }
-                val label = when {
-                    !selectable -> words.faceUnknown
-                    locating -> words.faceLocating
-                    place == null -> words.faceLocationError
-                    else -> place.classroom.ifBlank { words.faceUnlocated }
-                }
-                Text(label, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
                 if (place != null) {
                     val note = when {
                         place.blocked && selection != null -> place.message.ifBlank { words.faceMismatch }
                         selection == null && place.classroom.isBlank() -> words.faceUnknownLocation
                         else -> place.message
                     }
-                    if (note.isNotBlank()) Text(note, color = if (blocked) colors.danger else colors.muted, style = DzhzTheme.type.note)
+                    if (note.isNotBlank()) {
+                        Text(
+                            note,
+                            Modifier.padding(top = 8.dp),
+                            color = if (blocked) semantic.danger.foreground else colors.muted,
+                            style = DzhzTheme.type.note,
+                        )
+                    }
                 }
             }
             Text(words.faceChoose, Modifier.padding(start = 4.dp), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
             SolidCard(Modifier.fillMaxWidth()) {
+                val generalSelected = selection == null
                 ListRow(
                     title = words.faceGeneral,
+                    modifier = if (generalSelected) Modifier.background(colors.accent.copy(alpha = 0.08f)) else Modifier,
                     note = if (info == null) words.faceLoading else "",
-                    trailing = { if (selection == null) Icon(Icons.Default.CheckCircle, null, tint = colors.accent) },
+                    trailing = { if (generalSelected) Icon(Icons.Default.CheckCircle, null, tint = colors.accent) },
                     onClick = { onSelect(null) },
                 )
                 courses.orEmpty().forEach { course ->
                     val id = course.courseId
                     val allowed = course.status == FaceCheckInStatus.ENABLED && id != null && courses.orEmpty().count { it.courseId == id } == 1
+                    val isSelected = id != null && selected === course
+                    val badge = when (course.status) {
+                        FaceCheckInStatus.ENABLED -> if (allowed) words.faceServiceReady to colors.accent else words.faceServiceUnknown to colors.muted
+                        FaceCheckInStatus.RECORDED -> words.faceRecorded to semantic.success.foreground
+                        FaceCheckInStatus.ENDED -> words.faceEnded to colors.muted
+                        FaceCheckInStatus.NOT_REQUIRED -> words.faceNotRequired to colors.muted
+                        FaceCheckInStatus.DISABLED, FaceCheckInStatus.UNKNOWN -> null
+                    }
                     ListRow(
                         title = course.name,
+                        modifier = if (isSelected) Modifier.background(colors.accent.copy(alpha = 0.08f)) else Modifier,
                         overline = listOf(course.hours, course.classroom, course.teacher).filter(String::isNotBlank).joinToString(" · "),
                         note = if (course.status == FaceCheckInStatus.ENABLED && !allowed) words.faceUnknown else course.note(words),
                         titleLines = 3,
                         noteLines = 5,
-                        trailing = { if (id != null && selected === course) Icon(Icons.Default.CheckCircle, null, tint = colors.accent) },
+                        trailing = {
+                            if (badge != null && !isSelected) Tag(badge.first, color = badge.second)
+                            if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = colors.accent)
+                        },
                         onClick = if (allowed) ({ onSelect(id) }) else null,
                     )
                 }
@@ -224,6 +268,7 @@ private fun FaceCheckInForm(
             }
             Spacer(Modifier.height(2.dp))
         }
+        SectionDivider(0.dp, 0.dp)
         Row(
             Modifier.fillMaxWidth().padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -240,8 +285,8 @@ private fun FaceCheckInForm(
                     false -> words.faceServiceUnavailable
                 },
                 color = when (service) {
-                    true -> SemanticColors.current.success.foreground
-                    false -> SemanticColors.current.warning.foreground
+                    true -> semantic.success.foreground
+                    false -> semantic.warning.foreground
                     null -> colors.muted
                 },
             )
@@ -254,28 +299,41 @@ private fun FaceCheckInForm(
 private fun FaceCameraPreview() {
     val words = AttendanceStrings.current
     val colors = DzhzTheme.colors
-    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(110.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    for (x in listOf(0f, 1f)) for (y in listOf(0f, 1f)) {
-                        val corner = Offset(x * size.width, y * size.height)
-                        val length = 20.dp.toPx()
-                        drawLine(colors.accent, corner, corner + Offset((1 - 2 * x) * length, 0f), 3.dp.toPx(), StrokeCap.Round)
-                        drawLine(colors.accent, corner, corner + Offset(0f, (1 - 2 * y) * length), 3.dp.toPx(), StrokeCap.Round)
-                    }
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(14.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                IconTile(SoftIcons.Camera.duo, colors.accent, size = 44.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(words.faceFraming, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+                    Text(words.faceInstructions, color = colors.muted, style = DzhzTheme.type.note)
                 }
-                Icon(Icons.Default.Face, null, Modifier.size(64.dp), tint = colors.accent)
             }
-            Text(words.faceFraming, style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
-            Text(words.faceInstructions, color = colors.muted, style = DzhzTheme.type.small)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tag("1", color = colors.accent)
-                Text(words.faceVerify, style = DzhzTheme.type.small)
-                Tag("2", color = colors.muted)
-                Text(words.faceFinish, color = colors.muted, style = DzhzTheme.type.small)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(ContinuousRoundedShape(Corners.Block))
+                    .background(AppInsetColor)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StepLabel("1", words.faceVerify, colors.accent, colors.ink)
+                Text("→", color = colors.muted, style = DzhzTheme.type.note)
+                StepLabel("2", words.faceFinish, colors.muted, colors.muted)
             }
         }
+    }
+}
+
+@Composable
+private fun StepLabel(index: String, label: String, tagColor: Color, textColor: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Tag(index, color = tagColor)
+        Text(label, style = DzhzTheme.type.note, color = textColor)
     }
 }
 
