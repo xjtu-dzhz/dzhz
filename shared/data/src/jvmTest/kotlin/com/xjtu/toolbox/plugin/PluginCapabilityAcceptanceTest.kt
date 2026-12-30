@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.ZipEntry
@@ -11,7 +12,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -1219,5 +1222,133 @@ class PluginCapabilityAcceptanceTest {
         assertEquals("internal_error", failedImport.getValue("error").jsonPrimitive.content)
         failWriteKey = null
         assertEquals("keep", parse(host.invoke(call, "cap.storage", "read", """{"key":"orig"}""")).getValue("value").jsonPrimitive.content)
+    }
+
+    @Test fun numericOverflowGuardHtmlSelectorsAndNullSnowCoverWorkCleanly() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // Numeric formatting guard prevents Long scaling overflow and preserves non-finite toString().
+        assertEquals("1.0E16", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":1e16,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
+        assertEquals("1.0E15", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":1e15,"digits":8}""")).getValue("formatted").jsonPrimitive.content)
+        assertEquals("-1.0E16", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":-1e16,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
+        assertEquals("Infinity", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":1e309,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
+        assertEquals("3.14", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":3.14159,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
+
+        // Tag-independent #id, .class, and wildcard selectors search the full document including <head>.
+        val fullHtml = """<html><head><meta id="meta-id" class="meta-cls" name="author" content="xjtu"><title class="doc-title">Demo</title></head><body><p class="lead">Hi</p></body></html>"""
+        for ((selector, expectedTag) in listOf("#meta-id" to "meta", ".meta-cls" to "meta", ".doc-title" to "title", "*.lead" to "p")) {
+            val args = Json.encodeToString(
+                JsonObject.serializer(),
+                JsonObject(mapOf("html" to JsonPrimitive(fullHtml), "selector" to JsonPrimitive(selector))),
+            )
+            val elements = parse(host.invoke(call, "cap.html_parse", "query", args)).getValue("elements").jsonArray
+            assertEquals(1, elements.size, "Expected 1 match for selector $selector")
+            assertEquals(expectedTag, elements[0].jsonObject.getValue("tag").jsonPrimitive.content)
+        }
+
+        // Absent snow depth stays JsonNull instead of coalescing to false.
+        val weatherPrefs = keyValueStore("campus_weather")
+        val previous = weatherPrefs.getString("snapshot")
+        try {
+            val nowSec = System.currentTimeMillis() / 1000L
+            weatherPrefs.putString(
+                "snapshot",
+                """{"checkedAt":$nowSec,"snapshot":{"fetchedAt":$nowSec,"current":{"time":$nowSec,"code":0,"temperature":10.0},"hourly":[]}}""",
+            )
+            val res = parse(host.invoke(call, "cap.campus_weather", "get", "{}"))
+            assertTrue(res.getValue("ok").jsonPrimitive.boolean)
+            assertTrue(res.getValue("available").jsonPrimitive.boolean)
+            assertEquals(JsonNull, res.getValue("weather").jsonObject.getValue("hasSnowCover"))
+        } finally {
+            if (previous == null) weatherPrefs.remove("snapshot") else weatherPrefs.putString("snapshot", previous)
+        }
+    }
+
+    @Test fun retiredPluginHttpBlobBackHandlerAndIcsEmojiFoldingAreHandledSafely() = runTest {
+        var onHttp: () -> Unit = {}
+        val host = createHost(
+            httpHandler = {
+                onHttp()
+                PluginHttpResponse(
+                    status = 200,
+                    headers = mapOf("Content-Type" to "application/octet-stream"),
+                    bodyBytes = "late-data".encodeToByteArray(),
+                )
+            },
+        )
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 1, generation = 1L))
+        val gen1 = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L)
+
+        // Revoking/uninstalling during transport prevents responseToBlob from restoring cached data.
+        onHttp = { host.revokePlugin("plugin.test", uninstall = true) }
+        val revokedRes = parse(
+            host.invoke(gen1, "cap.http", "request", """{"url":"https://api.example.com/file","responseToBlob":true,"fileName":"late.bin"}"""),
+        )
+        assertEquals("plugin_retired", revokedRes.getValue("error").jsonPrimitive.content)
+        assertEquals(0L, host.blobCache.usedBytes("plugin.test"))
+
+        // Replacing grant generation during bg_download also rejects blob caching.
+        host.registerPlugin(allCapabilitiesGrant(versionCode = 1, generation = 1L))
+        onHttp = { host.registerPlugin(allCapabilitiesGrant(versionCode = 2, generation = 2L)) }
+        val staleGenRes = parse(
+            host.invoke(gen1, "cap.bg_download", "download", """{"url":"https://api.example.com/big.bin","fileName":"big.bin"}"""),
+        )
+        assertEquals("plugin_retired", staleGenRes.getValue("error").jsonPrimitive.content)
+        assertEquals(0L, host.blobCache.usedBytes("plugin.test"))
+
+        // No back delegate wired -> handled must be false (not true).
+        val gen2 = PluginCapabilityCall("plugin.test", versionCode = 2, generation = 2L)
+        val backRes = parse(host.invoke(gen2, "cap.back_handler", "back", "{}"))
+        assertTrue(backRes.getValue("ok").jsonPrimitive.boolean)
+        assertFalse(backRes.getValue("handled").jsonPrimitive.boolean)
+        val coreBackRes = parse(host.invoke(gen2, "core.ui", "back", "{}"))
+        assertTrue(coreBackRes.getValue("ok").jsonPrimitive.boolean)
+        assertFalse(coreBackRes.getValue("handled").jsonPrimitive.boolean)
+
+        // ICS folding stays <= 75 UTF-8 bytes per line and never splits emoji surrogate pairs.
+        val startMs = java.time.Instant.parse("2026-01-01T00:00:00Z").toEpochMilli()
+        val endMs = java.time.Instant.parse("2026-01-01T01:00:00Z").toEpochMilli()
+        for (prefixLen in listOf(63, 64)) {
+            val title = "A".repeat(prefixLen) + "🎓".repeat(25)
+            val icsArgs = Json.encodeToString(
+                JsonObject.serializer(),
+                JsonObject(
+                    mapOf(
+                        "title" to JsonPrimitive(title),
+                        "startMs" to JsonPrimitive(startMs),
+                        "endMs" to JsonPrimitive(endMs),
+                    ),
+                ),
+            )
+            val ics = parse(host.invoke(gen2, "cap.calendar_draft", "buildIcs", icsArgs)).getValue("ics").jsonPrimitive.content
+            assertValidIcsFolding(ics, title)
+        }
+    }
+
+    private fun assertValidIcsFolding(ics: String, expectedTitle: String) {
+        val lines = ics.split("\r\n").filter { it.isNotEmpty() }
+        for (line in lines) {
+            assertTrue(line.encodeToByteArray().size <= 75, "ICS line exceeded 75 UTF-8 bytes: ${line.encodeToByteArray().size}")
+            assertFalse(hasUnpairedSurrogate(line), "ICS line contains a split surrogate pair")
+        }
+        assertTrue(ics.replace("\r\n ", "").contains("SUMMARY:$expectedTitle\r\n"))
+    }
+
+    private fun hasUnpairedSurrogate(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (ch.isHighSurrogate()) {
+                if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return true
+                i += 2
+            } else if (ch.isLowSurrogate()) {
+                return true
+            } else {
+                i++
+            }
+        }
+        return false
     }
 }

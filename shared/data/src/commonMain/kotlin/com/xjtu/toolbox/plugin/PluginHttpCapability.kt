@@ -141,6 +141,8 @@ object PluginHttpCapability {
         fileName: String,
         blobCache: PluginBlobCache,
         transport: suspend (PluginHttpRequest) -> PluginHttpResponse,
+        storeBlob: (data: ByteArray, mimeType: String, name: String) -> BlobStat? =
+            { data, mimeType, name -> blobCache.put(pluginId, data, mimeType = mimeType, name = name) },
     ): String {
         val ready = when (val prepared = prepareRequest(allowedDomains, method, url, headers, body, responseToBlob, fileName)) {
             is PreparedHttpRequest.Rejected -> return errorJson(prepared.reason)
@@ -149,7 +151,7 @@ object PluginHttpCapability {
         val response = invokeTransport(ready.request, transport) ?: return errorJson("network_error")
         if (isDisallowedResponseRedirect(response, allowedDomains)) return errorJson("redirect_not_allowed")
         if (response.bodyBytes.size > ready.limit) return errorJson("response_too_large")
-        return formatResponse(pluginId, response, responseToBlob, fileName, blobCache)
+        return formatResponse(response, responseToBlob, fileName, storeBlob)
     }
 
     private fun prepareRequest(
@@ -203,11 +205,10 @@ object PluginHttpCapability {
     }
 
     private fun formatResponse(
-        pluginId: String,
         response: PluginHttpResponse,
         responseToBlob: Boolean,
         fileName: String,
-        blobCache: PluginBlobCache,
+        storeBlob: (data: ByteArray, mimeType: String, name: String) -> BlobStat?,
     ): String {
         val responseHeadersJson = buildJsonObject {
             for ((k, v) in response.headers) {
@@ -215,7 +216,7 @@ object PluginHttpCapability {
             }
         }
         return if (responseToBlob) {
-            formatBlobResponse(pluginId, response, responseHeadersJson, fileName, blobCache)
+            formatBlobResponse(response, responseHeadersJson, fileName, storeBlob)
         } else {
             buildJsonObject {
                 put("ok", true)
@@ -227,16 +228,15 @@ object PluginHttpCapability {
     }
 
     private fun formatBlobResponse(
-        pluginId: String,
         response: PluginHttpResponse,
         responseHeadersJson: kotlinx.serialization.json.JsonObject,
         fileName: String,
-        blobCache: PluginBlobCache,
+        storeBlob: (data: ByteArray, mimeType: String, name: String) -> BlobStat?,
     ): String {
         val rawMime = resolveMimeType(response)
         val mime = if (PluginBlobCache.isValidMetadata(rawMime, "")) rawMime else "application/octet-stream"
         val stat = try {
-            blobCache.put(pluginId, response.bodyBytes, mimeType = mime, name = fileName)
+            storeBlob(response.bodyBytes, mime, fileName) ?: return errorJson("plugin_retired")
         } catch (_: IllegalArgumentException) {
             return errorJson("quota_exceeded")
         }

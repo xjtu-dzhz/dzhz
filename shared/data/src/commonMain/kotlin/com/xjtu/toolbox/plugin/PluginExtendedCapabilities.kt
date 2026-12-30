@@ -23,6 +23,7 @@ import com.xjtu.toolbox.weather.isRain
 import com.xjtu.toolbox.weather.weatherDescription
 import io.github.xjtudzhz.pinyin.Pinyin
 import io.github.xjtudzhz.pinyin.PinyinSearch
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -55,6 +56,8 @@ private const val MAX_HTML_CHARS: Int = 1024 * 1024
 private const val MAX_HTML_NESTING_DEPTH: Int = 128
 private const val MAX_MARKDOWN_CHARS: Int = 512 * 1024
 private const val MAX_PARSE_ITEMS: Int = 500
+private const val MAX_FIXED_FORMAT_VALUE: Double = 1e15
+private const val MAX_SAFE_SCALED_LONG: Double = 9e18
 
 private val HEAD_SELECTOR_TAGS = setOf("head", "title", "meta", "link")
 private val SAFE_HTML_ATTRS = listOf(
@@ -434,10 +437,17 @@ internal fun PluginSharedCapabilityHost.handleCoreI18n(methodLower: String, args
         val digits = (args["digits"].strictIntOrNull() ?: 2).coerceIn(0, 8)
         buildJsonObject {
             put("ok", true)
-            put("formatted", formatFixed(value, digits))
+            put("formatted", formatNumberSafe(value, digits))
         }.toString()
     }
     else -> err("unsupported_method")
+}
+
+private fun formatNumberSafe(value: Double, digits: Int): String {
+    if (!value.isFinite() || abs(value) > MAX_FIXED_FORMAT_VALUE) return value.toString()
+    var factor = 1.0
+    repeat(digits) { factor *= 10.0 }
+    return if (abs(value) * factor > MAX_SAFE_SCALED_LONG) value.toString() else formatFixed(value, digits)
 }
 
 internal fun PluginSharedCapabilityHost.handleCoreCampusTime(methodLower: String, args: JsonObject): String =
@@ -709,7 +719,7 @@ private fun PluginSharedCapabilityHost.htmlQueryJson(html: String, args: JsonObj
         ?: return err("invalid_arguments")
     val limit = (args["limit"].strictIntOrNull() ?: 100).coerceIn(1, MAX_PARSE_ITEMS)
     val parsedSelector = parseSimpleSelector(selector) ?: return err("invalid_arguments")
-    val root = if (parsedSelector.tag in HEAD_SELECTOR_TAGS) HtmlDom.parseDocument(html) else HtmlDom.parseBody(html)
+    val root = if (requiresFullDocument(parsedSelector)) HtmlDom.parseDocument(html) else HtmlDom.parseBody(html)
     if (exceedsHtmlNestingDepth(root)) return err("input_too_large")
     val matched = root.elements().filter { matchesSimpleSelector(it, parsedSelector) }.take(limit).toList()
     return buildJsonObject {
@@ -729,6 +739,12 @@ private fun PluginSharedCapabilityHost.htmlQueryJson(html: String, args: JsonObj
         })
     }.toString()
 }
+
+private fun requiresFullDocument(selector: SimpleHtmlSelector): Boolean =
+    selector.tag in HEAD_SELECTOR_TAGS ||
+        selector.tag == "*" ||
+        selector.id != null ||
+        selector.classes.isNotEmpty()
 
 internal fun PluginSharedCapabilityHost.handleMarkdown(methodLower: String, args: JsonObject): String {
     val markdown = args["markdown"].pluginStringValue ?: args["text"].pluginStringValue
@@ -929,7 +945,7 @@ internal suspend fun PluginSharedCapabilityHost.handleCampusWeather(
         } else {
             put("weather", buildJsonObject {
                 put("fetchedAt", cached.fetchedAt)
-                put("hasSnowCover", cached.hasSnowCover ?: false)
+                putNullableBoolean("hasSnowCover", cached.hasSnowCover)
                 put("current", buildJsonObject {
                     put("time", cached.current.time)
                     put("code", cached.current.code)
@@ -1180,5 +1196,9 @@ private fun buildMarkdownLinksJson(markdown: String): JsonArray = buildJsonArray
 }
 
 private fun kotlinx.serialization.json.JsonObjectBuilder.putNullableString(key: String, value: String?) {
+    if (value == null) put(key, JsonNull) else put(key, value)
+}
+
+private fun kotlinx.serialization.json.JsonObjectBuilder.putNullableBoolean(key: String, value: Boolean?) {
     if (value == null) put(key, JsonNull) else put(key, value)
 }
