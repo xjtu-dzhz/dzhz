@@ -86,6 +86,20 @@ object HomeStats {
         runCatching { DataCache(context, accountId).put(stampKey(route.id), "0") }
     }
 
+    private const val VERIFY_PREFIX = "home_verify_"
+
+    /** 账号在等短信验证，这一项后台没能更新。不是故障：旧摘要留着，卡片上说明要用户点开验证。 */
+    fun markVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId) {
+        runCatching { DataCache(context, accountId).put(VERIFY_PREFIX + route.id, "1") }
+    }
+
+    fun isVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId): Boolean =
+        DataCache(context, accountId).get(VERIFY_PREFIX + route.id, PUSHED_TTL_MS) != null
+
+    fun clearVerificationPending(context: Context, route: AppRoute, accountId: String? = AccountContext.activeAccountId) {
+        runCatching { DataCache(context, accountId).invalidate(VERIFY_PREFIX + route.id) }
+    }
+
     /** 失败后的重试间隔。见 [markFailed]。 */
     const val FAILURE_RETRY_MS = 30L * 60 * 1000L
 
@@ -329,9 +343,17 @@ object HomeStats {
 
             if (!termCode.isNullOrBlank()) out.putAll(HomeScheduleStats.of(cache, termCode))
             withDetailLines(context, cache, out)
+            if (includeFailureNotices) withVerificationNotices(context, account, out)
 
             out
         }
+
+    /** 用户一完成验证提示就撤掉，不等下一轮刷新。 */
+    private fun withVerificationNotices(context: Context, account: String?, out: MutableMap<String, HomeStat>) {
+        val pending = HomeStatsRefresher.loginRoutes.filter { isVerificationPending(context, it, account) }
+        if (pending.isEmpty() || !com.xjtu.toolbox.auth.CasGate.needsVerification(account)) return
+        pending.forEach { out[it.id] = verificationHomeStat(out[it.id]) }
+    }
 
     /** 已有状态就补上明细，没有就新建一条（[value] 当大字，空串时小组件只列明细）。 */
     private fun MutableMap<String, HomeStat>.lines(key: String, value: String, detail: String?, lines: List<HomeLine>) {

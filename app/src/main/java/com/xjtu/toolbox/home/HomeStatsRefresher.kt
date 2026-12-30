@@ -76,7 +76,7 @@ object HomeStatsRefresher {
      * 冷启动全量重拉。
      */
     @Volatile
-    private var firstRunInProcess = true
+    internal var firstRunInProcess = true
 
     /**
      * 一个可刷新的首页状态源。
@@ -146,6 +146,12 @@ object HomeStatsRefresher {
 
     /** 首页有没有一张卡是从 [route] 这一页取数的（回到首页时只让这些卡过期，#951）。 */
     fun hasCardFor(route: AppRoute): Boolean = sources(null).any { it.route.id == route.id }
+
+    /** 要登录学校才取得到的那些卡。 */
+    internal val loginRoutes: List<AppRoute> by lazy { sources(null).filter { it.loginType != null }.map { it.route } }
+
+    /** 不用登录就能取的那些卡。 */
+    internal val publicRoutes: List<AppRoute> by lazy { sources(null).filter { it.loginType == null }.map { it.route } }
 
     private fun sources(manager: SessionManager?): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
@@ -518,6 +524,8 @@ object HomeStatsRefresher {
         val now = System.currentTimeMillis()
         // 上一个源是否可能刚和统一认证打过交道（登录成功算；取站点出异常时保守地也算），是的话下一个源前留间隔
         var justLoggedIn = false
+        // 统一认证要这个账号做短信验证。换个站点登一样要验证，所以这一轮不再替用户登录，等用户自己点开
+        var awaitingUser = false
         val coldStart = firstRunInProcess
         // 只有冷启动才会根据内容决定是否忽略退避。日常返回不用在 TTL 判断前再汇总一次首页。
         val existing = if (coldStart) {
@@ -537,18 +545,27 @@ object HomeStatsRefresher {
             val early = (force || s.route.id == focus?.id) &&
                 (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
             val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
-            if (now - last < ttl && !(coldStart && !hasContent)) {
+            // 上次因为等短信验证没取成、现在用户已经验证过：不等退避，直接补上
+            val waited = s.loginType != null && HomeStats.isVerificationPending(context, s.route, roundAccount)
+            val verified = waited && !com.xjtu.toolbox.auth.CasGate.needsVerification(roundAccount)
+            if (now - last < ttl && !(coldStart && !hasContent) && !verified) {
                 Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）") // l10n-ignore
                 continue
             }
             if (coldStart && !hasContent && now - last < ttl) {
                 Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试") // l10n-ignore
             }
+            // 会话近期确认有效的取数不会登录，照常取；其余的说明原因后跳过，不记失败戳
+            if (awaitingUser && s.loginType != null && manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated != true) {
+                if (!waited) HomeStats.markVerificationPending(context, s.route, roundAccount)
+                continue
+            }
             if (justLoggedIn) delay(GAP_MS)
             if (accountChanged()) {
                 Log.d(TAG, "abort round: account switched")
                 return
             }
+            if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
             val siteKey = s.loginType?.siteKey()
             val epochBefore = siteKey?.let { manager?.getSiteOrNull(it)?.loginEpoch }
             justLoggedIn = siteKey != null
@@ -558,7 +575,10 @@ object HomeStatsRefresher {
                     com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { manager?.ensureSite(key, silent = true) }
                 }
                 justLoggedIn = site != null && site.loginEpoch != epochBefore
-                val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { s.fetch(context, site) }
+                // 取数途中会话失效也静默重登，和上面取站点时一样
+                val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) {
+                    withContext(com.xjtu.toolbox.auth.SilentReAuth()) { s.fetch(context, site) }
+                }
                 if (accountChanged()) {
                     Log.d(TAG, "abort round: account switched during ${s.route.id}")
                     return
@@ -588,9 +608,14 @@ object HomeStatsRefresher {
                 // （60 秒后本来就能重试，写成 30 分钟反而更糟）。
                 Log.d(TAG, "${s.route.id}: 站点冷却中，跳过不计失败") // l10n-ignore
             } catch (e: com.xjtu.toolbox.auth.MfaRequiredException) {
-                // 需要短信验证。后台不碰，等用户主动进那个功能页时自然会走完整流程。
-                // 同样不写失败戳：这不是故障，是"现在不该由我来做"。
-                Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过") // l10n-ignore
+                // 需要短信验证。后台不碰，等用户主动进那个功能页时自然会走完整流程；卡片上说明原因，不报故障。
+                // 这一项歇半小时再问统一认证；其余要登录的这一轮都不再登
+                awaitingUser = true
+                if (accountChanged()) return
+                HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                HomeStats.markVerificationPending(context, s.route, roundAccount)
+                publishStatsChanged()
+                Log.d(TAG, "${s.route.id}: 需短信验证，这一轮不再登录") // l10n-ignore
             } catch (e: Exception) {
                 val online = isOnline(context)
                 if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
@@ -613,7 +638,11 @@ object HomeStatsRefresher {
             com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
                 if (roundIsCurrent()) publish()
             }
-        })
+        }, online = { isOnline(context) })
+        if (awaitingUser) {
+            publishStatsChanged()
+            return
+        }
         if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
             try {
                 com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
@@ -623,7 +652,7 @@ object HomeStatsRefresher {
                 Log.d(TAG, "inbox: ${e.message}")
             }
         }
-        // 学籍档案：缓存新鲜时不发请求
+        // 学籍档案：缓存新鲜、或刚失败过时不发请求
         if (!accountChanged() && canLogin) {
             val accounts = withContext(Dispatchers.Main.immediate) {
                 com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
@@ -631,7 +660,7 @@ object HomeStatsRefresher {
             if (accountChanged()) return
             val activation = accounts.captureActivation()
             if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
-                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation, restAfterFailure = true)
             }
         }
     }

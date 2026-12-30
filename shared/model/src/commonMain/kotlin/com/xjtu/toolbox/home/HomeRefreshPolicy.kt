@@ -23,6 +23,10 @@ object HomeRefreshPolicy {
     fun retryStamp(now: Long, ttlMs: Long, failed: Boolean): Long =
         now - ttlMs + if (failed) FAILURE_RETRY_MS else EMPTY_RETRY_MS
 
+    /** [failedAt] 那次失败后还没歇够 [FAILURE_RETRY_MS]。系统时间被往回调过时不算，免得一直等到追上。 */
+    fun failedRecently(now: Long, failedAt: Long?): Boolean =
+        failedAt != null && now - failedAt in 0 until FAILURE_RETRY_MS
+
     const val NOTICES_MS = 4 * 60 * 60 * 1000L
     const val LMS_MS = 24 * 60 * 60 * 1000L
     private const val FORCE_MIN_MS = 30_000L

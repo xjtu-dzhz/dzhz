@@ -205,6 +205,10 @@ class SchoolInboxCoreTest {
         operator fun set(account: String?, snapshot: InboxData) { data[account] = snapshot }
 
         override fun schoolFetchedAt(account: String?) = get(account).schoolFetchedAt
+        override fun schoolFailedAt(account: String?) = get(account).schoolFailedAt
+        override fun setSchoolFailedAt(at: Long, account: String?) {
+            data[account] = get(account).copy(schoolFailedAt = at)
+        }
         override fun post(items: List<InboxItem>, account: String?) {
             data[account] = get(account).let { it.copy(messages = it.messages + items) }
         }

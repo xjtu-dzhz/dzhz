@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -16,11 +17,38 @@ internal class SchoolInboxSource(
     private val silent: Boolean = false,
     private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
     private val core: SchoolInboxCore = SchoolInboxCore(),
+    /** 设备此刻有没有网。断网不是学校那边的问题，不记失败，网络回来就能再试。 */
+    private val online: () -> Boolean = { true },
 ) : InboxSource {
     override suspend fun refresh(account: String?) {
-        if (silent && !core.isDue(account)) return
-        val transport = connect(account, !silent) ?: return
+        if (silent) refreshSilently(account) else fetch(account)
+    }
+
+    /** 后台拉一轮。没拿到学校消息就记下时间，歇够了再试，不然每次刷新首页都要重新登录一次。 */
+    private suspend fun refreshSilently(account: String?) {
+        if (!core.isSilentlyDue(account)) return
+        try {
+            val attempted = withContext(SilentReAuth()) { fetch(account) }
+            if (attempted && core.isDue(account)) markFailure(account)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountSwitchedException) {
+            throw e
+        } catch (e: Exception) {
+            markFailure(account)
+            throw e
+        }
+    }
+
+    private fun markFailure(account: String?) {
+        if (online()) core.markSilentFailure(account)
+    }
+
+    /** 没有可用的会话时返回 false。 */
+    private suspend fun fetch(account: String?): Boolean {
+        val transport = connect(account, !silent) ?: return false
         withContext(dispatcher) { core.refresh(transport, account, publishIfCurrent) }
+        return true
     }
 
     override suspend fun refreshSchoolTodos(account: String?) {
@@ -28,7 +56,8 @@ internal class SchoolInboxSource(
         withContext(dispatcher) { core.refreshTodos(transport, account, publishIfCurrent) }
     }
 
-    override fun isDue(account: String?, now: Long): Boolean = core.isDue(account, now)
+    override fun isDue(account: String?, now: Long): Boolean =
+        if (silent) core.isSilentlyDue(account, now) else core.isDue(account, now)
 
     override suspend fun afterRefresh(data: InboxData) {
         // 有座位待办时顺带现查一次，签过到的马上消失
