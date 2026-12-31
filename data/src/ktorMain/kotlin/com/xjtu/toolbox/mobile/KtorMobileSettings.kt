@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.agent.AgentSettingsStandalone
+import com.xjtu.toolbox.archive.remote.WebDavBackupPreference
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.accounts
@@ -179,6 +180,21 @@ internal fun KtorDataPrivacySection(
                 }
             },
         )
+        if (workspace != null && !workspace.isDemo) {
+            val remoteHost = remember(workspace) {
+                workspace.platform.archive.createRemoteBackupHost(
+                    allowCredentials = false,
+                    onScheduleChanged = {
+                        workspace.scope.launch {
+                            workspace.platform.notifications.syncWebDavDeferredSchedule(workspace.accountId, workspace::isCurrent)
+                        }
+                    },
+                )
+            }
+            WebDavBackupPreference(remoteHost, scope) {
+                onAppearanceChanged()
+            }
+        }
     }
 }
 

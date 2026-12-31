@@ -25,6 +25,7 @@ import com.xjtu.toolbox.venue.VenueOrderCache
 import com.xjtu.toolbox.venue.bookings
 import com.xjtu.toolbox.venue.toCalendarEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -218,8 +219,8 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         creditsJobValid = current
         creditsInFlight = creditsInFlight + wanted
         val chainedJob = if (sameScope) previous else null
-        lateinit var launchedJob: Job
-        launchedJob = viewModelScope.launch {
+        val launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val self = coroutineContext[Job]
             try {
                 if (chainedJob != null) {
                     try {
@@ -231,7 +232,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 }
                 fetchCreditsForTerm(source, sessionCache, term, wanted, current)
             } finally {
-                if (creditsJob === launchedJob) {
+                if (creditsJob === self) {
                     creditsJob = null
                     creditsJobValid = null
                     creditsInFlight = emptySet()
@@ -239,6 +240,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             }
         }
         creditsJob = launchedJob
+        launchedJob.start()
     }
 
     /** 先上缓存，再从教务拉一次；拉不到保留缓存。 */

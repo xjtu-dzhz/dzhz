@@ -19,6 +19,9 @@ internal class KtorSsActivitySite(
     interactive: Boolean = true,
 ) : SsActivitySite(accounts, epoch, interactive)
 
+internal fun KtorAccounts.activitySite(epoch: Long, interactive: Boolean = true): SsActivitySite =
+    KtorSsActivitySite(this, epoch, interactive)
+
 internal actual suspend fun SsActivitySite.activityCall(query: SsActivityRequest): Pair<Int, String> =
     accounts.withAccount(epoch) { it.activityCall(query, interactive) }
 
