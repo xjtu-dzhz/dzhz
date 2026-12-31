@@ -651,7 +651,7 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 市场和订阅按每个产物的运行时筛选，安装时再检查签名包内的清单。缺少必需能力时，该产物不可安装。插件能在缺少某项能力时运行，就将它列入 `optionalCapabilities` 并提供降级处理。
 
 - [Android DEX](../app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt) 沿用 v2 的 `PluginPage` 和 `PluginContext`。宿主渲染页面、提供主题与返回导航，还允许读取包内文件，对应 `core.ui`（含别名 `cap.back_handler`）和 `core.pkg_file`。DEX 没有通用的 v3 能力调用接口。旧版通知、只读工具和站点接口仍按原有规则使用。
-- [iOS 的 `js-v1` 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt) 按照 `IOS_UNIMPLEMENTED_CAPABILITIES` 排除尚未接入的 13 项能力。
+- [iOS 的 `js-v1` 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt) 按照 `IOS_UNIMPLEMENTED_CAPABILITIES` 排除尚未接入的 14 项能力。
 - Android、iOS 和[桌面端](../desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopPlugins.kt) 的 `web`、`web-ui`、`declarative` 产物保留各自功能，但不提供 v3 能力调用接口。桌面端目前仅支持这三种运行时。
 - HarmonyOS 和 Web 列列出共享层的平台定义。发布前还需核对目标分支及发行渠道实际开放的能力。
 
@@ -694,7 +694,7 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.markdown` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 纯 Kotlin Markdown 纯文本摘要、标题与行内链接提取 |
 | `cap.http` | `network` | `DECLARED` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 白名单域名 HTTPS 请求（无 Cookie、不跟跨域重定向）；Web 受浏览器 CORS 限制 |
 | `cap.bg_download` | `network` | `DECLARED` | 是 | 不支持 | 支持 | 降级 | 不支持 | 不支持 | 白名单 HTTPS Range 下载直入插件 Blob 缓存（上限 16 MiB）；iOS 受后台时间限制，Web 不支持 |
-| `cap.cas_site` | `network` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 不支持 | 宿主代理访问已声明 CAS 站点（不暴露会话 Cookie）；Web 沙箱无宿主 CAS 会话 |
+| `cap.cas_site` | `network` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 宿主代理访问已声明 CAS 站点（不暴露会话 Cookie）。iOS 尚未接入代理，Web 沙箱无宿主 CAS 会话 |
 | `cap.network_status` | `network` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 查询在线状态、传输类型与校内/WebVPN 模式；Web 仅提供粗粒度在线/连接类型 |
 | `cap.http_wifi_bind` | `network` | `USER_CONSENT` | 是 | 不支持 | 降级 | 不支持 | 不支持 | 不支持 | 绑定当前 Wi-Fi 发起白名单 HTTPS 请求；HarmonyOS 视网络句柄绑定可用性而定 |
 | `cap.wifi_info` | `network` | `USER_CONSENT` | 是 | 不支持 | 降级 | 不支持 | 不支持 | 不支持 | 读取最小化 Wi-Fi 连接信息。HarmonyOS 受系统权限与 SSID 脱敏约束 |

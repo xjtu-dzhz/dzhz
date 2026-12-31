@@ -309,6 +309,7 @@ class IosPluginSimulatorTest {
         assertTrue("cap.campus_map" in supportedIds)
         assertTrue("cap.pinyin_search" in supportedIds)
         assertTrue("cap.webvpn_url" in supportedIds)
+        assertFalse("cap.cas_site" in supportedIds)
 
         val host = PluginSharedCapabilityHost(
             delegates = PluginPlatformDelegates(
@@ -380,7 +381,7 @@ class IosPluginSimulatorTest {
     @Test
     fun iosFiltersPersistedAndIncomingGrantsByRuntimeWithoutLosingJsConsent() {
         val env = iosPluginHostEnvironment(120)
-        val stale = listOf("cap.storage", "cap.file_pick", "cap.back_handler", "cap.storage")
+        val stale = listOf("cap.storage", "cap.file_pick", "cap.cas_site", "cap.back_handler", "cap.storage")
         val js = jsRecord("top.dzhz.consent").copy(grantedCapabilities = stale)
         val raw = """{"versionCode":1,"granted":["cap.reminder","cap.file_pick"],"denied":["cap.http"],"updateSource":"market"}"""
         val restored = env.applyIosConsent(js, raw)
@@ -426,9 +427,19 @@ class IosPluginSimulatorTest {
         assertIs<ArtifactSelectionResult.Selected>(select(artifact))
         assertNull(env.iosUnsupportedManifestReason(manifest))
         assertNotNull(env.iosUnsupportedManifestReason(manifest.copy(jsRuntime = "web")))
-        val unsupported = listOf("cap.file_pick")
-        val missing = assertIs<ArtifactSelectionResult.Incompatible>(select(artifact.copy(requiredCapabilities = unsupported)))
-        assertEquals(missing.message, env.iosUnsupportedManifestReason(manifest.copy(requiredCapabilities = unsupported)))
+        for (id in listOf("cap.file_pick", "cap.cas_site")) {
+            val unsupported = listOf(id)
+            val missing = assertIs<ArtifactSelectionResult.Incompatible>(
+                select(artifact.copy(requiredCapabilities = unsupported)),
+            )
+            assertEquals("missing_capability", missing.reasonCode)
+            assertEquals(missing.message, env.iosUnsupportedManifestReason(manifest.copy(requiredCapabilities = unsupported)))
+            val optional = assertIs<ArtifactSelectionResult.Selected>(
+                select(artifact.copy(optionalCapabilities = unsupported)),
+            )
+            assertEquals(unsupported, optional.degradedOptionalCapabilities)
+            assertNull(env.iosUnsupportedManifestReason(manifest.copy(optionalCapabilities = unsupported)))
+        }
         for (type in listOf("web", "web-ui", "declarative")) {
             val candidate = artifact.copy(runtime = type)
             val nonJs = manifest.copy(type = type, jsRuntime = "")

@@ -201,6 +201,7 @@ private const val IOS_WEBVPN_GATEWAY_ORIGIN = "https://webvpn.xjtu.edu.cn"
 private const val IOS_PLUGIN_NOTICE_PREFIX = "plugin:"
 private const val IOS_PLUGIN_CATALOG_STORE = "plugin_catalog_cache"
 private val IOS_UNIMPLEMENTED_CAPABILITIES: Set<String> = setOf(
+    "cap.cas_site",
     "cap.file_pick",
     "cap.dialog_sheet",
     "cap.wifi_info",
@@ -754,7 +755,6 @@ internal class IosPluginHost(
                 },
                 calendarDraft = ::openCalendarDraft,
                 selfTodo = ::handleSelfTodo,
-                siteRequest = { _, _, _, _, _, _ -> pluginErrorJson("session_unavailable") },
                 pdfRead = ::readPluginPdf,
                 imageOps = ::handleImageOps,
                 agentHandoff = ::handoffToAgent,
