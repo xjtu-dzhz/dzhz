@@ -57,7 +57,9 @@ private suspend fun fillLectureLiveMedia(
 ): LmsActivity {
     val replayId = external?.get("replay_id").nonEmptyText()
         ?: external?.get("replay_id").safeInt().takeIf { it > 0 }?.toString()
-    val inline = external?.arr("replay_videos").orEmpty().mapNotNull(::parseInlineReplayVideo)
+    val inline = external?.arr("replay_videos").orEmpty()
+        .mapNotNull(::parseInlineReplayVideo)
+        .filter { it.playUrl.isNotBlank() || it.downloadUrl.isNotBlank() }
     val streams = external?.arr("streams").orEmpty().mapNotNull(::parseLiveStream)
     val room = external?.obj("room")
     return detail.copy(

@@ -411,6 +411,7 @@ private fun StatList(
     val totalAbsence = remember(stats) { stats.sumOf { it.absenceCount } }
     val totalLeave = remember(stats) { stats.sumOf { it.leaveCount } }
     val totalAll = totalNormal + totalLate + totalAbsence + totalLeave
+    val hasUnclassified = remember(stats) { stats.any(CourseAttendanceStat::hasUnclassifiedResults) }
     AttendanceListShell(
         isEmpty = stats.isEmpty(),
         empty = {
@@ -424,12 +425,13 @@ private fun StatList(
     ) {
         item(key = "stats_overview", span = StaggeredGridItemSpan.FullLine) {
             val colors = SemanticColors.current
-            val rateText = if (totalAll == 0) "—" else "${((totalNormal + totalLeave) * 100f / totalAll).roundToInt()}%"
+            val rateText = formatAttendanceRate(totalNormal, totalLeave, totalAll, hasUnclassified)
+            val rateColor = if (totalAll == 0 || hasUnclassified) DzhzTheme.colors.muted else DzhzTheme.colors.accent
             SolidCard(Modifier.enterOnce()) {
                 Column(Modifier.padding(8.dp)) {
                     StatTiles(
                         items = listOf(
-                            StatItem(strings.statRate, rateText, DzhzTheme.colors.accent),
+                            StatItem(strings.statRate, rateText, rateColor),
                             StatItem(strings.statusNormal, totalNormal.toString(), colors.success.foreground),
                             StatItem(strings.statusLate, totalLate.toString(), colors.warning.foreground),
                             StatItem(strings.statusAbsence, totalAbsence.toString(), colors.danger.foreground),
@@ -452,10 +454,11 @@ private fun StatList(
         }
         itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { _, stat ->
             val colors = SemanticColors.current
-            val courseTotal = stat.normalCount + stat.lateCount + stat.absenceCount + stat.leaveCount
-            val rateText = if (courseTotal == 0) "—" else "${((stat.normalCount + stat.leaveCount) * 100f / courseTotal).roundToInt()}%"
+            val courseTotal = stat.knownResultCount()
+            val courseHasUnclassified = stat.hasUnclassifiedResults()
+            val rateText = formatAttendanceRate(stat.normalCount, stat.leaveCount, courseTotal, courseHasUnclassified)
             val rateColor = when {
-                courseTotal == 0 -> DzhzTheme.colors.muted
+                courseTotal == 0 || courseHasUnclassified -> DzhzTheme.colors.muted
                 stat.absenceCount > 0 -> colors.danger.foreground
                 stat.lateCount > 0 -> colors.warning.foreground
                 else -> DzhzTheme.colors.accent
@@ -499,6 +502,23 @@ private fun StatDotCount(color: androidx.compose.ui.graphics.Color, label: Strin
         Dot(color, size = 6.dp)
         Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
     }
+}
+
+internal fun CourseAttendanceStat.knownResultCount(): Int =
+    normalCount + lateCount + absenceCount + leaveCount
+
+internal fun CourseAttendanceStat.hasUnclassifiedResults(): Boolean =
+    total > knownResultCount() + leaveEarlyCount
+
+internal fun formatAttendanceRate(
+    normal: Int,
+    leave: Int,
+    knownTotal: Int,
+    hasUnclassified: Boolean,
+): String = if (knownTotal == 0 || hasUnclassified) {
+    "—"
+} else {
+    "${((normal + leave) * 100f / knownTotal).roundToInt()}%"
 }
 
 internal fun WaterType.localizedName(strings: AttendanceStringsTable): String = when (this) {

@@ -24,6 +24,8 @@ import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -50,27 +52,106 @@ class AttendanceStatsLayoutTest {
         )
     }
 
+    @Test
+    fun unclassifiedResultsShowDashInsteadOfHundredPercent() {
+        val mixed = CourseAttendanceStat(
+            subjectName = "示例课程",
+            subjectCode = "TEST1001",
+            normalCount = 1,
+            lateCount = 0,
+            absenceCount = 0,
+            leaveEarlyCount = 0,
+            leaveCount = 0,
+            total = 2,
+        )
+        assertTrue(mixed.hasUnclassifiedResults())
+        assertEquals("—", formatAttendanceRate(mixed.normalCount, mixed.leaveCount, mixed.knownResultCount(), mixed.hasUnclassifiedResults()))
+        verifyOverviewStats(
+            language = ResolvedLanguage.ZH_CN,
+            statsTabLabel = "统计",
+            expectedLabels = listOf("出勤率", "正常", "迟到", "缺勤", "请假 0"),
+            expectedRate = "—",
+            stats = listOf(mixed),
+            forbiddenTexts = listOf("100%"),
+        )
+    }
+
+    @Test
+    fun missingServerTotalZeroStillComputesRate() {
+        val missingTotal = CourseAttendanceStat(
+            subjectName = "示例课程",
+            subjectCode = "TEST1001",
+            normalCount = 7,
+            lateCount = 1,
+            absenceCount = 0,
+            leaveEarlyCount = 0,
+            leaveCount = 2,
+            total = 0,
+        )
+        assertFalse(missingTotal.hasUnclassifiedResults())
+        assertEquals("90%", formatAttendanceRate(missingTotal.normalCount, missingTotal.leaveCount, missingTotal.knownResultCount(), missingTotal.hasUnclassifiedResults()))
+        verifyOverviewStats(
+            language = ResolvedLanguage.ZH_CN,
+            statsTabLabel = "统计",
+            expectedLabels = listOf("出勤率", "正常", "迟到", "缺勤", "请假 2"),
+            expectedRate = "90%",
+            stats = listOf(missingTotal),
+        )
+    }
+
+    @Test
+    fun serverTotalIncludingLeaveEarlyDoesNotMarkUnclassified() {
+        val withLeaveEarly = CourseAttendanceStat(
+            subjectName = "示例课程",
+            subjectCode = "TEST1001",
+            normalCount = 7,
+            lateCount = 1,
+            absenceCount = 0,
+            leaveEarlyCount = 1,
+            leaveCount = 1,
+            total = 10,
+        )
+        assertFalse(withLeaveEarly.hasUnclassifiedResults())
+        assertTrue(withLeaveEarly.copy(total = 11).hasUnclassifiedResults())
+    }
+
+    @Test
+    fun overviewRateShowsDashWhenAnyCourseHasUnclassifiedResults() {
+        val clean = CourseAttendanceStat("课程甲", "TEST1001", normalCount = 1, lateCount = 0, absenceCount = 0, leaveEarlyCount = 0, leaveCount = 0, total = 0)
+        val mixed = CourseAttendanceStat("课程乙", "TEST1002", normalCount = 1, lateCount = 0, absenceCount = 0, leaveEarlyCount = 0, leaveCount = 0, total = 2)
+        verifyOverviewStats(
+            language = ResolvedLanguage.ZH_CN,
+            statsTabLabel = "统计",
+            expectedLabels = listOf("出勤率", "正常", "迟到", "缺勤", "请假 0"),
+            expectedRate = "—",
+            stats = listOf(clean, mixed),
+            firstCourseTitle = "课程甲",
+        )
+    }
+
     private fun verifyOverviewStats(
         language: ResolvedLanguage,
         statsTabLabel: String,
         expectedLabels: List<String>,
         expectedRate: String,
+        stats: List<CourseAttendanceStat> = listOf(
+            CourseAttendanceStat(
+                subjectName = "示例课程",
+                subjectCode = "TEST1001",
+                normalCount = 7,
+                lateCount = 1,
+                absenceCount = 0,
+                leaveEarlyCount = 0,
+                leaveCount = 2,
+                total = 10,
+            ),
+        ),
+        firstCourseTitle: String = "示例课程",
+        forbiddenTexts: List<String> = emptyList(),
     ) = SwingUtilities.invokeAndWait {
         AppLocale.overrideForTest(language)
         val source = object : AttendanceSource by AttendanceViewModelTest.FakeAttendanceSource() {
-            override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat> =
-                listOf(
-                    CourseAttendanceStat(
-                        subjectName = "示例课程",
-                        subjectCode = "TEST1001",
-                        normalCount = 7,
-                        lateCount = 1,
-                        absenceCount = 0,
-                        leaveEarlyCount = 0,
-                        leaveCount = 2,
-                        total = 10,
-                    ),
-                )
+            override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat> = stats
         }
         val owner = object : LifecycleOwner, ViewModelStoreOwner, NavigationEventDispatcherOwner {
             override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
@@ -106,11 +187,25 @@ class AttendanceStatsLayoutTest {
 
             val all = nodes()
             val allTexts = all.flatMap { it.texts() }
-            assertTrue(expectedRate in allTexts, "Expected rate $expectedRate in $allTexts")
+            for (forbidden in forbiddenTexts) {
+                assertFalse(forbidden in allTexts, "Did not expect '$forbidden' in $allTexts")
+            }
 
             val courseNode = assertNotNull(
-                all.firstOrNull { "示例课程" in it.texts() },
-                "Expected course card title in $allTexts",
+                all.firstOrNull { firstCourseTitle in it.texts() },
+                "Expected course card title '$firstCourseTitle' in $allTexts",
+            )
+            val overviewRateNode = assertNotNull(
+                all.filter { expectedRate in it.texts() && it.boundsInRoot.bottom <= courseNode.boundsInRoot.top }
+                    .minByOrNull { it.boundsInRoot.top },
+                "Expected overview rate '$expectedRate' above course card (${courseNode.boundsInRoot}) in $allTexts",
+            )
+            val rateBounds = overviewRateNode.boundsInRoot
+            assertTrue(rateBounds.left >= 0f && rateBounds.right <= 360f, "Overview rate '$expectedRate' out of 360dp bounds: $rateBounds")
+            assertTrue(rateBounds.width > 0f && rateBounds.height > 0f, "Overview rate '$expectedRate' has empty bounds: $rateBounds")
+            assertTrue(
+                rateBounds.bottom <= courseNode.boundsInRoot.top,
+                "Overview rate '$expectedRate' ($rateBounds) must appear inside overview card above course card (${courseNode.boundsInRoot})",
             )
             val labelNodes = expectedLabels.map { label ->
                 label to assertNotNull(

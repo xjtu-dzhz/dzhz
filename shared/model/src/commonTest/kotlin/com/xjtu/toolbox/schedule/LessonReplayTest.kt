@@ -129,19 +129,39 @@ class LessonReplayTest {
 
     @Test
     fun hasLessonReplayHandlesLiveInlineAndDetailLookups() = runTest {
-        val video = LmsReplayVideo(id = 1, label = "cam")
-        val liveInline = LmsActivity(id = 40, type = LmsActivityType.LECTURE_LIVE, liveReplayVideos = listOf(video))
+        val playable = LmsReplayVideo(id = 1, label = "cam", playUrl = "https://media.fixture.invalid/replay.m3u8")
+        val downloadOnly = LmsReplayVideo(id = 2, label = "cam", downloadUrl = "https://media.fixture.invalid/replay.mp4")
+        val unplayable = LmsReplayVideo(id = 3, label = "cam")
+
+        val liveInline = LmsActivity(id = 40, type = LmsActivityType.LECTURE_LIVE, liveReplayVideos = listOf(playable))
         assertTrue(hasLessonReplay(liveInline) { _, _ -> fail("Inline live replay must not fetch detail") })
 
-        val liveWithCode = LmsActivity(id = 41, type = LmsActivityType.LECTURE_LIVE, replayCode = "code-1")
-        assertTrue(hasLessonReplay(liveWithCode) { _, b -> b.copy(liveReplayVideos = listOf(video)) })
+        val liveUnplayableInlineWithCode = LmsActivity(
+            id = 41,
+            type = LmsActivityType.LECTURE_LIVE,
+            replayCode = "code-1",
+            liveReplayVideos = listOf(unplayable),
+        )
+        assertTrue(hasLessonReplay(liveUnplayableInlineWithCode) { _, b -> b.copy(liveReplayVideos = listOf(downloadOnly)) })
+        assertFalse(hasLessonReplay(liveUnplayableInlineWithCode) { _, b -> b.copy(liveReplayVideos = listOf(unplayable)) })
+        assertFalse(hasLessonReplay(liveUnplayableInlineWithCode) { _, b -> b })
+
+        val liveUnplayableInlineNoCode = LmsActivity(
+            id = 42,
+            type = LmsActivityType.LECTURE_LIVE,
+            liveReplayVideos = listOf(unplayable),
+        )
+        assertFalse(hasLessonReplay(liveUnplayableInlineNoCode) { _, _ -> fail("Blank replayCode must not fetch detail") })
+
+        val liveWithCode = LmsActivity(id = 43, type = LmsActivityType.LECTURE_LIVE, replayCode = "code-1")
+        assertTrue(hasLessonReplay(liveWithCode) { _, b -> b.copy(liveReplayVideos = listOf(playable)) })
         assertFalse(hasLessonReplay(liveWithCode) { _, b -> b })
 
-        val regularNoCode = lesson(42, "2026-09-15 14:30:00", "2026-09-15 16:20:00")
+        val regularNoCode = lesson(44, "2026-09-15 14:30:00", "2026-09-15 16:20:00")
         assertFalse(hasLessonReplay(regularNoCode) { _, _ -> fail("Blank replayCode must not fetch detail") })
 
         val regularWithCode = regularNoCode.copy(replayCode = "code-2")
-        assertTrue(hasLessonReplay(regularWithCode) { _, b -> b.copy(replayVideos = listOf(video)) })
+        assertTrue(hasLessonReplay(regularWithCode) { _, b -> b.copy(replayVideos = listOf(unplayable)) })
         assertFalse(hasLessonReplay(regularWithCode) { _, b -> b })
     }
 

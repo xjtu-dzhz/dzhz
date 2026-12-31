@@ -4,6 +4,7 @@ import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsCourseSummary
+import com.xjtu.toolbox.lms.LmsReplayVideo
 import com.xjtu.toolbox.lms.lmsInstant
 import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.CancellationException
@@ -110,13 +111,16 @@ private const val END_TOLERANCE_MINUTES = 20
 private const val MIN_OVERLAP_PERCENT = 60
 private const val PERCENT_BASE = 100
 
+private fun List<LmsReplayVideo>.hasPlayableVideo(): Boolean =
+    any { it.playUrl.isNotBlank() || it.downloadUrl.isNotBlank() }
+
 /** 判断该课次是否存在可播放的回放（直播课优先看内联直播回放列表，否则按 replayCode 拉详情确认）。 */
 suspend fun hasLessonReplay(
     lesson: LmsActivity,
     loadDetail: suspend (Int, LmsActivity) -> LmsActivity,
 ): Boolean = if (lesson.type == LmsActivityType.LECTURE_LIVE) {
-    lesson.liveReplayVideos.isNotEmpty() ||
-        (!lesson.replayCode.isNullOrBlank() && loadDetail(lesson.id, lesson).liveReplayVideos.isNotEmpty())
+    lesson.liveReplayVideos.hasPlayableVideo() ||
+        (!lesson.replayCode.isNullOrBlank() && loadDetail(lesson.id, lesson).liveReplayVideos.hasPlayableVideo())
 } else {
     !lesson.replayCode.isNullOrBlank() && loadDetail(lesson.id, lesson).replayVideos.isNotEmpty()
 }
