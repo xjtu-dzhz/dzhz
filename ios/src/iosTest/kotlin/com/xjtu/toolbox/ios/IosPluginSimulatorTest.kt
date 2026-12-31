@@ -10,7 +10,9 @@ import com.xjtu.toolbox.plugin.PluginCapabilityCall
 import com.xjtu.toolbox.plugin.PluginCapabilityGrant
 import com.xjtu.toolbox.plugin.PluginJsHostBridge
 import com.xjtu.toolbox.plugin.PluginJsLimits
+import com.xjtu.toolbox.plugin.PluginJsMeta
 import com.xjtu.toolbox.plugin.PluginJsRuntime
+import com.xjtu.toolbox.plugin.PluginJsTimeoutException
 import com.xjtu.toolbox.plugin.PluginManifest
 import com.xjtu.toolbox.plugin.PluginPageManifest
 import com.xjtu.toolbox.plugin.PluginPlatform
@@ -31,8 +33,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -162,6 +173,92 @@ class IosPluginSimulatorTest {
         grantedCapabilities = listOf("cap.storage", "cap.reminder"),
         deniedCapabilities = listOf("cap.focus_quiet"),
     )
+
+    @Test
+    fun realJscInterruptsPureLoopsAndReleasesTheSameQueue() = runTest(timeout = 20.seconds) {
+        withContext(Dispatchers.Default) {
+            val instance = testJscInstance(uiTimeoutMs = 1_000L)
+            try {
+                instance.evaluateModule(
+                    """
+                    let entered = false;
+                    export function onAction() { entered = true; while (true) {} }
+                    export function render() { return entered ? "ready" : "not started"; }
+                    """.trimIndent(),
+                    "loop.mjs",
+                )
+                assertTrue(instance.memoryUsageBytes() > 0)
+                withTimeout(5.seconds) {
+                    assertFailsWith<PluginJsTimeoutException> {
+                        instance.onAction("session", 1L, "spin", null)
+                    }
+                    assertEquals("ready", instance.render("session"))
+                }
+            } finally {
+                instance.close()
+            }
+            // The engine zeroes its tracked bytes only after releasing the JSC context on its queue.
+            withTimeout(5.seconds) {
+                while (instance.memoryUsageBytes() != 0L) delay(10L)
+            }
+        }
+    }
+
+    @Test
+    fun cancellationBeforeDispatchSkipsTheQueuedPluginAction() = runTest(timeout = 20.seconds) {
+        withContext(Dispatchers.Default) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val instance = testJscInstance(uiTimeoutMs = 10_000L) {
+                entered.complete(Unit)
+                // Hold the serial JS queue until the second action is cancelled.
+                runBlocking { withTimeoutOrNull(5.seconds) { release.await() } != null }
+            }
+            try {
+                instance.evaluateModule(
+                    """
+                    let changed = false;
+                    export function onAction(session, seq, action) {
+                      if (action === "hold") { changed = !__host_has_capability("test"); }
+                      else { changed = true; }
+                    }
+                    export function render() { return changed ? "changed" : "unchanged"; }
+                    """.trimIndent(),
+                    "queued.mjs",
+                )
+                val first = async(start = CoroutineStart.UNDISPATCHED) {
+                    instance.onAction("session", 1L, "hold", null)
+                }
+                withTimeout(5.seconds) { entered.await() }
+                val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                    instance.onAction("session", 2L, "mutate", null)
+                }
+                queued.cancelAndJoin()
+                release.complete(Unit)
+                first.await()
+                assertEquals("unchanged", instance.render("session"))
+            } finally {
+                release.complete(Unit)
+                instance.close()
+            }
+        }
+    }
+
+    private fun testJscInstance(uiTimeoutMs: Long, hasCap: () -> Boolean = { false }) =
+        IosJscPluginJsEngine().createInstance(
+            meta = PluginJsMeta("test.budget", 1, 120, "ios", false, 0),
+            limits = PluginJsLimits(uiTimeoutMs = uiTimeoutMs),
+            bridge = object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = hasCap()
+                override suspend fun invoke(
+                    capId: String,
+                    method: String,
+                    argsJson: String,
+                    inUserGesture: Boolean,
+                ): String = error("Unexpected host invocation")
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            },
+        )
 
     @Test
     fun realJscEngineRunsTemplateSearchPomodoroDegradationAndDisableInvalidation() = runTest(timeout = 10.seconds) {

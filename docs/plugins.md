@@ -560,6 +560,8 @@ plugin.zip
 | 渠道开关 | `DistributionChannel` / `PluginJsChannelPolicy` | 区分 `OPEN_SOURCE_SIDELOAD`、`BETA_PREVIEW`、`APP_STORE_STRICT`；`APP_STORE_STRICT` 默认 `allowJsPlugins = false`，加载及多产物选包均会拦下 `js-v1`（`js_plugins_disabled_by_channel_policy` / `js_disabled_by_channel`） |
 | 字节码缓存 | `PluginJsCodeCache` | 缓存键为 `PluginJsCodeCacheKey(pluginId, versionCode, engineVersion, scriptSha256)`；插件卸载时调用 `evictPlugin(pluginId)` 清理 |
 
+iOS 的 JavaScriptCore 宿主在循环和函数入口插入检查点。每次调用最多经过 500,000 个检查点，每 1,024 次核对截止时间。已取消或超时的排队任务不会开始执行，异步宿主调用返回时沿用原调用的时间和次数限制。脚本执行期间如果进入不经过检查点的原生运算，等待方超时后该运算仍可能继续。
+
 #### 跨端 JS 引擎选型
 
 - **iOS** 使用系统自带的 `JavaScriptCore` 执行 `js-v1`，实际可用性取决于分发渠道和宿主声明。

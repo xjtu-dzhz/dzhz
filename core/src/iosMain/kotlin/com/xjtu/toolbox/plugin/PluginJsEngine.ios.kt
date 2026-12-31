@@ -91,9 +91,9 @@ import platform.darwin.dispatch_sync
  * `exc.ptr` and Promise rejections via the bootstrap wrapper. No DOM, `fetch`, `require`, `process`,
  * or `window` globals are injected.
  *
- * Note: Apple's public iOS `JavaScriptCore` API has no preemptive interruption hook (unlike V8
- * `TerminateExecution`). Host callbacks check the active deadline to abort looping plugins that touch
- * the host bridge, while pure-CPU loops are fenced by [PluginJsRuntime]'s coroutine timeout.
+ * Loop and function checkpoints injected by [PluginJsTranspiler] enforce a cooperative budget.
+ * Cancellation also reaches queued work and Promise continuations. It cannot preempt a native JSC
+ * operation that does not reach a checkpoint.
  */
 class IosJscPluginJsEngine : PluginJsEngine {
     override val name: String = "ios-jsc"
@@ -152,16 +152,20 @@ private class IosJscSandboxInstance(
     private val pendingCalls = mutableMapOf<Long, CompletableDeferred<JsCallOutcome>>()
     private var nextCallId = 1L
     private val trackedMemoryBytes = AtomicLong(0L)
-    private var currentCallTicks = 0L
 
-    private data class ActiveCallState(
-        @Volatile var deadlineMs: Long,
-        val userGesture: Boolean,
-    )
+    // Keep the budget alive for the work on jsQueue, even after its Kotlin waiter is gone.
+    private class ActiveCallState(
+        val callId: Long?,
+        val deadlineMs: Long,
+        @Volatile var userGesture: Boolean,
+    ) {
+        @Volatile var cancelled = false
+        var ticks = 0L // Only accessed on jsQueue, including when resolving a Promise.
 
-    private val activeCalls = mutableMapOf<Long, ActiveCallState>()
-    private val requestCallIds = mutableMapOf<Long, Long>()
-    private var currentExecCallId: Long? = null
+        fun expired(): Boolean = cancelled || nowMs() >= deadlineMs
+    }
+
+    private var currentCall: ActiveCallState? = null
 
     @Volatile private var closed = false
     @Volatile private var released = false
@@ -269,13 +273,13 @@ private class IosJscSandboxInstance(
         propAttrs: JSPropertyAttributes,
     ) {
         val tickObj = makeHostFn(ctx, fnClass) { c, _, _, exc ->
-            currentCallTicks++
-            if (currentCallTicks > MAX_TICKS_PER_CALL) {
+            val call = currentCall
+            if (call == null || ++call.ticks > MAX_TICKS_PER_CALL) {
                 throwFatalJsError(c, exc, "timeout")
                 return@makeHostFn JSValueMakeUndefined(c)
             }
-            val maskedTicks = currentCallTicks and TICK_DEADLINE_MASK
-            if (maskedTicks == 0L || closed) {
+            val maskedTicks = call.ticks and TICK_DEADLINE_MASK
+            if (maskedTicks == 0L || closed || call.cancelled) {
                 checkAliveAndDeadline(c, exc)
             }
             JSValueMakeUndefined(c)
@@ -322,21 +326,14 @@ private class IosJscSandboxInstance(
         makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
             if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
             val reqId = readLongArg(c, argc, argv, 0)
-            val ownerCallId = currentExecCallId
-            val inUserGesture = synchronizedBlock(stateLock) {
-                if (ownerCallId != null) {
-                    requestCallIds[reqId] = ownerCallId
-                    activeCalls[ownerCallId]?.userGesture == true
-                } else {
-                    false
-                }
-            }
+            val owner = currentCall ?: return@makeHostFn JSValueMakeUndefined(c)
             launchHostInvoke(
+                owner = owner,
+                inUserGesture = owner.userGesture,
                 reqId = reqId,
                 capId = readStringArg(c, argc, argv, 1),
                 method = readStringArg(c, argc, argv, 2),
                 argsJson = readStringArg(c, argc, argv, 3, defaultValue = "{}"),
-                inUserGesture = inUserGesture,
             )
             JSValueMakeUndefined(c)
         }
@@ -348,7 +345,9 @@ private class IosJscSandboxInstance(
                 payload = readStringArg(c, argc, argv, 2),
                 kind = readStringArg(c, argc, argv, 3, defaultValue = "value"),
             )
-            completeCall(readLongArg(c, argc, argv, 0), outcome)
+            val callId = readLongArg(c, argc, argv, 0)
+            currentCall?.takeIf { it.callId == callId }?.userGesture = false
+            completeCall(callId, outcome)
             JSValueMakeUndefined(c)
         }
 
@@ -376,18 +375,21 @@ private class IosJscSandboxInstance(
     }
 
     private fun launchHostInvoke(
+        owner: ActiveCallState,
+        inUserGesture: Boolean,
         reqId: Long,
         capId: String,
         method: String,
         argsJson: String,
-        inUserGesture: Boolean,
     ) {
         if (closed) return
         bridgeScope.launch {
             val (ok, payload) = try {
-                true to bridge.invoke(capId, method, argsJson, inUserGesture)
+                if (owner.expired()) false to "timeout"
+                else true to bridge.invoke(capId, method, argsJson, inUserGesture)
             } catch (e: CancellationException) {
-                throw e
+                if (closed) throw e
+                false to "invoke_cancelled"
             } catch (e: Throwable) {
                 false to (e.message ?: "invoke_failed")
             }
@@ -397,8 +399,12 @@ private class IosJscSandboxInstance(
                     if (closed || released) return@autoreleasepool
                     val ctx = globalCtx ?: return@autoreleasepool
                     val resolveFn = resolveInvokeFn ?: return@autoreleasepool
-                    val prevCallId = currentExecCallId
-                    currentExecCallId = synchronizedBlock(stateLock) { requestCallIds.remove(reqId) }
+                    val expired = owner.expired()
+                    if (expired) owner.callId?.let {
+                        completeCall(it, JsCallOutcome(ok = false, payload = "timeout", kind = "error"))
+                    }
+                    val previous = currentCall
+                    currentCall = owner
                     try {
                         runCatching {
                             callObject(
@@ -406,14 +412,14 @@ private class IosJscSandboxInstance(
                                 fnObj = resolveFn,
                                 args = arrayOf(
                                     JSValueMakeNumber(ctx, reqId.toDouble()),
-                                    JSValueMakeBoolean(ctx, ok),
-                                    kotlinStringToJsValue(ctx, payload),
+                                    if (expired) JSValueMakeUndefined(ctx) else JSValueMakeBoolean(ctx, ok),
+                                    kotlinStringToJsValue(ctx, if (expired) "" else payload),
                                 ),
                                 label = "jsc_resolve_invoke",
                             )
                         }
                     } finally {
-                        currentExecCallId = prevCallId
+                        currentCall = previous
                     }
                 }
             }
@@ -421,12 +427,9 @@ private class IosJscSandboxInstance(
     }
 
     private fun checkAliveAndDeadline(ctx: JSContextRef, exc: CPointer<JSValueRefVar>?): Boolean {
-        val activeDeadline = currentExecCallId?.let { callId ->
-            synchronizedBlock(stateLock) { activeCalls[callId]?.deadlineMs }
-        } ?: Long.MAX_VALUE
         val reason = when {
             closed -> "plugin_closed"
-            nowMs() > activeDeadline -> "timeout"
+            currentCall?.expired() != false -> "timeout"
             else -> return true
         }
         if (exc != null) {
@@ -520,20 +523,9 @@ private class IosJscSandboxInstance(
         if (closed) throw PluginJsFaultException("plugin_closed")
         val deferred = CompletableDeferred<JsCallOutcome>()
         val callId = synchronizedBlock(stateLock) {
-            nextCallId++.also {
-                pendingCalls[it] = deferred
-                activeCalls[it] = ActiveCallState(deadlineMs = nowMs() + timeoutMs, userGesture = userGesture)
-            }
+            nextCallId++.also { pendingCalls[it] = deferred }
         }
-
-        deferred.invokeOnCompletion { cause ->
-            synchronizedBlock(stateLock) {
-                pendingCalls.remove(callId)
-                if (cause != null) {
-                    activeCalls[callId]?.deadlineMs = 0L
-                }
-            }
-        }
+        val call = ActiveCallState(callId, nowMs() + timeoutMs, userGesture)
 
         val callArgBytes = argsJson.encodeToByteArray().size.toLong()
         trackAllocatedBytes(callArgBytes)
@@ -550,9 +542,12 @@ private class IosJscSandboxInstance(
                     completeCall(callId, JsCallOutcome(ok = false, payload = "jsc_closed", kind = "error"))
                     return@autoreleasepool
                 }
-                val prevCallId = currentExecCallId
-                currentExecCallId = callId
-                currentCallTicks = 0L
+                if (call.expired()) {
+                    completeCall(callId, JsCallOutcome(ok = false, payload = "timeout", kind = "error"))
+                    return@autoreleasepool
+                }
+                val previous = currentCall
+                currentCall = call
                 try {
                     callObject(
                         ctx = ctx,
@@ -567,20 +562,20 @@ private class IosJscSandboxInstance(
                 } catch (e: Throwable) {
                     completeCall(callId, JsCallOutcome(ok = false, payload = e.message ?: "js_error", kind = "error"))
                 } finally {
-                    currentExecCallId = prevCallId
+                    currentCall = previous
                 }
             }
         }
 
         val outcome = try {
             deferred.await()
+        } catch (e: CancellationException) {
+            call.cancelled = true
+            throw e
         } finally {
+            call.userGesture = false
             trackAllocatedBytes(-callArgBytes)
-            synchronizedBlock(stateLock) {
-                pendingCalls.remove(callId)
-                activeCalls.remove(callId)
-                requestCallIds.entries.removeAll { it.value == callId }
-            }
+            synchronizedBlock(stateLock) { pendingCalls.remove(callId) }
         }
         if (!outcome.ok) {
             if (outcome.payload == "timeout") {
@@ -601,16 +596,7 @@ private class IosJscSandboxInstance(
         val sourceBytes = source.encodeToByteArray().size.toLong() + transpiled.encodeToByteArray().size.toLong()
         trackAllocatedBytes(sourceBytes)
         val deferred = CompletableDeferred<Unit>()
-        val evalCallId = synchronizedBlock(stateLock) {
-            nextCallId++.also {
-                activeCalls[it] = ActiveCallState(deadlineMs = nowMs() + limits.asyncTimeoutMs, userGesture = false)
-            }
-        }
-        deferred.invokeOnCompletion { cause ->
-            if (cause != null) {
-                synchronizedBlock(stateLock) { activeCalls[evalCallId]?.deadlineMs = 0L }
-            }
-        }
+        val call = ActiveCallState(null, nowMs() + limits.asyncTimeoutMs, userGesture = false)
 
         dispatch_async(jsQueue) {
             autoreleasepool {
@@ -623,9 +609,12 @@ private class IosJscSandboxInstance(
                     deferred.completeExceptionally(PluginJsFaultException("jsc_closed"))
                     return@autoreleasepool
                 }
-                val prevCallId = currentExecCallId
-                currentExecCallId = evalCallId
-                currentCallTicks = 0L
+                if (call.expired()) {
+                    deferred.completeExceptionally(PluginJsTimeoutException("js_timeout:evaluateModule"))
+                    return@autoreleasepool
+                }
+                val previous = currentCall
+                currentCall = call
                 try {
                     evaluateRaw(ctx, transpiled, entryName)
                     deferred.complete(Unit)
@@ -634,18 +623,16 @@ private class IosJscSandboxInstance(
                         e as? PluginJsFaultException ?: PluginJsFaultException(e.message ?: "js_eval_failed"),
                     )
                 } finally {
-                    currentExecCallId = prevCallId
+                    currentCall = previous
                 }
             }
         }
 
         try {
             deferred.await()
-        } finally {
-            synchronizedBlock(stateLock) {
-                activeCalls.remove(evalCallId)
-                requestCallIds.entries.removeAll { it.value == evalCallId }
-            }
+        } catch (e: CancellationException) {
+            call.cancelled = true
+            throw e
         }
         // Apple's public JavaScriptCore API does not expose serializable bytecode caches.
         return null
@@ -719,11 +706,6 @@ private class IosJscSandboxInstance(
     override fun close() {
         if (closed) return
         closed = true
-        synchronizedBlock(stateLock) {
-            activeCalls.values.forEach { it.deadlineMs = 0L }
-            activeCalls.clear()
-            requestCallIds.clear()
-        }
         bridgeScope.cancel()
         failAllPending("plugin_closed")
         dispatch_async(jsQueue) {
@@ -840,6 +822,7 @@ private class IosJscSandboxInstance(
                 const entry = pending.get(reqId);
                 if (!entry) return;
                 pending.delete(reqId);
+                if (ok === undefined) return; // Drop expired work without running plugin callbacks.
                 if (ok) entry.resolve(payload);
                 else entry.reject(new Error(payload));
               }
