@@ -94,7 +94,7 @@ class AccountCookiesTest {
         override fun getStringSet(key: String): Set<String>? = null
         override fun putStringSet(key: String, value: Set<String>) {}
         override fun remove(key: String) { values.remove(key) }
-        override fun contains(key: String) = key in values
+        override fun contains(key: String) = values.containsKey(key)
         override fun clear() = values.clear()
     }
 }
