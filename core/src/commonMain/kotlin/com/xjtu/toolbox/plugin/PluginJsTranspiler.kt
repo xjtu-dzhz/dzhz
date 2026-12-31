@@ -45,6 +45,7 @@ object PluginJsTranspiler {
         val openingBrace: BraceKind? = null,
         val memberName: Boolean = false,
         val guardedInitializer: Boolean = false,
+        val parameterList: Boolean = false,
     )
 
     private val REGEX_PRECEDING_KEYWORDS = setOf(
@@ -56,7 +57,7 @@ object PluginJsTranspiler {
     private val DECLARATION_KEYWORDS = setOf("var", "let", "const")
     private val LINE_RESTRICTED_KEYWORDS = setOf("return", "break", "continue", "yield")
     private val BLOCK_PREFIXES = setOf("else", "do", "try", "finally", "catch", "export", "default")
-    private val INITIALIZER_END = setOf(",", ";", "]", "}")
+    private val INITIALIZER_END = setOf(",", ";", ")", "]", "}")
     private val EXPRESSION_END = setOf(")", "]", "}", "++", "--")
 
     private val REGEX_PRECEDING_PUNCT = setOf(
@@ -88,6 +89,8 @@ object PluginJsTranspiler {
         val insertionsAfter = mutableMapOf<Int, MutableList<String>>()
         val insertionsBefore = mutableMapOf<Int, MutableList<String>>()
         val doWhileTerminators = mutableSetOf<Int>()
+        val defaultEnds = mutableMapOf<Int, Int>()
+        val parameterKeys = mutableSetOf<Int>()
         var braceDepth = 0
         var pos = 0
 
@@ -130,10 +133,10 @@ object PluginJsTranspiler {
         val head: String?,
         val functionBody: BraceKind?,
         val precedingIndex: Int,
+        val openIndex: Int,
     ) {
         val control get() = head != null
         var inForBinding = head == "for"
-        val possibleDefaults = mutableListOf<Int>()
     }
 
     private class Lexer(val source: String) {
@@ -200,8 +203,8 @@ object PluginJsTranspiler {
             closedBlock = closing?.closesStatement == true
             when (punct) {
                 "(" -> {
-                    if (lastSignificant?.text == "class") pendingClasses.remove(depth)
-                    parens.addLast(ParenContext(depth + 1, pendingControlHead, pendingFunction, previousIndex))
+                    if (lastKeyword == "class") pendingClasses.remove(depth)
+                    parens.addLast(ParenContext(depth + 1, pendingControlHead, pendingFunction, previousIndex, tokens.lastIndex))
                 }
                 "[" -> brackets++
                 "]" -> if (brackets > 0) brackets--
@@ -213,22 +216,15 @@ object PluginJsTranspiler {
                 punct == ";" || opening?.members == false
         }
 
-        // Instance fields and parameter defaults may execute before the constructor or function body.
-        // Delay decisions about parentheses until we know whether the group is a parameter list.
+        // The closing delimiter tells us which groups are formal parameter lists. Their patterns
+        // are parsed in the second pass, when calls and function bodies can be skipped as a unit.
         private fun updateInitializers(punct: String?, opening: BraceKind?) {
-            if (punct == "=") {
-                if (classDepths.lastOrNull() == depth) markInitializer(tokens.lastIndex)
-                val header = parens.lastOrNull() ?: return
-                if (depth == header.depth || braces.lastOrNull() == BraceKind.OBJECT) {
-                    header.possibleDefaults += tokens.lastIndex
-                }
+            if (punct == "=" && classDepths.lastOrNull() == depth) {
+                tokens[tokens.lastIndex] = tokens.last().copy(guardedInitializer = true)
             } else if (punct == "=>" || opening?.callable == true) {
-                closedParen?.possibleDefaults?.forEach(::markInitializer)
+                val open = closedParen?.openIndex ?: return
+                tokens[open] = tokens[open].copy(parameterList = true)
             }
-        }
-
-        private fun markInitializer(index: Int) {
-            tokens[index] = tokens[index].copy(guardedInitializer = true)
         }
 
         private fun startsLabelledStatement(punct: String?): Boolean {
@@ -372,7 +368,9 @@ object PluginJsTranspiler {
             }
             "}" -> state.braceDepth = (state.braceDepth - 1).coerceAtLeast(0)
             "=>" -> if (!state.isPunct(state.pos + 1, "{")) guardExpression(state)
-            "=" -> if (tok.guardedInitializer) guardExpression(state)
+            "(" -> if (tok.parameterList) collectBindings(state, state.pos + 1, parameters = true)
+            "[" -> if (state.pos in state.parameterKeys) guardExpression(state)
+            "=" -> if (tok.guardedInitializer || state.pos in state.defaultEnds) guardInitializer(state)
             else -> return false
         }
         state.pos++
@@ -383,6 +381,58 @@ object PluginJsTranspiler {
         // Initializers, concise arrow bodies and the final arm of ?: share the AssignmentExpression
         // grammar. Let the JS parser determine their end. The host's return value cannot affect the result.
         state.addAfter(state.pos, " void $TICK_FN() ? void 0 :")
+    }
+
+    private fun guardInitializer(state: TranspileState) {
+        val start = state.pos + 1
+        val end = state.defaultEnds[state.pos] ?: findInitializerEnd(state, start)
+        var first = start
+        var last = end - 1
+        while (state.isPunct(first, "(") && findMatchingDelimiter(state, first, "(", ")") == last) {
+            first++
+            last--
+        }
+        // Creating a function does not run its body. Preserve JS name inference only when the
+        // entire initializer is a definition, never for calls on the resulting function.
+        if (isFunctionDefinition(state, first, last)) return
+        guardExpression(state)
+        if (!state.isIdent(first, "class") || state.isPropertyAccess(state.pos - 1)) return
+        if (!state.isPunct(first + 1, "{") && !state.isIdent(first + 1, "extends")) return
+        if (state.pos in state.defaultEnds && state.tokAt(state.pos - 1)?.text in setOf("]", "}")) return
+        // An anonymous class can run extends, computed keys and static code. The guard must run
+        // first, and a computed object property restores NamedEvaluation without a new lexical scope.
+        val key = initializerNameKey(state) ?: throw PluginJsFaultException("unsupported_computed_class_initializer")
+        state.addAfter(state.pos, " ({[$key]:")
+        state.addAfter(end - 1, "})[$key]")
+    }
+
+    private fun isFunctionDefinition(state: TranspileState, first: Int, last: Int): Boolean {
+        var cur = first
+        if (state.isIdent(cur, "async") && !state.isPunct(cur + 1, "=>")) cur++
+        if (state.tokAt(cur)?.kind == TokenKind.IDENT && state.isPunct(cur + 1, "=>")) return true
+        if (state.tokAt(cur)?.parameterList == true) return true
+        if (!state.isIdent(cur, "function")) return false
+        cur++
+        if (state.isPunct(cur, "*")) cur++
+        if (state.tokAt(cur)?.kind == TokenKind.IDENT) cur++
+        if (!state.isPunct(cur, "(")) return false
+        val body = (findMatchingDelimiter(state, cur, "(", ")") ?: return false) + 1
+        return state.isPunct(body, "{") && findMatchingDelimiter(state, body, "{", "}") == last
+    }
+
+    private fun initializerNameKey(state: TranspileState): String? {
+        var pos = state.pos - 1
+        if (state.isPunct(pos, "]")) {
+            if (!state.isPunct(pos - 2, "[")) return null
+            pos--
+            if (state.tokAt(pos)?.kind == TokenKind.IDENT) return null
+        }
+        val name = state.tokAt(pos) ?: return null
+        return when (name.kind) {
+            TokenKind.IDENT -> JsonPrimitive(if (state.isPunct(pos - 1, "#")) "#${name.text}" else name.text).toString()
+            TokenKind.STRING, TokenKind.NUMBER -> name.text
+            else -> null
+        }
     }
 
     private fun handleIdent(state: TranspileState, tok: Token) {
@@ -445,7 +495,7 @@ object PluginJsTranspiler {
                 val name = declarationName(state, state.pos + 1) ?: return false
                 state.exports += name to name
             }
-            "const", "let", "var" -> collectVariableBindings(state, state.pos + 2)
+            "const", "let", "var" -> collectBindings(state, state.pos + 2, parameters = false)
             else -> return false
         }
         if (keyword != "default") state.skipIndices += state.sigIndices[state.pos]
@@ -506,7 +556,7 @@ object PluginJsTranspiler {
     }
 
     // Walk binding patterns with an explicit stack. The normal pass still visits all initializer expressions.
-    private fun collectVariableBindings(state: TranspileState, start: Int) {
+    private fun collectBindings(state: TranspileState, start: Int, parameters: Boolean) {
         val closing = ArrayDeque<String>()
         var cur = start
         while (cur < state.sigIndices.size) {
@@ -516,19 +566,26 @@ object PluginJsTranspiler {
                 closing.removeLast()
                 cur++
             } else {
-                cur = readBinding(state, cur, closing) ?: break
+                cur = readBinding(state, cur, closing, parameters) ?: break
             }
-            if (state.isPunct(cur, "=")) cur = findInitializerEnd(state, cur + 1)
+            if (state.isPunct(cur, "=")) {
+                val end = findInitializerEnd(state, cur + 1)
+                if (parameters) state.defaultEnds[cur] = end
+                cur = end
+            }
             if (closing.isEmpty() && !state.isPunct(cur, ",")) break
+        }
+        if (parameters && (closing.isNotEmpty() || !state.isPunct(cur, ")"))) {
+            throw PluginJsFaultException("unsupported_parameter_pattern")
         }
     }
 
-    private fun readBinding(state: TranspileState, start: Int, closing: ArrayDeque<String>): Int? {
-        var cur = if (closing.lastOrNull() == "}") skipBindingKey(state, start) else start
+    private fun readBinding(state: TranspileState, start: Int, closing: ArrayDeque<String>, parameters: Boolean): Int? {
+        var cur = if (closing.lastOrNull() == "}") skipBindingKey(state, start, parameters) else start
         if (state.isPunct(cur, "...")) cur++
         val token = state.tokAt(cur) ?: return null
         when {
-            token.kind == TokenKind.IDENT -> state.exports += token.text to token.text
+            token.kind == TokenKind.IDENT -> if (!parameters) state.exports += token.text to token.text
             state.isPunct(cur, "{") -> closing.addLast("}")
             state.isPunct(cur, "[") -> closing.addLast("]")
             else -> return null
@@ -536,8 +593,10 @@ object PluginJsTranspiler {
         return cur + 1
     }
 
-    private fun skipBindingKey(state: TranspileState, start: Int): Int {
-        val keyEnd = if (state.isPunct(start, "[")) findBalancedGroupEnd(state, start, "[", "]") else start
+    private fun skipBindingKey(state: TranspileState, start: Int, parameters: Boolean): Int {
+        val computed = state.isPunct(start, "[")
+        if (computed && parameters) state.parameterKeys += start
+        val keyEnd = if (computed) findBalancedGroupEnd(state, start, "[", "]") else start
         return if (state.isPunct(keyEnd + 1, ":")) keyEnd + 2 else start
     }
 
@@ -563,10 +622,13 @@ object PluginJsTranspiler {
         if (previous.kind == TokenKind.IDENT && previous.text in LINE_RESTRICTED_KEYWORDS &&
             !state.isPropertyAccess(cur - 1)
         ) return true
-        if (current.kind != TokenKind.IDENT || current.text == "in" || current.text == "instanceof") return false
+        if (current.kind == TokenKind.PUNCT && current.text != "#") return false
+        if (current.kind == TokenKind.TEMPLATE_PART || current.kind == TokenKind.REGEX) return false
+        if (current.text == "in" || current.text == "instanceof" || current.text == "extends") return false
         return when (previous.kind) {
             TokenKind.PUNCT -> previous.text in EXPRESSION_END
-            TokenKind.IDENT -> previous.text !in REGEX_PRECEDING_KEYWORDS && previous.text != "function"
+            TokenKind.IDENT -> previous.text !in REGEX_PRECEDING_KEYWORDS && previous.text != "function" &&
+                previous.text != "class" && previous.text != "extends"
             else -> true
         }
     }

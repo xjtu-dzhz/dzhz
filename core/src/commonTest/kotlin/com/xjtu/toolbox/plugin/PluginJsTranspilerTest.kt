@@ -296,6 +296,48 @@ class PluginJsTranspilerTest {
             assertTrue(code.contains("= $guard $initializer"), code)
         }
         assertTrue(code.contains("this.value = x;"), code)
+        val fromFactory = PluginJsTranspiler.transpile("class Example extends factory.class() { run() {} }")
+        assertTrue(fromFactory.contains("run() { __dzhz_tick();"), fromFactory)
+    }
+
+    @Test
+    fun visitsEveryNestedArrayOrObjectParameterDefault() {
+        val source = """
+            const f = ([a = start(), [{deep: [b = middle()]}]]) => a + b;
+            function run({pairs: [[c = next()]]}, [d = end()] = []) {}
+            class C { call([e = load()]) {} }
+        """.trimIndent()
+        val code = PluginJsTranspiler.transpile(source)
+        for (initializer in listOf("start()", "middle()", "next()", "end()", "[]", "load()")) {
+            assertTrue(code.contains("= void __dzhz_tick() ? void 0 : $initializer"), code)
+        }
+        val nested = PluginJsTranspiler.transpile("const fn = ([x = call(y = 1)]) => { const z = 2; return x; };")
+        assertTrue(nested.contains("call(y = 1)"), nested)
+        assertTrue(nested.contains("const z = 2;"), nested)
+        val keyed = PluginJsTranspiler.transpile("function f([{[key()]: [v = read()]}]) {}")
+        assertTrue(keyed.contains("[ void __dzhz_tick() ? void 0 :key()]"), keyed)
+        assertTrue(keyed.contains("v = void __dzhz_tick() ? void 0 : read()"), keyed)
+    }
+
+    @Test
+    fun preservesAnonymousDefinitionsAndGuardsImmediateCalls() {
+        val source = """
+            class Registry {
+              cb = () => 1;
+              handler = function () {};
+              result = function () {}.call(getContext());
+              next = (n => n)(getValue());
+            }
+        """.trimIndent()
+        val code = PluginJsTranspiler.transpile(source)
+        assertTrue(code.contains("cb = () =>"), code)
+        assertTrue(code.contains("handler = function () { __dzhz_tick();"), code)
+        assertTrue(code.contains("result = void __dzhz_tick() ? void 0 : function ()"), code)
+        assertTrue(code.contains("next = void __dzhz_tick() ? void 0 : (n =>"), code)
+        val unknownName = assertFailsWith<PluginJsFaultException> {
+            PluginJsTranspiler.transpile("class Example { [getName()] = class {}; }")
+        }
+        assertEquals("unsupported_computed_class_initializer", unknownName.reason)
     }
 
     @Test

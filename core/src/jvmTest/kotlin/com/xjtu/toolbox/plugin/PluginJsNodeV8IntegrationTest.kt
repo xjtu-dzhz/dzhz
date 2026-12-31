@@ -187,6 +187,17 @@ class PluginJsNodeV8IntegrationTest {
               total = this.#left > 0 ? this.#left + 2 : 0;
             }
             export const defaults = (n = 4) => n + 1;
+            export const nested = ([x = 2, { pair: [[y = 4]] }]) => x + y;
+            export const computed = ([{ ["pair"]: [[z = 5]] }]) => z;
+            export class Registry {
+              static tag = class extends Object { static value = 1; };
+              callback = () => 3;
+              hook = function () { return 4; };
+            }
+            export function names(ctor = class {}, cb = () => 1) {
+              const entry = new Registry();
+              return [ctor.name, cb.name, Registry.tag.name, entry.callback.name, entry.hook.name];
+            }
             const hooks = { eval() { return 7; } };
             export { hooks as "h\u006foks" };
             export function count(items) {
@@ -223,7 +234,13 @@ class PluginJsNodeV8IntegrationTest {
               if (check) assert.equal(ticks - start, 14);
               const hook = mod.hooks.eval();
               if (check) assert.equal(ticks - start, 15);
-              return JSON.stringify([result, mod.initial, mod.half, value, sum, items, mod.count([1, 2]), total, fallback, hook]);
+              const nested = mod.nested([undefined, { pair: [[]] }]);
+              if (check) assert.equal(ticks - start, 18);
+              const computed = mod.computed([{ pair: [[]] }]);
+              if (check) assert.equal(ticks - start, 21);
+              return JSON.stringify([
+                result, mod.initial, mod.half, value, sum, items, mod.count([1, 2]), total, fallback, hook, nested, computed, mod.names()
+              ]);
             }
             (async () => {
               const original = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
