@@ -88,6 +88,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 
 /** Matches `:app`'s `versionCode` (120) so market/manifest version gates align on desktop. */
@@ -96,6 +98,8 @@ internal const val DESKTOP_HOST_VERSION: Int = 120
 private const val PLUGIN_API_VERSION: Int = 2
 private const val MARKET_CACHE_FILE_NAME: String = "market_cache.txt"
 private const val MAX_AVATAR_BYTES: Int = 2 * 1024 * 1024
+private const val MAX_AVATAR_EDGE = 1_024
+private const val MAX_AVATAR_PIXELS = 512L * 512
 private const val MAX_AVATAR_CACHE_ENTRIES: Int = 64
 private const val CAPABILITY_DECISIONS_STORE: String = "plugin_capabilities_desktop"
 
@@ -269,6 +273,22 @@ private class DesktopCapabilityDecisionStore(
             .orEmpty()
 }
 
+internal fun decodeDesktopPluginAvatar(bytes: ByteArray): ImageBitmap? {
+    if (bytes.isEmpty() || bytes.size > MAX_AVATAR_BYTES) return null
+    // Check the header before allocating pixels. The compressed byte limit alone cannot bound
+    // the 64-entry cache, which needs only a small image for each 30 dp avatar.
+    Data.makeFromBytes(bytes).use { data ->
+        Codec.makeFromData(data).use { codec ->
+            val width = codec.width
+            val height = codec.height
+            if (width !in 1..MAX_AVATAR_EDGE || height !in 1..MAX_AVATAR_EDGE ||
+                width.toLong() * height > MAX_AVATAR_PIXELS
+            ) return null
+        }
+    }
+    return Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
+}
+
 private object DesktopPluginBackend {
     val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val files: DesktopPluginFiles = DesktopPluginFiles { File(dataRootDir(), "plugins") }
@@ -329,12 +349,7 @@ private object DesktopPluginBackend {
                 require(out.size() + count <= MAX_AVATAR_BYTES)
                 out.write(chunk, 0, count)
             }
-            val skia = Image.makeFromEncoded(out.toByteArray())
-            try {
-                skia.toComposeImageBitmap()
-            } finally {
-                skia.close()
-            }
+            decodeDesktopPluginAvatar(out.toByteArray())
         }.getOrNull()
         synchronized(avatarCache) {
             avatarCache[cacheKey] = decoded
