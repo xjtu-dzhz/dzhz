@@ -1592,14 +1592,13 @@ internal class IosPluginHost(
         }.toString()
     }
 
-    /** Reconciles per-plugin stored shortcut lists when the user edits pinned quick routes on Home. */
-    fun syncHomePinsFromSettings(pinnedRouteIds: List<String>) {
-        val activeSet = pinnedRouteIds.toSet()
+    /** Only remove shortcuts the editor actually showed, even while the plugin catalog is loading. */
+    fun onHomePinsEdited(removedIds: Set<String>) {
+        if (removedIds.isEmpty()) return IosPluginSignals.bumpHomePins()
         for (pluginId in homePinsStore.keys()) {
             val existing = readStoredHomePins(pluginId)
-            val filtered = existing.filter { target ->
-                val routeId = canonicalShortcutRouteId(pluginId, target)
-                routeId in activeSet || target in activeSet
+            val filtered = existing.filterNot { target ->
+                target in removedIds || canonicalShortcutRouteId(pluginId, target) in removedIds
             }
             if (filtered.size != existing.size) {
                 if (filtered.isEmpty()) {

@@ -33,6 +33,7 @@ import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
@@ -164,6 +165,30 @@ internal class IosHomeState(pinned: List<String>?) {
     }
 }
 
+internal data class IosHomePinEdit(val ids: List<String>, val removedIds: Set<String>)
+
+/** 经典首页只提交当前可见的入口。保留暂时不可打开的插件页原有位置，移除操作只作用于可见项。 */
+internal fun mergeIosHomePins(
+    saved: List<String>,
+    visible: List<AppRoute>,
+    edited: List<AppRoute>,
+): IosHomePinEdit {
+    val visibleIds = visible.mapTo(mutableSetOf()) { it.id }
+    val kept = edited.mapTo(linkedSetOf()) { it.id }
+    val removedIds = visibleIds - kept
+    val ids = kept.toMutableList()
+    saved.forEachIndexed { index, id ->
+        if (id !in visibleIds && id !in kept) {
+            val route = appRouteOf(id)
+            if (route is AppRoute.Plugin || route is AppRoute.PluginWeb) {
+                ids.add(index.coerceAtMost(ids.size), id)
+                kept.add(id)
+            }
+        }
+    }
+    return IosHomePinEdit(ids, removedIds)
+}
+
 internal class IosHomeHost(
     private val context: IosPageContext,
     private val state: IosHomeState,
@@ -202,10 +227,10 @@ internal class IosHomeHost(
     override val quickEditable: Boolean get() = showQuickActions
 
     override fun onQuickRoutesChange(routes: List<AppRoute>) {
-        val ids = routes.map { it.id }
-        state.pinnedQuick = ids
-        iosSettings.pinnedQuickRoutes = ids
-        pluginHost.syncHomePinsFromSettings(ids)
+        val edit = mergeIosHomePins(iosSettings.pinnedQuickRoutes.orEmpty(), quickRoutes, routes)
+        state.pinnedQuick = edit.ids
+        iosSettings.pinnedQuickRoutes = edit.ids
+        pluginHost.onHomePinsEdited(edit.removedIds)
     }
 
     override val audience: AccountType get() = workspace.accountType
