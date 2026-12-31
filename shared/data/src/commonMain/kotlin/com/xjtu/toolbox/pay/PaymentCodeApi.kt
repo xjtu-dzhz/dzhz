@@ -1,6 +1,10 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.pay
 
+import com.xjtu.toolbox.auth.SiteRules
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.CasRequest
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import com.xjtu.toolbox.util.safeLong
@@ -29,16 +33,15 @@ internal enum class PaymentEndpoint(val url: String) {
 }
 
 /** 校园卡鉴权保留在账号会话内；绝不记录响应内容或付款码。 */
-internal class PaymentCodeApiCore(
-    private val authenticated: () -> Boolean,
-    private val send: suspend (PaymentEndpoint, String?) -> String,
-) : PaymentCodeSource {
+class PaymentCodeApi(private val site: SiteChannel) : PaymentCodeSource {
     override fun authenticate() {
-        if (!authenticated()) throw RuntimeException("校园卡未登录，无法获取付款码")
+        if (site.token(SiteRules.CARD_TOKEN).isNullOrEmpty()) throw RuntimeException("校园卡未登录，无法获取付款码")
     }
 
     private suspend fun read(endpoint: PaymentEndpoint, operation: String, json: String? = null): JsonObject {
-        val text = send(endpoint, json)
+        // 选加餐券重复一次结果一样，重登后可以再发
+        val call = if (endpoint == PaymentEndpoint.SELECTION) SiteCall.REPEATABLE else SiteCall.READ
+        val text = site.send(CasRequest(endpoint.url, endpoint.headers, json = json), call).text
         val root = try { AppJson.parseToJsonElement(text) as? JsonObject } catch (_: IllegalArgumentException) {
             throw RuntimeException("${operation}失败，响应格式错误")
         }

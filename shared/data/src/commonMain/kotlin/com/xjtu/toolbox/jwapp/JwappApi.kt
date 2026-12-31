@@ -1,6 +1,9 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.intValue
@@ -29,7 +32,7 @@ private const val TAG = "JwappGPA"
  * [json] 为 null 时发送 GET，否则把原始 JSON 字符串作为 POST 正文。
  * 核心读取响应正文中的业务 code 来区分暂无分项与服务错误。
  */
-fun interface JwappRequest {
+internal fun interface JwappRequest {
     suspend fun request(url: String, json: String?, headers: Map<String, String>): String
 }
 
@@ -45,7 +48,8 @@ internal object JwappEndpoints {
 }
 
 /** 移动教务的成绩、分项成绩与学期查询。 */
-class JwappApiCore(private val request: JwappRequest) {
+class JwappApi internal constructor(private val request: JwappRequest) {
+    constructor(site: SiteChannel) : this(JwappRequest { url, json, headers -> site.read(CasRequest(url, headers, json = json)).text })
 
     private val jsonHeaders = mapOf("Content-Type" to "application/json")
 

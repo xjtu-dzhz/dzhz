@@ -19,14 +19,14 @@ import kotlinx.io.IOException
  * cookie 存储从门户入口走一轮统一认证（考勤站点刚登录过，免密），在门户回调上换票建立会话。
  *
  */
-internal object KqPortalProtocol {
+object KqPortal {
     const val SEMESTER_PATH = "${AttendanceLogin.ROOT}/auth/portal/semester"
     private const val SEMESTER_URL = "https://${AttendanceLogin.HOST}$SEMESTER_PATH"
 
-    suspend fun currentSemester(send: suspend (CasRequest) -> CasResponse): List<PortalTerm> {
-        val data = fetchSemester(send) ?: run {
-            openSession(send)
-            fetchSemester(send)
+    suspend fun currentSemester(site: SiteChannel): List<PortalTerm> {
+        val data = fetchSemester(site) ?: run {
+            openSession(site)
+            fetchSemester(site)
         } ?: throw IOException(SharedDataStrings.current.attendancePortalNoTimetable)
         return parse(data)
     }
@@ -46,27 +46,27 @@ internal object KqPortalProtocol {
     }
 
     /** 会话无效时门户会跳去登录页或回非 0 code，都返回 null。 */
-    private suspend fun fetchSemester(send: suspend (CasRequest) -> CasResponse): JsonObject? {
-        send(CasRequest(SEMESTER_URL, AttendanceLogin.headers)).casUse { resp ->
-            if (resp.code !in 200..299) return null
-            val body = resp.casText()
-            val json = runCatching { body.safeParseJsonObject() }.getOrNull() ?: return null
-            return if (json.codeIsZero()) KqHttp.obj(json.get("data")) else null
-        }
+    private suspend fun fetchSemester(site: SiteChannel): JsonObject? {
+        val reply = site.raw(CasRequest(SEMESTER_URL, AttendanceLogin.headers))
+        if (!reply.isSuccessful) return null
+        val json = runCatching { reply.text.safeParseJsonObject() }.getOrNull() ?: return null
+        return if (json.codeIsZero()) KqHttp.obj(json.get("data")) else null
     }
 
-    private suspend fun openSession(send: suspend (CasRequest) -> CasResponse) {
-        val plain = send(CasRequest(AttendanceLogin.LOGIN_URL)).casUse { casPlainUrl(it.casUrl) }
+    private suspend fun openSession(site: SiteChannel) {
+        // 只有这一步要跟着统一认证的跳转走完
+        val landing = site.send(CasRequest(AttendanceLogin.LOGIN_URL), SiteCall.RAW, followRedirects = true).url
+        val plain = casPlainUrl(casUrlOrNull(landing) ?: throw IOException(SharedDataStrings.current.attendancePortalSsoIncomplete))
         // 落地页偶尔是内网 IP；票据只会寄给下面写死的门户地址，这里不挑落地页的主机
         val requestId = plain.casParameter("loginRequestId")
         val ticket = plain.casParameter("ticket")
         if (requestId.isNullOrBlank() || ticket.isNullOrBlank()) throw IOException(SharedDataStrings.current.attendancePortalSsoIncomplete)
-        send(AttendanceLogin.exchangeRequest(AttendanceLogin.BASE_URL, requestId, ticket)).casUse { resp ->
-            val body = resp.casText()
-            val json = runCatching { body.safeParseJsonObject() }.getOrNull()
-            if (resp.code !in 200..299 || json?.codeIsZero() != true) throw IOException(SharedDataStrings.current.attendancePortalExchangeFailed(resp.code))
-        }
+        val reply = site.raw(AttendanceLogin.exchangeRequest(AttendanceLogin.BASE_URL, requestId, ticket))
+        val json = runCatching { reply.text.safeParseJsonObject() }.getOrNull()
+        if (!reply.isSuccessful || json?.codeIsZero() != true) throw IOException(SharedDataStrings.current.attendancePortalExchangeFailed(reply.code))
     }
+
+    private suspend fun SiteChannel.raw(request: CasRequest) = send(request, SiteCall.RAW)
 
     private fun JsonObject.codeIsZero() = get("code")?.takeIf { !it.isNull }?.let { runCatching { it.intValue }.getOrNull() } == 0
 }

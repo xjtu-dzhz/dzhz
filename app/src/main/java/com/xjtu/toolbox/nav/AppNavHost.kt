@@ -66,11 +66,11 @@ import com.xjtu.toolbox.community.CommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
-import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponApi
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
-import com.xjtu.toolbox.dzpz.AppTranscriptSource
+import com.xjtu.toolbox.dzpz.TranscriptApi
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
@@ -542,7 +542,7 @@ private class PageEnv(
             val couponContext = LocalContext.current
             WithSite("coupon") { site ->
                 CouponScreen(
-                    source = remember(site) { AppCouponSource(site) },
+                    source = remember(site) { CouponApi(site) },
                     onBack = back,
                     onSummary = { value, detail, count ->
                         // 只查了一类时张数不全，沿用上次算全的那个数（后台刷新会再算准）
@@ -556,7 +556,7 @@ private class PageEnv(
             val transcriptContext = LocalContext.current
             WithSite("dzpz") { site ->
                 TranscriptScreen(
-                    source = remember(site) { AppTranscriptSource(site) },
+                    source = remember(site) { TranscriptApi(site) },
                     onBack = back,
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )

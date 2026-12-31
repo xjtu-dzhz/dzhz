@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.jwapp
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
@@ -30,12 +32,17 @@ private const val VALID_SCORE_QUERY =
  * [form] 为 null 时发送应用初始化 GET，可关闭正文并返回空串。
  * [form] 非 null 时发送 POST，发送端在 HTTP 非成功状态时抛错，否则返回正文。
  */
-fun interface CjcxRequest {
+internal fun interface CjcxRequest {
     suspend fun request(url: String, form: Map<String, String>?, headers: Map<String, String>): String
 }
 
 /** JWXT 的精确总评与绩点查询，每个实例绑定一个教务会话。 */
-class CjcxApiCore(private val request: CjcxRequest) {
+class CjcxApi internal constructor(private val request: CjcxRequest) {
+    constructor(site: SiteChannel) : this(CjcxRequest { url, form, headers ->
+        val reply = site.read(CasRequest(url, headers, form?.toList()))
+        if (form != null && !reply.isSuccessful) throw RuntimeException("xscjcx.do HTTP ${reply.code}")
+        reply.text
+    })
 
     private val formHeaders = mapOf(
         "Content-Type" to "application/x-www-form-urlencoded; charset=UTF-8",

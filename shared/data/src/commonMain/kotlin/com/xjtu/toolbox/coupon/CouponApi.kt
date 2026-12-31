@@ -1,6 +1,13 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.coupon
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CouponLogin
@@ -45,13 +52,11 @@ internal object CouponProtocol {
         code == 401 || code == 403 || message.contains("令牌")
 }
 
-/** 沿用原有校园券协议，由各宿主提供已鉴权的传输层。 */
-internal class CouponApiCore(
-    private val read: suspend (CasRequest) -> String,
-    private val write: (suspend (CasRequest) -> String)? = null,
-    private val image: suspend (String) -> ByteArray? = { null },
+/** 加餐券。[canActivate] 为假时只查不激活，后台取数用。 */
+class CouponApi(
+    private val site: SiteChannel,
+    override val canActivate: Boolean = true,
 ) : CouponSource {
-    override val canActivate: Boolean get() = write != null
 
     override suspend fun queryCoupons(filter: CouponFilter, page: Int, pageSize: Int): CouponPage {
         val body = """
@@ -67,19 +72,33 @@ internal class CouponApiCore(
               "json": true
             }
         """.trimIndent()
-        return CouponJsonParser.parsePage(parse(read(request(CouponProtocol.LIST_URL, body))))
+        return withContext(Dispatchers.IO) { CouponJsonParser.parsePage(parse(send(request(CouponProtocol.LIST_URL, body)))) }
     }
 
     override suspend fun getCouponDetail(showCardId: String): CouponDetail =
-        CouponJsonParser.parseDetail(parse(read(cardRequest(CouponProtocol.DETAIL_URL, showCardId))), showCardId)
+        withContext(Dispatchers.IO) {
+            CouponJsonParser.parseDetail(parse(send(cardRequest(CouponProtocol.DETAIL_URL, showCardId))), showCardId)
+        }
 
     override suspend fun activateCoupon(showCardId: String) {
         require(showCardId.isNotBlank())
-        val send = checkNotNull(write) { "当前仅可查询加餐券" }
-        parse(send(cardRequest(CouponProtocol.ACTIVATE_URL, showCardId)))
+        check(canActivate) { "当前仅可查询加餐券" }
+        parse(send(cardRequest(CouponProtocol.ACTIVATE_URL, showCardId), SiteCall.SUBMIT))
     }
 
-    override suspend fun loadImage(url: String): ByteArray? = if (url.isBlank()) null else image(url)
+    override suspend fun loadImage(url: String): ByteArray? = if (url.isBlank()) null else site.image(url)
+
+    private suspend fun send(request: CasRequest, call: SiteCall = SiteCall.READ): String = try {
+        val reply = site.send(request, call)
+        // 激活只发一次。登录页可能是 200，要在这里认出来，不能当成激活成功
+        if (call == SiteCall.SUBMIT && reply.isSuccessful && CouponProtocol.isActivationAuthFailure(reply.text)) {
+            throw AuthExpiredException("加餐券")
+        }
+        if (!reply.isSuccessful) error("加餐券接口请求失败: HTTP ${reply.code}")
+        reply.text
+    } catch (_: AccountSwitchedException) {
+        throw CancellationException("加餐券账号已失效")
+    }
 
     private fun cardRequest(url: String, showCardId: String) = request(url, buildJsonObject {
         put("cardId", showCardId)

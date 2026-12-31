@@ -1,6 +1,14 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.dzpz
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Dispatchers
+import com.xjtu.toolbox.auth.requireSuccess
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteRules
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.util.requireObj
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
@@ -12,15 +20,11 @@ import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasRequest
-import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.DzpzLogin
-import com.xjtu.toolbox.auth.casBytes
 import com.xjtu.toolbox.auth.hasPdfHeader
 import com.xjtu.toolbox.auth.isHttps
-import com.xjtu.toolbox.auth.casText
 import com.xjtu.toolbox.auth.casPlainUrl
 import com.xjtu.toolbox.auth.casUrlOrNull
-import com.xjtu.toolbox.auth.casUse
 import com.xjtu.toolbox.util.safeParseJsonObject
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
@@ -39,10 +43,7 @@ import com.xjtu.toolbox.util.todayOnCampus
  * 7. downloadPdf() → 下载 PDF 二进制文件
 
  */
-internal class TranscriptApiCore(
-    private val getUserId: suspend () -> String,
-    private val exchange: suspend (CasRequest) -> CasResponse,
-) : TranscriptSource {
+class TranscriptApi(private val site: SiteChannel) : TranscriptSource {
 
     companion object {
         private const val TAG = "TranscriptApi"
@@ -66,10 +67,16 @@ internal class TranscriptApiCore(
     }
 
     private suspend fun post(path: String, form: List<Pair<String, String>>): String =
-        exchange(CasRequest("$BASE$path", form = form)).casUse {
-            if (it.code !in 200..299) throw CampusHttpError(it.code)
-            it.casText()
+        withContext(Dispatchers.IO) {
+            // 表单接口大多只是查询；只有建单、提交这一个接口会改数据，不重发
+            val call = if (path == OPERATION) SiteCall.SUBMIT else SiteCall.READ
+            site.send(CasRequest("$BASE$path", form = form), call).requireSuccess().text
         }
+
+    private suspend fun getUserId(): String {
+        if (site.token(SiteRules.DZPZ_USER) == null) site.ensureLogin(userInitiated = true)
+        return site.token(SiteRules.DZPZ_USER) ?: error("未登录")
+    }
 
     // ══════════════════════════════════════
     //  Step 1: 加载创建表单
@@ -610,13 +617,9 @@ internal class TranscriptApiCore(
         val request = CasRequest(
             target, headers = mapOf("Referer" to "$BASE$FORM_PAGE"), transcriptPdf = true,
         )
-        return exchange(request).casUse { response ->
-            if (response.code != 200) error("下载失败：HTTP ${response.code}")
-            val bytes = response.casBytes()
-            check(bytes.hasPdfHeader()) {
-                "下载失败：服务器未返回 PDF"
-            }
-            bytes
-        }
+        val reply = site.read(request)
+        if (reply.code != 200) error("下载失败：HTTP ${reply.code}")
+        check(reply.bytes.hasPdfHeader()) { "下载失败：服务器未返回 PDF" }
+        return reply.bytes
     }
 }

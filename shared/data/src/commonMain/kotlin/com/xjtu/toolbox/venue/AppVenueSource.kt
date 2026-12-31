@@ -1,17 +1,20 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:shared:model` 的 [VenueSource] 在 `:data` 里的实现（Android、桌面与鸿蒙共用） */
-internal class AppVenueSourceCore(
-    private val api: VenueApiCore,
+/** `:shared:model` 的 [VenueSource] 在 `:data` 里的实现（各端共用） */
+class AppVenueSource(
+    site: SiteChannel,
     override val canBook: Boolean = true,
 ) : VenueSource {
+    private val api = VenueApi(site)
+
     override val canCancel: Boolean get() = true
 
-    override val browserLoginUrl: String get() = VenueApiCore.BROWSER_LOGIN_URL
+    override val browserLoginUrl: String get() = VenueApi.BROWSER_LOGIN_URL
 
     override suspend fun venues(): List<Venue> = withContext(Dispatchers.IO) { api.fetchVenueList() }
 

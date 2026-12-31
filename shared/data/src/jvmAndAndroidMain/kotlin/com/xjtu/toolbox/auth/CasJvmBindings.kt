@@ -50,6 +50,9 @@ internal actual fun CasResponse.casHeaders(name: String): List<String> = headers
 internal actual fun CasResponse.casBytes(): ByteArray = body.bytes()
 internal actual fun CasResponse.casClose() = close()
 
+private val GB18030 = java.nio.charset.Charset.forName("GB18030")
+internal actual fun decodeCampusGbk(bytes: ByteArray): String = String(bytes, GB18030)
+
 internal actual fun CasClient.casCookieValue(url: String, name: String): String? =
     (cookieJar as? com.xjtu.toolbox.network.PersistentCookieJar)?.findCookieByName(name)?.value
         ?: cookieJar.loadForRequest(checkNotNull(casUrlOrNull(url))).find { it.name == name }?.value
@@ -185,11 +188,6 @@ internal actual fun casClient(
             .build()
     }
 }
-
-actual typealias IclassfaceSite = SiteSession
-
-internal actual suspend fun IclassfaceSite.checkinCall(request: CasRequest): CasResponse =
-    executeQuery(request.toOkHttpRequest())
 
 internal actual fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
     generateSequence(this) { it.priorResponse }.flatMap {

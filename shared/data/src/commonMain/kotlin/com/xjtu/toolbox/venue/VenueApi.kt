@@ -1,6 +1,10 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.auth.decodeCampusGbk
+import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.requireObj
 import kotlinx.serialization.json.put
@@ -31,11 +35,6 @@ import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
-internal data class VenueResponse(val code: Int, val body: String, val contentType: String = "")
-
-/** 还没到能预订的时间、当天不开放：学校给了原因就带出来，不当成「没有时段」。 */
-internal class VenueClosedFailure(message: String) : RuntimeException(message), UserFacingFailure
-
 /**
  * 体育场馆预约 API（202.117.17.144:8080，接口都在 `/web/` 下）。
  *
@@ -51,13 +50,21 @@ internal class VenueClosedFailure(message: String) : RuntimeException(message), 
  *
  * 支付页也在 8080 端口的 /web 下，要浏览器自身的会话：在内置浏览器里先走一遍 OAuth 登录再进支付页。
  */
-internal class VenueApiCore(
-    private val execute: suspend (CasRequest) -> VenueResponse,
-    private val loginEpoch: () -> Long,
-    private val decodeGbk: (ByteArray) -> String,
-    private val noticeError: (String) -> RuntimeException = ::RuntimeException,
-    private val closedError: (String) -> RuntimeException = ::VenueClosedFailure,
-) {
+class VenueApi(private val site: SiteChannel) {
+    /** 学校回了提示页而不是数据。 */
+    class VenueApiException(message: String) : RuntimeException(message)
+
+    /** 还没到能预订的时间、当天不开放：学校给了原因就带出来，不当成「没有时段」。 */
+    class VenueClosedException(message: String) : RuntimeException(message), UserFacingFailure
+
+    private suspend fun execute(request: CasRequest): SiteReply = site.send(
+        request,
+        when {
+            VenueEndpoint.canReplay(request) -> SiteCall.READ
+            VenueEndpoint.canReplayOnExpired(request) -> SiteCall.REPEATABLE
+            else -> SiteCall.SUBMIT
+        },
+    )
 
     companion object {
         private const val TAG = "VenueApi"
@@ -77,7 +84,7 @@ internal class VenueApiCore(
     private fun String.fixGbk(): String {
         if (any { it.code > 0xFF } || none { it.code >= 128 }) return this
         return try {
-            decodeGbk(ByteArray(length) { this[it].code.toByte() }).takeIf { '�' !in it } ?: this
+            decodeCampusGbk(ByteArray(length) { this[it].code.toByte() }).takeIf { '�' !in it } ?: this
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -97,14 +104,14 @@ internal class VenueApiCore(
         val response = execute(builder)
         val code = response.code
         val contentType = response.contentType.lowercase()
-        val body = response.body
+        val body = response.text
 
         if (code !in 200..299) throw RuntimeException("请求失败（HTTP $code）")
         if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("体育场馆")
 
         val trimmed = body.trimStart()
         val looksHtml = "json" !in contentType && (trimmed.startsWith("<") || "html" in contentType)
-        if (looksHtml) throw noticeError(extractNotice(body))
+        if (looksHtml) throw VenueApiException(extractNotice(body))
         return body
     }
 
@@ -172,7 +179,7 @@ internal class VenueApiCore(
         val reply = root.takeIf { it.isObject }?.jsonObject ?: return emptyList()
         val items = reply["object"]?.takeIf { it.isArray }?.jsonArray?.takeIf { it.isNotEmpty() }
         if (items == null) {
-            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw closedError(it) }
+            readString(reply, "message", "msg")?.fixGbk()?.takeIf(::isClosedNotice)?.let { throw VenueClosedException(it) }
             return emptyList()
         }
 
@@ -259,7 +266,7 @@ internal class VenueApiCore(
         // 末尾这段写的是 8071 端口，是服务端签名用的常量，不是真实访问端口。
         val yzm = "${sliderTrackJson}synjones${captchaId}synjoneshttp://202.117.17.144:8071"
         val referer = "$BASE/product/show.html?id=$serviceid"
-        val epoch = loginEpoch()
+        val epoch = site.loginEpoch
 
         // 下单只发一次（#1028）：5xx 多是网关超时，后端可能已经成单，原样重发可能下出两单；
         // 验证码一般只能用一次，重发多半又报「验证码有误」。结果说不准就让用户去「我的订单」确认
@@ -267,7 +274,7 @@ internal class VenueApiCore(
             val form = listOf("param" to pendingOrder.rawParamJson, "yzm" to yzm, "json" to "true")
             val response = execute(ajaxRequest(VenueEndpoint.BOOK.url, referer, form, origin = true))
             val code = response.code
-            val body = response.body
+            val body = response.text
 
             if (code !in 200..299) {
                 Log.w(TAG, "submitBooking: HTTP $code，结果未知")
@@ -292,7 +299,7 @@ internal class VenueApiCore(
             }
             if (result.isBlank()) return BookingResult.unknown("未收到有效的预订回执")
             // 提交途中重登过：验证码属于旧会话，服务端只会报错，让用户重来一次
-            if (loginEpoch() != epoch) return BookingResult(false, message = "登录刚过期，已自动重新登录，请再订一次")
+            if (site.loginEpoch != epoch) return BookingResult(false, message = "登录刚过期，已自动重新登录，请再订一次")
             Log.i(TAG, "submitBooking: result=$result")
             if (result == "100" && message.contains("验证码")) {
                 // 保留学校原话，再告诉人该怎么做：验证码一次性，原样重发没用
@@ -320,7 +327,7 @@ internal class VenueApiCore(
             "?page=$page&rows=$pageSize&status=&iscomment=" +
             "&stockSDate=&stockEDate=&_=${Clock.System.now().toEpochMilliseconds()}"
         val response = execute(ajaxRequest(url, VenueEndpoint.ORDERS.url))
-        val body = response.body
+        val body = response.text
         val code = response.code
 
         if (code !in 200..299) {
@@ -341,7 +348,7 @@ internal class VenueApiCore(
         require(orderId.isNotBlank()) { "订单号不能为空" }
         val form = listOf("orderid" to orderId, "json" to "true")
         val response = execute(ajaxRequest(VenueEndpoint.CANCEL.url, VenueEndpoint.ORDERS.url, form))
-        val body = response.body
+        val body = response.text
         val code = response.code
 
         if (code !in 200..299) {

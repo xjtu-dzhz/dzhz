@@ -1,6 +1,9 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.util.isNumber
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
@@ -20,14 +23,7 @@ import kotlinx.datetime.minus
 private const val TAG = "CampusCardApi"
 
 
-internal class CampusCardReply(
-    val body: String,
-    val account: String,
-    val name: String,
-    val studentNo: String,
-)
-
-internal class CampusCardApiCore(private val get: suspend (String) -> CampusCardReply) {
+class CampusCardApi(private val site: SiteChannel) {
     companion object {
         const val CARD_URL = "${CampusCardLogin.BASE_URL}/berserker-app/ykt/tsm/queryCard?synAccessSource=h5"
         const val TURNOVER_URL = "${CampusCardLogin.BASE_URL}/berserker-search/search/personal/turnover"
@@ -41,9 +37,10 @@ internal class CampusCardApiCore(private val get: suspend (String) -> CampusCard
         }
     }
 
+    private suspend fun get(url: String): String = site.read(CasRequest(url)).text
+
     suspend fun getCardInfo(): CardInfo {
-        val reply = get(CARD_URL)
-        val responseBody = reply.body
+        val responseBody = get(CARD_URL)
         Log.d(TAG, "getCardInfo: bodyLen=${responseBody.length}")
         if (CampusCardContract.looksLikeMobileRequired(responseBody)) {
             throw RuntimeException("查询校园卡要求使用移动端模式")
@@ -67,9 +64,9 @@ internal class CampusCardApiCore(private val get: suspend (String) -> CampusCard
         val unsettled = CampusCardContract.requireLong(card.get("unsettle_amount"), "未结算金额", "查询校园卡")
 
         return CardInfo(
-            account = reply.account,
-            name = reply.name,
-            studentNo = reply.studentNo,
+            account = site.token("card_account").orEmpty(),
+            name = site.token("user_name").orEmpty(),
+            studentNo = site.token("student_no").orEmpty(),
             balance = elecAmt / 100.0,
             pendingAmount = unsettled / 100.0,
             lostFlag = card.get("barflag")?.intValue == 1,
@@ -90,7 +87,7 @@ internal class CampusCardApiCore(private val get: suspend (String) -> CampusCard
     ): Pair<Int, List<Transaction>> {
         val url = turnoverUrl(startDate, endDate, page, pageSize)
 
-        val responseBody = get(url).body
+        val responseBody = get(url)
 
         Log.d(TAG, "getTransactions: page=$page, bodyLen=${responseBody.length}")
         if (CampusCardContract.looksLikeMobileRequired(responseBody)) {

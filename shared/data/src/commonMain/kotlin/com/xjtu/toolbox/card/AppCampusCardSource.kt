@@ -1,14 +1,18 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
-internal class AppCampusCardSourceCore(
-    private val api: CampusCardApiCore,
-    private val store: CampusCardStore?,
+/** [store] 为 null 时不落盘（网页服务端、桌面）。 */
+class AppCampusCardSource(
+    site: SiteChannel,
+    private val store: CampusCardStore? = null,
 ) : CampusCardSource {
+    private val api = CampusCardApi(site)
+
     override suspend fun card(): CardInfo = withContext(Dispatchers.IO) { api.getCardInfo() }
 
     override suspend fun transactions(
