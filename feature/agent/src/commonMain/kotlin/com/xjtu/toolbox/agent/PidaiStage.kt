@@ -466,11 +466,11 @@ fun PidaiStageHost(
             else -> wantsKeyboard = true
         }
     }
-    // 开着的时候又来了一句（按住小岱说的话）
+    // 开着的时候又来了一句（按住小岱说的话、通知里的「问小岱」），或者点了小岱推送的通知
     LaunchedEffect(stage, session.id) {
-        androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation }.collect {
-            if (!stage.hover || !AgentPendingPrompt.waiting) return@collect
-            // 正开着这一页的面板：转进对话才有人取走这句话
+        androidx.compose.runtime.snapshotFlow { AgentPendingPrompt.generation to AgentPushFocus.generation }.collect {
+            if (!stage.hover || !AgentPendingPrompt.waiting && AgentPushFocus.pending == null) return@collect
+            // 正开着这一页的面板：转进对话才有人接
             chatting = true
             stage.panel.agent.expand(false)
         }
