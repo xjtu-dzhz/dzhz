@@ -75,11 +75,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # 不到一秒，每个 PR 都跑：这些脚本管门禁、发版和机器人，别处没有测试
+      # 几秒钟，每个 PR 都跑：这些脚本管门禁、发版和机器人，别处没有测试
       - name: 仓库脚本的测试
         run: |
           python3 -m unittest discover -s .github/scripts -p '*test*.py'
           python3 .github/scripts/release_notes.py --self-test
+          python3 -m unittest discover -s tools
 
       - name: 按改动决定要跑哪些 job 和 jvm 任务
         id: filter
@@ -284,6 +285,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+
+      # Service Worker 是单独的 js 文件，不经 Gradle
+      - name: 离线缓存的测试
+        run: node --test web/src/wasmJsTest/js/sw.test.mjs
 
       - uses: actions/setup-java@v4
         with:
