@@ -16,6 +16,7 @@ import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.agent.AgentSettingsStandalone
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.accounts
 import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.withDeveloperOptions
@@ -102,11 +103,12 @@ private class KtorSettingsHost(
     override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = { back -> KtorAgentSettings(workspace, back) }
 
     override val updateSection: (@Composable () -> Unit)? = {
-        SmallTitle("版本与更新")
+        val s = DataStrings.current
+        SmallTitle(s.ktorSettingsSectionUpdates)
         SettingsCard {
             ArrowPreference(
-                title = "查看发行说明",
-                summary = "当前版本 ${platform.appVersion}",
+                title = s.ktorSettingsReleaseNotes,
+                summary = s.ktorSettingsCurrentVersion(platform.appVersion),
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, SettingsColors.Blue) },
                 onClick = { workspace.scope.launch { platform.openExternalBrowser(KTOR_RELEASES_URL) } },
             )
@@ -119,7 +121,7 @@ private class KtorSettingsHost(
                 workspace.accounts.onNetworkChanged(workspace.epoch, platform::isOnline)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
-                showFailure(platform.errorMessage(error, "切换连接模式失败"))
+                showFailure(platform.errorMessage(error, DataStrings.current.ktorSettingsNetworkModeFailed))
             }
         }
     }
@@ -133,11 +135,12 @@ private class KtorSettingsHost(
 internal fun KtorNoticeSection(workspace: KtorWorkspace) {
     val scope = rememberCoroutineScope()
     val notifications = workspace.scheduleNotifications
-    SmallTitle("通知与提醒")
+    val s = DataStrings.current
+    SmallTitle(s.ktorSettingsSectionNotifications)
     SettingsCard {
         ArrowPreference(
-            title = "通知权限与系统设置",
-            summary = "管理课程提醒与校园通知通道",
+            title = s.ktorSettingsNotificationPerms,
+            summary = s.ktorSettingsNotificationPermsSummary,
             startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Orange) },
             onClick = {
                 scope.launch {
@@ -155,22 +158,23 @@ internal fun KtorDataPrivacySection(
 ) {
     val scope = rememberCoroutineScope()
     val archive = workspace?.platform?.archive
-    SmallTitle("数据与备份")
+    val s = DataStrings.current
+    SmallTitle(s.ktorSettingsSectionData)
     SettingsCard {
         ArrowPreference(
-            title = "导出设置存档",
-            summary = if (archive != null) "导出当前设备配置与偏好" else "登录后可导出完整数据",
+            title = s.ktorSettingsExportArchive,
+            summary = if (archive != null) s.ktorSettingsExportArchiveSummary else s.ktorSettingsExportArchiveGuest,
             startAction = { SettingsIcon(Icons.Default.CloudUpload, SettingsColors.Teal) },
             onClick = {
                 val platform = workspace?.platform ?: return@ArrowPreference
                 scope.launch {
                     val zip = archive?.buildSettingsArchiveZip()
                     if (zip == null) {
-                        showFailure("暂无可导出的存档")
+                        showFailure(s.ktorSettingsExportArchiveEmpty)
                         return@launch
                     }
                     val ok = platform.saveZip("dzhz-settings.zip", zip, workspace::isCurrent)
-                    if (ok) showBriefMessage("已导出设置存档")
+                    if (ok) showBriefMessage(s.ktorSettingsExportArchiveDone)
                     onAppearanceChanged()
                 }
             },

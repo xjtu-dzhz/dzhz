@@ -7,6 +7,7 @@ import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
 import kotlinx.coroutines.CancellationException
 
 /** The app-private mobile cache and custom courses for one active account generation. */
@@ -23,9 +24,9 @@ class PrivateScheduleStorage(
 
         override fun <T> editRows(key: String, block: CollectionRows.Editor.() -> T): T =
             synchronizedBlock(lock) {
-                if (!isCurrent()) throw CancellationException("账号已切换")
+                if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
                 (file as CollectionRows.Store).editRows(key) {
-                    block().also { if (!isCurrent()) throw CancellationException("账号已切换") }
+                    block().also { if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched) }
                 }
             }
 
@@ -50,14 +51,14 @@ class PrivateScheduleStorage(
 
     /** Only server snapshots, never the custom courses in this same partition. */
     internal fun visitCachedEntries(clear: Boolean): Long = synchronizedBlock(lock) {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
         file.withFreshSnapshot {
             val bytes = file.keysForEviction().filter { storesCacheKey(it) && !it.startsWith("dismissed_") }.sumOf { key ->
                 val size = file.getString(key)?.encodeToByteArray()?.size?.toLong() ?: 0L
                 if (clear) file.evictCachedValue(key)
                 size
             }
-            if (!isCurrent()) throw CancellationException("账号已切换")
+            if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
             bytes
         }
     }
@@ -90,7 +91,7 @@ class PrivateScheduleStorage(
     }
 
     private fun mutateFile(action: KeyValueStore.() -> Unit) = synchronizedBlock(lock) {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(ScheduleStrings.current.errAccountSwitched)
         file.action()
     }
 
@@ -119,8 +120,7 @@ class PrivateScheduleStorage(
         private const val SCORE_ALL_TERMS_KEY = "score_all_terms"
         private const val PAGE_PREFIX = "page_"
 
-        private fun isTimetableKey(key: String): Boolean =
-            key.startsWith("schedule_") || key.startsWith("exams_") || key == ScheduleCache.HOLIDAY_KEY
+        private fun isTimetableKey(key: String): Boolean = ScheduleCache.isTimetableKey(key)
 
         internal fun storesCacheKey(key: String): Boolean =
             isTimetableKey(key) ||

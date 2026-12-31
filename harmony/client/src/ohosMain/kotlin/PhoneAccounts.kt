@@ -18,7 +18,10 @@ internal val mobileAccounts by lazy {
             val suffix = com.xjtu.toolbox.account.AccountContext.suffixFor(account)
             cleanup.step { com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).erasePartition() }
             cleanup.step { com.xjtu.toolbox.widget.BalanceCardStore(account).clear() }
-            cleanup.step { com.xjtu.toolbox.home.HomeRefreshState.clearAccount(account) }
+            cleanup.step {
+                val refreshSuffix = com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
+                com.xjtu.toolbox.platform.keyValueStore("home_refresh$refreshSuffix", retainCorruptCopy = false).clear()
+            }
             cleanup.step { clearPhoneInbox(account) }
             cleanup.step { localReminderReceipts(account).erasePartition() }
             cleanup.step { com.xjtu.toolbox.social.FriendTimetables.clearAccount(account) }

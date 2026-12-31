@@ -43,6 +43,7 @@ import com.xjtu.toolbox.auth.markLmsRead
 import com.xjtu.toolbox.auth.requestLms
 import com.xjtu.toolbox.auth.webVpnAesCfb128
 import com.xjtu.toolbox.browser.BrowserReturnPositions
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinApi
 import com.xjtu.toolbox.bulletin.BulletinHistorySource
@@ -104,7 +105,7 @@ internal val ktorSettings: SettingsStore by lazy { SettingsStore(keyValueStore(S
  * 鸿蒙 / Ktor 移动客户端根入口（零 MIUIX，挂载 `origin/dev` 共享手机外壳）。
  */
 @Composable
-fun KtorMobileApp(
+internal fun KtorMobileApp(
     platform: KtorMobilePlatform,
     systemPaletteSeed: () -> Color?,
     bindBack: ((() -> Boolean) -> Unit),
@@ -256,7 +257,7 @@ internal class KtorWorkspace(
             http = KtorLmsTransport { url, form ->
                 accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
             },
-            identity = KtorLmsIdentity(epoch, accountId) { isCurrent() },
+            identity = KtorLmsIdentity(),
             postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
             rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
         )
@@ -420,9 +421,10 @@ private fun KtorAccountRoot(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
         }
         state.unavailable -> KtorPageBox {
+            val s = DataStrings.current
             ErrorState(
-                title = "读取账号失败",
-                message = "请确认系统凭据服务可用后重试",
+                title = s.ktorAccountLoadFailedTitle,
+                message = s.ktorCredentialServiceRetry,
                 onRetry = { scope.launch { accounts.restore() } },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -486,10 +488,11 @@ private fun KtorLogin(accounts: KtorAccounts, options: DemoAccountSettings, open
     var password by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AccountType.UNDERGRADUATE) }
     val failure = login.error
+    val s = DataStrings.current
     Box(Modifier.fillMaxSize()) {
         LoginScreen(
-            title = "岱宗盒子",
-            subtitle = "登录西安交通大学统一身份认证",
+            title = s.ktorAppName,
+            subtitle = s.ktorLoginSubtitle,
             username = username,
             onUsernameChange = {
                 username = it
@@ -516,8 +519,8 @@ private fun KtorLogin(accounts: KtorAccounts, options: DemoAccountSettings, open
             onOpenAccounts = { open(AppRoute.Accounts) },
         )
         TextLink(
-            text = "进入演示模式",
-            onClick = { if (!options.add() || !options.select()) showFailure("保存失败，请重试") },
+            text = s.ktorEnterDemoMode,
+            onClick = { if (!options.add() || !options.select()) showFailure(s.ktorSaveFailedRetry) },
             enabled = !login.busy,
             modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
         )

@@ -13,11 +13,7 @@ import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.ZyxfUsage
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 
 data class Crumb(val id: Int, val name: String)
 
@@ -34,6 +30,10 @@ interface ZyxfBrowseHost {
     /** null 表示无法读取下载列表。 */
     fun downloadedFiles(): List<ZyxfLocalFile>? = emptyList()
     fun openDownloaded(ref: String): Boolean = false
+    /** 等待系统打开结果，同步宿主直接复用原接口。 */
+    suspend fun awaitOpenDownloaded(ref: String): Boolean = openDownloaded(ref)
+    /** 账号绑定的宿主可在切号后拒绝继续处理打开结果。 */
+    fun isCurrent(): Boolean = true
     fun notifyDownloadComplete() = Unit
 
     /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */

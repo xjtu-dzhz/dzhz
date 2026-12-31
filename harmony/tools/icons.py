@@ -10,6 +10,7 @@ shutil.rmtree(out, ignore_errors=True)
 ui_root = Path('../thirdparty/compose-dzhz-ui') if Path('../thirdparty/compose-dzhz-ui/ui/src/commonMain').is_dir() else deps / 'dzhz-ui'
 roots = [
     Path('../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf'),
+    Path('../data/src/ktorMain'),
     Path('../data/src/reportMain'),
     Path('../core/src/commonMain'),
     Path('client/src'),

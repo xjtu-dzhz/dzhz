@@ -105,7 +105,7 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
         exclude("**/community/CommunityCoil.kt")
     }
-    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/lms/LmsDueInbox.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt") }
+    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/sports/MobileFitnessPage.kt", "**/notification/CommunityWatch.kt", "**/notification/ReminderState.kt", "**/notification/ReminderRules.kt", "**/notification/LmsNoticeHandoff.kt", "**/notification/LmsNoticeAckState.kt", "**/notification/CampusCardReminder.kt", "**/notification/GradeCursorStore.kt", "**/notification/GradeReminder.kt", "**/notification/CampusReminderWork.kt", "**/notification/ScheduleReminder.kt", "**/notification/ExamChangeTracker.kt", "**/notification/LmsReminder.kt", "**/notification/SelfTodoReminderPlan.kt", "**/notification/SelfTodoReminderBatch.kt", "**/lms/LmsDueInbox.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/agent/CommunityPostAgentTools.kt", "**/agent/AgentDocumentCache.kt", "**/agent/AgentDocumentPages.kt") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
@@ -238,7 +238,6 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
-            kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)

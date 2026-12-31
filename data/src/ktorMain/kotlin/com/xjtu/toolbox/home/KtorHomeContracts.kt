@@ -4,6 +4,7 @@ import com.xjtu.toolbox.bus.BusRun
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.core.l10n.CoreStrings
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.emptyroom.RoomInfo
@@ -88,7 +89,7 @@ class PublicHomeCards(
         }
         val result = refresh()
         val top = result.newestTitle ?: result.titles.firstOrNull() ?: return null
-        return HomeStat(top.take(16), result.titles.getOrNull(1)?.take(16) ?: "最新精选通知")
+        return HomeStat(top.take(16), result.titles.getOrNull(1)?.take(16) ?: DataStrings.current.ktorHomeNoticesFeaturedFallback)
     }
 
     suspend fun bus(source: BusSource): HomeStat? {
@@ -103,7 +104,7 @@ class PublicHomeCards(
         val next = runs.filter { minutes(it) >= nowMinutes }.minByOrNull(::minutes)
             ?: runs.minByOrNull(::minutes)
             ?: return null
-        return HomeStat(next.time, "${next.from} → ${next.to} · 余票 ${next.seatsLeft}")
+        return HomeStat(next.time, DataStrings.current.ktorHomeBusDetail(next.from, next.to, next.seatsLeft))
     }
 
     suspend fun calendar(source: SchoolCalendarSource): HomeStat? {
@@ -113,7 +114,7 @@ class PublicHomeCards(
             ?: return null
         val events = term.events.filter { it.endDate >= today }.sortedBy { it.startDate }.take(TILE_LINES)
         return HomeStat(
-            term.currentWeek(today).takeIf { it > 0 }?.let { CoreStrings.current.demoWeekLabel(it) } ?: "未开学",
+            term.currentWeek(today).takeIf { it > 0 }?.let { CoreStrings.current.demoWeekLabel(it) } ?: DataStrings.current.ktorHomeCalendarNotStarted,
             term.termName,
             events.map { HomeLine("${it.startDate.monthNumber}/${it.startDate.dayOfMonth} · ${it.name}") },
         )
@@ -121,7 +122,7 @@ class PublicHomeCards(
 
     suspend fun yellowPage(source: YellowPageSource): HomeStat {
         val data = source.getData()
-        return HomeStat("${data.departments.size} 个部门", "常用电话", yellowPageLines(data))
+        return HomeStat(DataStrings.current.ktorHomeYellowPageCount(data.departments.size), DataStrings.current.ktorHomeYellowPageDetail, yellowPageLines(data))
     }
 
     suspend fun emptyRoom(source: EmptyRoomSource): HomeStat? {
@@ -144,9 +145,9 @@ class PublicHomeCards(
                 .thenByDescending { freeUntil(it) }.thenBy { it.name },
         ).take(TILE_LINES)
         return HomeStat(
-            "${free.size} 间空",
+            DataStrings.current.ktorHomeEmptyRoomCount(free.size),
             "${campus.removeSuffix("校区")} · 第${section}节", // l10n-ignore — 校方机构或校区名称
-            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", "空至第${freeUntil(r)}节") },
+            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", DataStrings.current.ktorHomeEmptyRoomFreeUntil(freeUntil(r))) },
         )
     }
 }

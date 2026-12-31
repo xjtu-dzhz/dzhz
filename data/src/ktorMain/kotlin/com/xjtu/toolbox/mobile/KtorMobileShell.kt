@@ -43,6 +43,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.cache.SavedPagesHost
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.BottomBarRules
@@ -144,7 +145,7 @@ internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHo
     override fun recordSiteUse(type: LoginType) {
         if (!workspace.isDemo) usageStore.recordSiteUse(type)
     }
-    override fun onUnknownRoute(id: String) = showFailure("无法识别的链接")
+    override fun onUnknownRoute(id: String) = showFailure(DataStrings.current.ktorUnknownLink)
 }
 
 private class KtorSiteLogins(private val workspace: KtorWorkspace) : SiteLoginHost {
@@ -155,7 +156,7 @@ private class KtorSiteLogins(private val workspace: KtorWorkspace) : SiteLoginHo
     override fun hasLogin(type: LoginType): Boolean =
         !workspace.isDemo && workspace.accounts.isSiteReady(workspace.epoch, type)
     override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> =
-        if (workspace.isDemo) CompletableDeferred(SiteLoginGateResult("演示模式不支持此操作"))
+        if (workspace.isDemo) CompletableDeferred(SiteLoginGateResult(DataStrings.current.ktorDemoUnsupportedAction))
         else workspace.accounts.siteLogin(workspace.epoch, workspace.accountId, type)
 }
 
@@ -167,7 +168,7 @@ internal fun KtorSiteGate(
 ) {
     val workspace = context.workspace
     if (workspace.isDemo || !workspace.isCurrent()) {
-        KtorPageBox { ErrorState(message = "请先登录${type.label}", onRetry = null, modifier = Modifier.fillMaxSize()) }
+        KtorPageBox { ErrorState(message = DataStrings.current.ktorSiteLoginRequired(type.label), onRetry = null, modifier = Modifier.fillMaxSize()) }
         return
     }
     var attempt by remember(workspace, type) { mutableIntStateOf(0) }
@@ -186,13 +187,13 @@ internal fun KtorSiteGate(
         ready -> content(workspace)
         failed != null -> KtorPageBox {
             ErrorState(
-                title = "登录${type.label}失败",
+                title = DataStrings.current.ktorSiteLoginFailed(type.label),
                 message = failed.error.orEmpty(),
                 onRetry = { attempt++ },
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        else -> KtorPageBox { LoadingState("正在登录${type.label}…", Modifier.fillMaxSize()) }
+        else -> KtorPageBox { LoadingState(DataStrings.current.ktorSiteLoggingIn(type.label), Modifier.fillMaxSize()) }
     }
 }
 
@@ -460,19 +461,20 @@ internal fun KtorUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val s = DataStrings.current
             Text(
-                "当前平台暂不支持「${BottomBarTabs.label(route)}」",
+                s.ktorPlatformUnsupportedTitle(BottomBarTabs.label(route)),
                 color = colors.ink,
                 style = DzhzTheme.type.title,
                 textAlign = TextAlign.Center,
             )
             Text(
-                "请在其他客户端使用此功能",
+                s.ktorPlatformUnsupportedSubtitle,
                 color = colors.muted,
                 style = DzhzTheme.type.small,
                 textAlign = TextAlign.Center,
             )
-            PillButton("返回", onClick = onBack, primary = true)
+            PillButton(s.ktorBack, onClick = onBack, primary = true)
         }
     }
 }
@@ -480,6 +482,7 @@ internal fun KtorUnsupportedScreen(route: AppRoute, onBack: () -> Unit) {
 @Composable
 internal fun KtorNoDemoPage(title: String, context: KtorPageContext) {
     val colors = DzhzTheme.colors
+    val s = DataStrings.current
     Box(
         modifier = Modifier.fillMaxSize().background(colors.page).padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -489,8 +492,8 @@ internal fun KtorNoDemoPage(title: String, context: KtorPageContext) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(title, color = colors.ink, style = DzhzTheme.type.title)
-            Text("演示模式下暂不提供此功能", color = colors.muted, style = DzhzTheme.type.small)
-            PillButton("返回", onClick = context.back, primary = true)
+            Text(s.ktorDemoUnsupportedPage, color = colors.muted, style = DzhzTheme.type.small)
+            PillButton(s.ktorBack, onClick = context.back, primary = true)
         }
     }
 }

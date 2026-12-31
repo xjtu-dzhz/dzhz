@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.social
 
 import com.xjtu.toolbox.card.KtorCampusCard
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.qrlogin.QrFrameDecoder
 import com.xjtu.toolbox.schedule.KtorScheduleHost
@@ -49,7 +50,7 @@ internal suspend fun scanMatchQrImage(pickImageBytes: suspend () -> ByteArray?):
             it.readPixels(pixels)
             QrFrameDecoder.decodeArgb(pixels, it.width, it.height)
         }
-        if (result == null) MatchScanOutcome(reason = "图片里没有找到二维码")
+        if (result == null) MatchScanOutcome(reason = DataStrings.current.ktorQrNotFoundInImage)
         else MatchScanOutcome(code = result)
     }
 }

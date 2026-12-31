@@ -12,19 +12,19 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.cache.SavedPages
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.l10n.UiText
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPages? = null) : ViewModel() {
+internal class SsActivityViewModel(site: SsActivitySite, private val pages: SavedPages? = null) : ViewModel() {
     /** 正显示着上次的活动列表、报名记录，各是什么时候的。 */
     var savedAt by mutableStateOf<Long?>(null); private set
     var mineSavedAt by mutableStateOf<Long?>(null); private set
@@ -192,9 +192,7 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
     fun signIn(code: String) = act(UiText.dynamic { DataStrings.of(it).ssSignSuccess }) { api.signIn(it, code) }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */
-    private val covers = object : LinkedHashMap<String, ImageBitmap?>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap?>?) = size > 120
-    }
+    private val covers = LinkedHashMap<String, ImageBitmap?>(64)
 
     /** 列表卡片按详情补的信息：列表接口不带正文，明写的标签和是否要报名只能从详情拿。 */
     data class CardInfo(val explicitTags: List<String>, val needApply: Boolean)
@@ -224,9 +222,11 @@ internal class SsActivityViewModel(site: SiteSession, private val pages: SavedPa
     fun cachedCover(url: String): ImageBitmap? = covers[url]
 
     suspend fun cover(url: String): ImageBitmap? {
-        if (covers.containsKey(url)) return covers[url]
+        if (covers.containsKey(url)) return covers.remove(url).also { covers[url] = it }
         val bitmap = io { api.image(url)?.let(::decodeThumb) }
+        covers.remove(url)
         covers[url] = bitmap
+        while (covers.size > 120) covers.remove(covers.keys.first())
         return bitmap
     }
 

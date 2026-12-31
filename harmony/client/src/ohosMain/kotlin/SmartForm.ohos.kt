@@ -280,8 +280,12 @@ internal fun quietForBulletin(owner: String?, important: Boolean): Long? {
             confirmedSeat to (confirmedSeat?.status == "已预约")
         }
     }.getOrDefault(null to false)
+    val nowMs = now.toEpochMilliseconds()
+    val scheduleUntil = items.asSequence()
+        .filter { nowMs >= it.startAt - AutoQuietPolicy.SCHEDULE_MARGIN_MS && nowMs < it.endAt + AutoQuietPolicy.SCHEDULE_MARGIN_MS }
+        .maxOfOrNull { it.endAt + AutoQuietPolicy.SCHEDULE_MARGIN_MS }
     return AutoQuietPolicy.bulletinUntil(bulletinQuietEnabled(), important,
-        now.toEpochMilliseconds(), items, seat, desk)
+        nowMs, scheduleUntil, seat, desk)
 }
 
 internal data class QuietSeatRefresh(val at: Long, val seat: LibrarySeatFact)
