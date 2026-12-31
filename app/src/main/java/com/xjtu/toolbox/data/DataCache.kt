@@ -78,11 +78,13 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
          *
          * 只动 cacheDir 里的 DataCache，SharedPreferences 与 filesDir 里的持久状态
          * （账号、会话、考勤、校园卡、课表变更快照）已 keep，不受影响。
+         *
+         * @return 这次启动是不是换了包
          */
         fun clearIfPackageChanged(
             context: Context,
             migrate: ((ScheduleCacheStore) -> Pair<String, String>?)? = null,
-        ) {
+        ): Boolean {
             // attachBaseContext 阶段 applicationContext 还是 null，直接用传进来的 base context
             val app = context.applicationContext ?: context
             val prefs = app.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
@@ -90,7 +92,7 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
                 app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
             }.getOrDefault(0L)
             val stamp = "${com.xjtu.toolbox.BuildConfig.VERSION_CODE}@$installedAt"
-            if (prefs.getString(KEY_INSTALL_STAMP, null) == stamp) return
+            if (prefs.getString(KEY_INSTALL_STAMP, null) == stamp) return false
             // 包已经换了，下载的安装包没用了（一个 35MB，以前一直留着）
             runCatching { File(app.cacheDir, "updates").deleteRecursively() }
             // listFiles 返回 null 表示 cacheDir 本身读不了（I/O 错误），不能当"没有目录"处理
@@ -113,10 +115,11 @@ class DataCache private constructor(private val cacheDir: File) : ScheduleCacheS
             if (!allCleared) {
                 // 不写标记：旧格式缓存还在，下次启动再清一次，而不是就此放过
                 Log.w(TAG, "package changed -> $stamp, data_cache NOT fully cleared, will retry next launch")
-                return
+                return true
             }
             Log.i(TAG, "package changed -> $stamp, data_cache cleared")
             prefs.edit().putString(KEY_INSTALL_STAMP, stamp).apply()
+            return true
         }
     }
 

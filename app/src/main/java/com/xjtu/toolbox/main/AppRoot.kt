@@ -648,8 +648,8 @@ private fun rememberSessionRestore(loginState: AppLoginState, demo: DemoSchedule
             onReady()
             return@LaunchedEffect
         }
-        // 升级后旧的小组件实例点击行为滞后，重建一次
-        com.xjtu.toolbox.widget.refreshAllWidgets(context)
+        // 换包广播可能被系统拦下，第一次打开时补着重画桌面小组件
+        if ((context.applicationContext as com.xjtu.toolbox.XjtuApp).packageChanged) com.xjtu.toolbox.widget.refreshAllWidgets(context)
         onReady()
         restore.run()
     }
