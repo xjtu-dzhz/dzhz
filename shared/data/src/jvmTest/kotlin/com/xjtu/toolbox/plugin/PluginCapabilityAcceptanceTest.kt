@@ -1168,6 +1168,13 @@ class PluginCapabilityAcceptanceTest {
                             if (key == failWriteKey) error("simulated_disk_full")
                             raw.putString(key, value)
                         }
+
+                        override fun replaceAllDurably(entries: Map<String, String>) {
+                            raw.clear()
+                            for ((k, v) in entries) {
+                                putStringDurably(k, v)
+                            }
+                        }
                     }
                 },
             ),
@@ -1530,6 +1537,231 @@ class PluginCapabilityAcceptanceTest {
         unsupportedHost.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.share"))
         val unsupportedRes = parse(unsupportedHost.invoke(call, "cap.share", "share", """{"text":"x"}"""))
         assertEquals("capability_unsupported", unsupportedRes.getValue("error").jsonPrimitive.content)
+    }
+
+    @Test fun markdownHandlesFiveThousandAsterisksWithoutStackOverflow() = runTest {
+        val host = createHost()
+        host.registerPlugin(allCapabilitiesGrant())
+        val call = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L)
+        val payload = "*".repeat(5_000)
+
+        val plainRes = parse(host.invoke(call, "cap.markdown", "plaintext", """{"markdown":"$payload"}"""))
+        assertTrue(plainRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("", plainRes.getValue("text").jsonPrimitive.content)
+
+        val analyzeRes = parse(host.invoke(call, "cap.markdown", "analyze", """{"markdown":"$payload"}"""))
+        assertTrue(analyzeRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("", analyzeRes.getValue("text").jsonPrimitive.content)
+
+        val mixedRes = parse(
+            host.invoke(
+                call,
+                "cap.markdown",
+                "plaintext",
+                """{"markdown":"---\n* * *\n___\n--\n--x--\nkeep"}""",
+            ),
+        )
+        assertTrue(mixedRes.getValue("ok").jsonPrimitive.boolean)
+        val lines = mixedRes.getValue("text").jsonPrimitive.content.split('\n')
+        assertEquals(listOf("--", "--x--", "keep"), lines)
+    }
+
+    @Test fun schoolToolKeepsNameAsArgumentForDirectMethodsAndUsesExplicitToolForWrappers() = runTest {
+        val recorded = mutableListOf<Pair<String, String>>()
+        val host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                schoolTool = { _, tool, argsJson ->
+                    recorded += tool to argsJson
+                    """{"ok":true,"tool":"$tool","args":$argsJson}"""
+                },
+            ),
+        )
+        val granularCap = PluginCapabilityMatrix.GRANULAR_SCHOOL_TOOL_CAPABILITIES.entries
+            .first { "find_faculty" in it.value }
+            .key
+        host.registerPlugin(
+            allCapabilitiesGrant().copy(
+                requiredCapabilities = setOf("cap.school_tool", granularCap),
+                grantedCapabilities = setOf("cap.school_tool", granularCap),
+            ),
+        )
+        val call = PluginCapabilityCall("plugin.test", versionCode = 1, generation = 1L)
+
+        // Direct method on cap.school_tool keeps `name` as a tool argument.
+        val directRes = parse(host.invoke(call, "cap.school_tool", "find_faculty", """{"name":"张三"}"""))
+        assertTrue(directRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("find_faculty", recorded.last().first)
+        assertEquals("张三", parse(recorded.last().second).getValue("name").jsonPrimitive.content)
+
+        // Direct method on granular school tool capability also keeps `name` as an argument.
+        val granularRes = parse(host.invoke(call, granularCap, "find_faculty", """{"name":"李四"}"""))
+        assertTrue(granularRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("find_faculty", recorded.last().first)
+        assertEquals("李四", parse(recorded.last().second).getValue("name").jsonPrimitive.content)
+
+        // Generic wrapper uses `name` as tool selector when `tool` is absent.
+        val wrapperRes = parse(host.invoke(call, "cap.school_tool", "call", """{"name":"find_faculty","args":{"name":"王五"}}"""))
+        assertTrue(wrapperRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("find_faculty", recorded.last().first)
+        assertEquals("王五", parse(recorded.last().second).getValue("name").jsonPrimitive.content)
+
+        // Explicit `tool` always stays authoritative over `name`.
+        val explicitRes = parse(host.invoke(call, "cap.school_tool", "call", """{"tool":"find_faculty","name":"not_a_tool"}"""))
+        assertTrue(explicitRes.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("find_faculty", recorded.last().first)
+    }
+
+    @Test fun uninstallRunsAllCleanupsIndependentlyAndReportsIncompleteCleanup() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val secStores = mutableMapOf<String, MapPrefs>()
+        var failStorageFactory = false
+        val blobCache = PluginBlobCache()
+        val host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                secureStoreFactory = { name -> secStores.getOrPut(name) { MapPrefs() } },
+                keyValueFactory = { name ->
+                    if (failStorageFactory && name.startsWith(PluginStorageQuotaStore.STORE_PREFIX)) {
+                        error("storage_unavailable")
+                    }
+                    kvStores.getOrPut(name) { MapPrefs() }
+                },
+            ),
+            blobCache,
+        )
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.cleanup"))
+        val call = PluginCapabilityCall("plugin.cleanup", versionCode = 1, generation = 1L)
+
+        // Write secure storage, blob cache, and widget slot without opening cap.storage.
+        assertTrue(parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"tok","value":"secret"}""")).getValue("ok").jsonPrimitive.boolean)
+        val b64 = Base64.getEncoder().encodeToString("blob-data".encodeToByteArray())
+        assertTrue(parse(host.invoke(call, "cap.blob_cache", "put", """{"dataBase64":"$b64","mimeType":"text/plain","name":"a.txt"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call, "cap.widget_slot", "set", """{"title":"Next","value":"CS101"}""")).getValue("ok").jsonPrimitive.boolean)
+
+        // Even when storage store construction throws, secure/blob/widget cleanup still runs and failure propagates.
+        failStorageFactory = true
+        val err = kotlin.test.assertFailsWith<IllegalStateException> {
+            host.revokePlugin("plugin.cleanup", uninstall = true)
+        }
+        assertTrue(err.message.orEmpty().contains("plugin.cleanup"))
+        assertTrue(secStores.getValue("plugin_sec_plugin-cleanup").data.isEmpty())
+        assertEquals(0L, blobCache.usedBytes("plugin.cleanup"))
+        assertTrue(kvStores.getValue(widgetStoreNameFor("plugin.cleanup")).data.isEmpty())
+    }
+
+    @Test fun staleWritesAfterRevokeOrReregisterAreRejectedUnderHostLock() = runTest {
+        val kvStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val secStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val host = createHost(kvStores = kvStores, secStores = secStores)
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.race", generation = 1L))
+        val staleCall = PluginCapabilityCall("plugin.race", versionCode = 1, generation = 1L)
+
+        // Revoke + uninstall, then re-register with generation 2.
+        host.revokePlugin("plugin.race", uninstall = true)
+        val kvKeysAfterUninstall = kvStores.keys.toSet()
+        val secKeysAfterUninstall = secStores.keys.toSet()
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.race", generation = 2L))
+
+        val b64 = Base64.getEncoder().encodeToString("stale".encodeToByteArray())
+        assertEquals("session_expired", parse(host.invoke(staleCall, "cap.storage", "write", """{"key":"k","value":"v"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("session_expired", parse(host.invoke(staleCall, "cap.secure_storage", "write", """{"key":"s","value":"v"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals("session_expired", parse(host.invoke(staleCall, "cap.blob_cache", "put", """{"dataBase64":"$b64","mimeType":"text/plain","name":"s.txt"}""")).getValue("error").jsonPrimitive.content)
+        assertEquals(kvKeysAfterUninstall, kvStores.keys.toSet())
+        assertEquals(secKeysAfterUninstall, secStores.keys.toSet())
+        assertTrue(kvStores.values.all { it.data.isEmpty() })
+        assertTrue(secStores.values.all { it.data.isEmpty() })
+        assertEquals(0L, host.blobCache.usedBytes("plugin.race"))
+
+        // Concurrent write + revoke stress: after revokePlugin finishes, no stale generation-1 data may exist.
+        repeat(50) { i ->
+            val pluginId = "plugin.stress$i"
+            host.registerPlugin(allCapabilitiesGrant(pluginId = pluginId, generation = 1L))
+            val c = PluginCapabilityCall(pluginId, versionCode = 1, generation = 1L)
+            val start = java.util.concurrent.CountDownLatch(1)
+            val t1 = Thread {
+                start.await()
+                kotlinx.coroutines.runBlocking {
+                    host.invoke(c, "cap.storage", "write", """{"key":"k","value":"v"}""")
+                    host.invoke(c, "cap.secure_storage", "write", """{"key":"s","value":"v"}""")
+                    host.invoke(c, "cap.blob_cache", "put", """{"dataBase64":"$b64","mimeType":"text/plain","name":"b.txt"}""")
+                }
+            }
+            val t2 = Thread {
+                start.await()
+                host.revokePlugin(pluginId, uninstall = true)
+            }
+            t1.start()
+            t2.start()
+            start.countDown()
+            t1.join()
+            t2.join()
+            val kvStore = PluginStorageQuotaStore(pluginId, storeFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } })
+            assertTrue(kvStore.keys().isEmpty(), "Stale storage persisted for $pluginId")
+            assertTrue(secStores[PluginSharedCapabilityHost.secureStoreNameFor(pluginId)]?.data.isNullOrEmpty(), "Stale secure storage persisted for $pluginId")
+            assertEquals(0L, host.blobCache.usedBytes(pluginId), "Stale blob persisted for $pluginId")
+        }
+    }
+
+    @Test fun uninstallDoesNotWipeDataWrittenByNewerRegistrationDuringDelegates() = runTest {
+        val kvStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val secStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val blobCache = PluginBlobCache()
+        lateinit var host: PluginSharedCapabilityHost
+        var registeredGen2 = false
+        var sawOldStorageInGen2 = true
+        var sawOldSecureInGen2 = true
+        var sawOldBlobInGen2 = true
+        val b64Gen1 = Base64.getEncoder().encodeToString("gen1".encodeToByteArray())
+        val b64Gen2 = Base64.getEncoder().encodeToString("gen2".encodeToByteArray())
+
+        host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                screenUx = object : PluginScreenUxDelegate {
+                    override fun update(pluginId: String, sessionId: String, keepScreenOn: Boolean?, brightness: Float?, sensitiveContent: Boolean?): String = """{"ok":true}"""
+                    override fun releaseSession(pluginId: String, sessionId: String) = Unit
+                    override fun releasePlugin(pluginId: String) {
+                        if (!registeredGen2 && pluginId == "plugin.reinstall") {
+                            registeredGen2 = true
+                            host.registerPlugin(allCapabilitiesGrant(pluginId = pluginId, generation = 2L))
+                            val call2 = PluginCapabilityCall(pluginId, versionCode = 1, generation = 2L)
+                            kotlinx.coroutines.runBlocking {
+                                sawOldStorageInGen2 = parse(host.invoke(call2, "cap.storage", "read", """{"key":"k1"}""")).getValue("value") != JsonNull
+                                sawOldSecureInGen2 = parse(host.invoke(call2, "cap.secure_storage", "read", """{"key":"s1"}""")).getValue("value") != JsonNull
+                                sawOldBlobInGen2 = host.blobCache.usedBytes(pluginId) != 0L
+                                assertTrue(parse(host.invoke(call2, "cap.storage", "write", """{"key":"k2","value":"v2"}""")).getValue("ok").jsonPrimitive.boolean)
+                                assertTrue(parse(host.invoke(call2, "cap.secure_storage", "write", """{"key":"s2","value":"sec2"}""")).getValue("ok").jsonPrimitive.boolean)
+                                assertTrue(parse(host.invoke(call2, "cap.blob_cache", "put", """{"dataBase64":"$b64Gen2","mimeType":"text/plain","name":"g2.txt"}""")).getValue("ok").jsonPrimitive.boolean)
+                            }
+                        }
+                    }
+                },
+                secureStoreFactory = { name -> secStores.getOrPut(name) { MapPrefs() } },
+                keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
+            ),
+            blobCache,
+        )
+
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.reinstall", generation = 1L))
+        val call1 = PluginCapabilityCall("plugin.reinstall", versionCode = 1, generation = 1L)
+        assertTrue(parse(host.invoke(call1, "cap.storage", "write", """{"key":"k1","value":"v1"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call1, "cap.secure_storage", "write", """{"key":"s1","value":"sec1"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call1, "cap.blob_cache", "put", """{"dataBase64":"$b64Gen1","mimeType":"text/plain","name":"g1.txt"}""")).getValue("ok").jsonPrimitive.boolean)
+
+        host.revokePlugin("plugin.reinstall", uninstall = true)
+
+        assertTrue(registeredGen2)
+        assertFalse(sawOldStorageInGen2)
+        assertFalse(sawOldSecureInGen2)
+        assertFalse(sawOldBlobInGen2)
+        val call2 = PluginCapabilityCall("plugin.reinstall", versionCode = 1, generation = 2L)
+        assertEquals("v2", parse(host.invoke(call2, "cap.storage", "read", """{"key":"k2"}""")).getValue("value").jsonPrimitive.content)
+        assertEquals("sec2", parse(host.invoke(call2, "cap.secure_storage", "read", """{"key":"s2"}""")).getValue("value").jsonPrimitive.content)
+        assertEquals(4L, host.blobCache.usedBytes("plugin.reinstall"))
     }
 
     @Test

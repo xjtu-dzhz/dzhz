@@ -90,7 +90,7 @@ class PluginStorageQuotaStore(
             }
             stageSnapshot(staging, target)
             metaStore.withFreshSnapshot { metaStore.putStringDurably(META_SLOT_KEY, nextSlot.toString()) }
-            runCatching { cur.withFreshSnapshot { cur.clear() } }
+            runCatching { durablyClearSlot(cur) }
         }
     }
 
@@ -135,15 +135,11 @@ class PluginStorageQuotaStore(
     }
 
     private fun stageSnapshot(staging: KeyValueStore, target: Map<String, String>) {
-        staging.withFreshSnapshot {
-            staging.clear()
-            for (leftover in staging.keys().toList()) {
-                staging.putStringDurably(leftover, null)
-            }
-            for ((k, v) in target) {
-                staging.putStringDurably(k, v)
-            }
-        }
+        staging.withFreshSnapshot { staging.replaceAllDurably(target) }
+    }
+
+    private fun durablyClearSlot(slot: KeyValueStore) {
+        slot.withFreshSnapshot { slot.replaceAllDurably(emptyMap()) }
     }
 
     private fun userKeysLocked(store: KeyValueStore): Set<String> =

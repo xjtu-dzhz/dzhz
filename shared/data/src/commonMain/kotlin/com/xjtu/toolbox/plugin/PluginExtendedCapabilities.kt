@@ -76,21 +76,6 @@ private val CAMPUS_PLACE_KINDS = mapOf(
 private val UNORDERED_LIST_PATTERN = Regex("^[-*+]\\s+")
 private val ORDERED_LIST_PATTERN = Regex("^\\d+\\.\\s+")
 
-private fun isHorizontalRuleLine(trimmed: String): Boolean {
-    if (trimmed.length < 3) return false
-    val marker = trimmed[0]
-    if (marker != '-' && marker != '*' && marker != '_') return false
-    var count = 0
-    for (ch in trimmed) {
-        when {
-            ch == marker -> count++
-            ch.isWhitespace() -> Unit
-            else -> return false
-        }
-    }
-    return count >= 3
-}
-
 private data class PortalLinkEntry(
     val id: String,
     val title: String,
@@ -1155,6 +1140,20 @@ private fun markdownToPlainText(markdown: String): String {
     }
     while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
     return out.joinToString("\n")
+}
+
+private fun isHorizontalRuleLine(line: String): Boolean {
+    val marker = line.firstOrNull() ?: return false
+    if (marker != '-' && marker != '*' && marker != '_') return false
+    var markers = 0
+    for (ch in line) {
+        when (ch) {
+            marker -> markers++
+            ' ', '\t', '\u000B', '\u000C' -> {}
+            else -> return false
+        }
+    }
+    return markers >= 3 && line.last() == marker
 }
 
 private fun appendPlainMarkdownLine(out: MutableList<String>, trimmed: String) {

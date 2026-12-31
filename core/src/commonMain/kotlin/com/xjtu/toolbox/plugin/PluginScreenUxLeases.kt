@@ -33,6 +33,8 @@ class PluginScreenUxLeases(
     private val leases = LinkedHashMap<LeaseKey, Lease>()
     private var nextBrightnessOrder: Long = 0L
     private var lastEmittedState = ScreenUxState()
+    private val pendingEmissions = ArrayDeque<ScreenUxState>()
+    private var delivering = false
 
     fun acquireOrUpdate(
         pluginId: String,
@@ -47,7 +49,7 @@ class PluginScreenUxLeases(
             require(!it.isNaN()) { "brightness must not be NaN" }
             it.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
         }
-        val (next, toEmit) = synchronizedBlock(lock) {
+        return commitAndDeliver {
             val key = LeaseKey(pluginId, sessionId)
             val existing = leases[key]
             val updatedBrightness = clampedBrightness ?: existing?.brightness
@@ -62,33 +64,24 @@ class PluginScreenUxLeases(
                 brightnessOrder = updatedBrightnessOrder,
                 sensitiveContent = sensitiveContent ?: existing?.sensitiveContent ?: false,
             )
-            computeEmissionLocked()
         }
-        if (toEmit != null) onStateChanged(toEmit)
-        return next
     }
 
     fun releaseSession(pluginId: String, sessionId: String): ScreenUxState {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-        val (next, toEmit) = synchronizedBlock(lock) {
+        return commitAndDeliver {
             leases.remove(LeaseKey(pluginId, sessionId))
-            computeEmissionLocked()
         }
-        if (toEmit != null) onStateChanged(toEmit)
-        return next
     }
 
     fun releasePlugin(pluginId: String): ScreenUxState {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-        val (next, toEmit) = synchronizedBlock(lock) {
+        return commitAndDeliver {
             val iterator = leases.entries.iterator()
             while (iterator.hasNext()) {
                 if (iterator.next().key.pluginId == pluginId) iterator.remove()
             }
-            computeEmissionLocked()
         }
-        if (toEmit != null) onStateChanged(toEmit)
-        return next
     }
 
     fun currentState(): ScreenUxState = synchronizedBlock(lock) {
@@ -105,14 +98,55 @@ class PluginScreenUxLeases(
         sensitiveContent = leases.values.any { it.sensitiveContent },
     )
 
-    private fun computeEmissionLocked(): Pair<ScreenUxState, ScreenUxState?> {
-        val next = aggregateLocked()
-        return if (next != lastEmittedState) {
-            lastEmittedState = next
-            next to next
-        } else {
-            next to null
+    private fun commitAndDeliver(mutate: () -> Unit): ScreenUxState {
+        var shouldDeliver = false
+        val next = synchronizedBlock(lock) {
+            mutate()
+            val aggregated = aggregateLocked()
+            if (aggregated != lastEmittedState) {
+                lastEmittedState = aggregated
+                pendingEmissions.addLast(aggregated)
+            }
+            if (pendingEmissions.isNotEmpty() && !delivering) {
+                delivering = true
+                shouldDeliver = true
+            }
+            aggregated
         }
+        if (shouldDeliver) drainEmissions()
+        return next
+    }
+
+    private fun drainEmissions() {
+        var firstFailure: Throwable? = null
+        var finished = false
+        try {
+            while (true) {
+                val next = synchronizedBlock(lock) {
+                    if (pendingEmissions.isEmpty()) {
+                        delivering = false
+                        finished = true
+                        null
+                    } else {
+                        pendingEmissions.removeFirst()
+                    }
+                } ?: break
+                try {
+                    onStateChanged(next)
+                } catch (t: Throwable) {
+                    if (firstFailure == null) {
+                        firstFailure = t
+                    } else if (t !== firstFailure) {
+                        firstFailure.addSuppressed(t)
+                    }
+                }
+            }
+        } finally {
+            if (!finished) {
+                synchronizedBlock(lock) { delivering = false }
+            }
+        }
+        firstFailure?.let { throw it }
     }
 
     companion object {

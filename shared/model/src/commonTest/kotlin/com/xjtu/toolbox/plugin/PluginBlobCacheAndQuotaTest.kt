@@ -259,6 +259,13 @@ class PluginBlobCacheAndQuotaTest {
                     if (key == failWriteKey) error("disk_full")
                     raw.putString(key, value)
                 }
+
+                override fun replaceAllDurably(entries: Map<String, String>) {
+                    raw.clear()
+                    for ((k, v) in entries) {
+                        putStringDurably(k, v)
+                    }
+                }
             }
         }
         val store = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory, maxTotalBytes = 10)
@@ -279,6 +286,103 @@ class PluginBlobCacheAndQuotaTest {
         assertEquals("1", store.read("a"))
         assertEquals("1234", store.read("b"))
         assertEquals(7, store.usedBytes())
+    }
+
+    @Test fun importStagesAndClearsEachSlotInOneBulkDurableCommitInOrder() {
+        val memory = mutableMapOf<String, MutableMap<String, String>>()
+        val disk = mutableMapOf<String, MutableMap<String, String>>()
+        val ops = mutableListOf<String>()
+        val clearCalls = mutableListOf<String>()
+
+        fun makeBulkStore(name: String): KeyValueStore {
+            val mem = memory.getOrPut(name) { mutableMapOf() }
+            val persisted = disk.getOrPut(name) { mutableMapOf() }
+            return object : KeyValueStore {
+                override fun getString(key: String): String? = mem[key]
+                override fun putString(key: String, value: String?) {
+                    if (value == null) mem.remove(key) else mem[key] = value
+                }
+                override fun putStringDurably(key: String, value: String?) {
+                    ops += "put:$name:$key"
+                    if (value == null) mem.remove(key) else mem[key] = value
+                    if (name == PluginStorageQuotaStore.metaStoreNameFor("plugin.alpha") && key == "slot") {
+                        val targetSlot = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", if (value == "1") 1 else 0)
+                        val oldSlot = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", if (value == "1") 0 else 1)
+                        // Active slot must stay intact until pointer switch completes.
+                        assertTrue(!disk[oldSlot].isNullOrEmpty(), "Old active slot $oldSlot was cleared before pointer switch")
+                        assertTrue(oldSlot != targetSlot)
+                    }
+                    persisted.clear()
+                    persisted.putAll(mem)
+                }
+                override fun replaceAllDurably(entries: Map<String, String>) {
+                    ops += "replace:$name:${entries.size}"
+                    mem.clear()
+                    mem.putAll(entries)
+                    persisted.clear()
+                    persisted.putAll(entries)
+                }
+                override fun getBoolean(key: String, default: Boolean): Boolean = default
+                override fun putBoolean(key: String, value: Boolean) = Unit
+                override fun getInt(key: String, default: Int): Int = default
+                override fun putInt(key: String, value: Int) = Unit
+                override fun getStringSet(key: String): Set<String>? = null
+                override fun putStringSet(key: String, value: Set<String>) = Unit
+                override fun remove(key: String) { mem.remove(key) }
+                override fun contains(key: String): Boolean = key in mem
+                override fun keys(): Set<String> = mem.keys.toSet()
+                override fun clear() {
+                    clearCalls += name
+                    mem.clear()
+                }
+            }
+        }
+
+        val store = PluginStorageQuotaStore("plugin.alpha", storeFactory = ::makeBulkStore, maxTotalBytes = 1024)
+        val slot0Name = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", 0)
+        val slot1Name = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", 1)
+        val metaName = PluginStorageQuotaStore.metaStoreNameFor("plugin.alpha")
+
+        // Seed slot 0 with data and slot 1 with an unflushed async clear() (stale disk entry).
+        store.write("a", "v0")
+        assertEquals(mapOf("a" to "v0"), disk[slot0Name]?.toMap())
+        disk.getOrPut(slot1Name) { mutableMapOf() }["stale"] = "old"
+        memory.getOrPut(slot1Name) { mutableMapOf() }.clear()
+
+        // Multi-key import: 1 bulk stage on slot 1, 1 pointer switch, 1 bulk clear on slot 0.
+        ops.clear()
+        val batch = linkedMapOf("k1" to "1", "k2" to "2", "k3" to "3")
+        store.importEntries(batch, replace = true)
+        assertEquals(
+            listOf(
+                "replace:$slot1Name:3",
+                "put:$metaName:slot",
+                "replace:$slot0Name:0",
+            ),
+            ops,
+        )
+        assertTrue(clearCalls.isEmpty())
+        assertEquals(batch, disk[slot1Name]?.toMap())
+        assertTrue(disk[slot0Name].isNullOrEmpty())
+
+        // Empty import: 1 bulk empty stage on slot 0, 1 pointer switch, 1 bulk clear on slot 1.
+        disk.getOrPut(slot0Name) { mutableMapOf() }["stale2"] = "old2"
+        memory.getOrPut(slot0Name) { mutableMapOf() }.clear()
+        ops.clear()
+        store.importEntries(emptyMap(), replace = true)
+        assertEquals(
+            listOf(
+                "replace:$slot0Name:0",
+                "put:$metaName:slot",
+                "replace:$slot1Name:0",
+            ),
+            ops,
+        )
+        assertTrue(clearCalls.isEmpty())
+        assertTrue(disk[slot0Name].isNullOrEmpty())
+        assertTrue(disk[slot1Name].isNullOrEmpty())
+        assertTrue(store.keys().isEmpty())
+        assertEquals(0, store.usedBytes())
     }
 
     @Test fun shardAndMetaTablesNeverCollideAcrossDistinctPluginIds() {

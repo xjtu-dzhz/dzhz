@@ -230,8 +230,12 @@ class PluginSharedCapabilityHost(
      */
     fun revokePlugin(pluginId: String, uninstall: Boolean = false) {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
+        var cleanupFailure: Throwable? = null
         synchronizedBlock(lock) {
             grants.remove(pluginId)
+            if (uninstall) {
+                cleanupFailure = runCatching { clearPluginDataLocked(pluginId) }.exceptionOrNull()
+            }
         }
         try {
             runCatching { delegates.screenUx?.releasePlugin(pluginId) }
@@ -239,15 +243,10 @@ class PluginSharedCapabilityHost(
             try {
                 runCatching { delegates.focusQuietSet?.invoke(pluginId, null) }
             } finally {
-                try {
-                    runCatching { delegates.reminderSync?.invoke(pluginId, null, null, true) }
-                } finally {
-                    if (uninstall) {
-                        clearPluginData(pluginId)
-                    }
-                }
+                runCatching { delegates.reminderSync?.invoke(pluginId, null, null, true) }
             }
         }
+        cleanupFailure?.let { throw it }
     }
 
     /** Returns true iff [pluginId] is currently active and permitted to invoke [capId]. */
@@ -321,9 +320,12 @@ class PluginSharedCapabilityHost(
         }
     }
 
-    private fun activeGrantForCall(call: PluginCapabilityCall): PluginCapabilityGrant? {
+    private fun activeGrantForCall(call: PluginCapabilityCall): PluginCapabilityGrant? =
+        synchronizedBlock(lock) { activeGrantForCallLocked(call) }
+
+    private fun activeGrantForCallLocked(call: PluginCapabilityCall): PluginCapabilityGrant? {
         if (!PLUGIN_ID_PATTERN.matches(call.pluginId)) return null
-        val grant = synchronizedBlock(lock) { grants[call.pluginId] } ?: return null
+        val grant = grants[call.pluginId] ?: return null
         return grant.takeIf { it.active && it.versionCode == call.versionCode && it.generation == call.generation }
     }
 
@@ -374,10 +376,10 @@ class PluginSharedCapabilityHost(
         "cap.dialog_sheet" -> handleDialogSheet(call.pluginId, method, args, rawArgsJson)
         "cap.widget_slot" -> handleWidgetSlot(call.pluginId, methodLower, args)
         // Group 4 — Storage, Blob Cache & Backup (4)
-        "cap.storage" -> handleStorage(call.pluginId, methodLower, args)
-        "cap.secure_storage" -> handleSecureStorage(call.pluginId, methodLower, args)
-        "cap.blob_cache" -> handleBlobCache(call.pluginId, methodLower, args)
-        "cap.state_backup" -> handleStateBackup(call.pluginId, methodLower, args)
+        "cap.storage" -> handleStorage(call, methodLower, args)
+        "cap.secure_storage" -> handleSecureStorage(call, methodLower, args)
+        "cap.blob_cache" -> handleBlobCache(call, methodLower, args)
+        "cap.state_backup" -> handleStateBackup(call, methodLower, args)
         // Group 5 — Codec, Barcode, Crypto, Pinyin, HTML & Markdown (6)
         "cap.codec" -> handleCodec(methodLower, args)
         "cap.barcode" -> handleBarcode(methodLower, args) ?: err("unsupported_method")
@@ -536,112 +538,177 @@ class PluginSharedCapabilityHost(
         }
     }
 
-    private fun handleStorage(pluginId: String, methodLower: String, args: JsonObject): String {
-        val store = storageStoreFor(pluginId)
+    private fun handleStorage(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
+        val pluginId = call.pluginId
         return when (methodLower) {
             "read", "get" -> {
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
-                val value = store.read(key)
+                val value = storageStoreFor(pluginId).read(key)
                 buildJsonObject {
                     put("ok", true)
                     if (value == null) put("value", JsonNull) else put("value", value)
                 }.toString()
             }
-            "write", "set", "put" -> {
-                val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
-                if (!PluginStorageQuotaStore.isValidKey(key)) return err("invalid_arguments")
-                val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
-                try {
-                    store.write(key, value)
-                } catch (_: IllegalArgumentException) {
-                    return err("quota_exceeded")
-                }
+            "write", "set", "put" -> writeStorageEntry(call, args)
+            "remove", "delete" -> removeStorageEntry(call, args)
+            "keys", "list" -> buildJsonObject {
+                put("ok", true)
+                put("keys", buildJsonArray { storageStoreFor(pluginId).keys().forEach { add(JsonPrimitive(it)) } })
+            }.toString()
+            "stat", "usage" -> {
+                val store = storageStoreFor(pluginId)
                 buildJsonObject {
                     put("ok", true)
                     put("usedBytes", store.usedBytes())
+                    put("maxBytes", store.maxTotalBytes)
                 }.toString()
             }
-            "remove", "delete" -> {
-                val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
-                store.remove(key)
-                okEmpty()
-            }
-            "keys", "list" -> buildJsonObject {
-                put("ok", true)
-                put("keys", buildJsonArray { store.keys().forEach { add(JsonPrimitive(it)) } })
-            }.toString()
-            "stat", "usage" -> buildJsonObject {
-                put("ok", true)
-                put("usedBytes", store.usedBytes())
-                put("maxBytes", store.maxTotalBytes)
-            }.toString()
             else -> err("unsupported_method")
         }
     }
 
-    private fun handleSecureStorage(pluginId: String, methodLower: String, args: JsonObject): String {
-        val store = secureStoreFor(pluginId) ?: return err("capability_unsupported")
+    private fun writeStorageEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
+        if (!PluginStorageQuotaStore.isValidKey(key)) return err("invalid_arguments")
+        val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
+        var usedBytes = 0
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                val store = storageStoreForLocked(call.pluginId)
+                try {
+                    store.write(key, value)
+                    usedBytes = store.usedBytes()
+                    null
+                } catch (_: IllegalArgumentException) {
+                    "quota_exceeded"
+                }
+            }
+        }
+        if (error != null) return err(error)
+        return buildJsonObject {
+            put("ok", true)
+            put("usedBytes", usedBytes)
+        }.toString()
+    }
+
+    private fun removeStorageEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
+        val allowed = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                false
+            } else {
+                storageStoreForLocked(call.pluginId).remove(key)
+                true
+            }
+        }
+        return if (allowed) okEmpty() else err("session_expired")
+    }
+
+    private fun handleSecureStorage(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
+        if (delegates.secureStoreFactory == null) return err("capability_unsupported")
+        val pluginId = call.pluginId
         return when (methodLower) {
             "read", "get" -> {
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
                 validateSecureKey(key) ?: return err("invalid_arguments")
+                val store = secureStoreFor(pluginId) ?: return err("capability_unsupported")
                 val value = synchronizedBlock(secureLock) { store.withFreshSnapshot { store.getString(key) } }
                 buildJsonObject {
                     put("ok", true)
                     if (value == null) put("value", JsonNull) else put("value", value)
                 }.toString()
             }
-            "write", "set", "put" -> {
-                val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
-                val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
-                validateSecureKey(key) ?: return err("invalid_arguments")
-                val keyBytes = key.encodeToByteArray().size.toLong()
-                val valueBytes = value.encodeToByteArray().size.toLong()
-                if (valueBytes > MAX_SECURE_VALUE_BYTES.toLong()) return err("quota_exceeded")
-                val written = synchronizedBlock(secureLock) {
-                    store.withFreshSnapshot {
-                        val currentTotal = store.keys()
-                            .asSequence()
-                            .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
-                            .sumOf { k ->
-                                val existingVal = store.getString(k) ?: return@sumOf 0L
-                                k.encodeToByteArray().size.toLong() + existingVal.encodeToByteArray().size.toLong()
+            "write", "set", "put" -> writeSecureStorageEntry(call, args)
+            "remove", "delete" -> removeSecureStorageEntry(call, args)
+            "keys", "list" -> {
+                val store = secureStoreFor(pluginId) ?: return err("capability_unsupported")
+                buildJsonObject {
+                    put("ok", true)
+                    put("keys", buildJsonArray {
+                        synchronizedBlock(secureLock) {
+                            store.withFreshSnapshot {
+                                store.keys()
+                                    .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
+                                    .sorted()
+                                    .forEach { add(JsonPrimitive(it)) }
                             }
-                        val existingBytes = store.getString(key)
-                            ?.let { keyBytes + it.encodeToByteArray().size.toLong() } ?: 0L
-                        val projected = currentTotal - existingBytes + keyBytes + valueBytes
-                        if (projected > MAX_SECURE_TOTAL_BYTES.toLong()) {
-                            false
-                        } else {
-                            store.putStringDurably(key, value)
-                            true
                         }
-                    }
-                }
-                if (!written) return err("quota_exceeded")
-                okEmpty()
+                    })
+                }.toString()
             }
-            "remove", "delete" -> {
-                val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
-                validateSecureKey(key) ?: return err("invalid_arguments")
-                synchronizedBlock(secureLock) { store.withFreshSnapshot { store.remove(key) } }
-                okEmpty()
-            }
-            "keys", "list" -> buildJsonObject {
-                put("ok", true)
-                put("keys", buildJsonArray {
-                    synchronizedBlock(secureLock) {
-                        store.withFreshSnapshot {
-                            store.keys()
-                                .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
-                                .sorted()
-                                .forEach { add(JsonPrimitive(it)) }
-                        }
-                    }
-                })
-            }.toString()
             else -> err("unsupported_method")
         }
+    }
+
+    private fun writeSecureStorageEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
+        val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
+        validateSecureKey(key) ?: return err("invalid_arguments")
+        val keyBytes = key.encodeToByteArray().size.toLong()
+        val valueBytes = value.encodeToByteArray().size.toLong()
+        if (valueBytes > MAX_SECURE_VALUE_BYTES.toLong()) return err("quota_exceeded")
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                val store = secureStoreForLocked(call.pluginId)
+                if (store == null) {
+                    "capability_unsupported"
+                } else {
+                    val written = synchronizedBlock(secureLock) {
+                        writeSecureEntryWithQuota(store, key, value, keyBytes, valueBytes)
+                    }
+                    if (written) null else "quota_exceeded"
+                }
+            }
+        }
+        return if (error != null) err(error) else okEmpty()
+    }
+
+    private fun writeSecureEntryWithQuota(
+        store: KeyValueStore,
+        key: String,
+        value: String,
+        keyBytes: Long,
+        valueBytes: Long,
+    ): Boolean = store.withFreshSnapshot {
+        val currentTotal = store.keys()
+            .asSequence()
+            .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
+            .sumOf { k ->
+                val existingVal = store.getString(k) ?: return@sumOf 0L
+                k.encodeToByteArray().size.toLong() + existingVal.encodeToByteArray().size.toLong()
+            }
+        val existingBytes = store.getString(key)
+            ?.let { keyBytes + it.encodeToByteArray().size.toLong() } ?: 0L
+        val projected = currentTotal - existingBytes + keyBytes + valueBytes
+        if (projected > MAX_SECURE_TOTAL_BYTES.toLong()) {
+            false
+        } else {
+            store.putStringDurably(key, value)
+            true
+        }
+    }
+
+    private fun removeSecureStorageEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
+        validateSecureKey(key) ?: return err("invalid_arguments")
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                val store = secureStoreForLocked(call.pluginId)
+                if (store == null) {
+                    "capability_unsupported"
+                } else {
+                    synchronizedBlock(secureLock) { store.withFreshSnapshot { store.remove(key) } }
+                    null
+                }
+            }
+        }
+        return if (error != null) err(error) else okEmpty()
     }
 
     private fun handleCodec(methodLower: String, args: JsonObject): String = when (methodLower) {
@@ -963,36 +1030,11 @@ class PluginSharedCapabilityHost(
         return reader(pluginId, blobId, pageIndex)
     }
 
-    private fun handleBlobCache(pluginId: String, methodLower: String, args: JsonObject): String =
-        when (methodLower) {
-            "put" -> {
-                val data = decodeBase64Arg(args, "dataBase64") ?: return err("invalid_arguments")
-                val mime = args["mimeType"].pluginStringValue.orEmpty()
-                val name = args["name"].pluginStringValue.orEmpty()
-                if (!PluginBlobCache.isValidMetadata(mime, name)) return err("invalid_arguments")
-                val stat = try {
-                    blobCache.put(pluginId, data, mime, name)
-                } catch (_: IllegalArgumentException) {
-                    return err("quota_exceeded")
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("blob", stat.toJson())
-                }.toString()
-            }
-            "append" -> {
-                val blobId = args["blobId"].pluginStringValue ?: return err("invalid_arguments")
-                val chunk = decodeBase64Arg(args, "dataBase64") ?: return err("invalid_arguments")
-                val stat = try {
-                    blobCache.append(pluginId, blobId, chunk) ?: return err("blob_not_found")
-                } catch (_: IllegalArgumentException) {
-                    return err("quota_exceeded")
-                }
-                buildJsonObject {
-                    put("ok", true)
-                    put("blob", stat.toJson())
-                }.toString()
-            }
+    private fun handleBlobCache(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String {
+        val pluginId = call.pluginId
+        return when (methodLower) {
+            "put" -> putBlobCacheEntry(call, args)
+            "append" -> appendBlobCacheEntry(call, args)
             "stat" -> {
                 val blobId = args["blobId"].pluginStringValue ?: return err("invalid_arguments")
                 val stat = blobCache.stat(pluginId, blobId) ?: return err("blob_not_found")
@@ -1028,6 +1070,60 @@ class PluginSharedCapabilityHost(
             }.toString()
             else -> err("unsupported_method")
         }
+    }
+
+    private fun putBlobCacheEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val data = decodeBase64Arg(args, "dataBase64") ?: return err("invalid_arguments")
+        val mime = args["mimeType"].pluginStringValue.orEmpty()
+        val name = args["name"].pluginStringValue.orEmpty()
+        if (!PluginBlobCache.isValidMetadata(mime, name)) return err("invalid_arguments")
+        var stat: BlobStat? = null
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                try {
+                    stat = blobCache.put(call.pluginId, data, mime, name)
+                    null
+                } catch (_: IllegalArgumentException) {
+                    "quota_exceeded"
+                }
+            }
+        }
+        if (error != null) return err(error)
+        return buildJsonObject {
+            put("ok", true)
+            put("blob", checkNotNull(stat).toJson())
+        }.toString()
+    }
+
+    private fun appendBlobCacheEntry(call: PluginCapabilityCall, args: JsonObject): String {
+        val blobId = args["blobId"].pluginStringValue ?: return err("invalid_arguments")
+        val chunk = decodeBase64Arg(args, "dataBase64") ?: return err("invalid_arguments")
+        var stat: BlobStat? = null
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                try {
+                    val updated = blobCache.append(call.pluginId, blobId, chunk)
+                    if (updated == null) {
+                        "blob_not_found"
+                    } else {
+                        stat = updated
+                        null
+                    }
+                } catch (_: IllegalArgumentException) {
+                    "quota_exceeded"
+                }
+            }
+        }
+        if (error != null) return err(error)
+        return buildJsonObject {
+            put("ok", true)
+            put("blob", checkNotNull(stat).toJson())
+        }.toString()
+    }
 
     private fun handleClipboard(methodLower: String, args: JsonObject): String {
         if (methodLower !in CLIPBOARD_WRITE_METHODS) return err("unsupported_method")
@@ -1153,8 +1249,9 @@ class PluginSharedCapabilityHost(
         args: JsonObject,
         rawArgsJson: String,
     ): String {
-        val explicitTool = args["tool"].pluginStringValue ?: args["name"].pluginStringValue
-        val toolName = (explicitTool ?: method.takeUnless { it.lowercase() in GENERIC_CALL_METHODS }).orEmpty().trim()
+        val methodLower = method.lowercase()
+        val explicitTool = explicitToolSelector(methodLower, args)
+        val toolName = (explicitTool ?: method.takeUnless { methodLower in GENERIC_CALL_METHODS }).orEmpty().trim()
         if (toolName !in PluginCapabilityMatrix.READ_ONLY_SCHOOL_TOOLS) {
             return err("tool_not_allowed")
         }
@@ -1398,16 +1495,16 @@ class PluginSharedCapabilityHost(
         return delegate(pluginId, method, rawArgsJson)
     }
 
-    private fun handleStateBackup(pluginId: String, methodLower: String, args: JsonObject): String {
-        val store = storageStoreFor(pluginId)
-        return when (methodLower) {
-            "exportsnapshot", "export", "backup" -> exportStateSnapshot(pluginId, store)
-            "importsnapshot", "import", "restore" -> importStateSnapshot(pluginId, store, args)
+    private fun handleStateBackup(call: PluginCapabilityCall, methodLower: String, args: JsonObject): String =
+        when (methodLower) {
+            "exportsnapshot", "export", "backup" -> exportStateSnapshot(call)
+            "importsnapshot", "import", "restore" -> importStateSnapshot(call, args)
             else -> err("unsupported_method")
         }
-    }
 
-    private fun exportStateSnapshot(pluginId: String, store: PluginStorageQuotaStore): String {
+    private fun exportStateSnapshot(call: PluginCapabilityCall): String {
+        val pluginId = call.pluginId
+        val store = storageStoreFor(pluginId)
         val keys = store.keys().sorted()
         val snapshotJson = buildJsonObject {
             put("formatVersion", STATE_BACKUP_VERSION)
@@ -1420,26 +1517,32 @@ class PluginSharedCapabilityHost(
         }.toString()
         val bytes = snapshotJson.encodeToByteArray()
         if (bytes.size.toLong() > blobCache.maxBytesPerPlugin) return err("quota_exceeded")
-        val stat = try {
-            blobCache.put(pluginId, bytes, "application/json", "state-backup.json")
-        } catch (_: IllegalArgumentException) {
-            return err("quota_exceeded")
+        var stat: BlobStat? = null
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                try {
+                    stat = blobCache.put(pluginId, bytes, "application/json", "state-backup.json")
+                    null
+                } catch (_: IllegalArgumentException) {
+                    "quota_exceeded"
+                }
+            }
         }
+        if (error != null) return err(error)
         return buildJsonObject {
             put("ok", true)
             put("formatVersion", STATE_BACKUP_VERSION)
             put("entryCount", keys.size)
             put("sizeBytes", bytes.size)
-            put("blob", stat.toJson())
+            put("blob", checkNotNull(stat).toJson())
             put("json", snapshotJson)
         }.toString()
     }
 
-    private fun importStateSnapshot(
-        pluginId: String,
-        store: PluginStorageQuotaStore,
-        args: JsonObject,
-    ): String {
+    private fun importStateSnapshot(call: PluginCapabilityCall, args: JsonObject): String {
+        val pluginId = call.pluginId
         val rawJson = readBackupJsonArg(pluginId, args) ?: return err(lastBackupError(pluginId, args))
         if (rawJson.encodeToByteArray().size > MAX_STATE_BACKUP_BYTES) return err("quota_exceeded")
         val root = runCatching { Json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
@@ -1449,15 +1552,26 @@ class PluginSharedCapabilityHost(
         if (sourcePluginId != null && sourcePluginId != pluginId) return err("plugin_mismatch")
         val incoming = parseBackupEntries(root["entries"]) ?: return err("invalid_arguments")
         val replace = args["replace"].pluginBoolValue ?: true
-        try {
-            store.importEntries(incoming, replace = replace)
-        } catch (_: IllegalArgumentException) {
-            return err("quota_exceeded")
+        var usedBytes = 0
+        val error = synchronizedBlock(lock) {
+            if (activeGrantForCallLocked(call) == null) {
+                "session_expired"
+            } else {
+                val store = storageStoreForLocked(pluginId)
+                try {
+                    store.importEntries(incoming, replace = replace)
+                    usedBytes = store.usedBytes()
+                    null
+                } catch (_: IllegalArgumentException) {
+                    "quota_exceeded"
+                }
+            }
         }
+        if (error != null) return err(error)
         return buildJsonObject {
             put("ok", true)
             put("importedCount", incoming.size)
-            put("usedBytes", store.usedBytes())
+            put("usedBytes", usedBytes)
         }.toString()
     }
 
@@ -1719,6 +1833,10 @@ class PluginSharedCapabilityHost(
         return delegate(pluginId, method, rawArgsJson)
     }
 
+    private fun explicitToolSelector(methodLower: String, args: JsonObject): String? =
+        args["tool"].pluginStringValue
+            ?: if (methodLower in GENERIC_CALL_METHODS) args["name"].pluginStringValue else null
+
     private suspend fun handleGranularSchoolTool(
         pluginId: String,
         allowedTools: Set<String>,
@@ -1727,7 +1845,7 @@ class PluginSharedCapabilityHost(
         args: JsonObject,
         rawArgsJson: String,
     ): String {
-        val explicitTool = args["tool"].pluginStringValue ?: args["name"].pluginStringValue
+        val explicitTool = explicitToolSelector(methodLower, args)
         val resolved = when {
             explicitTool != null -> explicitTool.trim()
             methodLower !in GENERIC_CALL_METHODS -> {
@@ -1771,37 +1889,58 @@ class PluginSharedCapabilityHost(
             delegates.hostVersion >= support.minHostVersion
     }
 
-    private fun storageStoreFor(pluginId: String): PluginStorageQuotaStore = synchronizedBlock(lock) {
+    private fun storageStoreFor(pluginId: String): PluginStorageQuotaStore =
+        synchronizedBlock(lock) { storageStoreForLocked(pluginId) }
+
+    private fun storageStoreForLocked(pluginId: String): PluginStorageQuotaStore =
         storageStores.getOrPut(pluginId) {
             PluginStorageQuotaStore(pluginId = pluginId, storeFactory = delegates.keyValueFactory)
         }
-    }
 
     private fun secureStoreFor(pluginId: String): KeyValueStore? {
-        val factory = delegates.secureStoreFactory ?: return null
-        val storeName = secureStoreNameFor(pluginId)
-        return synchronizedBlock(lock) {
-            secureStores.getOrPut(pluginId) { factory(storeName) }
-        }
+        if (delegates.secureStoreFactory == null) return null
+        return synchronizedBlock(lock) { secureStoreForLocked(pluginId) }
     }
 
-    private fun clearPluginData(pluginId: String) {
-        val storage = synchronizedBlock(lock) { storageStores.remove(pluginId) }
-            ?: PluginStorageQuotaStore(pluginId = pluginId, storeFactory = delegates.keyValueFactory)
-        runCatching { storage.clear() }
+    private fun secureStoreForLocked(pluginId: String): KeyValueStore? {
+        val factory = delegates.secureStoreFactory ?: return null
+        val storeName = secureStoreNameFor(pluginId)
+        return secureStores.getOrPut(pluginId) { factory(storeName) }
+    }
+
+    private fun clearPluginDataLocked(pluginId: String) {
+        val failures = mutableListOf<Throwable>()
+        val cachedStorage = storageStores.remove(pluginId)
+        val cachedSecure = secureStores.remove(pluginId)
+
+        runCatching {
+            val storage = cachedStorage
+                ?: PluginStorageQuotaStore(pluginId = pluginId, storeFactory = delegates.keyValueFactory)
+            storage.clear()
+        }.onFailure { failures += it }
 
         val secureFactory = delegates.secureStoreFactory
-        val secure = synchronizedBlock(lock) { secureStores.remove(pluginId) }
         if (secureFactory != null) {
             val storeName = secureStoreNameFor(pluginId)
-            val target = secure ?: runCatching { secureFactory(storeName) }.getOrNull()
-            runCatching { target?.clear() }
+            runCatching {
+                val target = cachedSecure ?: secureFactory(storeName)
+                synchronizedBlock(secureLock) { target.clear() }
+            }.onFailure { failures += it }
             if (secureFactory === DEFAULT_SECURE_STORE_FACTORY) {
-                runCatching { wipeSecureStore(storeName) }
+                runCatching { wipeSecureStore(storeName) }.onFailure { failures += it }
             }
         }
-        blobCache.clearPlugin(pluginId)
-        runCatching { delegates.keyValueFactory(widgetStoreNameFor(pluginId)).clear() }
+
+        runCatching { blobCache.clearPlugin(pluginId) }.onFailure { failures += it }
+        runCatching { delegates.keyValueFactory(widgetStoreNameFor(pluginId)).clear() }.onFailure { failures += it }
+
+        if (failures.isNotEmpty()) {
+            val first = failures.first()
+            for (i in 1 until failures.size) {
+                first.addSuppressed(failures[i])
+            }
+            throw IllegalStateException("Incomplete uninstall cleanup for $pluginId (${failures.size} failure(s))", first)
+        }
     }
 
     private fun readFullOwnedBlob(pluginId: String, blobId: String, size: Long): ByteArray? {
