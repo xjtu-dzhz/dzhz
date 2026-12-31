@@ -48,6 +48,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Locale
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
 @Stable
@@ -88,14 +89,9 @@ internal fun rememberAppHome(
     var loadedWeatherDay by remember { mutableStateOf<HomeWeatherDay?>(null) }
     var freeGap by remember { mutableStateOf<String?>(null) }
     var currentWeekNumber by remember { mutableIntStateOf(0) }
-    val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
-    var cachedBalance by remember { mutableStateOf(cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f) }
-    var cachedDailyRate by remember { mutableStateOf(cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f) }
-
-    if (cardPrefs != null) LaunchedEffect(loginState.campusCardCacheVersion) {
-        cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
-        cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
-    }
+    val amounts = if (demo == null) com.xjtu.toolbox.card.rememberCardAmounts(loginState.accountId)
+        else com.xjtu.toolbox.card.CardAmounts(demo.student.cardInfo.balance.toFloat())
+    val amountsNow = rememberUpdatedState(amounts)
 
     // key 上 HomeSignals.scheduleVersion：日程页同步/下拉刷新落了新课后会 bump 它，
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
@@ -117,9 +113,6 @@ internal fun rememberAppHome(
             currentWeekNumber = 0
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
-        // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
-        cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
         val owner = loginState.accountId
         val snapshot = withContext(Dispatchers.IO) { readHomeSchedule(context, owner) }
         if (loginState.accountId != owner) return@LaunchedEffect
@@ -148,6 +141,7 @@ internal fun rememberAppHome(
     LaunchedEffect(
         loginState.accountId,
         loginState.campusCardCacheVersion,
+        amounts.balance,
         HomeSignals.statsVersion,
         demoBooking,
         com.xjtu.toolbox.game.GameStore.version,
@@ -159,17 +153,17 @@ internal fun rememberAppHome(
             homeStats = demo.homeStats()
             return@LaunchedEffect
         }
+        val owner = AccountContext.activeAccountId
+        val epoch = AccountContext.switchEpoch
         val term = withContext(Dispatchers.IO) {
-            runCatching { ScheduleCache.readCurrentTerm(DataCache(context)) }.getOrNull()
+            runCatching { ScheduleCache.readCurrentTerm(DataCache(context, owner)) }.getOrNull()
         }
         val fresh = HomeStats.collect(context, term)
+        if (AccountContext.activeAccountId != owner || AccountContext.switchEpoch != epoch) return@LaunchedEffect
         if (fresh != homeStats) {
             homeStats = fresh
-            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh) }
+            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh, owner) }
         }
-        // 校园卡由 refresher 写进 CampusCardCache 的 prefs，不经过 homeStats，单独重读一次。
-        cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
     }
 
     val audience = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType
@@ -283,7 +277,7 @@ internal fun rememberAppHome(
         override val onChannelBadgeTap: () -> Unit
             get() = {
                 when (val pr = com.xjtu.toolbox.update.PrBuild.current) {
-                    null -> com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标")
+                    null -> com.xjtu.toolbox.platform.showBriefMessage(AppStrings.current.homeBadgeSettingsTip)
                     else -> com.xjtu.toolbox.update.PrBuild.open(context, com.xjtu.toolbox.prwatch.PullRequest.pageUrl(pr.number))
                 }
             }
@@ -303,12 +297,12 @@ internal fun rememberAppHome(
                 val next = scheduleReminder ?: when {
                     !loggedInNow.value -> HomeNextUp(
                         icon = HomeHero.LOGIN_ICON,
-                        title = "登录后查看课表和余额",
+                        title = AppStrings.current.homeLoginForScheduleBalance,
                     )
                     else -> HomeHero.placeholder(
                         loaded = isScheduleReminderLoaded,
                         scheduleMissing = scheduleDataMissing,
-                        loadingTitle = "正在读取今日安排…",
+                        loadingTitle = AppStrings.current.homeLoadingToday,
                     )
                 }
                 // 上课勿扰开着时大卡上画个小月亮；只标真有时刻的日程，登录、加载等占位不标
@@ -321,7 +315,7 @@ internal fun rememberAppHome(
         override val exam: HomeExam? get() = if (loggedInNow.value) super.exam else null
 
         override val glances: List<HomeGlanceItem>
-            get() = if (loggedInNow.value) homeGlances(cachedBalance, cachedDailyRate, statsNow.value[EXAM_KEY]) else emptyList()
+            get() = if (loggedInNow.value) homeGlances(amountsNow.value.balance ?: -1f, amountsNow.value.dailyRate, statsNow.value[EXAM_KEY]) else emptyList()
 
         /** 「常用功能」按这个次数排，见 ServiceUsageTracker。 */
         private fun recordUse(route: AppRoute) {
@@ -391,7 +385,7 @@ internal fun rememberAppHome(
 }
 
 /** 「10月12日」那一段。`:app` 这一端读的是 `java.time` 的月份与日。 */
-private fun LocalDate.monthOfMonth(): String = "${monthValue}月${dayOfMonth}日"
+private fun LocalDate.monthOfMonth(): String = AppStrings.current.homeMonthDay(monthValue, dayOfMonth)
 
 /** 下一项、天气时间线和空堂建议共用同一账号的一次课表读取。 */
 private data class HomeScheduleSnapshot(

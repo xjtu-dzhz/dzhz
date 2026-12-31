@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.auth.AccountSwitchedException
@@ -100,7 +101,9 @@ interface IosLmsStorage {
 fun iosReplayTaskKey(activityId: Int, video: LmsReplayVideo): String? = lmsReplayTaskKey(activityId, video)
 
 /** 思源学堂。[storage] 为 null 时只能看，不能存文件。 */
-fun IosCampusSession.lms(storage: IosLmsStorage? = null): LmsSource = IosLmsSource(this, storage)
+fun IosCampusSession.lms(storage: IosLmsStorage? = null): LmsSource = IosLmsSource(this, storage, interactive = true)
+
+internal fun IosCampusSession.silentLms(): LmsSource = IosLmsSource(this, null, interactive = false)
 
 /** 回放下载：每次开始前按任务键重新取签名地址。[ownsPath] 返回 false 就停。 */
 fun IosCampusSession.replayDownloads(ownsPath: (String) -> Boolean): DownloadEngine {
@@ -131,7 +134,7 @@ suspend fun clearIosTextbookPages(accountId: String) = withContext(Dispatchers.I
 /** 本机 Caches 目录，里面的东西随时可能被系统清掉。 */
 fun iosCachesDirectory(): String = checkNotNull(
     NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String,
-) { "无法访问缓存目录" }
+) { SharedDataStrings.current.commonCannotAccessCacheDir }
 
 private fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
     root = { Path(iosCachesDirectory(), "textbook-online", iosAccountHash(accountId)) },
@@ -145,13 +148,14 @@ private fun textbookDisk(accountId: String) = Jiaocai1PageDisk(
 private class IosLmsSource(
     private val session: IosCampusSession,
     private val storage: IosLmsStorage?,
+    private val interactive: Boolean,
 ) : LmsSource {
     /** 会话绑定一个账号，学堂的用户编号不会变，取到一次就留着。 */
     @Volatile
     private var userId: Int? = null
 
     private suspend fun raw(path: String, body: String? = null): String =
-        session.call { it.requestLms("$LMS_SITE_URL/$path", body, interactive = true) }
+        session.call { it.requestLms("$LMS_SITE_URL/$path", body, interactive = interactive) }
 
     private suspend fun json(path: String, body: String? = null): JsonObject =
         parseLmsResponse(raw(path, body), expired = { throw expired() }, invalid = { error(it) })
@@ -172,9 +176,12 @@ private class IosLmsSource(
     override suspend fun myCourses() = io { overview.courses() }
     override suspend fun todos() = io { overview.todos() }
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
-        io { catalog.activities(courseId) ?: error("课程活动响应不对") }
+        io { catalog.activities(courseId) ?: error(SharedDataStrings.current.commonCourseActivityBadResponse) }
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = io { catalog.outline(courseId) }
     override suspend fun currentUserId(): Int? = io { profileId() }
+
+    override suspend fun lessonMetadata(brief: LmsActivity): LmsActivity =
+        io { activities.lessonMetadata(brief) }
 
     /** 播放页要学堂登录态；录播服务是另一个站，用它自己的凭证，不带学堂的 Cookie。 */
     private val replays = LmsReplayApi { request ->
@@ -192,11 +199,18 @@ private class IosLmsSource(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) = io { activities.detail(activityId, brief) }
     override suspend fun userSubmitCount(activityId: Int) = io { activities.submitCount(activityId) }
 
-    private val classroomApi = LmsClassroomApi({ value(it) }, { profileId() })
+    // Darwin 可在丢失响应后自动重发 PUT。保留只读查询，数字签到由学堂页面确认。
+    private val classroomApi = LmsClassroomApi(::value, ::profileId)
     override val classroom: LmsClassroomSource = object : LmsClassroomSource {
-        override suspend fun rollcallOngoing(courseId: Int) = io { classroomApi.rollcallOngoing(courseId) }
+        override suspend fun currentRollcalls(courseId: Int) = io { classroomApi.currentRollcalls(courseId) }
         override suspend fun rollcalls(courseId: Int) = io { classroomApi.rollcalls(courseId) }
         override suspend fun ongoingInteractions(courseId: Int) = io { classroomApi.ongoingInteractions(courseId) }
+        override suspend fun classroomQuizzes(courseId: Int) = io { classroomApi.classroomQuizzes(courseId) }
+        override suspend fun classroomQuizDetail(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizDetail(courseId, activityId) }
+        override suspend fun classroomQuizResult(courseId: Int, activityId: Int) =
+            io { classroomApi.classroomQuizResult(courseId, activityId) }
+        override suspend fun interactionSubmission(activityId: Int) = io { classroomApi.interactionSubmission(activityId) }
         override suspend fun interactions(courseId: Int) = io { classroomApi.interactions(courseId) }
     }
 
@@ -281,7 +295,7 @@ private class IosLmsSource(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (switched: AccountSwitchedException) {
-            throw CancellationException("账号已切换", switched)
+            throw CancellationException(SharedDataStrings.current.commonAccountSwitched, switched)
         } catch (failure: CampusHttpError) {
             // 活动结束后学堂关掉下载，回 403
             if (failure.status == 403) LmsDownloadResult.Forbidden else LmsDownloadResult.Failed

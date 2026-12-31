@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageStack
@@ -22,6 +23,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.flow.first
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,11 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
 import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.attendance.FaceCheckInScreen
+import com.xjtu.toolbox.attendance.faceCheckInLauncher
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
@@ -146,6 +152,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.reflect.KClass
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /** 画子页要用的那几样（压栈与放到底栏上共用）。 */
 class AppPageDeps(
@@ -161,6 +168,15 @@ class AppPageDeps(
     override val login: SiteLoginHost get() = loginState
     override val isDemo: Boolean get() = demo != null
     override fun isOnline(): Boolean = context.isOnline()
+
+    // 离开学堂去网页提交时页面可能退出组合。返回同一账号须沿用原缓存实例才能恢复详情和复查标记。
+    private var lmsCache: Pair<Pair<String, Long>, StoreLmsCache>? = null
+    internal fun lmsCache(account: String, epoch: Long): StoreLmsCache {
+        val owner = account to epoch
+        return lmsCache?.takeIf { it.first == owner }?.second
+            ?: StoreLmsCache(com.xjtu.toolbox.data.DataCache(context, account.ifEmpty { null }), Dispatchers.IO)
+                .also { lmsCache = owner to it }
+    }
 }
 
 /**
@@ -176,7 +192,7 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
     AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
@@ -303,8 +319,8 @@ private class PageEnv(
             account = loginState.accountId.ifEmpty { null },
             onAskPidai = { item ->
                 com.xjtu.toolbox.agent.AgentPendingPrompt.set(
-                    "展开说说「${item.title}」",
-                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
+                    "展开说说「${item.title}」", // l10n-ignore
+                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
                 )
                 router.open(AppRoute.Agent)
             },
@@ -381,8 +397,20 @@ private class PageEnv(
                     },
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
+                    onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { router.open(AppRoute.FaceCheckIn) },
+                    replayLinks = remember(loginState.sessionManager, loginState.accountId, loginState.accountType) {
+                        com.xjtu.toolbox.schedule.DataCourseLinkAccess(loginState.sessionManager, loginState.accountType)
+                    },
+                    onNavigate = { router.open(it) },
                     savedState = { createSavedStateHandle() },
                 )
+            }
+        }
+        page<AppRoute.FaceCheckIn> {
+            if (demo != null || loginState.accountType != AccountType.UNDERGRADUATE || loginState.accountId.isBlank()) {
+                LaunchedEffect(Unit) { back() }
+            } else WithSite("new_attendance") { site ->
+                FaceCheckInScreen(site, loginState.accountId, onBack = back)
             }
         }
         page<AppRoute.JwappScore> {
@@ -442,7 +470,7 @@ private class PageEnv(
                         com.xjtu.toolbox.home.HomeSignals.bumpStatsVersion()
                     },
                     reAuthenticate = {
-                        val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
+                        val creds = loginState.sessionManager?.credentials ?: error(AppStrings.current.navCredentialsNotConfigured)
                         withContext(Dispatchers.IO) {
                             site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
                         }
@@ -480,8 +508,14 @@ private class PageEnv(
                 )
             } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
+                val cardAccount = loginState.accountId
+                // 同账号重新登录时站点实例可能不变，清理会话时版本号会变化。
+                val cardSession = remember(site, cardAccount, loginState.campusCardCacheVersion) {
+                    loginState.retrySession()
+                }
                 CampusCardScreen(
-                    source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    source = remember(site, cardSession) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    cachedBalance = com.xjtu.toolbox.card.rememberCardAmounts(cardAccount).balance?.toDouble(),
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
                     glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
@@ -579,6 +613,7 @@ private class PageEnv(
                 val lmsScope = rememberCoroutineScope()
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
+                val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
                 // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
@@ -594,12 +629,22 @@ private class PageEnv(
                     initialActivityId = activityId,
                     initialBulletinId = route.bulletinId,
                     initialMessages = route.messages,
-                    cacheStore = remember(accountId) {
-                        StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
+                    cacheStore = deps.lmsCache(accountId, epoch),
+                    // 导航条目退出时会销毁自己的 LifecycleOwner，提交复查要能继续到宿主 Activity 结束。
+                    homeworkScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope,
+                    onHomeworkSubmitted = { course, activity ->
+                        withContext(Dispatchers.IO) {
+                            if (accountId.isNotEmpty() && accountId == com.xjtu.toolbox.account.AccountContext.activeAccountId &&
+                                epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch
+                            ) com.xjtu.toolbox.lms.LmsDueStore.confirmSubmitted(accountId, course, activity)
+                        }
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("lms_hint_shown", true).apply() },
                     videoPlayer = AndroidVideoPlayerHost,
+                    classroomPlayer = { task, close ->
+                        SchoolWebPage(AppRoute.Browser(task.url), loginState, null, router, close, classroom = true)
+                    },
                     onAskAgent = { sendToPidai(it, router::open) },
                     // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，
                     // 它会先把 App 的登录态 cookie（含统一认证的 TGC）注进 WebView，UA 也与 OkHttp
@@ -758,7 +803,7 @@ private class PageEnv(
             YellowPageScreen(
                 api = yellowPageApi,
                 onBack = back,
-                errorText = { FriendlyError.of(it, "加载") },
+                errorText = { FriendlyError.of(it, AppStrings.current.navLoadAction) },
             )
         }
         page<AppRoute.DegreeProgress> {
@@ -922,7 +967,7 @@ private class PageEnv(
                                 com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
                             onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
+                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
                         )
                     },
                 ).let { if (demo != null) it.withDemoCapabilities() else it },
@@ -1035,31 +1080,31 @@ private class PageEnv(
         }
         // 每个游戏页都记时长，给学期总结用
         page<AppRoute.Game2048> {
-            TrackGamePlaytime("2048")
+            TrackGamePlaytime("2048") // l10n-ignore
             Gpa2048Screen(onBack = back)
         }
         page<AppRoute.GameMerge> {
-            TrackGamePlaytime("合成")
+            TrackGamePlaytime("合成") // l10n-ignore
             MergeGameScreen(onBack = back)
         }
         page<AppRoute.GameBlocks> {
-            TrackGamePlaytime("方块")
+            TrackGamePlaytime("方块") // l10n-ignore
             BlocksScreen(onBack = back)
         }
         page<AppRoute.GameHop> {
-            TrackGamePlaytime("跳一跳")
+            TrackGamePlaytime("跳一跳") // l10n-ignore
             HopScreen(onBack = back, landmarkImages = rememberHopLandmarkImages())
         }
         page<AppRoute.GameGomoku> {
-            TrackGamePlaytime("五子棋")
+            TrackGamePlaytime("五子棋") // l10n-ignore
             GomokuScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.GameGo> {
-            TrackGamePlaytime("围棋")
+            TrackGamePlaytime("围棋") // l10n-ignore
             GoScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.GameXiangqi> {
-            TrackGamePlaytime("象棋")
+            TrackGamePlaytime("象棋") // l10n-ignore
             XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.TermReport> {
@@ -1130,13 +1175,13 @@ internal fun feedbackDiagnostics(context: android.content.Context): String = dia
 )
 
 private fun diagnosticsText(context: android.content.Context, startup: String?): String = listOfNotNull(
-    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})",
-    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
-    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
-    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})", // l10n-ignore
+    "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}", // l10n-ignore
+    "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", // l10n-ignore
+    "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})", // l10n-ignore
     startup,
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
-        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
+        "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>" // l10n-ignore
     },
 ).joinToString("\n")
 
@@ -1170,7 +1215,7 @@ private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (App
 
 /** 内置浏览器打开学校的网页：该带哪份登录态、走不走 WebVPN 都在这里定。 */
 @Composable
-private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, demo: DemoScheduleHost?, router: AppRouter, back: () -> Unit) {
+private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, demo: DemoScheduleHost?, router: AppRouter, back: () -> Unit, classroom: Boolean = false) {
     val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
     val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
     // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
@@ -1203,9 +1248,12 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
     // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
     // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
     // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-    val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
+    val prepareWebSso: (suspend () -> Boolean)? = remember(browser.url, manager, demo, viaGateway, schoolEntry, classroom) {
         val m = manager
-        if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
+        if (classroom && m != null && demo == null) {
+            val prepare: suspend () -> Boolean = { m.ensureLmsWebSso(); true }
+            prepare
+        } else if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
             null
         } else {
             val prepare: suspend () -> Boolean = {
@@ -1233,6 +1281,9 @@ private fun SchoolWebPage(browser: AppRoute.Browser, loginState: AppLoginState, 
         },
         prepareWebSso = prepareWebSso,
         webSsoOnDemand = deferred,
+        classroom = classroom,
+        allowedOrigins = if (classroom) listOf("https://xjtu.edu.cn") else emptyList(),
+        allowSubdomains = classroom,
         onAskAgent = { sendToPidai(it, router::open) },
         onBack = back,
     )

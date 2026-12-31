@@ -16,7 +16,9 @@ import io.github.dzhz.ui.page.AppPageScaffold
 import io.github.dzhz.ui.motion.sharedPage
 import io.github.dzhz.ui.overlay.RoundDialog
 import kotlinx.coroutines.launch
+import com.xjtu.toolbox.community.l10n.CommunityStrings
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 
 /**
@@ -43,17 +45,20 @@ private fun CommunityContent(
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val login by session.login.collectAsStateWithLifecycle()
+    val viewers = session.viewer
+    val viewer = if (viewers != null) viewers.collectAsStateWithLifecycle().value
+        else session.login.collectAsStateWithLifecycle().value?.let { GithubViewer(it) }
+    val strings = CommunityStrings.current
     // 登录 / 退出时两套界面淡入淡出地换
-    Crossfade(targetState = login, animationSpec = tween(300), label = "communityLogin") { signedIn ->
+    Crossfade(targetState = viewer, animationSpec = tween(300), label = "communityLogin") { signedIn ->
         if (signedIn == null) {
             GithubLoginScreen(
                 account = session,
                 auth = deviceAuth,
                 onBack = onBack,
-                title = "社区",
-                heading = "岱宗盒子社区",
-                intro = "提建议、报问题、交流心得。社区搭在 GitHub 上，看帖发帖需登录 GitHub。",
+                title = strings.communityTitle,
+                heading = strings.communityHeading,
+                intro = strings.communityIntro,
                 root = true,
             )
         } else {
@@ -77,12 +82,13 @@ private fun pageKey(page: ForumPage): String =
 @Composable
 private fun CommunityForum(
     session: GithubSession,
-    signedIn: String,
+    viewer: GithubViewer,
     onBack: () -> Unit,
     discussionNumber: Int?,
 ) {
-    val repo = session.repository
-    val vm: DiscussionsViewModel = viewModel(key = "community-$signedIn") {
+    val signedIn = viewer.login
+    val repo = remember(session, viewer) { session.repositoryFor(viewer) }
+    val vm: DiscussionsViewModel = viewModel(key = "community-$viewer") {
         // miuix-nav 的页面没有 SavedStateRegistryOwner，不能 createSavedStateHandle()（会直接崩），草稿只放内存
         DiscussionsViewModel(
             owner = CommunityRepo.OWNER,
@@ -106,12 +112,13 @@ private fun CommunityForum(
     LaunchedEffect(state.created) {
         state.created?.let { open = it; vm.consumeCreated() }
     }
+    state.message?.let { text -> LaunchedEffect(text) { showFailure(text); vm.consumeMessage() } }
     // 直达某帖：拉到详情就进；取不到就留在列表并说一声
     LaunchedEffect(discussionNumber) {
         val number = discussionNumber ?: return@LaunchedEffect
         repo.detail(CommunityRepo.OWNER, CommunityRepo.NAME, number)
             .onSuccess { open = it }
-            .onFailure { showFailure("帖子加载失败，已打开社区列表") }
+            .onFailure { showFailure(CommunityStrings.current.postLoadFailedFallback) }
     }
     val closeDetail: () -> Unit = {
         // 关掉的帖子不留状态，下次打开从头看
@@ -172,6 +179,8 @@ private fun CommunityForum(
                     Box(Modifier.fillMaxSize().sharedPage(PostShared.card(shown.discussion.id), 16.dp)) {
                         DiscussionDetailScreen(
                             initial = shown.discussion,
+                            forum = vm,
+                            viewer = viewer,
                             repo = repo,
                             onChanged = vm::replace,
                             onDeleted = { vm.remove(shown.discussion.id); closeDetail() },
@@ -212,8 +221,10 @@ private fun CommunityForum(
     }
 
     if (accountDialog) {
-        RoundDialog(show = true, title = "退出 GitHub 账号？", summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
-            DialogButtons("退出登录", { accountDialog = false; session.signOut() }, cancel = "取消", onCancel = { accountDialog = false }, danger = true)
+        val strings = CommunityStrings.current
+        val common = CommonStrings.current
+        RoundDialog(show = true, title = strings.signOutGithubTitle, summary = "@$signedIn", onDismissRequest = { accountDialog = false }) {
+            DialogButtons(strings.signOutGithubAction, { accountDialog = false; session.signOutIfCurrent(viewer) }, cancel = common.cancel, onCancel = { accountDialog = false }, danger = true)
         }
     }
 }

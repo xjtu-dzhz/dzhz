@@ -20,7 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AppLoginStateViewModel
@@ -62,11 +63,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 /**
  * 应用的根：导航、启动时的登录恢复、前后台与网络变化、协议与公告。
@@ -346,6 +349,7 @@ internal fun WindowOverlays(window: AppWindow, loginState: AppLoginState) {
             window.router.open(com.xjtu.toolbox.nav.AppRoute.Plugins)
         }
     }
+    CampusCardResumeRefresh(window, loginState)
     PaymentCodeOverlay(window.router, loginState)
 }
 
@@ -377,7 +381,6 @@ private fun SessionLaunchEffects(
     }
 
     if (!demo) {
-        CampusCardResumeRefresh(loginState)
         NetworkChangeWatcher(loginState, AppWindow.MAIN)
     }
 
@@ -590,16 +593,16 @@ private class SessionRestore(
                     try {
                         loginState.ensureCampusDetected()
                     } catch (e: Exception) {
-                        Log.w("Restore", "网络探测失败", e)
+                        Log.w("Restore", "网络探测失败", e) // l10n-ignore
                     }
                 }
                 try {
                     val startTime = System.currentTimeMillis()
-                    step = "正在认证…"
+                    step = AppStrings.current.mainRestoreAuthenticating
                     val jwxt = com.xjtu.toolbox.dev.DemoOptions.normalOperation { loginState.sessionManager?.ensureSite(LoginType.JWXT) }
-                    Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}")
+                    Log.d("Restore", "完成 ${System.currentTimeMillis() - startTime}ms: JWXT=${jwxt != null}, campus=${loginState.isOnCampus}") // l10n-ignore
                 } catch (e: Exception) {
-                    Log.e("Restore", "恢复失败", e)
+                    Log.e("Restore", "恢复失败", e) // l10n-ignore
                 }
             }
             isRestoring = false
@@ -647,41 +650,60 @@ private suspend fun prewarmJwxt(context: Context, loginState: AppLoginState) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("Startup", "预登录教务失败，交给日程页处理: ${e.message}")
+        Log.w("Startup", "预登录教务失败，交给日程页处理: ${e.message}") // l10n-ignore
     }
 }
 
 /**
- * 回到前台时刷新校园卡缓存（只用已有会话，一分钟最多一次）。
- * 不在这里逐站点探活：保活已由 SessionKeepAlive 和请求级重登负责，探活会占住登录锁拖慢所有页面。
+ * 主窗口和独立窗口都可能显示余额。只复用已有会话，静默登录和失败退避仍归首页刷新器。
+ * 付款码是浮层，收起时 Activity 不会收到 ON_RESUME，需另外观察。
  */
 @Composable
-private fun CampusCardResumeRefresh(loginState: AppLoginState) {
+private fun CampusCardResumeRefresh(window: AppWindow, loginState: AppLoginState) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
-    val lastRefresh = remember { mutableLongStateOf(0L) }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event != Lifecycle.Event.ON_RESUME || !loginState.isLoggedIn) return@LifecycleEventObserver
-            val now = System.currentTimeMillis()
-            if (now - lastRefresh.longValue < 60_000L) return@LifecycleEventObserver
-            lastRefresh.longValue = now
-            val cardSite = loginState.sessionManager?.getSiteOrNull("campus_card")?.takeIf { it.hasLogin }
-                ?: return@LifecycleEventObserver
-            scope.launch {
-                try {
-                    refreshCampusCardCache(context, cardSite)
-                    loginState.campusCardCacheVersion++
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("Lifecycle", "ON_RESUME: 校园卡缓存刷新失败: ${e.message}")
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val account = loginState.accountId
+    if (DemoOptions.demo || !loginState.isLoggedIn || account.isBlank()) return
+    val manager = loginState.sessionManager ?: return
+    LaunchedEffect(lifecycle, window, manager, account) {
+        fun sameAccount() = !DemoOptions.isActive() && loginState.isLoggedIn && loginState.accountId == account &&
+            loginState.sessionManager === manager && com.xjtu.toolbox.account.AccountContext.activeAccountId == account
+        val refresh = com.xjtu.toolbox.card.CardForegroundRefresh()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val route = window.currentRoute()
+                Triple(window.router.showPaymentCode, loginState.hasNetwork, route == AppRoute.Main || route == AppRoute.CampusCard)
+            }.collectLatest { (paying, online, visible) ->
+                if (paying) {
+                    refresh.paymentOpened()
+                    return@collectLatest
+                }
+                if (!online || (!visible && !refresh.paymentPending)) return@collectLatest
+                while (sameAccount()) {
+                    // 每次取站点之前捕获 switchEpoch，付款延时和请求期间切走再切回也会失效。
+                    val current = DemoOptions.captureNormalSession()
+                    fun valid() = current() && sameAccount()
+                    val site = manager.getSiteOrNull("campus_card")
+                    if (site?.hasLogin == true && !manager.passwordInvalidated.value) {
+                        refresh.tryRefresh(System.currentTimeMillis()) { afterPayment ->
+                            try {
+                                // 余额由当前账号的偏好监听器发布。已命中冷却期时也无需重算整套首页摘要。
+                                com.xjtu.toolbox.auth.withSessionGuard(::valid) {
+                                    refreshCampusCardCache(context, site, ::valid, afterPayment)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("Lifecycle", "校园卡缓存刷新失败: ${e.message}") // l10n-ignore
+                            }
+                        }
+                    }
+                    // 持续停在首页（含内嵌付款码）或校园卡页时也会发生消费。
+                    if (!visible) break
+                    delay(5 * 60_000L)
                 }
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
 

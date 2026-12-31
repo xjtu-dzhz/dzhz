@@ -23,7 +23,6 @@ import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -61,10 +60,10 @@ class LibraryReminderWorker(
         } catch (e: Exception) {
             // 座位有硬截止时间，过了就没意义：重试几次还不行就放弃，不无限重试
             if (runAttemptCount >= MAX_ERROR_RETRIES) {
-                Log.w(TAG, "查预约连续失败，放弃这一次提醒：${e.message}")
+                Log.w(TAG, "查预约连续失败，放弃这一次提醒：${e.message}") // l10n-ignore
                 return Result.success()
             }
-            Log.w(TAG, "查预约失败，稍后重试：${e.message}")
+            Log.w(TAG, "查预约失败，稍后重试：${e.message}") // l10n-ignore
             return Result.retry()
         }
         return if (generation != DemoOptions.generation) Result.retry() else Result.success()
@@ -117,8 +116,8 @@ class LibraryReminderWorker(
         const val KEY_ACTION = "action"
         const val KEY_ACCOUNT = "library_reminder_account"
         const val KEY_ATTEMPT = "attempt"
-        const val ACTION_CHECK_IN = "入馆签到"
-        const val ACTION_RETURN = "中途返回"
+        const val ACTION_CHECK_IN = "入馆签到" // l10n-ignore
+        const val ACTION_RETURN = "中途返回" // l10n-ignore
 
         /** 退出演示后补发被撤下的通知：现查预约，还有哪项待签就发哪项。 */
         const val ACTION_RESTORE = "restore"
@@ -132,27 +131,6 @@ class LibraryReminderWorker(
 
         /** 查预约出错时最多重试几次（退避 10 秒起线性增长，几分钟内放弃）。 */
         const val MAX_ERROR_RETRIES = 5
-    }
-}
-
-/**
- * 「人还在不在馆」的后台确认：自动勿扰记着在馆时，30 分钟一轮的兜底任务（[DynamicScheduleWatchdogWorker]）
- * 顺带现查一次预约。离馆了就把勿扰还原；查到还是「使用中」就给在馆状态续期。
- * 查不到（断网、掉登录）什么也不做，等在馆状态过期自己还原（见 [AutoDndScheduler.LIBRARY_STALE_MS]）。
- */
-internal object LibraryPresenceCheck {
-    suspend fun run(context: Context): Job? {
-        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return null
-        if (DemoOptions.isActive()) return null
-        val owner = AccountStore().activeAccountId() ?: return null
-        return try {
-            (LibraryBookingProbe.fetch(context, owner) as? LibraryProbeResult.Got)?.dndRefresh
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}")
-            null
-        }
     }
 }
 

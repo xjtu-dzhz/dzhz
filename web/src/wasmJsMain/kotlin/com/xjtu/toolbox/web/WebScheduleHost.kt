@@ -18,13 +18,17 @@ import com.xjtu.toolbox.schedule.ScheduleCapability
 import com.xjtu.toolbox.schedule.ScheduleHost
 import com.xjtu.toolbox.schedule.ScheduleLogin
 import com.xjtu.toolbox.schedule.ScheduleSession
+import com.xjtu.toolbox.schedule.ScheduleChangeEvent
 import com.xjtu.toolbox.schedule.ScheduleChangesMissing
+import com.xjtu.toolbox.schedule.readStaleAs
+import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.schedule.ServedSchedule
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.core.net.serveData
+import com.xjtu.toolbox.web.l10n.WebStrings
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.LocalDate
@@ -73,13 +77,15 @@ internal class WebScheduleHost(
      * 与在屏上没有落点的能力级缺口，而「导出日历 (ICS)」这一行落在导出菜单里 —— 那一格空着最像
      * 「坏了」，所以缺口说明就放在它本该出现的地方。文案：这一端没有什么 / 为什么 / 去哪儿能用。
      */
-    override val gapNotes: Map<ScheduleCapability, String> = mapOf(
-        ScheduleCapability.SHARE_FILE to "网页版暂不支持导出日历，请在手机或桌面版导出。",
-    )
+    override val gapNotes: Map<ScheduleCapability, String>
+        get() = mapOf(
+            ScheduleCapability.SHARE_FILE to WebStrings.current.scheduleIcsGapNote,
+        )
 
     /** 课表变更（调课/停课/换教室）冒一条气泡。 */
-    override fun postScheduleChange(message: String) {
-        InboxStore.post(OwnInbox.scheduleChange(message))
+    override fun postScheduleChange(message: String, owner: String?) {
+        if (owner.isNullOrBlank() || owner != login.accountId) return
+        if (access.current()) InboxStore.post(OwnInbox.scheduleChange(message))
     }
 
     override fun cache(accountId: String?): ScheduleCacheStore =
@@ -105,6 +111,9 @@ internal class WebScheduleHost(
 
     override val session: ScheduleSession = WebScheduleSession(
         if (cacheOnly) null else WebScheduleSource(client, mode, verifiedAccess),
+        owner?.let { cache(it.key) },
+        login.accountId,
+        access::current,
     )
 
     override val holidays: HolidaySource = WebHolidaySource(client, mode, cacheOnly)
@@ -167,13 +176,28 @@ internal class WebScheduleHost(
 }
 
 /** 教务会话那一格：本端没有登录这回事，会话在服务端进程里。 */
-internal class WebScheduleSession(override val source: JwxtScheduleSource?) : ScheduleSession {
+internal class WebScheduleSession(
+    override val source: JwxtScheduleSource?,
+    private val cache: ScheduleCacheStore?,
+    private val accountId: String,
+    private val current: () -> Boolean,
+) : ScheduleSession {
 
     override val isLoggedIn: Boolean get() = source != null
 
-    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { "请先重试确认日程账号" }
+    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource = checkNotNull(source) { WebStrings.current.scheduleSessionRetryOwner }
 
     override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource = ensureLogin(userInitiated)
+
+    private val changes = mutableMapOf<String, List<ScheduleChangeEvent>>()
+    private fun changesKey(termCode: String) = "changes:$accountId:$termCode"
+
+    override fun changeEvents(termCode: String): List<ScheduleChangeEvent> {
+        if (!current()) return emptyList()
+        return changes.getOrPut(termCode) {
+            cache?.readStaleAs<List<ScheduleChangeEvent>>(changesKey(termCode)).orEmpty()
+        }
+    }
 
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,
@@ -182,6 +206,10 @@ internal class WebScheduleSession(override val source: JwxtScheduleSource?) : Sc
     ): ServedSchedule {
         val result = source.schedule(termCode)
         if (result.changesMissing) throw ScheduleChangesMissing(result.courses)
+        if (!current()) throw CancellationException()
+        changes[termCode] = result.changes
+        // 成功返回空列表也要覆盖旧记录。存储空间不足时仍显示本次结果。
+        cache?.writeAs(changesKey(termCode), result.changes)
         return ServedSchedule(courses = result.courses, sourceKey = SettingsStore.SCHEDULE_SOURCE_JWXT)
     }
 }
@@ -202,7 +230,7 @@ private class WebHolidaySource(
         val fresh = cache.ageMsOfJson(CACHE_KEY)?.let { it < REFRESH_INTERVAL_MS } == true
         if (!force && cached.isNotEmpty() && fresh) return cached
         val data = try {
-            client.serveData("加载节假日", API_BASE, "/api/calendar/holidays")
+            client.serveData(WebStrings.current.scheduleHolidaysLoad, API_BASE, "/api/calendar/holidays")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

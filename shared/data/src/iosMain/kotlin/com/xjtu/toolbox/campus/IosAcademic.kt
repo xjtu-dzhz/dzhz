@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.campus
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.account.KtorScores
@@ -12,7 +13,6 @@ import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.fitnessScoreBody
-import com.xjtu.toolbox.auth.requestLms
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.degree.DegreeSource
@@ -27,14 +27,8 @@ import com.xjtu.toolbox.judge.QmsQuestionnaire
 import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.jwapp.JwappScoreSource
 import com.xjtu.toolbox.jwapp.JwxtScoreSupplement
-import com.xjtu.toolbox.lms.LMS_MY_COURSES_PATH
-import com.xjtu.toolbox.lms.LMS_SITE_URL
-import com.xjtu.toolbox.lms.LmsCourseSummary
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsDue
-import com.xjtu.toolbox.lms.LmsSource
-import com.xjtu.toolbox.lms.parseLmsCourses
-import com.xjtu.toolbox.lms.parseLmsResponse
 import com.xjtu.toolbox.notification.reminderLmsTodos
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
 import com.xjtu.toolbox.schedule.CourseLinkAccess
@@ -90,6 +84,9 @@ suspend fun IosCampusSession.reopenTeaching(interactive: Boolean) = call { owner
     }
 }
 
+fun IosCampusSession.scheduleChanges(termCode: String) =
+    com.xjtu.toolbox.schedule.MobileScheduleRouter.changeEvents(termCode, accountId)
+
 /** 按用户在设置里选的来源取整学期课表。 */
 suspend fun IosCampusSession.fetchSchedule(
     source: JwxtScheduleSource,
@@ -101,24 +98,11 @@ suspend fun IosCampusSession.fetchSchedule(
 fun IosCampusSession.courseLinks(): CourseLinkAccess = campus.courseLinks(
     accountId = accountId,
     accountType = accountType,
-    // 只用得到「我的课程」，换成静默的那一路
-    lms = object : LmsSource by lms() {
-        override suspend fun myCourses(): List<LmsCourseSummary> = silentLmsCourses()
-    },
+    lms = silentLms(),
     isCurrent = this::isCurrent,
     canRefreshSilently = this::canRefreshSilently,
     withIdentityLock = { block -> accounts.withIdentityLock(block) },
 )
-
-private suspend fun IosCampusSession.silentLmsCourses(): List<LmsCourseSummary> {
-    val body = call { it.requestLms("$LMS_SITE_URL/$LMS_MY_COURSES_PATH", body = "", interactive = false) }
-    val root = parseLmsResponse(
-        body,
-        expired = { throw AuthExpiredException(LoginType.LMS.label) },
-        invalid = { throw IOException(it) },
-    )
-    return parseLmsCourses(root) { throw IOException(it) }
-}
 
 /**
  * 静默拉一次学堂待办，与本机旧记录合并后存下。[publish] 收合并后的结果，与落盘在同一把锁里，换了账号就不执行。
@@ -204,6 +188,6 @@ suspend fun schoolCalendarBytes(url: String, referer: String? = null): ByteArray
     }.execute { response ->
         if (response.status.value != 200) throw CampusHttpError(response.status.value)
         val bytes = response.bodyAsChannel().readRemaining(CALENDAR_FILE_LIMIT + 1).readByteArray()
-        if (bytes.isEmpty() || bytes.size > CALENDAR_FILE_LIMIT) throw IOException("数据为空或过大")
+        if (bytes.isEmpty() || bytes.size > CALENDAR_FILE_LIMIT) throw IOException(SharedDataStrings.current.commonDataEmptyOrTooLarge)
         bytes
     }

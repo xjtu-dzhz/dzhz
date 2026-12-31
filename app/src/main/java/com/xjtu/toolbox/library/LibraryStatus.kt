@@ -97,11 +97,11 @@ object LibraryStatus {
             else -> null
         }
         // 闸机签到之后状态自己就说明在馆，这条标记可以退休
-        val seatedAtDesk = current != null && booking?.statusText != "使用中"
+        val seatedAtDesk = current != null && booking?.statusText != "使用中" // l10n-ignore
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk))) return null
+        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk), owner = account)) return null
         // 记录与提交刷新之间不能挂起。任务交给应用作用域，Worker 只等待它，取消时不连带取消刷新。
         return requestRefresh(context)
     }
