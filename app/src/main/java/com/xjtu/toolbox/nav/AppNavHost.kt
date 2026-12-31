@@ -118,7 +118,7 @@ import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
-import com.xjtu.toolbox.lms.AppLmsSource
+import com.xjtu.toolbox.lms.lmsSource
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AndroidAgentRoutePage
@@ -617,7 +617,7 @@ private class PageEnv(
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
-                        AppLmsSource.lazy(
+                        lmsSource(
                             { manager.ensureSite(com.xjtu.toolbox.auth.LoginType.LMS, userInitiated = true) },
                             AppLmsSink(lmsContext),
                         )

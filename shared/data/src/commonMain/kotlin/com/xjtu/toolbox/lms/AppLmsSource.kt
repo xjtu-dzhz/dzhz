@@ -19,8 +19,6 @@ class AppLmsSource internal constructor(
     private val canAnswerRollcall: Boolean = true,
     private val createApi: (SiteChannel) -> LmsApi = ::LmsApi,
 ) : LmsSource {
-    companion object
-
     private var current: Pair<SiteChannel, LmsApi>? = null
 
     /** 活动和公告并行取，这里可能同时进来：多建一个 [LmsApi] 无妨，它只是几张本地缓存表。 */

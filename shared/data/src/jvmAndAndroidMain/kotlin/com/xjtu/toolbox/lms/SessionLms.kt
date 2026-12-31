@@ -13,9 +13,10 @@ import java.util.concurrent.TimeUnit
 private const val TAG = "LmsFiles"
 
 fun AppLmsSource(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported): AppLmsSource =
-    AppLmsSource.lazy({ site }, sink)
+    lmsSource({ site }, sink)
 
-fun AppLmsSource.Companion.lazy(
+/** 页面先显示缓存，第一次取数时才要会话。 */
+fun lmsSource(
     siteProvider: suspend () -> SiteSession,
     sink: LmsDownloadSink,
     siteUrl: String = LmsLogin.BASE_URL,
