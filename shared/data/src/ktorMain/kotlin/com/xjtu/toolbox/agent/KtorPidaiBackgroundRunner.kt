@@ -93,8 +93,9 @@ internal object KtorPidaiBackgroundRunner {
                                 })
                             }
                         })
-                        if (format.effectiveApiFormat == AgentConfig.API_ANTHROPIC && reply.nativeContent != null) {
-                            put(AgentAnthropicFormat.NATIVE_KEY, reply.nativeContent)
+                        val nativeContent = reply.nativeContent
+                        if (format.effectiveApiFormat == AgentConfig.API_ANTHROPIC && nativeContent != null) {
+                            put(AgentAnthropicFormat.NATIVE_KEY, nativeContent)
                         }
                     }
                     for (call in reply.toolCalls) {
