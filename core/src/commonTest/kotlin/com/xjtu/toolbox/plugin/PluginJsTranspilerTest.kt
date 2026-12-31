@@ -279,6 +279,48 @@ class PluginJsTranspilerTest {
     }
 
     @Test
+    fun checksClassFieldsAndDefaultParametersBeforeTheBody() {
+        val source = """
+            class Box {
+              static initial = select(1, 2);
+              #state = compute();
+              [key()] = active ? this.#state : 0;
+              constructor(x = initial()) { this.value = x; }
+            }
+            const Derived = class extends Box { label = getLabel(); };
+            const fn = (value = fallback()) => value;
+        """.trimIndent()
+        val code = PluginJsTranspiler.transpile(source)
+        val guard = "void __dzhz_tick() ? void 0 :"
+        for (initializer in listOf("select(1, 2)", "compute()", "active ? this.#state : 0", "initial()", "getLabel()", "fallback()")) {
+            assertTrue(code.contains("= $guard $initializer"), code)
+        }
+        assertTrue(code.contains("this.value = x;"), code)
+    }
+
+    @Test
+    fun allowsMethodsNamedLikeDynamicCodeButRejectsTheGlobals() {
+        val code = PluginJsTranspiler.transpile("const obj = { eval() { return 1; } }; class C { Function() {} }")
+        assertTrue(code.contains("eval() { __dzhz_tick(); return 1; }"))
+        assertTrue(code.contains("Function() { __dzhz_tick();"))
+        for (name in listOf("eval", "Function", "globalThis.eval")) {
+            assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile("const actual = $name;") }
+        }
+    }
+
+    @Test
+    fun decodesQuotedExportNamesAndQuotesTheGeneratedProperty() {
+        val source = """
+            const f = 1;
+            export { f as "r\u0065nder", f as 'op\x65nPage', f as "a\nb", f as "c\u{1F4E6}", f as "plain" };
+        """.trimIndent()
+        val result = PluginJsTranspiler.transpileDetailed(source)
+        assertEquals(listOf("render", "openPage", "a\nb", "c📦", "plain"), result.exports.map { it.first })
+        assertTrue(result.code.contains("""globalThis.__dzhzExports["a\nb"] = f;"""))
+        assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile("""export { f as "\xQQ" };""") }
+    }
+
+    @Test
     fun treatsDivisionAfterIdentifiersAndNumbersAsDivisionNotRegex() {
         val source = """
             export function calc(a, b) {

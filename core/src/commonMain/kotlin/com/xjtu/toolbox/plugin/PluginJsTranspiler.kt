@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import kotlinx.serialization.json.JsonPrimitive
+
 /**
  * Lexer/tokenizer-based ES module transpiler and cooperative guard instrumentor for `js-v1` plugins.
  *
@@ -42,6 +44,7 @@ object PluginJsTranspiler {
         val end: Int,
         val openingBrace: BraceKind? = null,
         val memberName: Boolean = false,
+        val guardedInitializer: Boolean = false,
     )
 
     private val REGEX_PRECEDING_KEYWORDS = setOf(
@@ -117,6 +120,9 @@ object PluginJsTranspiler {
         FUNCTION_DECLARATION(closesStatement = true, callable = true),
         FUNCTION_EXPRESSION(callable = true),
         METHOD(callable = true),
+        ;
+
+        val classBody get() = this == CLASS_DECLARATION || this == CLASS_EXPRESSION
     }
 
     private class ParenContext(
@@ -127,6 +133,7 @@ object PluginJsTranspiler {
     ) {
         val control get() = head != null
         var inForBinding = head == "for"
+        val possibleDefaults = mutableListOf<Int>()
     }
 
     private class Lexer(val source: String) {
@@ -136,6 +143,7 @@ object PluginJsTranspiler {
         private var lastSignificant: Token? = null
         private val parens = ArrayDeque<ParenContext>()
         private val braces = ArrayDeque<BraceKind>()
+        private val classDepths = ArrayDeque<Int>()
         private val pendingClasses = mutableMapOf<Int, BraceKind>()
         private val caseLabels = mutableMapOf<Int, Int>()
         private var brackets = 0
@@ -185,8 +193,11 @@ object PluginJsTranspiler {
         private fun updateDelimiters(tok: Token) {
             val punct = tok.text.takeIf { tok.kind == TokenKind.PUNCT }
             val opening = tok.openingBrace
+            updateInitializers(punct, opening)
             closedParen = if (punct == ")") parens.removeLastOrNull() else null
-            closedBlock = punct == "}" && braces.removeLastOrNull()?.closesStatement == true
+            val closing = if (punct == "}") braces.removeLastOrNull() else null
+            if (closing?.classBody == true) classDepths.removeLast()
+            closedBlock = closing?.closesStatement == true
             when (punct) {
                 "(" -> {
                     if (lastSignificant?.text == "class") pendingClasses.remove(depth)
@@ -197,8 +208,27 @@ object PluginJsTranspiler {
                 ";", ":", "," -> pendingClasses.remove(depth)
             }
             if (opening != null) braces.addLast(opening)
+            if (opening?.classBody == true) classDepths.addLast(depth)
             statementStart = startsLabelledStatement(punct) || closedBlock || closedParen?.control == true ||
                 punct == ";" || opening?.members == false
+        }
+
+        // Instance fields and parameter defaults may execute before the constructor or function body.
+        // Delay decisions about parentheses until we know whether the group is a parameter list.
+        private fun updateInitializers(punct: String?, opening: BraceKind?) {
+            if (punct == "=") {
+                if (classDepths.lastOrNull() == depth) markInitializer(tokens.lastIndex)
+                val header = parens.lastOrNull() ?: return
+                if (depth == header.depth || braces.lastOrNull() == BraceKind.OBJECT) {
+                    header.possibleDefaults += tokens.lastIndex
+                }
+            } else if (punct == "=>" || opening?.callable == true) {
+                closedParen?.possibleDefaults?.forEach(::markInitializer)
+            }
+        }
+
+        private fun markInitializer(index: Int) {
+            tokens[index] = tokens[index].copy(guardedInitializer = true)
         }
 
         private fun startsLabelledStatement(punct: String?): Boolean {
@@ -341,25 +371,31 @@ object PluginJsTranspiler {
                 if (tok.openingBrace?.callable == true) state.addAfter(state.pos, " $TICK_FN();")
             }
             "}" -> state.braceDepth = (state.braceDepth - 1).coerceAtLeast(0)
-            "=>" -> if (!state.isPunct(state.pos + 1, "{")) {
-                // Both a concise body and the last arm of ?: are AssignmentExpressions. The JS parser
-                // therefore preserves the exact end (including nested arrows, assignments and ternaries).
-                // void makes dispatch independent of the host function's return value.
-                state.addAfter(state.pos, " void $TICK_FN() ? void 0 :")
-            }
+            "=>" -> if (!state.isPunct(state.pos + 1, "{")) guardExpression(state)
+            "=" -> if (tok.guardedInitializer) guardExpression(state)
             else -> return false
         }
         state.pos++
         return true
     }
 
+    private fun guardExpression(state: TranspileState) {
+        // Initializers, concise arrow bodies and the final arm of ?: share the AssignmentExpression
+        // grammar. Let the JS parser determine their end. The host's return value cannot affect the result.
+        state.addAfter(state.pos, " void $TICK_FN() ? void 0 :")
+    }
+
     private fun handleIdent(state: TranspileState, tok: Token) {
+        if (tok.memberName) {
+            state.pos++
+            return
+        }
         val propAccess = state.isPropertyAccess(state.pos)
         val prevPrev = if (state.pos > 1) state.tokens[state.sigIndices[state.pos - 2]] else null
         if (isBlockedDynamicCode(tok, propAccess, prevPrev, state.tokAt(state.pos + 1))) {
             throw PluginJsFaultException("dynamic_code_disabled")
         }
-        if (propAccess || tok.memberName) {
+        if (propAccess) {
             state.pos++
             return
         }
@@ -832,30 +868,44 @@ object PluginJsTranspiler {
         if (state.exports.isNotEmpty()) {
             out.append('\n')
             for ((exported, local) in state.exports) {
-                val escaped = exported.replace("\\", "\\\\").replace("\"", "\\\"")
-                out.append("$EXPORTS_OBJ[\"$escaped\"] = $local;\n")
+                out.append(EXPORTS_OBJ).append('[').append(JsonPrimitive(exported)).append("] = $local;\n")
             }
         }
         return TranspileResult(code = out.toString(), exports = state.exports)
     }
 
     private fun unquoteString(raw: String): String {
-        if (raw.length < 2) return raw
-        val inner = raw.substring(1, raw.length - 1)
-        return buildString(inner.length) {
-            var i = 0
-            while (i < inner.length) {
-                val ch = inner[i]
-                if (ch == '\\' && i + 1 < inner.length) {
-                    append(inner[i + 1])
-                    i += 2
-                } else {
+        val end = raw.lastIndex
+        return buildString(end - 1) {
+            var i = 1
+            while (i < end) {
+                val ch = raw[i++]
+                if (ch != '\\') {
                     append(ch)
-                    i++
+                    continue
+                }
+                when (val escape = raw[i++]) {
+                    'u', 'x' -> {
+                        val (code, next) = readHexEscape(raw, i - 1, "invalid_export_escape")
+                        appendCodePointValue(code)
+                        i = next
+                    }
+                    '\n', '\u2028', '\u2029' -> Unit
+                    '\r' -> if (raw.getOrNull(i) == '\n') i++
+                    '0' -> {
+                        if (raw.getOrNull(i)?.isDigit() == true) throw PluginJsFaultException("invalid_export_escape")
+                        append('\u0000')
+                    }
+                    in '1'..'9' -> throw PluginJsFaultException("invalid_export_escape")
+                    else -> append(STRING_ESCAPES[escape] ?: escape)
                 }
             }
         }
     }
+
+    private val STRING_ESCAPES = mapOf(
+        'b' to '\b', 'f' to '\u000c', 'n' to '\n', 'r' to '\r', 't' to '\t', 'v' to '\u000b',
+    )
 
     private fun tokenize(source: String): List<Token> {
         val lexer = Lexer(source)
@@ -1028,27 +1078,38 @@ object PluginJsTranspiler {
     }
 
     private fun appendIdentifierEscape(lexer: Lexer, decoded: StringBuilder) {
-        fun invalid(): Nothing = throw PluginJsFaultException("invalid_identifier_escape")
-        if (lexer.source.getOrNull(lexer.i + 1) != 'u') invalid()
-        lexer.i += 2
-        val braced = lexer.source.getOrNull(lexer.i) == '{'
-        if (braced) lexer.i++
-        val start = lexer.i
-        val end = if (braced) lexer.source.indexOf('}', start) else start + 4
-        if (end <= start || end > lexer.n) invalid()
+        if (lexer.source.getOrNull(lexer.i + 1) != 'u') throw PluginJsFaultException("invalid_identifier_escape")
+        val (code, next) = readHexEscape(lexer.source, lexer.i + 1, "invalid_identifier_escape")
+        if (code < 128 && !isIdentPart(code.toChar())) throw PluginJsFaultException("invalid_identifier_escape")
+        lexer.i = next
+        decoded.appendCodePointValue(code)
+    }
+
+    private fun readHexEscape(source: String, escape: Int, reason: String): Pair<Int, Int> {
+        val unicode = source[escape] == 'u'
+        val braced = unicode && source.getOrNull(escape + 1) == '{'
+        val start = escape + if (braced) 2 else 1
+        val end = when {
+            braced -> source.indexOf('}', start)
+            unicode -> start + 4
+            else -> start + 2
+        }
+        if (end <= start || end > source.length) throw PluginJsFaultException(reason)
         var code = 0
         for (index in start until end) {
-            code = code * 16 + (lexer.source[index].digitToIntOrNull(16) ?: invalid())
-            if (code > 0x10FFFF) invalid()
+            code = code * 16 + (source[index].digitToIntOrNull(16) ?: throw PluginJsFaultException(reason))
+            if (code > 0x10FFFF) throw PluginJsFaultException(reason)
         }
-        lexer.i = if (braced) end + 1 else end
+        return code to if (braced) end + 1 else end
+    }
+
+    private fun StringBuilder.appendCodePointValue(code: Int) {
         if (code <= 0xFFFF) {
-            if (code < 128 && !isIdentPart(code.toChar())) invalid()
-            decoded.append(code.toChar())
+            append(code.toChar())
         } else {
             val offset = code - 0x10000
-            decoded.append((0xD800 + (offset shr 10)).toChar())
-            decoded.append((0xDC00 + (offset and 0x3FF)).toChar())
+            append((0xD800 + (offset shr 10)).toChar())
+            append((0xDC00 + (offset and 0x3FF)).toChar())
         }
     }
 

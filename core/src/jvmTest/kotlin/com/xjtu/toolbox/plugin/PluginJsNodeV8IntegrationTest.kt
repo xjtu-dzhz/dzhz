@@ -181,6 +181,14 @@ class PluginJsNodeV8IntegrationTest {
               add(n) { return this.n += n; }
             }
             export const series = async values => values.map(x => ({ n: x + 1 }));
+            export class Fields {
+              static first = 3;
+              #left = Fields.first;
+              total = this.#left > 0 ? this.#left + 2 : 0;
+            }
+            export const defaults = (n = 4) => n + 1;
+            const hooks = { eval() { return 7; } };
+            export { hooks as "h\u006foks" };
             export function count(items) {
               let total = 0;
               for (const item of items) if (item < 0) return
@@ -209,7 +217,13 @@ class PluginJsNodeV8IntegrationTest {
               const sum = counter.add(5);
               const items = await mod.series([1, 2]);
               if (check) assert.equal(ticks - start, 10);
-              return JSON.stringify([result, mod.initial, mod.half, value, sum, items, mod.count([1, 2])]);
+              const total = new mod.Fields().total;
+              if (check) assert.equal(ticks - start, 12);
+              const fallback = mod.defaults();
+              if (check) assert.equal(ticks - start, 14);
+              const hook = mod.hooks.eval();
+              if (check) assert.equal(ticks - start, 15);
+              return JSON.stringify([result, mod.initial, mod.half, value, sum, items, mod.count([1, 2]), total, fallback, hook]);
             }
             (async () => {
               const original = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
