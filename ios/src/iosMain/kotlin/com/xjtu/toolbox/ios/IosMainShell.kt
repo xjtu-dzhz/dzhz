@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -25,9 +26,11 @@ import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
+import com.xjtu.toolbox.main.SiteLoginHost
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
 import com.xjtu.toolbox.main.BarTab
@@ -42,6 +45,7 @@ import com.xjtu.toolbox.main.pidaiPageTitle
 import com.xjtu.toolbox.main.pidaiTabTitle
 import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
+import com.xjtu.toolbox.main.tryOpenFromOutside
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -55,9 +59,6 @@ import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
 import com.xjtu.toolbox.ios.l10n.IosStrings
-
-/** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
-private const val REOPEN_COOLDOWN_MS = 30_000L
 
 /** 登录后的主界面，外壳在公共层（docs/mobile-shell.md），这里接 iOS 的数据和系统能力。换账号时整个重建。 */
 @Composable
@@ -83,19 +84,23 @@ internal fun IosMainShell(
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
     val context = remember(workspace, router) { IosPageContext(workspace, bulletins, router::back, router::open) }
     val topRoute by rememberTopSubRoute(backStack)
-    val expiry = remember(router) { IosAuthExpiry(router) }
+    val agentEnabled = iosSettings.agentEnabled
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
+    val expiry = remember(router) { IosAuthExpiry(router, host.login) }
     val corner = rememberIosScreenCorner()
 
     // 两处要用同一份：戳它时回的话，来自提醒循环刚读到的内容
     val proactive = remember(workspace) { ShellProactiveSource(workspace.schedule, workspace.accountId) }
     val pidai = rememberIosPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
-    if (!demo) {
+    if (!demo && agentEnabled) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         ProactiveReminderLoop(proactive, workspace.accountId)
     }
 
     expiry.Reopen()
-    IosLinkEffect(router)
+    IosLinkEffect(router, closePidai = pidai::giveWay)
     IosAccountEffects(workspace)
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
@@ -146,7 +151,10 @@ private fun IosMainTabs(
     val workspace = context.workspace
     val demo = workspace.demo != null
     // 放上来的功能的图标跟着主题走
-    val bar = remember(appearanceTick, workspace, AppSkins.current) { BarTab.barOf(iosBarIds(workspace.accountType)) }
+    val agentEnabled = iosSettings.agentEnabled
+    val bar = remember(appearanceTick, workspace, AppSkins.current, agentEnabled) {
+        BarTab.barOf(iosBarIds(workspace.accountType), agentEnabled)
+    }
     val accounts by workspace.accounts.changes.collectAsState(workspace.accounts.current())
     MobileMainScreen(
         router = router,
@@ -214,24 +222,28 @@ private fun rememberIosPidaiStage(
     }
 }
 
-/** 页面发现登录失效：退回上一页，再重新打开它，进门时重登一次。冷却期内只退不重开。 */
+/**
+ * 登录失效的处理。子页由公共的 `StayOnAuthExpiry` 留在原地重登，只用到 [relogin]；
+ * 没套那一层的页面退回上一页，再重新打开，进门时重登一次。冷却期内只退不重开。
+ */
 @Stable
-internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler {
+internal class IosAuthExpiry(private val router: AppRouter, private val login: SiteLoginHost) : AuthExpiryHandler {
     private var pending by mutableStateOf<AppRoute?>(null)
     private var rounds by mutableIntStateOf(0)
     private val roundOf = mutableMapOf<String, Int>()
-    private val lastAt = mutableMapOf<String, Long>()
+    private val guard = AutoReopenGuard()
 
     /** 底栏上这一页重开过几次。 */
     fun round(route: AppRoute): Int = if (rounds == 0) 0 else roundOf[route.id] ?: 0
 
     override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
         onBack()
-        val now = elapsedRealtimeMs()
-        if (now - (lastAt[route.id] ?: -REOPEN_COOLDOWN_MS) < REOPEN_COOLDOWN_MS) return
-        lastAt[route.id] = now
-        pending = route
+        if (guard.decide(route.id, elapsedRealtimeMs()) == AutoReopenGuard.Decision.REOPEN) pending = route
     }
+
+    /** 取数时已经清掉失效的会话，这里登上就行。 */
+    override suspend fun relogin(route: AppRoute): Boolean =
+        route.loginType?.let { login.siteLogin(it).await().ok } == true
 
     @Composable
     fun Reopen() {
@@ -250,8 +262,9 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
 
 /** 深链、点通知、点小组件进来的目标：主界面在了才处理，一条只处理一次。 */
 @Composable
-private fun IosLinkEffect(router: AppRouter) {
+private fun IosLinkEffect(router: AppRouter, closePidai: () -> Unit) {
     val pending by IosLinks.pending.collectAsState()
+    val close by rememberUpdatedState(closePidai)
     LaunchedEffect(pending) {
         val url = pending ?: return@LaunchedEffect
         IosLinks.consume(url)
@@ -261,8 +274,9 @@ private fun IosLinkEffect(router: AppRouter) {
             return@LaunchedEffect
         }
         // 只预填，不自动发送
+        if (link.route == AppRoute.Agent && !iosSettings.agentEnabled) return@LaunchedEffect
         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
-        router.open(link.route)
+        router.tryOpenFromOutside(link.route) { close() }
     }
 }
 

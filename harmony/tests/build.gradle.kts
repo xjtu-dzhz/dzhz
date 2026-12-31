@@ -49,10 +49,13 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
     from("../../data/src/commonMain/kotlin") { include("**/archive/ArchiveIo.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt", "**/ScheduleL10nHelpers.kt") }
-    from("../../shared/data/src/commonMain/kotlin")
+    from("../../shared/data/src/commonMain/kotlin") {
+        exclude("**/plugin/PluginExtendedCapabilities.kt", "**/plugin/PluginSharedCapabilityHost.kt", "**/plugin/PluginSubscriptionStore.kt")
+    }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/home/EnrollmentCertificate.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/weather/OpenMeteoForecast.kt", "**/browser/*.kt", "**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
+        exclude("**/plugin/PluginSubscriptionStore.kt")
     }
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
@@ -120,7 +123,7 @@ kotlin {
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             resources.srcDir("../../shared/model/src/commonMain/resources")
             resources.srcDir("../../feature/termreport/src/commonMain/resources")
-            kotlin.exclude("**/demo/**")
+            kotlin.exclude("**/demo/**", "**/plugin/UiNodeWireCodec.kt")
             dependencies {
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
                 implementation(libs.kotlinx.coroutines.core)

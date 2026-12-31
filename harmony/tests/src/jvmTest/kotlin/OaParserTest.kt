@@ -45,7 +45,9 @@ class OaParserTest {
         assertTrue(OaNotices.parsePage(row + "页次:1/3页", 2).failed)
         assertTrue(OaNotices.parsePage(row + "页次:2/1页", 2).failed)
         assertTrue(OaNotices.parsePage(row + "页次:1/9999999999页", 1).failed)
-        assertTrue(OaNotices.parsePage(row.replace("10-11", "02-31"), 1).failed)
+        val undated = OaNotices.parsePage(row.replace("10-11", "02-31"), 1)
+        assertFalse(undated.failed)
+        assertFalse(undated.items.single().dated)
         assertTrue(OaNotices.parsePage("页次:0/0页", 1).failed)
         val empty = OaNotices.parsePage("页次:0/0页", 1, searching = true)
         assertFalse(empty.failed)
@@ -96,8 +98,8 @@ class OaParserTest {
             row + "页次:1/2页"
         }
         assertEquals(2, calls)
-        assertTrue(invalid.failed)
-        assertTrue(invalid.items.isEmpty())
+        assertFalse(invalid.failed)
+        assertEquals(1, invalid.items.size)
         assertTrue(OaNotices.search("  ") { error("Blank query must not make a request") }.items.isEmpty())
     }
 

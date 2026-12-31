@@ -52,14 +52,14 @@ class DirectSessionRoomsTest {
         assertEquals(16, calls.size)
         clock++
         read(true)
-        assertEquals(31, calls.size)
+        assertEquals(29, calls.size)
         assertEquals(1, calls.count { it == JwxtEndpoint.CHANGE_ROLE })
         assertEquals(clock, rooms.readStaleRooms(campus, buildings, day, true)?.second)
         assertNull(rooms.readStaleRooms(campus, buildings + "其他楼", day, true))
         active = false
         assertNull(rooms.readStaleRooms(campus, buildings, day, true))
         assertFailsWith<CancellationException> { read() }
-        assertEquals(31, calls.size)
+        assertEquals(29, calls.size)
     }
 
     @Test fun failedOrSwitchedPeriodCannotPublishAnIncompleteDay() = runTest {

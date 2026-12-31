@@ -95,7 +95,7 @@ import kotlinx.datetime.plus
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
-import com.xjtu.toolbox.venue.isVenueBooking
+import com.xjtu.toolbox.inbox.SelfTodoStore
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.LocalMorphSourceTracker
 import io.github.dzhz.ui.overlay.ElementSheet
@@ -400,8 +400,9 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
     val calendarEvents = remember(vm.systemCalendarEvents, vm.customCourses, vm.startOfTerm) {
         vm.systemCalendarEvents.withoutSaved(vm.customCourses, vm.startOfTerm)
     }
-    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, campusNow.date, campusNow.hour, campusNow.minute) {
-        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents)
+    val todoRevision = SelfTodoStore.revision
+    val upcomingItems = remember(vm.exams, vm.homeworkDue, calendarEvents, todoRevision, campusNow.date, campusNow.hour, campusNow.minute) {
+        buildUpcoming(vm.exams, vm.homeworkDue, campusNow, calendarEvents, SelfTodoStore.open())
     }
     // 作业截止这一档没接的端，「接下来」里永远没有作业；把宿主的那一句带到时间轴底下。
     val dueHomeworkGap = remember(host) {
@@ -496,15 +497,18 @@ private fun ScheduleDialogs(
                 onDismissRequest = { s.showChangeHistory = false },
             ) {
                 val entries = records
-                if (entries.isNullOrEmpty()) {
-                    Text(
-                        if (entries == null) strings.diffHistoryLoading else strings.diffHistoryEmpty,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        style = DzhzTheme.type.body,
-                        color = DzhzTheme.colors.muted,
+                when {
+                    entries == null -> io.github.dzhz.ui.feedback.LoadingState(
+                        message = strings.diffHistoryLoading,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     )
-                } else {
-                    PageList(
+                    entries.isEmpty() -> io.github.dzhz.ui.feedback.EmptyState(
+                        title = strings.diffHistoryEmpty,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
+                    else -> PageList(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -514,14 +518,44 @@ private fun ScheduleDialogs(
                                 val time = kotlin.time.Instant.fromEpochMilliseconds(record.time)
                                     .toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone)
                                 val minute = time.minute.toString().padStart(2, '0')
-                                Text(
-                                    strings.diffHistoryRecord(time.date.toString(), "${time.hour}:$minute", record.term, record.changes.size),
-                                    style = DzhzTheme.type.note,
-                                    color = DzhzTheme.colors.muted,
-                                )
-                            }
-                            items(record.changes.size) { index ->
-                                Text(record.changes[index].line(strings), style = DzhzTheme.type.body)
+                                SolidCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    padding = PaddingValues(14.dp),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                "${time.date} ${time.hour}:$minute · ${record.term}",
+                                                modifier = Modifier.weight(1f),
+                                                style = DzhzTheme.type.note,
+                                                color = DzhzTheme.colors.muted,
+                                            )
+                                            Tag(
+                                                record.changes.size.toString(),
+                                                color = DzhzTheme.colors.accent,
+                                            )
+                                        }
+                                        io.github.dzhz.ui.lists.SectionDivider(0.dp, 0.dp)
+                                        record.changes.forEach { change ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Dot(DzhzTheme.colors.accent, size = 6.dp)
+                                                Text(
+                                                    change.line(strings),
+                                                    modifier = Modifier.weight(1f),
+                                                    style = DzhzTheme.type.body,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -538,15 +572,24 @@ private fun ScheduleDialogs(
             SystemCalendarEventSheet(
                 entry = entry,
                 onOpen = {
-                    if (event.isVenueBooking) onNavigate(AppRoute.Venue)
-                    else if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                    when (event.origin) {
+                        CalendarEventOrigin.SYSTEM ->
+                            if (!host.openSystemCalendar(event)) showBriefMessage(ScheduleStrings.current.calendarOpenFailed)
+                        CalendarEventOrigin.VENUE -> onNavigate(AppRoute.Venue)
+                        CalendarEventOrigin.BUS -> onNavigate(AppRoute.CampusBus)
+                    }
                 },
                 // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
                 onSave = {
                     s.calendarSheets.remove(entry)
                     if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
                     else showBriefMessage(ScheduleStrings.current.calendarSaveUnsupported)
-                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && !event.isVenueBooking },
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay && event.origin == CalendarEventOrigin.SYSTEM },
+                // 移出后时间轴上那张卡就没了，弹层照常收起
+                onRemove = {
+                    vm.leaveBus(event)
+                    entry.show.value = false
+                }.takeIf { event.origin == CalendarEventOrigin.BUS },
                 onDismiss = { s.calendarSheets.remove(entry) },
             )
         }

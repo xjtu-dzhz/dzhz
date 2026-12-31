@@ -591,8 +591,7 @@ class KtorAccountsTest {
             assertNotNull(CasGate.blockedReason(first))
             assertEquals(epoch, accounts.state.value.epoch)
         } finally {
-            CasGate.forgetRejected(first.first)
-            CasGate.forgetRejected(second.first)
+            CasGate.resetForTest()
         }
     }
 
@@ -600,12 +599,12 @@ class KtorAccountsTest {
         val seat = InboxItem(id = "library:seat", category = InboxCategories.LIBRARY, source = "图书馆", title = "待签到")
         val data = InboxData(todos = mapOf(InboxCategories.LIBRARY to listOf(seat)))
         var checks = 0
-        accounts.schoolInbox(AccountContext.switchEpoch, null, false) { checks++ }.afterRefresh(data)
+        accounts.schoolInbox(AccountContext.switchEpoch, null, false, online = { true }) { checks++ }.afterRefresh(data)
         loginFirst()
         val epoch = accounts.state.value.epoch
-        val source = accounts.schoolInbox(epoch, firstId, false) { checks++ }
+        val source = accounts.schoolInbox(epoch, firstId, false, online = { true }) { checks++ }
         source.afterRefresh(InboxData())
-        accounts.schoolInbox(epoch, firstId, true) { checks++ }.afterRefresh(data)
+        accounts.schoolInbox(epoch, firstId, true, online = { true }) { checks++ }.afterRefresh(data)
         assertEquals(0, checks)
         source.afterRefresh(data)
         assertEquals(1, checks)
@@ -615,10 +614,10 @@ class KtorAccountsTest {
     }
 
     @Test fun inboxCannotUseGuestOrAnotherAccountsSession() = runBlocking {
-        accounts.schoolInbox(AccountContext.switchEpoch, null, silent = false).refresh(null)
+        accounts.schoolInbox(AccountContext.switchEpoch, null, silent = false, online = { true }).refresh(null)
         assertEquals(0, calls)
         loginFirst()
-        val previous = accounts.schoolInbox(accounts.state.value.epoch, firstId, silent = false)
+        val previous = accounts.schoolInbox(accounts.state.value.epoch, firstId, silent = false, online = { true })
         val initial = calls
         previous.refresh(secondId)
         assertEquals(initial, calls)

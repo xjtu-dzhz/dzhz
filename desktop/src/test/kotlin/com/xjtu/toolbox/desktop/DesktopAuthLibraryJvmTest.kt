@@ -370,7 +370,7 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomApiJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
+    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomSourceJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
     @Test
     fun `真登录之后：空闲教室自己把智慧教室会话登起来（登录页不预热它）`() = withFakeCampus {
         val (auth, _) = newAuth()
@@ -662,6 +662,20 @@ class DesktopAuthLibraryJvmTest {
         assertTrue(site.loginEpoch > epochBefore, "应真的重认证过一次")
         assertTrue(fake.library.tickets.get() > ticketsBefore, "重认证走的是真链路（CAS 又签了 ticket）")
         assertEquals(postsBefore, fake.library.credentialPosts.get(), "TGC 还在 ⇒ 重认证应当免密，不再提交密码")
+    }
+
+    @Test
+    fun `重新认证：会话还新鲜也重新登录一遍`() = withFakeCampus {
+        val (auth, _) = newAuth()
+        assertTrue(login(auth))
+        val site = auth.librarySite
+        val epochBefore = site.loginEpoch
+        assertTrue(site.recentlyValidated, "刚登录完，会话应当在新鲜窗口内")
+
+        runBlocking { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) }
+
+        assertEquals(epochBefore + 1, site.loginEpoch, "应当真的重新登录一次")
+        assertTrue(site.hasLogin)
     }
 
     @Test

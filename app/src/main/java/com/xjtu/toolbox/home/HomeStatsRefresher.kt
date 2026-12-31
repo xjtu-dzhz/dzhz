@@ -9,6 +9,8 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.coupon.countByExpiry
+import com.xjtu.toolbox.coupon.earliestExpiry
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.inbox.InboxCategories
@@ -76,7 +78,7 @@ object HomeStatsRefresher {
      * 冷启动全量重拉。
      */
     @Volatile
-    private var firstRunInProcess = true
+    internal var firstRunInProcess = true
 
     /**
      * 一个可刷新的首页状态源。
@@ -109,7 +111,7 @@ object HomeStatsRefresher {
      * 和空教室页共用同一份磁盘缓存：页里已经查过今天的表就直接用，不再下一遍；
      * 晚上 22 点后没有节次可看就不出。
      */
-    private fun emptyRoomOverview(context: Context): HomeStat? {
+    private suspend fun emptyRoomOverview(context: Context): HomeStat? {
         val now = com.xjtu.toolbox.util.nowOnCampus()
         val minute = now.hour * 60 + now.minute
         val section = com.xjtu.toolbox.schedule.XjtuTime.getAllTimes()
@@ -119,9 +121,9 @@ object HomeStatsRefresher {
             ?: "兴庆校区" // l10n-ignore
         val buildings = com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS[campus].orEmpty()
         val rooms = runCatching {
-            com.xjtu.toolbox.emptyroom.EmptyRoomApi(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
-                .getEmptyRoomsMulti(campus, buildings.toSet())
-        }.getOrNull() ?: return null
+            val source = com.xjtu.toolbox.emptyroom.publicRoomSource(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
+            source.rooms(campus, buildings.toSet(), source.availableDates().first(), direct = false, force = false) { _, _ -> }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return null
         val free = rooms.filter { it.status.getOrNull(section - 1) == 0 }
         if (free.isEmpty()) return null
         val favorites = prefs.getString("empty_room_last_buildings_$campus").orEmpty().split('|')
@@ -141,11 +143,14 @@ object HomeStatsRefresher {
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
      * 所以这张表按轮次构造而不是写成常量表。
      */
-    /** 下拉刷新时，这么久之内刚取过的源不重取。 */
-    private const val FORCE_MIN_MS = 30_000L
-
     /** 首页有没有一张卡是从 [route] 这一页取数的（回到首页时只让这些卡过期，#951）。 */
     fun hasCardFor(route: AppRoute): Boolean = sources(null).any { it.route.id == route.id }
+
+    /** 要登录学校才取得到的那些卡。 */
+    internal val loginRoutes: List<AppRoute> by lazy { sources(null).filter { it.loginType != null }.map { it.route } }
+
+    /** 不用登录就能取的那些卡。 */
+    internal val publicRoutes: List<AppRoute> by lazy { sources(null).filter { it.loginType == null }.map { it.route } }
 
     private fun sources(manager: SessionManager?): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
@@ -261,7 +266,7 @@ object HomeStatsRefresher {
         },
 
         // 思源学堂：一天一次。要逐门课查活动，比别的源贵，别刷太勤。
-        Source(AppRoute.Lms(), 1 * DAY, LoginType.LMS) { _, site ->
+        Source(AppRoute.Lms(), HomeRefreshPolicy.LMS_MS, LoginType.LMS) { _, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) { lmsLatest(site) }
         },
@@ -409,7 +414,7 @@ object HomeStatsRefresher {
 
         // 教务通知：来源跟用户在设置里勾的一致，小组件和系统通知共用。
         // 不需要登录，4 小时一次；真正抓取和去重交给 NoticeWatchSync。
-        Source(AppRoute.Notification, 4 * 60 * 60 * 1000L, null) { ctx, _ ->
+        Source(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS, null) { ctx, _ ->
             if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled()) {
                 val cached = com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles(ctx)
                 return@Source cached.firstOrNull()?.let { HomeStat(it) }
@@ -469,7 +474,7 @@ object HomeStatsRefresher {
         context: Context,
         manager: SessionManager?,
         accountType: AccountType = AccountType.UNDERGRADUATE,
-        /** 用户下拉（#950）：各源当作到期（[FORCE_MIN_MS] 内刚取过的除外）；有一轮在跑就等它跑完再来。 */
+        /** 用户下拉（#950）：各源当作到期（半分钟内刚取过的除外，见 [HomeRefreshPolicy.interval]）；有一轮在跑就等它跑完再来。 */
         force: Boolean = false,
         /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
         focus: AppRoute? = null,
@@ -518,6 +523,32 @@ object HomeStatsRefresher {
         val now = System.currentTimeMillis()
         // 上一个源是否可能刚和统一认证打过交道（登录成功算；取站点出异常时保守地也算），是的话下一个源前留间隔
         var justLoggedIn = false
+        // 统一认证要这个账号做短信验证。换个站点登一样要验证，所以这一轮不再替用户登录，等用户自己点开
+        var awaitingUser = false
+        // 思源那张卡一天才取一次。还有没交的作业时，没到期也先查一次学校待办（只一个请求），返回有没有要让卡片重取的变化
+        suspend fun homeworkChanged(manager: SessionManager): Boolean {
+            val account = roundAccount ?: return false
+            if (!isOnline(context)) return false
+            val key = LoginType.LMS.siteKey()
+            return try {
+                com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) {
+                    withContext(com.xjtu.toolbox.auth.SilentReAuth()) {
+                        com.xjtu.toolbox.lms.LmsDueCollector.requeryPending(
+                            account,
+                            site = {
+                                if (justLoggedIn) delay(GAP_MS)
+                                val epochBefore = manager.getSiteOrNull(key)?.loginEpoch
+                                justLoggedIn = true
+                                manager.ensureSite(key, silent = true).also { justLoggedIn = it.loginEpoch != epochBefore }
+                            },
+                            isCurrent = ::roundIsCurrent,
+                        )
+                    }
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                false
+            }
+        }
         val coldStart = firstRunInProcess
         // 只有冷启动才会根据内容决定是否忽略退避。日常返回不用在 TTL 判断前再汇总一次首页。
         val existing = if (coldStart) {
@@ -531,18 +562,29 @@ object HomeStatsRefresher {
             if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
             val last = stamps[s.route.id] ?: 0L
             val hasContent = s.route.id in existing
-            // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到 FORCE_MIN_MS。
+            // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到半分钟。
             // 但绝不为它新登录——要登录的源只在会话近期确认有效（取数不会登录）时提前取，
             // 否则照原有效期走，失败退避也原样保留：会话坏了时下拉 / 进出页面不会变成连环登录（统一认证会限流）
             val early = (force || s.route.id == focus?.id) &&
                 (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
-            val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
-            if (now - last < ttl && !(coldStart && !hasContent)) {
+            val ttl = HomeRefreshPolicy.interval(s.ttlNow(), early)
+            // 上次因为等短信验证没取成、现在用户已经验证过：不等退避，直接补上
+            val waited = s.loginType != null && HomeStats.isVerificationPending(context, s.route, roundAccount)
+            val verified = waited && !com.xjtu.toolbox.auth.CasGate.needsVerification(roundAccount)
+            val due = verified || HomeRefreshPolicy.due(now, last, ttl, coldWithoutContent = coldStart && !hasContent)
+            // 离到期不足半小时的不查：要么刚失败过、正在歇，要么马上就整张重取
+            val checkHomework = s.loginType == LoginType.LMS && !awaitingUser && now - last < ttl - HomeRefreshPolicy.FAILURE_RETRY_MS
+            if (!due && !(checkHomework && manager != null && homeworkChanged(manager))) {
                 Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）") // l10n-ignore
                 continue
             }
             if (coldStart && !hasContent && now - last < ttl) {
                 Log.d(TAG, "${s.route.id}: 冷启动且暂无内容，忽略退避重试") // l10n-ignore
+            }
+            // 会话近期确认有效的取数不会登录，照常取；其余的说明原因后跳过，不记失败戳
+            if (awaitingUser && s.loginType != null && manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated != true) {
+                if (!waited) HomeStats.markVerificationPending(context, s.route, roundAccount)
+                continue
             }
             if (justLoggedIn) delay(GAP_MS)
             if (accountChanged()) {
@@ -558,7 +600,10 @@ object HomeStatsRefresher {
                     com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { manager?.ensureSite(key, silent = true) }
                 }
                 justLoggedIn = site != null && site.loginEpoch != epochBefore
-                val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { s.fetch(context, site) }
+                // 取数途中会话失效也静默重登，和上面取站点时一样
+                val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) {
+                    withContext(com.xjtu.toolbox.auth.SilentReAuth()) { s.fetch(context, site) }
+                }
                 if (accountChanged()) {
                     Log.d(TAG, "abort round: account switched during ${s.route.id}")
                     return
@@ -570,28 +615,36 @@ object HomeStatsRefresher {
                     stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                     else -> HomeStats.markFetched(context, s.route, roundAccount)
                 }
+                // 有了结果才撤标记：冷却、断网、中途取消的，下一轮还要直接补
+                if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
                 publishStatsChanged()
                 Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}") // l10n-ignore
             } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
                 return
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // 发起这轮的页面没了，不是源的问题，别写失败戳
-                throw e
-            } catch (e: com.xjtu.toolbox.auth.CasGate.ThrottledException) {
-                Log.d(TAG, "abort round: CasGate throttled (${e.message})")
-                return
-            } catch (e: com.xjtu.toolbox.auth.PasswordInvalidatedException) {
-                Log.d(TAG, "abort round: password invalidated")
-                return
-            } catch (e: com.xjtu.toolbox.auth.LoginCooldownException) {
-                // 站点级 60 秒冷却：只是这个源暂时进不去，别的源照跑，也别写失败戳
-                // （60 秒后本来就能重试，写成 30 分钟反而更糟）。
-                Log.d(TAG, "${s.route.id}: 站点冷却中，跳过不计失败") // l10n-ignore
             } catch (e: com.xjtu.toolbox.auth.MfaRequiredException) {
-                // 需要短信验证。后台不碰，等用户主动进那个功能页时自然会走完整流程。
-                // 同样不写失败戳：这不是故障，是"现在不该由我来做"。
-                Log.d(TAG, "${s.route.id}: 需短信验证，后台跳过") // l10n-ignore
+                // 需要短信验证。后台不碰，等用户主动进那个功能页时自然会走完整流程；卡片上说明原因，不报故障。
+                // 这一项歇半小时再问统一认证；其余要登录的这一轮都不再登
+                awaitingUser = true
+                if (accountChanged()) return
+                HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                HomeStats.markVerificationPending(context, s.route, roundAccount)
+                publishStatsChanged()
+                Log.d(TAG, "${s.route.id}: 需短信验证，这一轮不再登录") // l10n-ignore
             } catch (e: Exception) {
+                // 协程取消由它原样抛出：发起这轮的页面没了，不是源的问题，别写失败戳
+                when (homeRefreshFailure(e)) {
+                    HomeRefreshFailure.STOP -> {
+                        Log.d(TAG, "abort round: ${e.javaClass.simpleName} (${e.message})")
+                        return
+                    }
+                    // 站点级 60 秒冷却：只是这个源暂时进不去，别的源照跑，也别写失败戳
+                    // （60 秒后本来就能重试，写成 30 分钟反而更糟）。
+                    HomeRefreshFailure.SKIP -> {
+                        Log.d(TAG, "${s.route.id}: 站点冷却中，跳过不计失败") // l10n-ignore
+                        continue
+                    }
+                    HomeRefreshFailure.RETRY -> Unit
+                }
                 val online = isOnline(context)
                 if (s.route.id == AppRoute.Lms().id && !accountChanged()) {
                     HomeStats.markLmsUnavailable(context, roundAccount, online)
@@ -604,7 +657,10 @@ object HomeStatsRefresher {
                 }
                 // 半小时后重试，不按正常 TTL 锁死——故障多是暂时的（网关抖动、系统维护），
                 // 按 2 天/7 天锁住会让"修好了却还是不显示"。
-                if (!accountChanged()) HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                if (!accountChanged()) {
+                    HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                    if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
+                }
                 Log.w(TAG, "${s.route.id} refresh failed (retry in 30min): ${e.message}")
             }
         }
@@ -613,7 +669,11 @@ object HomeStatsRefresher {
             com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
                 if (roundIsCurrent()) publish()
             }
-        })
+        }, online = { isOnline(context) })
+        if (awaitingUser) {
+            publishStatsChanged()
+            return
+        }
         if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
             try {
                 com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
@@ -623,7 +683,7 @@ object HomeStatsRefresher {
                 Log.d(TAG, "inbox: ${e.message}")
             }
         }
-        // 学籍档案：缓存新鲜时不发请求
+        // 学籍档案：缓存新鲜、或刚失败过时不发请求
         if (!accountChanged() && canLogin) {
             val accounts = withContext(Dispatchers.Main.immediate) {
                 com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
@@ -631,7 +691,7 @@ object HomeStatsRefresher {
             if (accountChanged()) return
             val activation = accounts.captureActivation()
             if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
-                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation, restAfterFailure = true)
             }
         }
     }
@@ -662,28 +722,28 @@ object HomeStatsRefresher {
         val usable = api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.USABLE, pageSize = 20)
 
         val pending = available.records.size
-        val today = java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        // endDate 是 "2026-01-31" 这类文本，解析不出就不参与到期判断——
-        // 猜错日期去催用户用券，比不催更糟。
-        val soonest = usable.records
-            .mapNotNull { r -> runCatching { java.time.LocalDate.parse(r.endDate.take(10)) }.getOrNull() }
-            .filter { !it.isBefore(today) }
-            .minOrNull()
+        val now = System.currentTimeMillis()
+        // 有效期解析不出的不参与到期判断——猜错日期去催用户用券，比不催更糟。
+        val soonest = usable.records.earliestExpiry(now)
         val daysLeft = soonest?.let {
-            java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
+            (com.xjtu.toolbox.util.campusDateTimeOf(it).date.toEpochDays() - com.xjtu.toolbox.util.campusDateTimeOf(now).date.toEpochDays()).toInt()
         }
-        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近到期 $soonest") // l10n-ignore
+        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable.records.size} 张，最近 $daysLeft 天后到期") // l10n-ignore
 
         InboxStore.setTodos(
             InboxCategories.COUPON,
-            listOfNotNull(
-                OwnInbox.todo(InboxCategories.COUPON, "coupon:pending", AppStrings.current.homeCouponTitle, AppStrings.current.homeCouponPendingMsg(pending), AppRoute.Coupon.id)
-                    .takeIf { pending > 0 },
-                soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { day ->
+            // 没领的券按到期时间各记一条：一批到期后，别的批次还能领，待办要留着
+            available.records.countByExpiry(now).map { (at, count) ->
+                OwnInbox.todo(
+                    InboxCategories.COUPON, if (at == 0L) "coupon:pending" else "coupon:pending:$at", AppStrings.current.homeCouponTitle,
+                    AppStrings.current.homeCouponPendingMsg(count), AppRoute.Coupon.id, expiresAt = at,
+                )
+            } + listOfNotNull(
+                soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { at ->
                     OwnInbox.todo(
                         InboxCategories.COUPON, "coupon:expiring", AppStrings.current.homeCouponTitle,
                         if (daysLeft == 0) AppStrings.current.homeCouponExpiringToday else AppStrings.current.homeCouponExpiringDays(daysLeft ?: 0), AppRoute.Coupon.id,
-                        expiresAt = day.plusDays(1).atStartOfDay(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli(),
+                        expiresAt = at,
                     )
                 },
             ),

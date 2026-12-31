@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.liveview
 
-import com.xjtu.toolbox.bus.BusReminders
 import com.xjtu.toolbox.bus.BusRun
+import com.xjtu.toolbox.bus.BusTrip
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibraryCountdownKind
 import com.xjtu.toolbox.schedule.ExamItem
@@ -352,9 +352,9 @@ class CampusLiveActivityPolicyTest {
         assertEquals(30, resolvedExam.remainingMinutes)
         assertFalse(resolvedExam.showExamPlace)
 
-        val busReminder = BusReminders.of(
-            today,
-            BusRun(
+        val busReminder = BusTrip(
+            date = today,
+            run = BusRun(
                 lineName = "兴庆-创新港班车",
                 time = "17:30",
                 category = "创新港班车",
@@ -365,7 +365,8 @@ class CampusLiveActivityPolicyTest {
                 to = "创新港",
                 stops = emptyList(),
             ),
-        )!!
+            aheadMinutes = 15,
+        ).reminder()!!
         val busCandidates = CampusLiveActivityPolicy.busesFromTimedReminders(
             listOf(busReminder),
             today = today,

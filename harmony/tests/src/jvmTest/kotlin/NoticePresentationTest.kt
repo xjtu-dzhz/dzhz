@@ -77,7 +77,7 @@ class NoticeLabelRequestTest {
         for (provider in listOf(AgentConfig.PROVIDER_OPENAI, AgentConfig.PROVIDER_DEEPSEEK)) {
             val selected = AgentConfig(provider = provider, model = "chosen", apiKey = "hidden-key",
                 assistantName = "hidden-name", persona = "hidden-persona", mcpEnabled = true,
-                mcpToken = "hidden-token", searchApiKey = "hidden-search")
+                searchApiKey = "hidden-search")
             val requests = mutableListOf<JsonObject>()
             val tags = NoticeLabelRequest.labels(items, selected, { true }) { requests += it; response }
             val request = requests.single()

@@ -1080,10 +1080,10 @@ private fun KtorYellowPagePage(context: KtorPageContext) {
 
 @Composable
 private fun KtorSsActivityPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ssActivityTitle, context)
+    if (context.isDemo) return KtorNoDemoPage(CampusStrings.current.ssActivityTitle, context)
     KtorSiteGate(context, LoginType.SS) { workspace ->
         SsActivityScreen(
-            site = remember(workspace) { workspace.accounts.activitySite(workspace.epoch) },
+            source = remember(workspace) { com.xjtu.toolbox.ss.SsActivityApi(workspace.accounts.activitySite(workspace.epoch)) },
             onBack = context.back,
             onOpenWeb = context::openWeb,
             locate = { context.platform.foregroundFix(radius = 200) },

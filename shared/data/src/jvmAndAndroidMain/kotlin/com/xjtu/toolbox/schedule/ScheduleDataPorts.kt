@@ -16,14 +16,11 @@ suspend fun fetchServedSchedule(
     source: JwxtScheduleSource,
     termCode: String,
     userInitiated: Boolean = false,
-): ServedSchedule = ServedSchedule(
-    courses = ScheduleSourceRouter.getSchedule(
-        jwxt = source,
-        termCode = termCode,
-        manager = manager,
-        userInitiated = userInitiated,
-    ),
-    sourceKey = ScheduleSourceRouter.servedSource().key,
+): ServedSchedule = ScheduleSourceRouter.getSchedule(
+    jwxt = source,
+    termCode = termCode,
+    manager = manager,
+    userInitiated = userInitiated,
 )
 
 /** 节假日：`HolidayApi` 包一层（键 `holiday_dates` 与 JSON 格式不能改）。 */
@@ -40,9 +37,10 @@ class DataHolidaySource : HolidaySource {
 
 /** 课程详情下钻那一格：`CourseLinks` 原样包一层。 */
 class DataCourseLinkAccess(
-    private val manager: SessionManager?,
-    private val accountType: AccountType,
+    private val manager: () -> SessionManager?,
+    private val accountType: () -> AccountType,
 ) : CourseLinkAccess {
+    constructor(manager: SessionManager?, accountType: AccountType) : this({ manager }, { accountType })
 
     override suspend fun attendanceMarks(
         termCode: String,
@@ -50,13 +48,13 @@ class DataCourseLinkAccess(
         userInitiated: Boolean,
     ): AttendanceMarks? {
         CourseLinks.attachStorage(true, finishedTerms)
-        return CourseLinks.attendanceIndex(manager, accountType, termCode, userInitiated)
+        return CourseLinks.attendanceIndex(manager(), accountType(), termCode, userInitiated)
     }
 
     override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? =
-        CourseLinks.lmsCourseFor(manager, course)
+        CourseLinks.lmsCourseFor(manager(), course)
 
-    override suspend fun lessonReplayFor(session: LessonSession) = CourseLinks.lessonReplayFor(manager, session)
+    override suspend fun lessonReplayFor(session: LessonSession) = CourseLinks.lessonReplayFor(manager(), session)
 }
 
 /** 教务会话那一格：取数口、登录态、登录/重认证、按来源取课表。 */

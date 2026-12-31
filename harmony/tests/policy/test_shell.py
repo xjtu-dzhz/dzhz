@@ -437,7 +437,7 @@ override fun Surface(modifier: Modifier) {
         self.assertIn('SchoolCalendarSourceCore(', app)
         empty_room = (ROOT.parent / 'shared/data/src/jvmAndAndroidMain/kotlin/com/xjtu/toolbox/emptyroom/AppEmptyRoomSource.kt').read_text()
         self.assertIn('RoomSource.CDN', empty_room)
-        self.assertIn('EmptyRoomApi(', empty_room)
+        self.assertIn('directRooms(', empty_room)
         self.assertNotIn('parseRooms(', (ROOT / 'client/src/commonMain/kotlin/Campus.kt').read_text())
 
     def test_mobile_bulletins_share_startup_and_detail_without_a_second_http_path(self):

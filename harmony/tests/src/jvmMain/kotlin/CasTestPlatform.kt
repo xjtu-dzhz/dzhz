@@ -2,6 +2,7 @@ package com.xjtu.toolbox.platform
 
 // The test build must never open a real credential store.
 actual fun elapsedRealtimeMs() = System.nanoTime() / 1_000_000L
+actual fun deviceBootId(): String? = null
 actual fun stableDeviceFingerprintFields() = listOf("synthetic-device")
 actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyValueStore =
     error("Tests must supply an in-memory store")
