@@ -801,6 +801,9 @@ private class IosJscSandboxInstance(
                 enumerable: false,
                 configurable: false
               });
+        """.trimIndent()
+
+        private val BOOTSTRAP_DYNAMIC_CODE_LOCK = """
               const origFnProto = Function.prototype;
               const origAsyncFnProto = Object.getPrototypeOf(async function() {});
               const origGenFnProto = Object.getPrototypeOf(function*() {});
@@ -880,7 +883,7 @@ private class IosJscSandboxInstance(
             })
         """.trimIndent()
 
-        val BOOTSTRAP_FACTORY_JS: String = BOOTSTRAP_PART_1 + "\n" + BOOTSTRAP_PART_2
+        val BOOTSTRAP_FACTORY_JS: String = BOOTSTRAP_PART_1 + "\n" + BOOTSTRAP_DYNAMIC_CODE_LOCK + "\n" + BOOTSTRAP_PART_2
 
         fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
