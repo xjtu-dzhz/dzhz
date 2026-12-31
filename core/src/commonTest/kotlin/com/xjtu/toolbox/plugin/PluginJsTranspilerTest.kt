@@ -49,9 +49,9 @@ class PluginJsTranspilerTest {
         """.trimIndent()
 
         val result = PluginJsTranspiler.transpileDetailed(source)
-        assertTrue(("helper" to "helper") in result.exports)
-        assertTrue(("answer" to "value") in result.exports)
-        assertTrue(("version" to "version") in result.exports)
+        assertTrue(Pair("helper", "helper") in result.exports)
+        assertTrue(Pair("answer", "value") in result.exports)
+        assertTrue(Pair("version", "version") in result.exports)
         assertTrue(result.code.contains("""globalThis.__dzhzExports["helper"] = helper;"""))
         assertTrue(result.code.contains("""globalThis.__dzhzExports["answer"] = value;"""))
         assertTrue(result.code.contains("""globalThis.__dzhzExports["version"] = version;"""))
