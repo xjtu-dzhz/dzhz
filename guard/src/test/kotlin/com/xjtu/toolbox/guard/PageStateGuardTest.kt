@@ -23,7 +23,7 @@ class PageStateGuardTest {
     )
 
     private val explicitSize = Regex("""\bsize\s*[=(]|\.size\(""")
-    private val textCallBefore = Regex("""\bText\s*\(\s*$""")
+    private val textCallBefore = Regex("""\bText\s*\($""")
     private val stateWords = Regex("""^(?:暂无|没有找到|没有匹配|没有符合|未找到|加载失败)""")
 
     private val rules = listOf(
@@ -55,7 +55,8 @@ class PageStateGuardTest {
             allowed = mapOf("agent/AgentWidget.kt" to "对话卡片里的一行"),
         ) { source ->
             source.literals.asSequence()
-                .filter { stateWords.containsMatchIn(it.content) && textCallBefore.containsMatchIn(source.code.substring(0, it.start).takeLast(80)) }
+                .filter { stateWords.containsMatchIn(it.content) }
+                .filter { textCallBefore.containsMatchIn(source.code.substring(0, it.start).trimEnd()) }
                 .map { it.start }
         },
     )
@@ -93,10 +94,12 @@ class PageStateGuardTest {
             BannerHost(state)
             Text("暂无数据")
             Text(
+                // 中间隔着一行很长的注释，也要认得出来：${"长".repeat(100)}
                 "没有找到课程",
             )
+            val shown = "${'$'}{Toast.makeText(context, text, Toast.LENGTH_SHORT).show()}"
         """.trimIndent()
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 9), lines(bad))
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 10, 12), lines(bad))
         val good = """
             EmptyState("暂无数据")
             ErrorState(message, onRetry = { load() })

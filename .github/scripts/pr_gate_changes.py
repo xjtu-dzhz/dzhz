@@ -34,7 +34,8 @@ IRRELEVANT = re.compile(
     r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql|pr-preview|ios)\.yml$"
 )
 
-INCLUDE = re.compile(r'^\s*include\(\s*"(:[\w:-]+)"\s*\)', re.MULTILINE)
+INCLUDE = re.compile(r"\binclude\(([^)]*)\)")
+MODULE_NAME = re.compile(r'"(:[\w:-]+)"')
 PROJECT_DEPENDENCY = re.compile(r'\bproject\(\s*(?:path\s*=\s*)?"(:[\w:-]+)"')
 # 不经 project() 依赖、直接取别的模块的文件，如 :web 打包 :app 的小游戏脚本
 FILE_REFERENCE = re.compile(r'\brootProject\.file\(\s*"([^"]+)"')
@@ -74,11 +75,15 @@ def load_modules(root: Path) -> dict[str, Module]:
     """读出参与构建的模块。thirdparty 下的靠 Maven 坐标顶替引入，看不出谁依赖它，不列入，改动时按全量算。"""
     settings = LINE_COMMENT.sub("", (root / "settings.gradle.kts").read_text(encoding="utf-8"))
     modules = {}
-    for name in INCLUDE.findall(settings):
+    for name in included_modules(settings):
         path = name.strip(":").replace(":", "/")
         if not path.startswith("thirdparty/"):
             modules[name] = read_module(name, path, (root / path / "build.gradle.kts").read_text(encoding="utf-8"))
     return modules
+
+
+def included_modules(settings: str) -> list[str]:
+    return [name for arguments in INCLUDE.findall(settings) for name in MODULE_NAME.findall(arguments)]
 
 
 def read_module(name: str, path: str, build_script: str) -> Module:

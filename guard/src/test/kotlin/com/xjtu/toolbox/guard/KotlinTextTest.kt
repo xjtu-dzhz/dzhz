@@ -24,6 +24,14 @@ class KotlinTextTest {
     }
 
     @Test
+    fun `模板里的表达式算代码，其中的字符串不算`() {
+        val source = "val s = \"共 \${f { g(\"{\") }} 门\""
+        val code = KotlinText(source).code
+        assertEquals(source.length, code.length)
+        assertEquals("val s = f { g( ) }", code.trim().replace(Regex(" +"), " "))
+    }
+
+    @Test
     fun `转义的引号和美元号不结束字符串`() {
         assertEquals(listOf("""a\"b\${'$'}{c""", "d"), contents("""val s = "a\"b\${'$'}{c" + "d""""))
         assertEquals(listOf("x"), contents("""val q = '"'; val e = '\''; val s = "x""""))
