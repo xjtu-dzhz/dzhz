@@ -239,6 +239,8 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
             kotlin.exclude("**/ui/markdown/GithubCoil.kt")
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
+            kotlin.exclude("**/plugin/PluginUiRenderer.kt")
+            kotlin.exclude("**/plugin/UiNodeWireCodec.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             kotlin.srcDir(embedQaDictionary)

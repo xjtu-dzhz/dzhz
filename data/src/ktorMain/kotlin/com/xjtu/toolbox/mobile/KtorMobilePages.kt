@@ -212,7 +212,12 @@ import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.page.LocalPageVisible
+import com.xjtu.toolbox.account.l10n.AccountStrings
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import io.github.dzhz.ui.background.ImageCropContent
+import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.platform.sensitive
 import io.github.dzhz.ui.glass.live.SearchBar
 import io.github.dzhz.ui.glass.live.rememberGlassSearchBarState
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -674,6 +679,8 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val state by workspace.accounts.state.collectAsState()
     var confirming by remember { mutableStateOf(false) }
     var avatarVersion by remember { mutableIntStateOf(0) }
+    var pendingCrop by remember { mutableStateOf<ImageBitmap?>(null) }
+    var savingCrop by remember { mutableStateOf(false) }
     val accountId = if (loggedIn) (demo?.studentId ?: workspace.accountId) else ""
     val avatarStorage = remember(workspace, demo, loggedIn) {
         if (!loggedIn || demo != null || accountId.isEmpty()) null
@@ -682,38 +689,47 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val customAvatar by produceState<ImageBitmap?>(null, avatarStorage, avatarVersion) {
         value = avatarStorage?.let { storage -> runCatching { storage.readCustom()?.image }.getOrNull() }
     }
+    val cachedAvatar by produceState<ImageBitmap?>(null, workspace, demo, loggedIn, accountId, customAvatar) {
+        value = if (customAvatar != null || !loggedIn || demo != null || accountId.isEmpty()) null
+        else runCatching { workspace.platform.profile.cachedAccountAvatar(accountId, workspace::isCurrent) }.getOrNull()
+    }
+    val helloProfile by produceState<HelloProfile?>(null, workspace, demo, loggedIn) {
+        value = if (!loggedIn || demo != null) null
+        else runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+    }
+    val profileSubtitle = when {
+        !loggedIn -> DataStrings.current.ktorLoginSubtitle
+        demo != null -> demo.department
+        else -> listOfNotNull(
+            helloProfile?.departmentName?.takeIf { it.isNotBlank() },
+            helloProfile?.professionName?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifBlank { workspace.accountType.displayName }
+    }
     Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
         AccountProfileContent(
-            name = if (loggedIn) (demo?.name ?: workspace.nickname ?: accountId) else DataStrings.current.ktorAppName,
+            name = if (loggedIn) (demo?.name ?: helloProfile?.name?.takeIf { it.isNotBlank() } ?: workspace.nickname ?: accountId) else DataStrings.current.ktorAppName,
             accountId = accountId,
-            subtitle = when {
-                !loggedIn -> DataStrings.current.ktorLoginSubtitle
-                demo != null -> demo.department
-                else -> workspace.accountType.displayName
-            },
+            subtitle = profileSubtitle,
             accountCount = state.accounts.size + if (demo != null) 1 else 0,
             bottomPadding = frame.bottomPadding,
             topPadding = frame.topPadding,
-            avatar = customAvatar,
+            avatar = customAvatar ?: cachedAvatar,
             avatarVersion = avatarVersion,
-            onAvatarClick = avatarStorage?.let { storage ->
+            onAvatarClick = avatarStorage?.let {
                 {
                     workspace.scope.launch {
                         val bytes = runCatching {
                             workspace.platform.pickSystemPhotos(
                                 maxCount = 1,
-                                maxEdge = workspace.platform.profile.profileAvatarDecodeEdge,
+                                maxEdge = 2048,
                             ).firstOrNull()
                         }.getOrNull() ?: return@launch
                         val bitmap = runCatching {
-                            val maxEdge = workspace.platform.profile.profileAvatarDecodeEdge
                             io.github.dzhz.ui.platform.decodeImageSize(bytes)?.let { size ->
-                                io.github.dzhz.ui.platform.decodeImage(bytes, size, maxEdge)
+                                io.github.dzhz.ui.platform.decodeImage(bytes, size, 2048)
                             }
                         }.getOrNull() ?: return@launch
-                        if (runCatching { storage.writeCustom(bitmap) }.getOrDefault(false)) {
-                            avatarVersion++
-                        }
+                        if (workspace.isCurrent()) pendingCrop = bitmap
                     }
                 }
             },
@@ -731,6 +747,38 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                     )
                 }
             }
+        }
+    }
+    val cropTarget = pendingCrop
+    val storage = avatarStorage
+    if (cropTarget != null && storage != null) {
+        RoundDialog(
+            show = true,
+            onDismissRequest = { if (!savingCrop) pendingCrop = null },
+            title = AccountStrings.current.avatarCropTitle,
+        ) {
+            ImageCropContent(
+                image = cropTarget,
+                busy = savingCrop,
+                aspect = 1f,
+                circular = true,
+                maxOutput = workspace.platform.profile.profileAvatarDecodeEdge.coerceAtLeast(512),
+                onCancel = { if (!savingCrop) pendingCrop = null },
+                onCrop = { cropped ->
+                    if (savingCrop) return@ImageCropContent
+                    savingCrop = true
+                    workspace.scope.launch {
+                        try {
+                            if (runCatching { storage.writeCustom(cropped) }.getOrDefault(false)) {
+                                avatarVersion++
+                            }
+                        } finally {
+                            savingCrop = false
+                            pendingCrop = null
+                        }
+                    }
+                },
+            )
         }
     }
     if (confirming) {
@@ -999,13 +1047,15 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
                 val release = workspace.platform.acquireWindowBrightness()
                 onDispose(release)
             }
-            PaymentCodeScreen(
-                source = remember(workspace) { workspace.accounts.paymentCode(workspace.epoch, interactive = true) },
-                selections = remember(workspace) {
-                    PaymentSelectionStore(keyValueStore("payment_code" + AccountContext.suffixFor(workspace.accountId)))
-                },
-                onDismiss = close,
-            )
+            Box(Modifier.sensitive()) {
+                PaymentCodeScreen(
+                    source = remember(workspace) { workspace.accounts.paymentCode(workspace.epoch, interactive = true) },
+                    selections = remember(workspace) {
+                        PaymentSelectionStore(keyValueStore("payment_code" + AccountContext.suffixFor(workspace.accountId)))
+                    },
+                    onDismiss = close,
+                )
+            }
         }
     }
 }
@@ -1153,7 +1203,12 @@ private fun KtorInboxPage(context: KtorPageContext) {
     if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageInbox, context)
     val workspace = context.workspace
     val source = remember(workspace) {
-        workspace.accounts.schoolInbox(workspace.epoch, workspace.accountId, silent = false)
+        workspace.accounts.schoolInbox(
+            workspace.epoch,
+            workspace.accountId,
+            silent = false,
+            online = { workspace.platform.isOnline() != false },
+        )
     }
     InboxScreen(
         source = source,

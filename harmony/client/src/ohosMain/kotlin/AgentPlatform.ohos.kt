@@ -24,7 +24,7 @@ private const val MAX_SHARED_PAYLOAD_CHARS = 12 * 1024 * 1024
 private fun isJpeg(bytes: ByteArray): Boolean =
     bytes.size in 3..MAX_PLATFORM_IMAGE_BYTES && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()
 
-private fun decodeJpegBase64(raw: String): ByteArray? {
+internal fun decodeJpegBase64(raw: String): ByteArray? {
     if (raw.isEmpty() || raw.length > MAX_PLATFORM_IMAGE_BASE64_CHARS || raw.any { it.isWhitespace() }) return null
     val bytes = runCatching { Base64.decode(raw) }.getOrNull() ?: return null
     return bytes.takeIf(::isJpeg)

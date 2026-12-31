@@ -113,7 +113,7 @@ internal fun KtorSettingsPage(context: KtorPageContext) {
     if (workspace.isGuest) {
         val platform = workspace.platform
         val host = rememberGuestSettingsHost(
-            versionText = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview),
+            version = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview),
             onAppearanceChanged = workspace.refreshAppearance,
             dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, workspace.refreshAppearance, platform) } },
         ).withDeveloperOptions(workspace.options)

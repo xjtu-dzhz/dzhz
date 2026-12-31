@@ -352,16 +352,16 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
                 vault?.load(accountId)
             } ?: return false
             expected == null || (saved.mcpEnabled == expected.mcpEnabled &&
-                saved.mcpEndpoint.trim() == expected.mcpEndpoint.trim() &&
-                saved.mcpToken.trim() == expected.mcpToken.trim())
+                saved.mcpServers.map { Triple(it.label, it.endpoint.trim(), it.token.trim()) } ==
+                expected.mcpServers.map { Triple(it.label, it.endpoint.trim(), it.token.trim()) })
         } catch (_: Exception) {
             false
         }
     }
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
-        if (mcpConfigIsCurrent(config)) McpAgentTools(config, confirm, active = { mcpConfigIsCurrent(config) }) else AgentTools.None
-    override suspend fun testMcp(config: AgentConfig): String =
-        if (mcpConfigIsCurrent()) McpAgentTools(config, confirm = { _, _, _ -> false }, active = { mcpConfigIsCurrent() }).testConnection()
+        if (mcpConfigIsCurrent(config)) McpAgentTools(config.mcpServers, confirm, active = { mcpConfigIsCurrent(config) }) else AgentTools.None
+    override suspend fun testMcp(server: McpServer): String =
+        if (mcpConfigIsCurrent()) McpAgentTools.test(server, active = ::mcpConfigIsCurrent)
         else "当前账号的安全库不可用，MCP 已停止"
 }
 

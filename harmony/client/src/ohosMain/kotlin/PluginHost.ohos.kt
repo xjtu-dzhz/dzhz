@@ -43,13 +43,14 @@ internal val pluginBindings = PluginHostBindings(
     read = PrivatePluginFiles::read,
     replace = PrivatePluginFiles::replace,
     remove = PrivatePluginFiles::remove,
-) { id, next, completed, dismiss ->
-    Host.post("pluginReminderSync", id.toString(), buildJsonObject {
-        if (dismiss) put("dismiss", true)
-        next?.let { put("next", it.payload()) }
-        completed?.let { put("completed", it.payload()) }
-    }.toString())
-}
+    reminder = { id, next, completed, dismiss ->
+        Host.post("pluginReminderSync", id.toString(), buildJsonObject {
+            if (dismiss) put("dismiss", true)
+            next?.let { put("next", it.payload()) }
+            completed?.let { put("completed", it.payload()) }
+        }.toString())
+    },
+)
 
 private fun PluginHostReminder.payload() = buildJsonObject {
     put("deadlineMs", deadlineMs)

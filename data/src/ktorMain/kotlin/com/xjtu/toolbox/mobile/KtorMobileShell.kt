@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.snapshotFlow
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.agent.ChatterFactsLoader
 import com.xjtu.toolbox.agent.MobileAgentVoice
@@ -89,9 +91,12 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** HarmonyOS / Ktor 客户端可打开的路由集合，与 `ktorPageEntries` 一一对应。 */
 internal val KTOR_OPENABLE_ROUTE_IDS: Set<String> = listOf(
@@ -272,6 +277,8 @@ internal fun KtorMainShell(
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
+        KtorMainSessionPrewarm(workspace, agentEnabled)
+        KtorCampusCardResumeRefresh(workspace, lifecycle, { topRoute }, { router.showPaymentCode })
         ProactiveReminderLoop(proactive, workspace.accountId)
         KtorCampusLiveActivityEffect(workspace, lifecycle)
         KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
@@ -383,6 +390,58 @@ private fun KtorMainTabs(
         },
     )
 }
+
+@Composable
+private fun KtorMainSessionPrewarm(workspace: KtorWorkspace, agentEnabled: Boolean) {
+    if (!agentEnabled) return
+    LaunchedEffect(workspace) {
+        withContext(Dispatchers.Default) {
+            runCatching { workspace.agent.loadConfig() }
+        }
+    }
+}
+
+@Composable
+private fun KtorCampusCardResumeRefresh(
+    workspace: KtorWorkspace,
+    lifecycle: Lifecycle,
+    topRoute: () -> AppRoute?,
+    showingPaymentCode: () -> Boolean,
+) {
+    LaunchedEffect(workspace, lifecycle) {
+        var lastAtMs = -CARD_RESUME_COOLDOWN_MS
+        var paymentPending = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val route = topRoute()
+                showingPaymentCode() to (route == null || route == AppRoute.Main || route == AppRoute.CampusCard)
+            }.collectLatest { (paying, visible) ->
+                if (paying) {
+                    paymentPending = true
+                    return@collectLatest
+                }
+                if (workspace.platform.isOnline() == false || (!visible && !paymentPending)) return@collectLatest
+                val now = elapsedRealtimeMs()
+                if (!paymentPending && now - lastAtMs < CARD_RESUME_COOLDOWN_MS) return@collectLatest
+                paymentPending = false
+                lastAtMs = now
+                try {
+                    val source = workspace.card.homeSource()
+                    val info = source.card()
+                    if (workspace.isCurrent()) {
+                        source.persistCard(info, workspace.accountId)
+                        KtorSignals.requestHomeRefresh()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+}
+
+private const val CARD_RESUME_COOLDOWN_MS = 60_000L
 
 @Composable
 private fun KtorLaunchIntentEffect(
