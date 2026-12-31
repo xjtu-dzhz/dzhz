@@ -33,7 +33,7 @@ object ArchiveRegistry {
     )
 
     /** 凭据族前缀：`cookies_*` / `sites_*` / `agent_config_secure*`。 */
-    private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_")
+    private val credentialPrefixes = listOf("cookies_", "sites_", "agent_config_secure", "community_images_", "plugin_sec_")
 
     const val WEBDAV_CREDENTIALS_STORE = "webdav_credentials"
     const val WEBDAV_SYNC_STORE = "webdav_sync"
@@ -47,6 +47,7 @@ object ArchiveRegistry {
         "data_cache_meta",
         "serve",
         "serve_schedule",
+        "cas_gate",
         "agent_config_fallback",
         WEBDAV_CREDENTIALS_STORE,
         WEBDAV_SYNC_STORE,
@@ -135,6 +136,8 @@ object ArchiveRegistry {
         put("github_community", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true))
         put("serve", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put("serve_schedule", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
+        // 登录闸门：被拒密码的指纹、退避截止时间，只对这台设备有意义
+        put("cas_gate", Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_CREDENTIALS_STORE, Entry(Scope.GLOBAL, Carrier.SECURE_KV, credential = true, excluded = true))
         put(WEBDAV_SYNC_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true))
         put(WRITTEN_AT_STORE, Entry(Scope.GLOBAL, Carrier.PLAIN_KV, excluded = true, syncClass = SyncClass.EXCLUDED))
