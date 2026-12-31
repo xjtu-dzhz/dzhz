@@ -496,6 +496,8 @@ class IosPluginSimulatorTest {
         assertTrue("cap.campus_map" in supportedIds)
         assertTrue("cap.pinyin_search" in supportedIds)
         assertTrue("cap.webvpn_url" in supportedIds)
+        assertTrue("cap.term_stats" in supportedIds)
+        assertTrue("cap.ywtb_portal" in supportedIds)
         assertFalse("cap.cas_site" in supportedIds)
 
         val host = PluginSharedCapabilityHost(
@@ -614,7 +616,10 @@ class IosPluginSimulatorTest {
         assertIs<ArtifactSelectionResult.Selected>(select(artifact))
         assertNull(env.iosUnsupportedManifestReason(manifest))
         assertNotNull(env.iosUnsupportedManifestReason(manifest.copy(jsRuntime = "web")))
-        for (id in listOf("cap.file_pick", "cap.cas_site")) {
+        val unavailable = listOf(
+            "cap.file_pick", "cap.cas_site", "cap.dzpz_read", "cap.iclassface_read", "cap.ebook_shelf", "cap.inbox_read",
+        )
+        for (id in unavailable) {
             val unsupported = listOf(id)
             val missing = assertIs<ArtifactSelectionResult.Incompatible>(
                 select(artifact.copy(requiredCapabilities = unsupported)),
@@ -625,7 +630,9 @@ class IosPluginSimulatorTest {
                 select(artifact.copy(optionalCapabilities = unsupported)),
             )
             assertEquals(unsupported, optional.degradedOptionalCapabilities)
-            assertNull(env.iosUnsupportedManifestReason(manifest.copy(optionalCapabilities = unsupported)))
+            val optionalManifest = manifest.copy(optionalCapabilities = unsupported)
+            assertNull(env.iosUnsupportedManifestReason(optionalManifest))
+            assertTrue(env.iosGrants(optionalManifest, unsupported).isEmpty())
         }
         for (type in listOf("web", "web-ui", "declarative")) {
             val candidate = artifact.copy(runtime = type)

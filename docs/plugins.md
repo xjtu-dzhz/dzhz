@@ -655,7 +655,7 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 市场和订阅按每个产物的运行时筛选，安装时再检查签名包内的清单。缺少必需能力时，该产物不可安装。插件能在缺少某项能力时运行，就将它列入 `optionalCapabilities` 并提供降级处理。
 
 - [Android DEX](../app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt) 沿用 v2 的 `PluginPage` 和 `PluginContext`。宿主渲染页面、提供主题与返回导航，还允许读取包内文件，对应 `core.ui`（含别名 `cap.back_handler`）和 `core.pkg_file`。DEX 没有通用的 v3 能力调用接口。旧版通知、只读工具和站点接口仍按原有规则使用。
-- [iOS 的 `js-v1` 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt) 按照 `IOS_UNIMPLEMENTED_CAPABILITIES` 排除尚未接入的 14 项能力。
+- [iOS 的 `js-v1` 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt) 可用 69 项能力，其中 2 项有降级限制。共享矩阵排除了 `cap.http_wifi_bind`，宿主通过 `IOS_UNIMPLEMENTED_CAPABILITIES` 另排除 18 项尚未接入的能力。
 - Android、iOS 和[桌面端](../desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopPlugins.kt) 的 `web`、`web-ui`、`declarative` 产物保留各自功能，但不提供 v3 能力调用接口。桌面端目前仅支持这三种运行时。
 - HarmonyOS 和 Web 列列出共享层的平台定义。发布前还需核对目标分支及发行渠道实际开放的能力。
 
@@ -750,12 +750,12 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.qr_scan_pick` | `community` | `USER_GESTURE` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 一次性用户触发扫码取码结果（不开放原始相机流）；Desktop/Web 无相机扫码 |
 | `cap.offline_ocr` | `ai_local` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有图片 Blob 执行端侧离线 OCR；Desktop 视可选本地引擎，Web 不支持 |
 | `cap.offline_speech` | `ai_local` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有音频 Blob 或录音会话执行端侧离线语音转写；Desktop/Web 不支持 |
-| `cap.dzpz_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读电子凭证申请状态与列表摘要（不未经授权导出盖章 PDF）；Web 需后端代理 |
-| `cap.iclassface_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读思源课堂签到/考勤课程汇总与明细；Web 需后端代理 |
-| `cap.ebook_shelf` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读教材巡航线上电子书架检索与目录元数据；Web 需后端代理 |
+| `cap.dzpz_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读电子凭证申请状态与列表摘要（不未经授权导出盖章 PDF）；Web 需后端代理 |
+| `cap.iclassface_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读思源课堂签到/考勤课程汇总与明细；Web 需后端代理 |
+| `cap.ebook_shelf` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读教材巡航线上电子书架检索与目录元数据；Web 需后端代理 |
 | `cap.term_stats` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 只读脱敏学期与本地功能使用聚合统计摘要（默认回退至 `plugin_term_stats_cache`） |
 | `cap.ywtb_portal` | `campus_life` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 只读一网通办服务目录与官方常用校内链接（内置精选目录兜底） |
-| `cap.inbox_read` | `community` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读校内站内信/师生消息信箱摘要；Web 需后端代理 |
+| `cap.inbox_read` | `community` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读校内站内信/师生消息信箱摘要；Web 需后端代理 |
 | `cap.schedule_match` | `schedule` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 纯 Kotlin 7×11 课表空闲节次反转与多人碰课交集计算（最多 32 人） |
 | `cap.widget_slot` | `ui` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 插件专属隔离桌面小组件摘要槽位（`plugin_widget_<id>`）写入/读取/清空；Desktop/Web 仅应用内存储 |
 

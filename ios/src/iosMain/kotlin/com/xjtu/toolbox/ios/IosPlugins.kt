@@ -214,8 +214,12 @@ private val IOS_UNIMPLEMENTED_CAPABILITIES: Set<String> = setOf(
     "cap.agent_tool",
     "cap.judge_read",
     "cap.campus_activity",
+    "cap.dzpz_read",
+    "cap.iclassface_read",
+    "cap.ebook_shelf",
     "cap.community_read",
     "cap.bulletin_read",
+    "cap.inbox_read",
 )
 private const val IOS_PLUGIN_CONSENT_STORE = "plugin_consent"
 private const val IOS_PLUGIN_SUBSCRIPTIONS_STORE = "plugin_subscriptions"
