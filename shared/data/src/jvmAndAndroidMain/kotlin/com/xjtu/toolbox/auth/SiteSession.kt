@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.auth
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.redactBody
@@ -233,13 +234,13 @@ abstract class SiteSession(
         }
     }
 
-    /** 网关会话死了就先续上再发一次；站点自己的登录状态不管。 */
+    /** 网关会话死了就先续上，查询再发一次；站点自己的登录状态不管。 */
     private suspend fun sendRaw(request: Request, followRedirects: Boolean): Response = whileOpen {
         val first = sendPlain(request, followRedirects)
-        if (!isGatewayLanding(first.request.url, first.headers["Location"])) return@whileOpen first
+        if (request.method != "GET" || !isGatewayLanding(first.request.url, first.headers["Location"])) return@whileOpen first
         first.close()
         account.gateway.expire()
-        account.gateway.ensure(foreground = currentCoroutineContext()[SilentReAuth] == null)
+        account.gateway.ensure(foreground = !mustStaySilent(), userInitiated = false)
         sendPlain(request, followRedirects)
     }
 
@@ -254,21 +255,25 @@ abstract class SiteSession(
 
     override suspend fun image(url: String, referer: String?): ByteArray? = try {
         whileOpen {
-            val request = Request.Builder().url(url).apply { referer?.let { header("Referer", it) } }.build()
+            val target = url.toHttpUrlOrNull() ?: return@whileOpen null
+            val request = Request.Builder().url(target).apply { referer?.let { header("Referer", it) } }.build()
             withContext(Dispatchers.IO) {
-                client.newCall(request).execute().use { if (it.isSuccessful) it.body.bytes() else null }
+                client.newCall(request).execute().use { reply ->
+                    // 被带去登录页时回的是网页
+                    if (reply.isSuccessful && reply.body.contentType()?.subtype != "html") reply.body.bytes() else null
+                }
             }
         }
-    } catch (e: AccountSwitchedException) {
-        throw e
     } catch (_: IOException) {
         null
     }
 
     /** 不先把会话标成失效：并发的请求可能刚登好一份新的，由 [epoch] 决定是复用还是真正重登。 */
     private suspend fun reAuthenticate(epoch: Long) = ensureLogin(
-        force = true, staleEpoch = epoch, silent = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null,
+        force = true, staleEpoch = epoch, silent = mustStaySilent(),
     )
+
+    private suspend fun mustStaySilent() = reAuthSilent || currentCoroutineContext()[SilentReAuth] != null
 
     /** 发一次。响应表示认证失效时留下判据、关掉响应并返回 null。 */
     private suspend fun attempt(request: Request, followRedirects: Boolean, replayable: Boolean): Response? {

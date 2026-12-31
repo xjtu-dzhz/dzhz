@@ -109,7 +109,8 @@ class QmsJudgeApi(private val site: SiteChannel) {
         val reply = site.send(query.request, call, method)
         val code = reply.code
         val text = reply.text
-        if (code >= 400) throw QmsException(errorMessage(code, text))
+        // 提交不跟随跳转，302 也是没交上
+        if (!reply.isSuccessful) throw QmsException(errorMessage(code, text))
         return if (text.isBlank()) null else text.safeParseJson()
     }
 

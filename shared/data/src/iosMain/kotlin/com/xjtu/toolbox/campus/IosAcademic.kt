@@ -123,15 +123,14 @@ fun iosRoomTable(): EmptyRoomSource = publicRoomSource(IosPublicHttp.client)
 class IosScores internal constructor(val source: JwappScoreSource, val supplement: JwxtScoreSupplement)
 
 /** 移动教务的成绩，外加教务的精确分。精确分只是补充，不为它单独弹验证码。 */
-fun IosCampusSession.scores(interactive: Boolean = true): IosScores =
-    AppJwappScoreSource(
+fun IosCampusSession.scores(interactive: Boolean = true): IosScores {
+    val teaching = campus.channel(LoginType.JWXT, interactive = false) // 反复用同一份，成绩应用首页不必每次预热
+    return AppJwappScoreSource(
         jwapp = { campus.channel(LoginType.JWAPP, interactive) },
-        openJwxt = { teaching(interactive = false) },
+        openJwxt = { teaching },
         studentId = { accountId },
     ).let { IosScores(it, it) }
-
-/** 同一份通道反复用，成绩应用首页不必每次预热。 */
-private fun IosCampusSession.teaching(interactive: Boolean) = campus.channel(LoginType.JWXT, interactive)
+}
 
 fun IosCampusSession.degreeProgress(cache: ScheduleCacheStore, interactive: Boolean = true): DegreeSource {
     val teaching = timetable(interactive = false)
@@ -169,7 +168,7 @@ fun IosCampusSession.schoolCourses(interactive: Boolean = true): SchoolCourseSou
 /** 电子成绩单。 */
 fun IosCampusSession.transcripts(): TranscriptSource = TranscriptApi(campus.channel(LoginType.DZPZ))
 
-/** 本科评教。提交不会自动重发。 */
+/** 本科评教。登录失效时提交不重发。 */
 fun IosCampusSession.undergraduateJudge(): JudgeSource<QmsQuestionnaire> = QmsJudgeSource(campus.channel(LoginType.QMS))
 
 // ── 考勤、体测 ──

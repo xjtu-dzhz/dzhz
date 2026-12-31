@@ -62,15 +62,19 @@ private class CampusChannel(
         session.inSession {
             session.prepare(interactive, call)
             if (call == SiteCall.RAW) return@inSession raw(request, followRedirects)
-            repeat(if (call == SiteCall.SUBMIT) 1 else 2) {
+            val attempts = if (call == SiteCall.SUBMIT) 1 else 2
+            repeat(attempts) { attempt ->
                 val login = session.ensure(type, mayPrompt())
                 val response = exchange(login, decorated(login, request), method, followRedirects)
                 currentCoroutineContext().ensureActive()
-                if (!expired(login, response)) {
+                // 刚重登过还是 403，就是没有权限，由取数类解释
+                val denied = attempt > 0 && response.code == 403
+                if (denied || !expired(login, response)) {
                     if (!response.casUrl.host.equals(Url(request.url).host, ignoreCase = true)) {
                         throw IOException("校园请求跳转到非预期站点")
                     }
-                    return@inSession response.toReply()
+                    // 场馆的老页面有的是 GBK
+                    return@inSession if (type == LoginType.VENUE) response.toReply(decode = ::decodeCampusText) else response.toReply()
                 }
                 session.invalidateSite(type, login)
             }
@@ -136,8 +140,6 @@ private class CampusChannel(
                 else -> null
             }
         }
-    } catch (e: AccountSwitchedException) {
-        throw e
     } catch (_: IOException) {
         null
     }
@@ -157,6 +159,7 @@ private class TextbookChannel(private val session: CampusSession) : SiteChannel 
     override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean) = Unit
 
     override suspend fun send(request: CasRequest, call: SiteCall, method: String?, followRedirects: Boolean): SiteReply {
+        check(call == SiteCall.READ || call == SiteCall.RAW) { "教材站只能查询" }
         val target = Url(request.url)
         // 封面地址里有 http 的，同一台主机统一走 https；旧阅读器在 9088 端口，只有 http
         val url = if (target.host == Jiaocai1Api.HOST && target.protocol == URLProtocol.HTTP && target.port == 80) {
@@ -183,8 +186,8 @@ private class ClassroomChannel(private val session: CampusSession, private val i
     override suspend fun image(url: String, referer: String?): ByteArray? = null
 }
 
-private fun CasResponse.toReply(url: CasUrl = casUrl) = SiteReply(
-    code, url.toString(), casBytes(), casHeader(HttpHeaders.ContentType).orEmpty(), casHeader(HttpHeaders.Location),
+private fun CasResponse.toReply(url: CasUrl = casUrl, decode: (ByteArray) -> String = { it.decodeToString() }) = SiteReply(
+    code, url.toString(), casBytes(), casHeader(HttpHeaders.ContentType).orEmpty(), casHeader(HttpHeaders.Location), decode,
 )
 
 /** 餐券图片。没登录时用不带令牌的客户端，全部经网关时没有这样的客户端，就不取。 */

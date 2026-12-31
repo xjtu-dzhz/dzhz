@@ -75,6 +75,15 @@ class SiteChannelJvmTest {
     }
 
     @Test
+    fun `取图时被带去登录页、地址不合法，都当作没有图`() {
+        val (site, _) = site { reply(it, 200, "<html>登录</html>", "text/html; charset=utf-8") }
+        runBlocking {
+            assertNull(site.image("https://egc.xjtu.edu.cn/a.png"))
+            assertNull(site.image("不是地址"))
+        }
+    }
+
+    @Test
     fun `校园卡流水里出现「未登录」字样时不算登录失效`() {
         assertFalse(SiteRules.campusCardExpired("""{"code":200,"data":{"records":[{"resume":"未登录设备消费"}]}}"""))
         assertFalse(SiteRules.campusCardExpired("""{"code":200,"data":{"records":[{"resume":"未登录设备"""), "长流水只预读到一半")

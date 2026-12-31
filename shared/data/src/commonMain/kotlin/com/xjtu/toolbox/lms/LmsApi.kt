@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.auth.SilentReAuth
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import kotlinx.io.IOException
 import com.xjtu.toolbox.auth.read
@@ -94,7 +96,7 @@ class LmsApi internal constructor(
     private suspend fun orgClassifications(): Map<Int, String> {
         val now = com.xjtu.toolbox.platform.elapsedRealtimeMs()
         classifications?.let { (at, labels) -> if (now - at < 15 * 60_000L) return labels }
-        return parseOrgClassifications(readJsonValue(CLASSIFICATIONS)).also { classifications = now to it }
+        return parseOrgClassifications(readJsonValue(LmsPath.ORG_BULLETIN_CLASSIFICATIONS)).also { classifications = now to it }
     }
 
     suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
@@ -113,7 +115,9 @@ class LmsApi internal constructor(
 
     /** 无请求体的 POST，只要状态码。目前只用来标已读，重复一次结果一样，重登后可以再发。 */
     private suspend fun postStatus(url: String): Int =
-        site.send(CasRequest(url, LmsLogin.API_HEADERS, form = emptyList()), SiteCall.REPEATABLE).code
+        withContext(SilentReAuth()) { // 顺手标的，不为它弹验证码
+            site.send(CasRequest(url, LmsLogin.API_HEADERS, form = emptyList()), SiteCall.REPEATABLE).code
+        }
 
     suspend fun getCourseBulletins(courseId: Int) = messages.courseBulletins(courseId)
 
@@ -185,7 +189,6 @@ private fun parseLmsReply(reply: SiteReply): JsonObject {
     return parseLmsResponse(reply.text, expired = { throw LmsBadResponse("思源学堂登录态已失效") }) { throw LmsBadResponse(it) }
 }
 
-private const val CLASSIFICATIONS = "api/org-bulletin/classifications"
 
 /** 只接受能按公告列表结构识别的详情，避免错误响应被当成空公告标已读。 */
 internal fun extractOrgBulletinDetail(data: JsonObject, id: Int, baseUrl: String): LmsBulletin? {

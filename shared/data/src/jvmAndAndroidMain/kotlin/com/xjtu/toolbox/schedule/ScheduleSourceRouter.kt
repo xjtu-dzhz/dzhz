@@ -4,8 +4,6 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 
-private const val TAG = "ScheduleSource"
-
 /**
  * 安卓、桌面和网页服务端取课表的入口：把 [SessionManager] 里的站点会话接到公共层的 [MobileScheduleRouter] 上。
  * 选哪个来源、什么时候退回教务、记录归哪个账号，都在那边。

@@ -45,7 +45,8 @@ class Jiaocai1PageLoader internal constructor(
     /** 封面的跳转由这里逐跳核对去向，不让网络层自己跟。 */
     internal constructor(site: SiteChannel, disk: Jiaocai1PageDisk) : this(
         TextbookImages { url, headers, cover ->
-            val reply = site.send(CasRequest(url, headers), SiteCall.READ, followRedirects = !cover)
+            // 封面被带去登录页就不显示，不为它重登：一屏几十张会挨个去登
+            val reply = site.send(CasRequest(url, headers), if (cover) SiteCall.RAW else SiteCall.READ, followRedirects = !cover)
             TextbookImage(reply.code, reply.url, reply.bytes.takeIf { reply.isSuccessful }, reply.location)
         },
         disk,
