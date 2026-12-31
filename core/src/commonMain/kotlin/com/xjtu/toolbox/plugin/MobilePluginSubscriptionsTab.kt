@@ -218,6 +218,20 @@ fun MobilePluginSubscriptionsTab(
                                 onInstallEntry(cached, source)
                             }
                         },
+                        onRebind = {
+                            if (cached != null) {
+                                try {
+                                    store.bindPluginSource(
+                                        cached.id,
+                                        PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
+                                    )
+                                    subscriptions = store.subscriptions()
+                                    showBriefMessage(strings.pluginSubReboundToast)
+                                } catch (e: Exception) {
+                                    showFailure(e.message ?: strings.pluginSourceBindFailed)
+                                }
+                            }
+                        },
                         onRequestUpdate = { pendingUpdateNotes = sub },
                         onRequestUnsubscribe = { pendingUnsub = sub },
                         modifier = Modifier
@@ -461,6 +475,7 @@ private fun SubscriptionCard(
     onRefresh: () -> Unit,
     onToggleBeta: (Boolean) -> Unit,
     onInstall: () -> Unit,
+    onRebind: () -> Unit,
     onRequestUpdate: () -> Unit,
     onRequestUnsubscribe: () -> Unit,
     modifier: Modifier = Modifier,
@@ -526,7 +541,9 @@ private fun SubscriptionCard(
                 cached = cached,
                 installedVersionCode = installedVersionCode,
                 hasUpdate = hasUpdate,
+                isPinnedHere = isPinnedHere,
                 onInstall = onInstall,
+                onRebind = onRebind,
                 onRequestUpdate = onRequestUpdate,
                 onOpenDetail = onOpenDetail,
             )
@@ -657,7 +674,9 @@ private fun SubscriptionCardFooter(
     cached: MarketEntry,
     installedVersionCode: Int?,
     hasUpdate: Boolean,
+    isPinnedHere: Boolean,
     onInstall: () -> Unit,
+    onRebind: () -> Unit,
     onRequestUpdate: () -> Unit,
     onOpenDetail: () -> Unit,
 ) {
@@ -682,6 +701,18 @@ private fun SubscriptionCardFooter(
                 small = true,
                 primary = true,
             )
+
+            !isPinnedHere -> {
+                Tag(
+                    text = strings.pluginSubUpToDate,
+                    color = SemanticColors.current.success.foreground,
+                )
+                PillButton(
+                    text = strings.pluginSubRetryBinding,
+                    onClick = onRebind,
+                    small = true,
+                )
+            }
 
             else -> Tag(
                 text = strings.pluginSubUpToDate,

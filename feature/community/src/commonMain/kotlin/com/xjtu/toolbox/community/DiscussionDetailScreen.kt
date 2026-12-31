@@ -95,11 +95,15 @@ fun DiscussionDetailScreen(
     onChanged: (GithubDiscussion) -> Unit,
     onDeleted: () -> Unit,
     onBack: () -> Unit,
+    forum: DiscussionsViewModel? = null,
+    viewer: GithubViewer? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     // 系统分享面板（Android = ACTION_SEND，见 platform/Share.kt）；这里不再需要 Context
     val share = rememberShareLink()
-    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-${initial.id}") { DiscussionDetailViewModel(initial, repo) }
+    val vm: DiscussionDetailViewModel = viewModel(key = "discussion-$viewer-${initial.id}") {
+        DiscussionDetailViewModel(initial, repo, forum)
+    }
     val discussion = vm.discussion
     val loader = vm.loader
     val comments by loader.state.collectAsStateWithLifecycle()
@@ -362,9 +366,7 @@ private fun OriginalPost(
     menu: List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = DzhzTheme.colors
     val strings = CommunityStrings.current
-    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.accent
     // 列表卡片上露出的那几张缩略图（最多 3 张）和正文里同一张图一一配对；在屏幕外的那段飞行按可见范围裁掉
     val stripImages = remember(discussion.body) { extractDiscussionImages(discussion.body).take(3).toSet() }
     val bodyMotion = PostShared.Body(discussion.id, stripImages.isNotEmpty())
@@ -383,12 +385,12 @@ private fun OriginalPost(
                 discussion.author ?: strings.deletedUser, meta = "${communityTime(discussion.createdAt)} · #${discussion.number}",
                 avatar = { CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape)) },
                 tags = {
-                    CommunityTag(strings.opTag)
+                    AuthorTag()
                     if (discussion.authorIsAdmin) AdminTag()
                 },
                 trailing = {
                     Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
-                        CommunityTag(discussion.category.name, tagColor)
+                        CommunityTag(discussion.category.name)
                     }
                 },
                 nameModifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),

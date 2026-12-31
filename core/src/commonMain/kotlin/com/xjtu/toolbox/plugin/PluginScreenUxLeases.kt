@@ -25,11 +25,13 @@ class PluginScreenUxLeases(
     private data class Lease(
         val keepScreenOn: Boolean,
         val brightness: Float?,
+        val brightnessOrder: Long,
         val sensitiveContent: Boolean,
     )
 
     private val lock = Any()
     private val leases = LinkedHashMap<LeaseKey, Lease>()
+    private var nextBrightnessOrder: Long = 0L
     private var lastEmittedState = ScreenUxState()
 
     fun acquireOrUpdate(
@@ -45,35 +47,48 @@ class PluginScreenUxLeases(
             require(!it.isNaN()) { "brightness must not be NaN" }
             it.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
         }
-        return synchronizedBlock(lock) {
+        val (next, toEmit) = synchronizedBlock(lock) {
             val key = LeaseKey(pluginId, sessionId)
-            val existing = leases.remove(key)
+            val existing = leases[key]
+            val updatedBrightness = clampedBrightness ?: existing?.brightness
+            val updatedBrightnessOrder = if (clampedBrightness != null) {
+                ++nextBrightnessOrder
+            } else {
+                existing?.brightnessOrder ?: 0L
+            }
             leases[key] = Lease(
                 keepScreenOn = keepScreenOn ?: existing?.keepScreenOn ?: false,
-                brightness = clampedBrightness ?: existing?.brightness,
+                brightness = updatedBrightness,
+                brightnessOrder = updatedBrightnessOrder,
                 sensitiveContent = sensitiveContent ?: existing?.sensitiveContent ?: false,
             )
-            emitIfChangedLocked()
+            computeEmissionLocked()
         }
+        if (toEmit != null) onStateChanged(toEmit)
+        return next
     }
 
     fun releaseSession(pluginId: String, sessionId: String): ScreenUxState {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-        return synchronizedBlock(lock) {
+        val (next, toEmit) = synchronizedBlock(lock) {
             leases.remove(LeaseKey(pluginId, sessionId))
-            emitIfChangedLocked()
+            computeEmissionLocked()
         }
+        if (toEmit != null) onStateChanged(toEmit)
+        return next
     }
 
     fun releasePlugin(pluginId: String): ScreenUxState {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-        return synchronizedBlock(lock) {
+        val (next, toEmit) = synchronizedBlock(lock) {
             val iterator = leases.entries.iterator()
             while (iterator.hasNext()) {
                 if (iterator.next().key.pluginId == pluginId) iterator.remove()
             }
-            emitIfChangedLocked()
+            computeEmissionLocked()
         }
+        if (toEmit != null) onStateChanged(toEmit)
+        return next
     }
 
     fun currentState(): ScreenUxState = synchronizedBlock(lock) {
@@ -82,17 +97,22 @@ class PluginScreenUxLeases(
 
     private fun aggregateLocked(): ScreenUxState = ScreenUxState(
         keepScreenOn = leases.values.any { it.keepScreenOn },
-        brightness = leases.values.lastOrNull { it.brightness != null }?.brightness,
+        brightness = leases.values
+            .asSequence()
+            .filter { it.brightness != null }
+            .maxByOrNull { it.brightnessOrder }
+            ?.brightness,
         sensitiveContent = leases.values.any { it.sensitiveContent },
     )
 
-    private fun emitIfChangedLocked(): ScreenUxState {
+    private fun computeEmissionLocked(): Pair<ScreenUxState, ScreenUxState?> {
         val next = aggregateLocked()
-        if (next != lastEmittedState) {
+        return if (next != lastEmittedState) {
             lastEmittedState = next
-            onStateChanged(next)
+            next to next
+        } else {
+            next to null
         }
-        return next
     }
 
     companion object {

@@ -159,13 +159,13 @@ internal fun PluginsSubscriptionsTab(
                 }
             } else {
                 items(subscriptions, key = { it.id }) { sub ->
-                    val pinned = bindings.values.any { source ->
-                        source is PluginUpdateSource.RepoSubscription && source.subscriptionId == sub.id
-                    }
+                    val cachedEntry = sub.cachedEntry
+                    val pinned = cachedEntry != null &&
+                        (bindings[cachedEntry.id] as? PluginUpdateSource.RepoSubscription)?.subscriptionId == sub.id
                     SubscriptionCard(
                         subscription = sub,
                         pinned = pinned,
-                        installedVersionCode = sub.cachedEntry?.let { installedVersionCodes[it.id] },
+                        installedVersionCode = cachedEntry?.let { installedVersionCodes[it.id] },
                         refreshing = refreshingAll || refreshingId == sub.id,
                         onToggleBeta = { enabled ->
                             scope.launchSubscriptionMutation(
@@ -184,6 +184,23 @@ internal fun PluginsSubscriptionsTab(
                                 onRefreshingIdChange = { refreshingId = it },
                                 onReload = { reloadLocal() },
                             )
+                        },
+                        onRebind = {
+                            if (cachedEntry != null) {
+                                scope.launchSubscriptionMutation(
+                                    store = store,
+                                    action = {
+                                        it.bindPluginSource(
+                                            cachedEntry.id,
+                                            PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
+                                        )
+                                    },
+                                    onReload = { reloadLocal() },
+                                    onComplete = {
+                                        showBriefMessage(AppStrings.current.pluginsSubReboundToast)
+                                    },
+                                )
+                            }
                         },
                         onOpenReleaseNotes = { notesTarget = sub },
                         onUnsubscribe = { unsubscribeTarget = sub },
@@ -481,6 +498,7 @@ private fun SubscriptionCard(
     refreshing: Boolean,
     onToggleBeta: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onRebind: () -> Unit,
     onOpenReleaseNotes: () -> Unit,
     onUnsubscribe: () -> Unit,
 ) {
@@ -585,16 +603,24 @@ private fun SubscriptionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (entry != null) {
-                    PillButton(
-                        text = if (hasUpdate) {
-                            AppStrings.current.pluginsSubUpdateAvailable(version = entry.version)
-                        } else {
-                            AppStrings.current.pluginsSubInstallFromSub
-                        },
-                        onClick = onOpenReleaseNotes,
-                        small = true,
-                        primary = hasUpdate,
-                    )
+                    if (installedVersionCode != null && !hasUpdate && !pinned) {
+                        PillButton(
+                            text = AppStrings.current.pluginsSubRetryBinding,
+                            onClick = onRebind,
+                            small = true,
+                        )
+                    } else {
+                        PillButton(
+                            text = if (hasUpdate) {
+                                AppStrings.current.pluginsSubUpdateAvailable(version = entry.version)
+                            } else {
+                                AppStrings.current.pluginsSubInstallFromSub
+                            },
+                            onClick = onOpenReleaseNotes,
+                            small = true,
+                            primary = hasUpdate,
+                        )
+                    }
                 }
                 PillButton(
                     text = AppStrings.current.pluginsSubRefreshOne,

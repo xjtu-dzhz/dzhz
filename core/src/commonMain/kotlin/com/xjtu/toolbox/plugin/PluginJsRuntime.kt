@@ -3,6 +3,7 @@ package com.xjtu.toolbox.plugin
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val JS_RUNTIME_PROTOCOL_V1 = "js-v1"
+internal const val JS_RUNTIME_PROTOCOL_V1 = "js-v1"
 
 data class PluginJsLimits(
     val uiTimeoutMs: Long = 200L,
@@ -144,11 +145,75 @@ class PluginJsRuntime(
     private val activePlugins = mutableMapOf<String, LoadedPlugin>()
     private val loadingGenerations = mutableMapOf<String, Long>()
     private val loadingPlugins = mutableMapOf<String, LoadedPlugin>()
+    private val inflightLoads = mutableMapOf<String, CompletableDeferred<Long>>()
 
     fun isJsAllowed(): Boolean = policy.allowJsPlugins
 
     fun activeGeneration(pluginId: String): Long? = synchronizedBlock(lock) {
         activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
+    }
+
+    /**
+     * Single-flight coalescing wrapper around [loadPlugin] so concurrent callers for the same
+     * [pluginId] share one load instead of racing through `retirePlugin`.
+     * When [forceReload] is true, waits for any in-flight load to settle before starting a fresh load.
+     */
+    suspend fun ensurePluginLoaded(
+        pluginId: String,
+        forceReload: Boolean = false,
+        loader: suspend () -> Long,
+    ): Long {
+        while (true) {
+            val action = synchronizedBlock(lock) {
+                val active = activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
+                if (!forceReload && active != null) {
+                    return@synchronizedBlock LoadAction.Ready(active)
+                }
+                val inflight = inflightLoads[pluginId]
+                if (inflight != null) {
+                    return@synchronizedBlock LoadAction.Await(inflight, retry = forceReload)
+                }
+                val created = CompletableDeferred<Long>()
+                inflightLoads[pluginId] = created
+                LoadAction.Run(created)
+            }
+            when (action) {
+                is LoadAction.Ready -> return action.generation
+                is LoadAction.Await -> {
+                    val settled = try {
+                        action.deferred.await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (!action.retry) throw e
+                        null
+                    }
+                    if (!action.retry && settled != null) return settled
+                }
+                is LoadAction.Run -> {
+                    return try {
+                        val generation = loader()
+                        action.deferred.complete(generation)
+                        generation
+                    } catch (t: Throwable) {
+                        action.deferred.completeExceptionally(t)
+                        throw t
+                    } finally {
+                        synchronizedBlock(lock) {
+                            if (inflightLoads[pluginId] === action.deferred) {
+                                inflightLoads.remove(pluginId)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private sealed class LoadAction {
+        data class Ready(val generation: Long) : LoadAction()
+        data class Await(val deferred: CompletableDeferred<Long>, val retry: Boolean) : LoadAction()
+        data class Run(val deferred: CompletableDeferred<Long>) : LoadAction()
     }
 
     private fun isGenerationAllowed(pluginId: String, generation: Long): Boolean = synchronizedBlock(lock) {

@@ -178,6 +178,7 @@ data class PluginPlatformDelegates(
     val ywtbPortal: (suspend (method: String, argsJson: String) -> String)? = null,
     val ebookShelf: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val termStats: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val shareWithPlugin: (suspend (pluginId: String, title: String, text: String, blobId: String?) -> Boolean)? = null,
 )
 
 /**
@@ -193,6 +194,7 @@ class PluginSharedCapabilityHost(
     val blobCache: PluginBlobCache = PluginBlobCache(),
 ) {
     private val lock = Any()
+    private val secureLock = Any()
     private val grants = mutableMapOf<String, PluginCapabilityGrant>()
     private val storageStores = mutableMapOf<String, PluginStorageQuotaStore>()
     private val secureStores = mutableMapOf<String, KeyValueStore>()
@@ -582,7 +584,7 @@ class PluginSharedCapabilityHost(
             "read", "get" -> {
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
                 validateSecureKey(key) ?: return err("invalid_arguments")
-                val value = store.withFreshSnapshot { store.getString(key) }
+                val value = synchronizedBlock(secureLock) { store.withFreshSnapshot { store.getString(key) } }
                 buildJsonObject {
                     put("ok", true)
                     if (value == null) put("value", JsonNull) else put("value", value)
@@ -592,24 +594,48 @@ class PluginSharedCapabilityHost(
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
                 val value = args["value"].pluginStringValue ?: return err("invalid_arguments")
                 validateSecureKey(key) ?: return err("invalid_arguments")
-                if (value.encodeToByteArray().size > MAX_SECURE_VALUE_BYTES) return err("quota_exceeded")
-                store.withFreshSnapshot { store.putStringDurably(key, value) }
+                val keyBytes = key.encodeToByteArray().size.toLong()
+                val valueBytes = value.encodeToByteArray().size.toLong()
+                if (valueBytes > MAX_SECURE_VALUE_BYTES.toLong()) return err("quota_exceeded")
+                val written = synchronizedBlock(secureLock) {
+                    store.withFreshSnapshot {
+                        val currentTotal = store.keys()
+                            .asSequence()
+                            .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
+                            .sumOf { k ->
+                                val existingVal = store.getString(k) ?: return@sumOf 0L
+                                k.encodeToByteArray().size.toLong() + existingVal.encodeToByteArray().size.toLong()
+                            }
+                        val existingBytes = store.getString(key)
+                            ?.let { keyBytes + it.encodeToByteArray().size.toLong() } ?: 0L
+                        val projected = currentTotal - existingBytes + keyBytes + valueBytes
+                        if (projected > MAX_SECURE_TOTAL_BYTES.toLong()) {
+                            false
+                        } else {
+                            store.putStringDurably(key, value)
+                            true
+                        }
+                    }
+                }
+                if (!written) return err("quota_exceeded")
                 okEmpty()
             }
             "remove", "delete" -> {
                 val key = args["key"].pluginStringValue ?: return err("invalid_arguments")
                 validateSecureKey(key) ?: return err("invalid_arguments")
-                store.withFreshSnapshot { store.remove(key) }
+                synchronizedBlock(secureLock) { store.withFreshSnapshot { store.remove(key) } }
                 okEmpty()
             }
             "keys", "list" -> buildJsonObject {
                 put("ok", true)
                 put("keys", buildJsonArray {
-                    store.withFreshSnapshot {
-                        store.keys()
-                            .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
-                            .sorted()
-                            .forEach { add(JsonPrimitive(it)) }
+                    synchronizedBlock(secureLock) {
+                        store.withFreshSnapshot {
+                            store.keys()
+                                .filterNot { it.endsWith(RESERVED_WRITTEN_AT_SUFFIX) }
+                                .sorted()
+                                .forEach { add(JsonPrimitive(it)) }
+                        }
                     }
                 })
             }.toString()
@@ -857,13 +883,33 @@ class PluginSharedCapabilityHost(
     private suspend fun handleCasSite(grant: PluginCapabilityGrant, args: JsonObject): String {
         val siteId = args["siteId"].pluginStringValue?.trim() ?: return err("unknown_site")
         if (siteId !in grant.casSiteIds) return err("unknown_site")
-        val method = args["method"].pluginStringValue ?: "GET"
-        val url = args["url"].pluginStringValue ?: return err("bad_url")
-        if (PluginHttpCapability.parseHttpsUrl(url) == null) return err("bad_url")
-        val headersJson = args["headers"]?.toString() ?: "{}"
+        val method = (args["method"].pluginStringValue ?: "GET").trim().uppercase()
+        if (method !in PluginHttpCapability.ALLOWED_METHODS) return err("bad_method")
         val body = args["body"]?.takeUnless { it is JsonNull }?.pluginStringValue
+        if (body != null && method in PluginHttpCapability.BODYLESS_METHODS) return err("bad_request")
+        val url = args["url"].pluginStringValue ?: return err("bad_url")
+        val parsedUrl = PluginHttpCapability.parseHttpsUrl(url) ?: return err("bad_url")
+        val rawHeaders = args["headers"]?.takeUnless { it is JsonNull }
+        val headerMap = if (rawHeaders == null) {
+            emptyMap()
+        } else {
+            val obj = rawHeaders as? JsonObject ?: return err("bad_headers")
+            buildMap(obj.size) {
+                for ((k, v) in obj) {
+                    val strVal = v.pluginStringValue ?: return err("bad_headers")
+                    put(k, strVal)
+                }
+            }
+        }
+        val normalizedHeaders = PluginHttpCapability.validateRequestHeaders(
+            headerMap,
+            PluginHttpCapability.CAS_SITE_FORBIDDEN_HEADERS,
+        ) ?: return err("bad_headers")
+        val headersJson = buildJsonObject {
+            for ((k, v) in normalizedHeaders) put(k, v)
+        }.toString()
         val siteFn = delegates.siteRequest ?: return err("capability_unsupported")
-        return siteFn(grant.pluginId, siteId, method, url, headersJson, body)
+        return siteFn(grant.pluginId, siteId, method, parsedUrl.normalizedUrl, headersJson, body)
     }
 
     private fun handleWifiInfo(): String {
@@ -993,14 +1039,21 @@ class PluginSharedCapabilityHost(
     }
 
     private suspend fun handleShare(pluginId: String, args: JsonObject): String {
-        val shareFn = delegates.share ?: return err("capability_unsupported")
+        val shareWithPluginFn = delegates.shareWithPlugin
+        val shareFn = delegates.share
+        if (shareWithPluginFn == null && shareFn == null) return err("capability_unsupported")
         val title = args["title"].pluginStringValue.orEmpty()
         val text = args["text"].pluginStringValue.orEmpty()
         val blobId = args["blobId"].pluginStringValue
         if (blobId != null && blobCache.stat(pluginId, blobId) == null) return err("blob_not_found")
+        val shared = if (shareWithPluginFn != null) {
+            shareWithPluginFn(pluginId, title, text, blobId)
+        } else {
+            shareFn?.invoke(title, text, blobId) ?: return err("capability_unsupported")
+        }
         return buildJsonObject {
             put("ok", true)
-            put("shared", shareFn(title, text, blobId))
+            put("shared", shared)
         }.toString()
     }
 
@@ -1965,6 +2018,7 @@ class PluginSharedCapabilityHost(
     companion object {
         const val SECURE_STORE_PREFIX: String = "plugin_sec_"
         const val MAX_SECURE_VALUE_BYTES: Int = 64 * 1024
+        const val MAX_SECURE_TOTAL_BYTES: Int = 256 * 1024
         private const val RESERVED_WRITTEN_AT_SUFFIX: String = "#written_at"
         private const val DEFAULT_INFLATE_MAX_BYTES: Int = 1024 * 1024
         private const val MAX_INFLATE_BYTES: Int = 8 * 1024 * 1024

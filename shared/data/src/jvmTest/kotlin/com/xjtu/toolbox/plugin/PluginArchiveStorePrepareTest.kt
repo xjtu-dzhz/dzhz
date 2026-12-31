@@ -1,0 +1,90 @@
+package com.xjtu.toolbox.plugin
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.test.runTest
+
+class PluginArchiveStorePrepareTest {
+    private class MemoryPluginFiles : PluginFiles {
+        private val data = mutableMapOf<String, ByteArray>()
+        override fun read(key: String, limit: Int): ByteArray? = data[key]?.copyOf()
+        override fun replace(key: String, bytes: ByteArray) {
+            data[key] = bytes.copyOf()
+        }
+        override fun remove(key: String) {
+            data.remove(key)
+        }
+        override fun names(): List<String> = data.keys.toList()
+    }
+
+    private val signerSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+    private fun storeFor(manifest: PluginManifest): PluginArchiveStore {
+        val pkgManifest = PluginPackageManifest(
+            id = manifest.id,
+            name = manifest.name,
+            version = manifest.version,
+            versionCode = manifest.versionCode,
+            type = manifest.type,
+            js = PluginJsPart(runtime = manifest.jsRuntime, entry = manifest.jsEntry),
+        )
+        val inspected = InspectedPackage(
+            manifest = pkgManifest,
+            runtime = manifest,
+            signerSha256 = signerSha,
+            files = emptyMap(),
+        )
+        return PluginArchiveStore(
+            files = MemoryPluginFiles(),
+            hostVersion = 200,
+            inspect = { inspected },
+            unsupported = { null },
+        )
+    }
+
+    private fun sampleManifest(id: String = "top.dzhz.plugin.real", versionCode: Int = 10) = PluginManifest(
+        id = id,
+        name = "Real Plugin",
+        type = "js",
+        version = "1.0.0",
+        versionCode = versionCode,
+        jsEntry = "plugin.mjs",
+        jsRuntime = SUPPORTED_JS_RUNTIME,
+    )
+
+    @Test
+    fun prepareAllowsProvisionalRepoPlaceholderIdToMatchVerifiedManifestId() = runTest {
+        val store = storeFor(sampleManifest())
+        val placeholderSource = MarketEntry(
+            id = "repo.github_com.alice.real-plugin",
+            name = "real-plugin",
+            summary = "",
+            isWeb = false,
+            version = "1.0.0",
+            author = "alice",
+            versionCode = 10,
+            rawType = "js",
+        )
+        val review = store.prepare(byteArrayOf(1, 2, 3), source = placeholderSource)
+        assertEquals("top.dzhz.plugin.real", review.manifest.id)
+    }
+
+    @Test
+    fun prepareRejectsMismatchedRealManifestId() = runTest {
+        val store = storeFor(sampleManifest())
+        val wrongSource = MarketEntry(
+            id = "top.dzhz.plugin.other",
+            name = "other",
+            summary = "",
+            isWeb = false,
+            version = "1.0.0",
+            author = "alice",
+            versionCode = 10,
+            rawType = "js",
+        )
+        assertFailsWith<IllegalArgumentException> {
+            store.prepare(byteArrayOf(1, 2, 3), source = wrongSource)
+        }
+    }
+}

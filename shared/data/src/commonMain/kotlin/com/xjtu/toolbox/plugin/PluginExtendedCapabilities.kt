@@ -59,7 +59,6 @@ private const val MAX_PARSE_ITEMS: Int = 500
 private const val MAX_FIXED_FORMAT_VALUE: Double = 1e15
 private const val MAX_SAFE_SCALED_LONG: Double = 9e18
 
-private val HEAD_SELECTOR_TAGS = setOf("head", "title", "meta", "link")
 private val SAFE_HTML_ATTRS = listOf(
     "id", "class", "href", "src", "alt", "title", "name", "content", "type", "value", "role", "data-id",
 )
@@ -719,7 +718,7 @@ private fun PluginSharedCapabilityHost.htmlQueryJson(html: String, args: JsonObj
         ?: return err("invalid_arguments")
     val limit = (args["limit"].strictIntOrNull() ?: 100).coerceIn(1, MAX_PARSE_ITEMS)
     val parsedSelector = parseSimpleSelector(selector) ?: return err("invalid_arguments")
-    val root = if (requiresFullDocument(parsedSelector)) HtmlDom.parseDocument(html) else HtmlDom.parseBody(html)
+    val root = HtmlDom.parseDocument(html)
     if (exceedsHtmlNestingDepth(root)) return err("input_too_large")
     val matched = root.elements().filter { matchesSimpleSelector(it, parsedSelector) }.take(limit).toList()
     return buildJsonObject {
@@ -739,12 +738,6 @@ private fun PluginSharedCapabilityHost.htmlQueryJson(html: String, args: JsonObj
         })
     }.toString()
 }
-
-private fun requiresFullDocument(selector: SimpleHtmlSelector): Boolean =
-    selector.tag in HEAD_SELECTOR_TAGS ||
-        selector.tag == "*" ||
-        selector.id != null ||
-        selector.classes.isNotEmpty()
 
 internal fun PluginSharedCapabilityHost.handleMarkdown(methodLower: String, args: JsonObject): String {
     val markdown = args["markdown"].pluginStringValue ?: args["text"].pluginStringValue
@@ -1009,10 +1002,26 @@ private fun matchesSimpleSelector(el: HtmlElement, selector: SimpleHtmlSelector)
     return selector.classes.all { el.hasClass(it) }
 }
 
-private fun fenceMarkerChar(trimmed: String): Char? = when {
-    trimmed.startsWith("```") -> '`'
-    trimmed.startsWith("~~~") -> '~'
-    else -> null
+private data class CodeFence(val char: Char, val length: Int)
+
+private fun parseOpeningFence(trimmed: String): CodeFence? {
+    if (trimmed.length < 3) return null
+    val ch = trimmed[0]
+    if (ch != '`' && ch != '~') return null
+    var len = 0
+    while (len < trimmed.length && trimmed[len] == ch) len++
+    if (len < 3) return null
+    // CommonMark forbids backticks in the info string of a backtick-fenced code block.
+    if (ch == '`' && trimmed.indexOf('`', startIndex = len) >= 0) return null
+    return CodeFence(ch, len)
+}
+
+private fun isClosingFence(trimmed: String, openFence: CodeFence): Boolean {
+    if (trimmed.length < openFence.length || trimmed[0] != openFence.char) return false
+    var len = 0
+    while (len < trimmed.length && trimmed[len] == openFence.char) len++
+    // `trimmed` has trailing whitespace removed, so no trailing non-whitespace info text is allowed.
+    return len >= openFence.length && len == trimmed.length
 }
 
 private fun parseAtxHeading(trimmed: String): Pair<Int, String>? {
@@ -1113,18 +1122,21 @@ private fun stripInlineMarkdown(line: String, allowLinks: Boolean = true): Strin
 
 private fun markdownToPlainText(markdown: String): String {
     val out = mutableListOf<String>()
-    var fenceChar: Char? = null
+    var openFence: CodeFence? = null
     for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
         val trimmed = rawLine.trim()
-        val marker = fenceMarkerChar(trimmed)
-        if (fenceChar == null && marker != null) {
-            fenceChar = marker
-        } else if (fenceChar != null && marker == fenceChar) {
-            fenceChar = null
-        } else if (fenceChar != null) {
-            out += rawLine
+        val currentFence = openFence
+        if (currentFence == null) {
+            val opening = parseOpeningFence(trimmed)
+            if (opening != null) {
+                openFence = opening
+            } else {
+                appendPlainMarkdownLine(out, trimmed)
+            }
+        } else if (isClosingFence(trimmed, currentFence)) {
+            openFence = null
         } else {
-            appendPlainMarkdownLine(out, trimmed)
+            out += rawLine
         }
     }
     while (out.isNotEmpty() && out.last().isEmpty()) out.removeAt(out.lastIndex)
@@ -1152,17 +1164,22 @@ private fun stripBlockPrefix(trimmed: String): String {
 }
 
 private fun buildMarkdownHeadingsJson(markdown: String): JsonArray = buildJsonArray {
-    var fenceChar: Char? = null
+    var openFence: CodeFence? = null
     var count = 0
     val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')
     for ((index, rawLine) in lines.withIndex()) {
         val trimmed = rawLine.trim()
-        val marker = fenceMarkerChar(trimmed)
-        if (marker != null && (fenceChar == null || fenceChar == marker)) {
-            fenceChar = if (fenceChar == null) marker else null
+        val currentFence = openFence
+        if (currentFence == null) {
+            val opening = parseOpeningFence(trimmed)
+            if (opening != null) {
+                openFence = opening
+                continue
+            }
+        } else {
+            if (isClosingFence(trimmed, currentFence)) openFence = null
             continue
         }
-        if (fenceChar != null) continue
         val heading = parseAtxHeading(trimmed) ?: continue
         add(buildJsonObject {
             put("level", heading.first)
@@ -1174,16 +1191,21 @@ private fun buildMarkdownHeadingsJson(markdown: String): JsonArray = buildJsonAr
 }
 
 private fun buildMarkdownLinksJson(markdown: String): JsonArray = buildJsonArray {
-    var fenceChar: Char? = null
+    var openFence: CodeFence? = null
     var count = 0
     for (rawLine in markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
         val trimmed = rawLine.trim()
-        val marker = fenceMarkerChar(trimmed)
-        if (marker != null && (fenceChar == null || fenceChar == marker)) {
-            fenceChar = if (fenceChar == null) marker else null
+        val currentFence = openFence
+        if (currentFence == null) {
+            val opening = parseOpeningFence(trimmed)
+            if (opening != null) {
+                openFence = opening
+                continue
+            }
+        } else {
+            if (isClosingFence(trimmed, currentFence)) openFence = null
             continue
         }
-        if (fenceChar != null) continue
         for (link in extractInlineLinksFromLine(rawLine)) {
             add(buildJsonObject {
                 put("text", link.label)

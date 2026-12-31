@@ -25,6 +25,7 @@ class JsPluginAgentTools(
     private val supportedCapabilities: () -> Set<String> = { emptySet() },
     private val runtime: () -> PluginJsRuntime?,
     private val maxToolResultChars: Int = DEFAULT_MAX_TOOL_RESULT_CHARS,
+    private val ensureLoaded: (suspend (PluginRecord) -> Boolean)? = null,
 ) : AgentTools {
 
     private fun jsRuntimeOrNull(): PluginJsRuntime? = runtime()?.takeIf { it.isJsAllowed() }
@@ -84,7 +85,28 @@ class JsPluginAgentTools(
             return "error: capability_denied; tool: $name; capability: $cap"
         }
         if (rt.activeGeneration(current.record.id) == null) {
-            return "error: plugin_unavailable; id: ${current.record.id}"
+            val loaded = ensureLoaded?.let { loader ->
+                try {
+                    loader(current.record)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    false
+                }
+            } ?: false
+            if (!loaded) {
+                return "error: plugin_unavailable; id: ${current.record.id}"
+            }
+            val refreshed = eligibleTools().firstOrNull { it.name == name }
+            if (refreshed != current) {
+                return "error: plugin_unavailable; id: ${current.record.id}"
+            }
+            capabilityBlockReason(refreshed.record)?.let { cap ->
+                return "error: capability_denied; tool: $name; capability: $cap"
+            }
+            if (rt.activeGeneration(refreshed.record.id) == null) {
+                return "error: plugin_unavailable; id: ${refreshed.record.id}"
+            }
         }
         return try {
             rt.executeTool(current.record.id, current.tool.name, validatedArgs).take(maxToolResultChars)

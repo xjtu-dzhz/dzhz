@@ -9,6 +9,8 @@ import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -110,6 +112,7 @@ class PluginCapabilityAcceptanceTest {
         bundledGuideOverride: (suspend (String, String) -> String)? = null,
         ywtbPortalOverride: (suspend (String, String) -> String)? = null,
         termStatsOverride: (suspend (String, String, String) -> String)? = null,
+        siteRequestOverride: (suspend (String, String, String, String, String, String?) -> String)? = null,
     ): PluginSharedCapabilityHost {
         val blobCache = PluginBlobCache(maxBytesPerPlugin = 32L * 1024 * 1024)
         val delegates = if (omitOptionalDelegates) {
@@ -127,6 +130,7 @@ class PluginCapabilityAcceptanceTest {
                 bundledGuideOverride = bundledGuideOverride,
                 ywtbPortalOverride = ywtbPortalOverride,
                 termStatsOverride = termStatsOverride,
+                siteRequestOverride = siteRequestOverride,
             )
         }
         return PluginSharedCapabilityHost(delegates, blobCache)
@@ -144,6 +148,7 @@ class PluginCapabilityAcceptanceTest {
         bundledGuideOverride: (suspend (String, String) -> String)?,
         ywtbPortalOverride: (suspend (String, String) -> String)?,
         termStatsOverride: (suspend (String, String, String) -> String)?,
+        siteRequestOverride: (suspend (String, String, String, String, String, String?) -> String)?,
     ): PluginPlatformDelegates = PluginPlatformDelegates(
         platform = platform,
         hostVersion = 100,
@@ -156,7 +161,7 @@ class PluginCapabilityAcceptanceTest {
             override suspend fun requestWifiBound(request: PluginHttpRequest): PluginHttpResponse =
                 PluginHttpResponse(status = 200, bodyBytes = "wifi-ok".encodeToByteArray(), mimeType = "text/plain")
         },
-        siteRequest = { _, siteId, _, _, _, _ -> """{"ok":true,"siteId":"$siteId"}""" },
+        siteRequest = siteRequestOverride ?: { _, siteId, _, _, _, _ -> """{"ok":true,"siteId":"$siteId"}""" },
         feedback = baseFeedbackDelegate(),
         screenUx = object : PluginScreenUxDelegate {
             override fun update(
@@ -1204,6 +1209,39 @@ class PluginCapabilityAcceptanceTest {
             .map { it.jsonObject.getValue("text").jsonPrimitive.content }
         assertEquals(listOf("C#", "Real Heading"), headings)
 
+        // 4-backtick fence ignores inner 3-backtick lines and closing lines with trailing info text.
+        val nestedFenceMd = listOf(
+            "````md",
+            "```",
+            "# Inner Heading",
+            "[Inner Link](https://inner.example.com)",
+            "```` trailing",
+            "````",
+            "# Outer Heading",
+            "[Outer Link](https://outer.example.com)",
+        ).joinToString("\n")
+        val nestedArgs = Json.encodeToString(
+            JsonObject.serializer(),
+            JsonObject(mapOf("markdown" to JsonPrimitive(nestedFenceMd))),
+        )
+        val nestedAnalyze = parse(host.invoke(call, "cap.markdown", "analyze", nestedArgs))
+        assertEquals(
+            listOf("Outer Heading"),
+            nestedAnalyze.getValue("headings").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("https://outer.example.com"),
+            nestedAnalyze.getValue("links").jsonArray.map { it.jsonObject.getValue("url").jsonPrimitive.content },
+        )
+        val nestedPlain = nestedAnalyze.getValue("text").jsonPrimitive.content
+        assertTrue(nestedPlain.contains("# Inner Heading"), "Inner fenced heading should remain literal in plainText")
+        assertTrue(nestedPlain.contains("[Inner Link](https://inner.example.com)"), "Inner fenced link should remain literal in plainText")
+        assertTrue(nestedPlain.contains("```"), "Inner 3-backtick line should remain literal in plainText")
+        assertTrue(nestedPlain.contains("```` trailing"), "Closing fence with trailing info text must not close outer fence")
+        assertTrue(nestedPlain.contains("Outer Heading"))
+        assertTrue(nestedPlain.contains("Outer Link"))
+        assertFalse(nestedPlain.contains("# Outer Heading"))
+
         // Minor #553: invalid storage key returns invalid_arguments instead of quota_exceeded.
         assertEquals(
             "invalid_arguments",
@@ -1237,6 +1275,19 @@ class PluginCapabilityAcceptanceTest {
         assertEquals("-1.0E16", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":-1e16,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
         assertEquals("Infinity", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":1e309,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
         assertEquals("3.14", parse(host.invoke(call, "core.i18n", "formatNumber", """{"value":3.14159,"digits":2}""")).getValue("formatted").jsonPrimitive.content)
+
+        // Pure tag selectors inside <head> (e.g. <base>) match consistently with tag#id selectors.
+        val baseHtml = """<html><head><base id="b" href="https://xjtu.edu.cn/"></head><body><p>Body</p></body></html>"""
+        for (selector in listOf("base", "base#b")) {
+            val args = Json.encodeToString(
+                JsonObject.serializer(),
+                JsonObject(mapOf("html" to JsonPrimitive(baseHtml), "selector" to JsonPrimitive(selector))),
+            )
+            val elements = parse(host.invoke(call, "cap.html_parse", "query", args)).getValue("elements").jsonArray
+            assertEquals(1, elements.size, "Expected 1 match for selector $selector")
+            assertEquals("base", elements[0].jsonObject.getValue("tag").jsonPrimitive.content)
+            assertEquals("b", elements[0].jsonObject.getValue("attrs").jsonObject.getValue("id").jsonPrimitive.content)
+        }
 
         // Tag-independent #id, .class, and wildcard selectors search the full document including <head>.
         val fullHtml = """<html><head><meta id="meta-id" class="meta-cls" name="author" content="xjtu"><title class="doc-title">Demo</title></head><body><p class="lead">Hi</p></body></html>"""
@@ -1327,6 +1378,158 @@ class PluginCapabilityAcceptanceTest {
             val ics = parse(host.invoke(gen2, "cap.calendar_draft", "buildIcs", icsArgs)).getValue("ics").jsonPrimitive.content
             assertValidIcsFolding(ics, title)
         }
+    }
+
+    @Test fun secureStorageQuotaCasSiteValidationAndDomainAllowlistBlockIps() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val secStores = mutableMapOf<String, MapPrefs>()
+        var capturedSiteMethod = ""
+        var capturedSiteHeaders = ""
+        val host = createHost(
+            kvStores = kvStores,
+            secStores = secStores,
+            siteRequestOverride = { _, _, method, _, headersJson, _ ->
+                capturedSiteMethod = method
+                capturedSiteHeaders = headersJson
+                """{"ok":true,"status":200}"""
+            },
+        )
+        host.registerPlugin(allCapabilitiesGrant(casSiteIds = setOf("ehall")))
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // 1. Secure storage total byte quota (256 KiB): 4 * 60 KiB fits, 5th write exceeding 256 KiB fails cleanly.
+        val chunk = "x".repeat(60 * 1024)
+        for (i in 1..4) {
+            val res = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k$i","value":"$chunk"}"""))
+            assertTrue(res.getValue("ok").jsonPrimitive.boolean)
+        }
+        val overflow = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k5","value":"$chunk"}"""))
+        assertEquals("quota_exceeded", overflow.getValue("error").jsonPrimitive.content)
+        assertEquals(JsonNull, parse(host.invoke(call, "cap.secure_storage", "read", """{"key":"k5"}""")).getValue("value"))
+        // Overwriting an existing key subtracts its previous size and succeeds.
+        val overwrite = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k1","value":"$chunk"}"""))
+        assertTrue(overwrite.getValue("ok").jsonPrimitive.boolean)
+        // Sidecar #written_at keys do not count toward quota.
+        secStores.getValue("plugin_sec_plugin-test").data["k1#written_at"] = "999999"
+        val overwrite2 = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k2","value":"$chunk"}"""))
+        assertTrue(overwrite2.getValue("ok").jsonPrimitive.boolean)
+
+        // 2. cas_site validates HTTP method, bodyless methods, forbidden headers, and CRLF injection.
+        val badMethod = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"TRACE","url":"https://ehall.xjtu.edu.cn/"}"""))
+        assertEquals("bad_method", badMethod.getValue("error").jsonPrimitive.content)
+        val bodyOnGet = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"GET","url":"https://ehall.xjtu.edu.cn/","body":"x"}"""))
+        assertEquals("bad_request", bodyOnGet.getValue("error").jsonPrimitive.content)
+        for (h in listOf("Cookie", "Authorization", "Host", "Origin", "Referer", "Content-Length", "Transfer-Encoding")) {
+            val res = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":{"$h":"v"}}"""))
+            assertEquals("bad_headers", res.getValue("error").jsonPrimitive.content, "Expected cas_site to block $h")
+        }
+        val crlfHeader = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":{"X-Custom":"a\r\nX-Evil: 1"}}"""))
+        assertEquals("bad_headers", crlfHeader.getValue("error").jsonPrimitive.content)
+        val nonObjHeaders = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":["bad"]}"""))
+        assertEquals("bad_headers", nonObjHeaders.getValue("error").jsonPrimitive.content)
+        val validCas = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"post","url":"https://ehall.xjtu.edu.cn/api","headers":{"X-App":"1"},"body":"{}"}"""))
+        assertTrue(validCas.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("POST", capturedSiteMethod)
+        assertTrue("X-App" in capturedSiteHeaders)
+
+        // 3. Domain allowlists reject raw IPv4, non-canonical numeric/hex/octal IPs, IPv6, and localhost.
+        val blockedDomains = listOf(
+            "127.0.0.1",
+            "8.8.8.8",
+            "10.0.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "127.0.0.0x1",
+            "0177.0.0.1",
+            "0x7f.0.0.1",
+            "127.1",
+            "2130706433",
+            "[::1]",
+            "::1",
+            "*.127.0.0.1",
+            "localhost",
+            "foo.local",
+            "foo.internal",
+        )
+        for (bad in blockedDomains) {
+            assertNotNull(PluginHttpCapability.validateHttpDomains(setOf(bad)), "Should reject domain: $bad")
+            assertFalse(PluginHttpCapability.isHostAllowed(bad, setOf(bad)), "isHostAllowed should reject: $bad")
+        }
+        assertNull(PluginHttpCapability.validateHttpDomains(setOf("api.example.com", "*.xjtu.edu.cn", "f1.de")))
+        assertTrue(PluginHttpCapability.isHostAllowed("sub.xjtu.edu.cn", setOf("*.xjtu.edu.cn")))
+        assertTrue(PluginHttpCapability.isHostAllowed("f1.de", setOf("f1.de")))
+    }
+
+    @Test fun shareWithPluginReceivesPluginIdAndFallsBackToLegacyShare() = runTest {
+        val pluginAwareCalls = mutableListOf<List<String?>>()
+        val legacyCalls = mutableListOf<List<String?>>()
+        val blobCache = PluginBlobCache(maxBytesPerPlugin = 1024L * 1024L)
+        val blob = blobCache.put("plugin.share", "payload".encodeToByteArray(), "text/plain", "note.txt")
+
+        // When shareWithPlugin is set, it receives pluginId and takes precedence over share.
+        val pluginAwareHost = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                share = { title, text, blobId ->
+                    legacyCalls += listOf(title, text, blobId)
+                    false
+                },
+                shareWithPlugin = { pluginId, title, text, blobId ->
+                    pluginAwareCalls += listOf(pluginId, title, text, blobId)
+                    true
+                },
+            ),
+            blobCache,
+        )
+        pluginAwareHost.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.share"))
+        val call = PluginCapabilityCall("plugin.share", versionCode = 1, generation = 1L, inUserGesture = true)
+        val awareRes = parse(
+            pluginAwareHost.invoke(
+                call,
+                "cap.share",
+                "share",
+                """{"title":"T","text":"Body","blobId":"${blob.blobId}"}""",
+            ),
+        )
+        assertTrue(awareRes.getValue("ok").jsonPrimitive.boolean)
+        assertTrue(awareRes.getValue("shared").jsonPrimitive.boolean)
+        assertEquals(listOf<List<String?>>(listOf("plugin.share", "T", "Body", blob.blobId)), pluginAwareCalls)
+        assertTrue(legacyCalls.isEmpty())
+
+        // When shareWithPlugin is unset, handleShare falls back cleanly to share.
+        val fallbackHost = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                share = { title, text, blobId ->
+                    legacyCalls += listOf(title, text, blobId)
+                    true
+                },
+            ),
+            blobCache,
+        )
+        fallbackHost.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.share"))
+        val fallbackRes = parse(
+            fallbackHost.invoke(
+                call,
+                "cap.share",
+                "share",
+                """{"title":"Legacy","text":"Fallback","blobId":"${blob.blobId}"}""",
+            ),
+        )
+        assertTrue(fallbackRes.getValue("ok").jsonPrimitive.boolean)
+        assertTrue(fallbackRes.getValue("shared").jsonPrimitive.boolean)
+        assertEquals(listOf<List<String?>>(listOf("Legacy", "Fallback", blob.blobId)), legacyCalls)
+
+        // When both delegates are unset, cap.share reports capability_unsupported.
+        val unsupportedHost = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(platform = PluginPlatform.ANDROID, hostVersion = 100),
+            blobCache,
+        )
+        unsupportedHost.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.share"))
+        val unsupportedRes = parse(unsupportedHost.invoke(call, "cap.share", "share", """{"text":"x"}"""))
+        assertEquals("capability_unsupported", unsupportedRes.getValue("error").jsonPrimitive.content)
     }
 
     private fun assertValidIcsFolding(ics: String, expectedTitle: String) {

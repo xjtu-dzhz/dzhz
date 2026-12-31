@@ -94,6 +94,10 @@ object PluginRepoUrlParser {
         return buildRepositoryTarget(host, rawSegments)
     }
 
+    /** Returns true if [rawUrl] is a safe public HTTPS URL (see [requireSafePublicHttpsUrl]). */
+    fun isSafePublicHttpsUrl(rawUrl: String): Boolean =
+        runCatching { requireSafePublicHttpsUrl(rawUrl) }.isSuccess
+
     /** Validates that [rawUrl] is a safe public HTTPS URL (implicit or explicit port 443, no userinfo/private hosts). */
     fun requireSafePublicHttpsUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()

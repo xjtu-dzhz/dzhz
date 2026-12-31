@@ -1217,24 +1217,85 @@ internal fun PluginDetailScreen(
         manager.refresh()
         loaded = true
     }
-    // 市场里的这一条：没装时整页靠它，装了时提供新版本、版本说明与图标
-    var market by remember {
+    // 市场 / 订阅源候选：已安装插件按绑定的更新源解析，不无条件查询在线市场
+    val subscriptionStore = remember(demo, context) {
+        if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
+    }
+    val hostEnv = remember { PluginV3AndroidBridge.androidHostEnvironment() }
+    val live = records.firstOrNull { it.id == pluginId }
+    var resolvedUpdateSource by remember(pluginId) { mutableStateOf<PluginUpdateSource?>(null) }
+    var market by remember(pluginId) {
         mutableStateOf(
-            if (demo) demoMarket().firstOrNull { it.id == pluginId }
-            else PluginMarket.cached()?.entries?.firstOrNull { it.id == pluginId },
+            if (demo) {
+                demoMarket().firstOrNull { it.id == pluginId }
+            } else {
+                val bound = subscriptionStore?.sourceBindings()?.get(pluginId)
+                if (live != null && bound is PluginUpdateSource.RepoSubscription) {
+                    null
+                } else {
+                    PluginMarket.cached()?.entries?.firstOrNull { it.id == pluginId }
+                }
+            },
         )
     }
-    var marketLoaded by remember { mutableStateOf(demo || market != null) }
-    if (!demo) LaunchedEffect(pluginId) {
-        runCatching { PluginMarket.load(context, force = false) }.getOrNull()
-            ?.let { result -> market = result.index.entries.firstOrNull { it.id == pluginId } }
+    var marketLoaded by remember(pluginId) { mutableStateOf(demo || market != null) }
+    if (!demo) LaunchedEffect(pluginId, loaded, live?.versionCode, live?.signerSha256) {
+        if (!loaded) return@LaunchedEffect
+        val boundSource = if (live != null) {
+            withContext(Dispatchers.IO) {
+                subscriptionStore?.sourceBindings()?.get(live.id) ?: PluginUpdateSource.Market
+            }
+        } else {
+            PluginUpdateSource.Market
+        }
+        val marketEntries = if (boundSource is PluginUpdateSource.Market) {
+            runCatching { PluginMarket.load(context, force = false) }.getOrNull()?.index?.entries.orEmpty()
+        } else {
+            emptyList()
+        }
+        if (live != null && subscriptionStore != null) {
+            val resolution = withContext(Dispatchers.IO) {
+                subscriptionStore.resolveUpdateCandidate(
+                    pluginId = live.id,
+                    installedVersionCode = live.versionCode,
+                    installedSignerSha256 = live.signerSha256,
+                    marketEntries = marketEntries,
+                    env = hostEnv,
+                )
+            }
+            when (resolution) {
+                is UpdateResolution.UpdateAvailable -> {
+                    market = resolution.entry
+                    resolvedUpdateSource = resolution.source
+                }
+                UpdateResolution.UpToDate -> {
+                    market = if (boundSource is PluginUpdateSource.Market) {
+                        marketEntries.firstOrNull { it.id == pluginId }
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            subscriptionStore.subscriptions()
+                                .firstOrNull { it.id == (boundSource as PluginUpdateSource.RepoSubscription).subscriptionId }
+                                ?.cachedEntry
+                                ?.takeIf { it.id == pluginId }
+                        }
+                    }
+                    resolvedUpdateSource = boundSource
+                }
+                is UpdateResolution.Blocked -> {
+                    market = null
+                    resolvedUpdateSource = resolution.source
+                }
+            }
+        } else {
+            market = marketEntries.firstOrNull { it.id == pluginId }
+            resolvedUpdateSource = PluginUpdateSource.Market
+        }
         marketLoaded = true
     }
     var install by remember { mutableStateOf<InstallFlow?>(null) }
     // 卸载期间记录会先从列表里消失：留着最后一份，直到返回
     var uninstalling by remember { mutableStateOf(false) }
     val lastRecord = remember { arrayOfNulls<PluginRecord>(1) }
-    val live = records.firstOrNull { it.id == pluginId }
     if (live != null) lastRecord[0] = live
     val record = live ?: lastRecord[0].takeIf { uninstalling }
     // 卸载结束时用户可能已经先返回了：那时再 onBack 会把上一页也弹掉
@@ -1290,7 +1351,14 @@ internal fun PluginDetailScreen(
                 demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
                 entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
                     showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
-                install == null -> install = marketInstall(context, scope, manager, entry, record?.versionName?.ifBlank { "${record.versionCode}" })
+                install == null -> install = marketInstall(
+                    context = context,
+                    scope = scope,
+                    manager = manager,
+                    entry = entry,
+                    installedVersion = record?.versionName?.ifBlank { "${record.versionCode}" },
+                    source = resolvedUpdateSource,
+                )
             }
         },
         onUninstall = {

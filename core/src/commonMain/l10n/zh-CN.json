@@ -230,6 +230,8 @@
   "plugin_source_market": "在线市场",
   "plugin_source_repo": "仓库订阅：{url}",
   "plugin_source_pinned": "更新来源已锁定",
+  "plugin_sub_retry_binding": "重新绑定订阅源",
+  "plugin_sub_rebound_toast": "已重新绑定订阅源",
   "plugin_source_local": "本地导入",
   "plugin_about_author": "作者",
   "plugin_about_project": "项目主页",

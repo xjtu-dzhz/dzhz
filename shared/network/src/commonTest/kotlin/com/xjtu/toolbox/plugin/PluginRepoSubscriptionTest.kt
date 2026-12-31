@@ -589,6 +589,155 @@ class PluginRepoSubscriptionTest {
         assertEquals(0, discovered.entry.versionCode)
     }
 
+    @Test
+    fun placeholderIdSubscriptionAdoptsVerifiedPluginIdAndStillRejectsRealMismatch() = runTest {
+        var releaseVersion = "v1.0.0"
+        var releaseVersionCode = 10
+        var includeManifest = false
+        var manifestId = "top.dzhz.plugin.real"
+
+        val store = PluginSubscriptionStore(
+            store = InMemoryKeyValueStore(),
+            fetchJson = { url, _ ->
+                when (url) {
+                    "https://api.github.com/repos/alice/nomanifest/releases?per_page=15" -> {
+                        val manifestAsset = if (includeManifest) {
+                            """{"name": "dzhz.plugin-release.json", "browser_download_url": "https://github.com/alice/nomanifest/releases/download/$releaseVersion/dzhz.plugin-release.json", "size": 256},"""
+                        } else {
+                            ""
+                        }
+                        """
+                            [
+                              {
+                                "tag_name": "$releaseVersion",
+                                "name": "Release $releaseVersion",
+                                "body": "<!-- versionCode: $releaseVersionCode -->",
+                                "html_url": "https://github.com/alice/nomanifest/releases/tag/$releaseVersion",
+                                "prerelease": false,
+                                "draft": false,
+                                "assets": [
+                                  $manifestAsset
+                                  {"name": "tool-js-v1.zip", "browser_download_url": "https://github.com/alice/nomanifest/releases/download/$releaseVersion/tool-js-v1.zip", "size": 500},
+                                  {"name": "SHA256SUMS", "browser_download_url": "https://github.com/alice/nomanifest/releases/download/$releaseVersion/SHA256SUMS"}
+                                ]
+                              }
+                            ]
+                        """.trimIndent()
+                    }
+                    "https://github.com/alice/nomanifest/releases/download/$releaseVersion/SHA256SUMS" ->
+                        "$shaV1  tool-js-v1.zip\n"
+                    "https://github.com/alice/nomanifest/releases/download/$releaseVersion/dzhz.plugin-release.json" ->
+                        releaseManifestJson(releaseVersion.removePrefix("v"), releaseVersionCode, "stable", shaV2, id = manifestId)
+                    else -> error("Unexpected URL: $url")
+                }
+            },
+            clockMs = { 1000L },
+        )
+
+        val preview = store.previewRepository("https://github.com/alice/nomanifest", false, harmonyEnv)
+        assertTrue(preview.usesPlaceholderId)
+        val placeholderId = preview.entry.id
+        assertEquals("repo.github_com.alice.nomanifest", placeholderId)
+
+        val sub = store.subscribe(preview)
+        assertTrue(sub.usesPlaceholderId)
+        val repoSource = PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl)
+
+        // First bind with verified archive ID adopts the real plugin ID and clears placeholder flag.
+        store.bindPluginSource(placeholderId, repoSource)
+        store.bindPluginSource("top.dzhz.plugin.real", repoSource)
+        val adopted = store.subscriptions().single()
+        assertEquals("top.dzhz.plugin.real", adopted.cachedEntry?.id)
+        assertTrue(!adopted.usesPlaceholderId)
+        assertNull(store.sourceBindings()[placeholderId])
+        assertEquals(repoSource, store.sourceBindings()["top.dzhz.plugin.real"])
+
+        // Next manifest-less release continues preserving the adopted real plugin ID.
+        releaseVersion = "v1.1.0"
+        releaseVersionCode = 11
+        val refreshedFallback = store.refreshOne(sub.id, harmonyEnv)
+        assertNull(refreshedFallback.lastError)
+        assertEquals("top.dzhz.plugin.real", refreshedFallback.cachedEntry?.id)
+        assertEquals(11, refreshedFallback.cachedEntry?.versionCode)
+        val update = assertIs<UpdateResolution.UpdateAvailable>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.real", 10, "", emptyList(), harmonyEnv),
+        )
+        assertEquals(11, update.entry.versionCode)
+
+        // Binding a second unrelated plugin ID must NOT overwrite the adopted real ID.
+        store.bindPluginSource("top.dzhz.plugin.other", repoSource)
+        val secondBlocked = assertIs<UpdateResolution.Blocked>(
+            store.resolveUpdateCandidate("top.dzhz.plugin.other", 1, "", emptyList(), harmonyEnv),
+        )
+        assertEquals("plugin_id_mismatch", secondBlocked.reasonCode)
+
+        // Once a real manifest arrives with a mismatched ID, it MUST be rejected.
+        includeManifest = true
+        manifestId = "top.dzhz.plugin.hijacked"
+        releaseVersion = "v2.0.0"
+        releaseVersionCode = 20
+        val rejected = store.refreshOne(sub.id, harmonyEnv)
+        assertEquals("plugin_id_mismatch:top.dzhz.plugin.hijacked", rejected.lastError)
+        assertEquals("top.dzhz.plugin.real", rejected.cachedEntry?.id)
+        assertEquals(11, rejected.cachedEntry?.versionCode)
+    }
+
+    @Test
+    fun placeholderBindingMigratesWhenRealManifestAppears() = runTest {
+        var includeManifest = false
+        val store = PluginSubscriptionStore(
+            store = InMemoryKeyValueStore(),
+            fetchJson = { url, _ ->
+                when (url) {
+                    "https://api.github.com/repos/alice/migrate/releases?per_page=15" -> {
+                        val manifestAsset = if (includeManifest) {
+                            """{"name": "dzhz.plugin-release.json", "browser_download_url": "https://github.com/alice/migrate/releases/download/v2.0.0/dzhz.plugin-release.json", "size": 256},"""
+                        } else {
+                            ""
+                        }
+                        """
+                            [
+                              {
+                                "tag_name": "${if (includeManifest) "v2.0.0" else "v1.0.0"}",
+                                "name": "Release",
+                                "body": "<!-- versionCode: ${if (includeManifest) 20 else 10} -->",
+                                "html_url": "https://github.com/alice/migrate/releases/tag/v1.0.0",
+                                "prerelease": false,
+                                "draft": false,
+                                "assets": [
+                                  $manifestAsset
+                                  {"name": "tool-js-v1.zip", "browser_download_url": "https://github.com/alice/migrate/releases/download/v1.0.0/tool-js-v1.zip", "size": 500},
+                                  {"name": "SHA256SUMS", "browser_download_url": "https://github.com/alice/migrate/releases/download/v1.0.0/SHA256SUMS"}
+                                ]
+                              }
+                            ]
+                        """.trimIndent()
+                    }
+                    "https://github.com/alice/migrate/releases/download/v1.0.0/SHA256SUMS" ->
+                        "$shaV1  tool-js-v1.zip\n"
+                    "https://github.com/alice/migrate/releases/download/v2.0.0/dzhz.plugin-release.json" ->
+                        releaseManifestJson("2.0.0", 20, "stable", shaV2, id = "top.dzhz.plugin.migrated")
+                    else -> error("Unexpected URL: $url")
+                }
+            },
+            clockMs = { 1000L },
+        )
+
+        val preview = store.previewRepository("https://github.com/alice/migrate", false, harmonyEnv)
+        val sub = store.subscribe(preview)
+        val placeholderId = sub.cachedEntry!!.id
+        val source = PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl)
+        store.bindPluginSource(placeholderId, source)
+
+        includeManifest = true
+        val refreshed = store.refreshOne(sub.id, harmonyEnv)
+        assertNull(refreshed.lastError)
+        assertTrue(!refreshed.usesPlaceholderId)
+        assertEquals("top.dzhz.plugin.migrated", refreshed.cachedEntry?.id)
+        assertNull(store.sourceBindings()[placeholderId])
+        assertEquals(source, store.sourceBindings()["top.dzhz.plugin.migrated"])
+    }
+
     private fun singleReleaseJson(tag: String, manifestUrl: String): String = """
         [
           {

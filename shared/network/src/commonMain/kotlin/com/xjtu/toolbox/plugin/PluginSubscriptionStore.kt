@@ -4,14 +4,13 @@ import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -43,6 +42,7 @@ data class PluginRepoSubscription(
     val releaseUrl: String = "",
     val lastCheckedAtMs: Long = 0L,
     val lastError: String? = null,
+    val usesPlaceholderId: Boolean = false,
 )
 
 data class SubscriptionPreview(
@@ -53,6 +53,7 @@ data class SubscriptionPreview(
     val releaseNotes: String,
     val releaseUrl: String,
     val selection: ArtifactSelectionResult,
+    val usesPlaceholderId: Boolean = false,
 )
 
 sealed interface UpdateResolution {
@@ -90,11 +91,11 @@ class PluginSubscriptionStore(
         val bindings: Map<String, PluginUpdateSource> = emptyMap(),
     )
 
-    private val mutex = Mutex()
+    private val stateLock = Any()
 
-    fun subscriptions(): List<PluginRepoSubscription> = readState().subscriptions
+    fun subscriptions(): List<PluginRepoSubscription> = synchronizedBlock(stateLock) { readState().subscriptions }
 
-    fun sourceBindings(): Map<String, PluginUpdateSource> = readState().bindings
+    fun sourceBindings(): Map<String, PluginUpdateSource> = synchronizedBlock(stateLock) { readState().bindings }
 
     suspend fun previewRepository(
         rawUrl: String,
@@ -111,10 +112,11 @@ class PluginSubscriptionStore(
             releaseNotes = discovered.releaseNotes,
             releaseUrl = discovered.releaseUrl,
             selection = discovered.selection,
+            usesPlaceholderId = discovered.usesPlaceholderId,
         )
     }
 
-    fun subscribe(preview: SubscriptionPreview): PluginRepoSubscription {
+    fun subscribe(preview: SubscriptionPreview): PluginRepoSubscription = synchronizedBlock(stateLock) {
         val state = readState()
         val now = clockMs()
         val existingIndex = state.subscriptions.indexOfFirst { matchesTarget(it, preview.target) }
@@ -130,6 +132,7 @@ class PluginSubscriptionStore(
                 releaseUrl = preview.releaseUrl,
                 lastCheckedAtMs = now,
                 lastError = null,
+                usesPlaceholderId = preview.usesPlaceholderId,
             ).also { updatedSubscriptions[existingIndex] = it }
         } else {
             PluginRepoSubscription(
@@ -142,13 +145,14 @@ class PluginSubscriptionStore(
                 releaseUrl = preview.releaseUrl,
                 lastCheckedAtMs = now,
                 lastError = null,
+                usesPlaceholderId = preview.usesPlaceholderId,
             ).also { updatedSubscriptions += it }
         }
         writeState(state.copy(subscriptions = updatedSubscriptions))
-        return subscription
+        subscription
     }
 
-    fun unsubscribe(subscriptionId: String) {
+    fun unsubscribe(subscriptionId: String): Unit = synchronizedBlock(stateLock) {
         val state = readState()
         val remainingSubs = state.subscriptions.filterNot { it.id == subscriptionId }
         val remainingBindings = state.bindings.filterValues { source ->
@@ -157,7 +161,7 @@ class PluginSubscriptionStore(
         writeState(PersistedState(remainingSubs, remainingBindings))
     }
 
-    fun setBetaChannel(subscriptionId: String, enabled: Boolean) {
+    fun setBetaChannel(subscriptionId: String, enabled: Boolean): Unit = synchronizedBlock(stateLock) {
         val state = readState()
         val index = state.subscriptions.indexOfFirst { it.id == subscriptionId }
         if (index < 0) {
@@ -171,7 +175,7 @@ class PluginSubscriptionStore(
     }
 
     suspend fun refreshOne(subscriptionId: String, env: PluginHostEnvironment): PluginRepoSubscription {
-        val snapshot = mutex.withLock {
+        val snapshot = synchronizedBlock(stateLock) {
             readState().subscriptions.firstOrNull { it.id == subscriptionId }
                 ?: throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
         }
@@ -190,23 +194,25 @@ class PluginSubscriptionStore(
             Result.failure(e)
         }
 
-        return mutex.withLock {
+        return synchronizedBlock(stateLock) {
             val state = readState()
             val index = state.subscriptions.indexOfFirst { it.id == subscriptionId }
             if (index < 0) {
                 throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
             }
             val current = state.subscriptions[index]
-            val updated = applyRefreshOutcome(state, subscriptionId, current, outcome, clockMs())
+            val updatedBindings = state.bindings.toMutableMap()
+            val updated = applyRefreshOutcome(state, updatedBindings, subscriptionId, current, outcome, clockMs())
             val list = state.subscriptions.toMutableList()
             list[index] = updated
-            writeState(state.copy(subscriptions = list))
+            writeState(PersistedState(list, updatedBindings))
             updated
         }
     }
 
     private fun applyRefreshOutcome(
         state: PersistedState,
+        updatedBindings: MutableMap<String, PluginUpdateSource>,
         subscriptionId: String,
         current: PluginRepoSubscription,
         outcome: Result<DiscoveredRepoRelease>,
@@ -215,7 +221,7 @@ class PluginSubscriptionStore(
         val base = if (!current.trackBeta) current.clearBetaCache() else current
         val discovered = outcome.getOrNull()
         return if (discovered != null) {
-            applyRefreshSuccess(state, subscriptionId, base, discovered, now)
+            applyRefreshSuccess(state, updatedBindings, subscriptionId, base, discovered, now)
         } else {
             val error = outcome.exceptionOrNull()
             val message = error?.message?.takeIf { it.isNotBlank() } ?: error?.let { it::class.simpleName } ?: "error"
@@ -225,31 +231,57 @@ class PluginSubscriptionStore(
 
     private fun applyRefreshSuccess(
         state: PersistedState,
+        updatedBindings: MutableMap<String, PluginUpdateSource>,
         subscriptionId: String,
         base: PluginRepoSubscription,
         discovered: DiscoveredRepoRelease,
         now: Long,
     ): PluginRepoSubscription {
-        val boundIds = boundPluginIds(state, subscriptionId)
-        if (boundIds.isNotEmpty() && discovered.entry.id !in boundIds) {
-            return base.copy(
-                lastCheckedAtMs = now,
-                lastError = "plugin_id_mismatch:${discovered.entry.id}",
-            )
-        }
         if (!base.trackBeta && discovered.entry.isBetaChannel()) {
             return base.copy(
                 lastCheckedAtMs = now,
                 lastError = NetworkStrings.current.repoReleaseNoMatchingChannel(NetworkStrings.current.repoChannelStable),
             )
         }
+        val boundIds = boundPluginIds(state, subscriptionId)
+        val placeholderId = PluginRepoAdapters.syntheticPluginId(base.target)
+        val resolvedEntry: MarketEntry
+        val resolvedPlaceholder: Boolean
+        when {
+            boundIds.isEmpty() || discovered.entry.id in boundIds -> {
+                resolvedEntry = discovered.entry
+                resolvedPlaceholder = discovered.usesPlaceholderId
+            }
+            discovered.usesPlaceholderId && boundIds.size == 1 -> {
+                // 仓库仍无发布清单，延续已验证并绑定的真实 pluginId
+                val pinnedId = boundIds.single()
+                resolvedEntry = discovered.entry.copy(id = pinnedId)
+                resolvedPlaceholder = pinnedId == placeholderId
+            }
+            !discovered.usesPlaceholderId && base.usesPlaceholderId && boundIds == setOf(placeholderId) -> {
+                // 订阅此前仅绑定了占位 ID，现已发现真实发布清单，安全迁移绑定
+                val placeholderSource = updatedBindings.remove(placeholderId)
+                if (placeholderSource != null) {
+                    updatedBindings[discovered.entry.id] = placeholderSource
+                }
+                resolvedEntry = discovered.entry
+                resolvedPlaceholder = false
+            }
+            else -> {
+                return base.copy(
+                    lastCheckedAtMs = now,
+                    lastError = "plugin_id_mismatch:${discovered.entry.id}",
+                )
+            }
+        }
         return base.copy(
-            cachedEntry = discovered.entry,
+            cachedEntry = resolvedEntry,
             releaseTag = discovered.releaseTag,
             availableReleaseNotes = discovered.releaseNotes,
             releaseUrl = discovered.releaseUrl,
             lastCheckedAtMs = now,
             lastError = null,
+            usesPlaceholderId = resolvedPlaceholder,
         )
     }
 
@@ -260,7 +292,7 @@ class PluginSubscriptionStore(
             .toSet()
 
     suspend fun refreshAll(env: PluginHostEnvironment): List<PluginRepoSubscription> {
-        val ids = mutex.withLock { readState().subscriptions.map { it.id } }
+        val ids = synchronizedBlock(stateLock) { readState().subscriptions.map { it.id } }
         for (id in ids) {
             try {
                 refreshOne(id, env)
@@ -270,19 +302,34 @@ class PluginSubscriptionStore(
                 // 单源失败已在 refreshOne 内写入 lastError，不阻断其余订阅源刷新
             }
         }
-        return mutex.withLock { readState().subscriptions }
+        return synchronizedBlock(stateLock) { readState().subscriptions }
     }
 
-    fun bindPluginSource(pluginId: String, source: PluginUpdateSource) {
+    fun bindPluginSource(pluginId: String, source: PluginUpdateSource): Unit = synchronizedBlock(stateLock) {
         val state = readState()
-        if (source is PluginUpdateSource.RepoSubscription &&
-            state.subscriptions.none { it.id == source.subscriptionId }
-        ) {
-            throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
-        }
+        val subscriptions = state.subscriptions.toMutableList()
         val bindings = state.bindings.toMutableMap()
+        if (source is PluginUpdateSource.RepoSubscription) {
+            val subIndex = subscriptions.indexOfFirst { it.id == source.subscriptionId }
+            if (subIndex < 0) {
+                throw IllegalArgumentException(NetworkStrings.current.repoSubscriptionNotFound)
+            }
+            val sub = subscriptions[subIndex]
+            val placeholderId = PluginRepoAdapters.syntheticPluginId(sub.target)
+            if (sub.usesPlaceholderId && pluginId.isNotBlank() && pluginId != placeholderId) {
+                // 占位 ID 订阅在首次绑定已验证归档的真实 pluginId 时完成认领
+                subscriptions[subIndex] = sub.copy(
+                    cachedEntry = sub.cachedEntry?.copy(id = pluginId),
+                    usesPlaceholderId = false,
+                )
+                val stale = bindings[placeholderId]
+                if (stale is PluginUpdateSource.RepoSubscription && stale.subscriptionId == sub.id) {
+                    bindings.remove(placeholderId)
+                }
+            }
+        }
         bindings[pluginId] = source
-        writeState(state.copy(bindings = bindings))
+        writeState(PersistedState(subscriptions, bindings))
     }
 
     fun switchPluginSource(pluginId: String, source: PluginUpdateSource) {
@@ -295,20 +342,20 @@ class PluginSubscriptionStore(
         installedSignerSha256: String,
         marketEntries: List<MarketEntry>,
         env: PluginHostEnvironment,
-    ): UpdateResolution {
+    ): UpdateResolution = synchronizedBlock(stateLock) {
         val state = readState()
         val source = state.bindings[pluginId] ?: PluginUpdateSource.Market
         val (entry, notes) = when (source) {
             is PluginUpdateSource.RepoSubscription -> {
                 val sub = state.subscriptions.firstOrNull { it.id == source.subscriptionId }
-                    ?: return UpdateResolution.Blocked(
+                    ?: return@synchronizedBlock UpdateResolution.Blocked(
                         source = source,
                         reasonCode = "subscription_not_found",
                         message = NetworkStrings.current.repoSubscriptionNotFound,
                     )
-                val cached = sub.cachedEntry ?: return UpdateResolution.UpToDate
+                val cached = sub.cachedEntry ?: return@synchronizedBlock UpdateResolution.UpToDate
                 if (cached.id != pluginId) {
-                    return UpdateResolution.Blocked(
+                    return@synchronizedBlock UpdateResolution.Blocked(
                         source = source,
                         reasonCode = "plugin_id_mismatch",
                         message = "plugin_id_mismatch",
@@ -317,13 +364,13 @@ class PluginSubscriptionStore(
                 cached to sub.availableReleaseNotes.ifBlank { cached.notes }
             }
             PluginUpdateSource.Market -> {
-                val marketEntry = marketEntries.firstOrNull { it.id == pluginId } ?: return UpdateResolution.UpToDate
+                val marketEntry = marketEntries.firstOrNull { it.id == pluginId } ?: return@synchronizedBlock UpdateResolution.UpToDate
                 marketEntry to marketEntry.notes
             }
         }
 
         if (entry.versionCode <= installedVersionCode) {
-            return UpdateResolution.UpToDate
+            return@synchronizedBlock UpdateResolution.UpToDate
         }
 
         // installedSignerSha256 is reserved for manifest/index signer metadata; ZIP signature TOFU runs at install time.
@@ -331,7 +378,7 @@ class PluginSubscriptionStore(
             // Keep parameter intentionally referenced without inventing a fake signer check before ZIP download.
         }
 
-        return selectUpdateResolution(source, entry, notes, env)
+        selectUpdateResolution(source, entry, notes, env)
     }
 
     private fun selectUpdateResolution(
@@ -380,6 +427,7 @@ class PluginSubscriptionStore(
                 releaseTag = "",
                 availableReleaseNotes = "",
                 releaseUrl = "",
+                usesPlaceholderId = false,
             )
         } else {
             this

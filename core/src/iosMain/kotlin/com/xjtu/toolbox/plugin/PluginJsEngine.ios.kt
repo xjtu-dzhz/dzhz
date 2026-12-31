@@ -1,8 +1,10 @@
-@file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+@file:OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, ExperimentalAtomicApi::class)
 
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.cinterop.BetaInteropApi
@@ -143,11 +145,14 @@ private class IosJscSandboxInstance(
     private val limits: PluginJsLimits,
     private val bridge: PluginJsHostBridge,
 ) : PluginJsSandboxInstance {
-    private val jsQueue = dispatch_queue_create("com.xjtu.toolbox.plugin.js", null)
+    private val queueId = NEXT_QUEUE_ID.addAndFetch(1L)
+    private val jsQueue = dispatch_queue_create("com.xjtu.toolbox.plugin.js.${meta.pluginId}.$queueId", null)
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val stateLock = Any()
     private val pendingCalls = mutableMapOf<Long, CompletableDeferred<JsCallOutcome>>()
     private var nextCallId = 1L
+    private val trackedMemoryBytes = AtomicLong(0L)
+    private var currentCallTicks = 0L
 
     private data class ActiveCallState(
         @Volatile var deadlineMs: Long,
@@ -179,6 +184,7 @@ private class IosJscSandboxInstance(
         dispatch_sync(jsQueue) {
             autoreleasepool {
                 try {
+                    trackAllocatedBytes(metaJson.encodeToByteArray().size.toLong() + BOOTSTRAP_FACTORY_JS.encodeToByteArray().size.toLong())
                     initializeOnQueue(metaJson)
                 } catch (e: Throwable) {
                     cleanupOnQueue()
@@ -235,6 +241,33 @@ private class IosJscSandboxInstance(
             JSValueMakeUndefined(c)
         }
         setProperty(ctx, globalObj, "__host_invalidate", invalidateObj, propAttrs)
+
+        val tickObj = makeHostFn(ctx, fnClass) { c, _, _, exc ->
+            currentCallTicks++
+            if (currentCallTicks > MAX_TICKS_PER_CALL) {
+                throwFatalJsError(c, exc, "timeout")
+                return@makeHostFn JSValueMakeUndefined(c)
+            }
+            if ((currentCallTicks and TICK_DEADLINE_MASK) == 0L || closed) {
+                if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
+            }
+            JSValueMakeUndefined(c)
+        }
+        setProperty(ctx, globalObj, PluginJsTranspiler.TICK_FN, tickObj, propAttrs)
+
+        val isFatalObj = makeHostFn(ctx, fnClass) { c, argc, argv, _ ->
+            if (argc < 1 || argv == null) return@makeHostFn JSValueMakeBoolean(c, false)
+            val arg = argv[0]
+            if (arg == null || JSValueIsUndefined(c, arg) || JSValueIsNull(c, arg)) {
+                return@makeHostFn JSValueMakeBoolean(c, false)
+            }
+            val obj = JSValueToObject(c, arg, null) ?: return@makeHostFn JSValueMakeBoolean(c, false)
+            val flag = withJsString(FATAL_FLAG_PROP) { prop ->
+                JSObjectGetProperty(c, obj, prop, null)
+            }
+            JSValueMakeBoolean(c, flag != null && JSValueToBoolean(c, flag))
+        }
+        setProperty(ctx, globalObj, PluginJsTranspiler.IS_FATAL_FN, isFatalObj, propAttrs)
     }
 
     private fun makeInvokeAsyncFn(ctx: JSContextRef, fnClass: JSClassRef): JSObjectRef =
@@ -349,13 +382,40 @@ private class IosJscSandboxInstance(
             else -> return true
         }
         if (exc != null) {
-            memScoped {
-                val errMsg = kotlinStringToJsValue(ctx, reason)
-                val errArgs = allocArray<JSValueRefVar>(1).also { it[0] = errMsg }
-                exc[0] = JSObjectMakeError(ctx, 1uL, errArgs, null)
-            }
+            throwFatalJsError(ctx, exc, reason)
         }
         return false
+    }
+
+    private fun throwFatalJsError(ctx: JSContextRef, exc: CPointer<JSValueRefVar>?, reason: String) {
+        if (exc == null) return
+        memScoped {
+            val errMsg = kotlinStringToJsValue(ctx, reason)
+            val errArgs = allocArray<JSValueRefVar>(1).also { it[0] = errMsg }
+            val errObj = JSObjectMakeError(ctx, 1uL, errArgs, null)
+            if (errObj != null) {
+                withJsString(FATAL_FLAG_PROP) { prop ->
+                    JSObjectSetProperty(
+                        ctx,
+                        errObj,
+                        prop,
+                        JSValueMakeBoolean(ctx, true),
+                        (kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()),
+                        null,
+                    )
+                }
+            }
+            exc[0] = errObj
+        }
+    }
+
+    private fun trackAllocatedBytes(delta: Long) {
+        if (delta == 0L) return
+        while (true) {
+            val current = trackedMemoryBytes.load()
+            val next = (current + delta).coerceAtLeast(0L)
+            if (trackedMemoryBytes.compareAndSet(current, next)) return
+        }
     }
 
     private fun createHostFnClass(): JSClassRef = memScoped {
@@ -426,6 +486,9 @@ private class IosJscSandboxInstance(
             }
         }
 
+        val callArgBytes = argsJson.encodeToByteArray().size.toLong()
+        trackAllocatedBytes(callArgBytes)
+
         dispatch_async(jsQueue) {
             autoreleasepool {
                 if (closed || released) {
@@ -440,6 +503,7 @@ private class IosJscSandboxInstance(
                 }
                 val prevCallId = currentExecCallId
                 currentExecCallId = callId
+                currentCallTicks = 0L
                 try {
                     callObject(
                         ctx = ctx,
@@ -462,6 +526,7 @@ private class IosJscSandboxInstance(
         val outcome = try {
             deferred.await()
         } finally {
+            trackAllocatedBytes(-callArgBytes)
             synchronizedBlock(stateLock) {
                 pendingCalls.remove(callId)
                 activeCalls.remove(callId)
@@ -483,7 +548,9 @@ private class IosJscSandboxInstance(
         cachedBytecode: ByteArray?,
     ): ByteArray? {
         if (closed) throw PluginJsFaultException("plugin_closed")
-        val transpiled = transpileEsModule(source)
+        val transpiled = PluginJsTranspiler.transpile(source)
+        val sourceBytes = source.encodeToByteArray().size.toLong() + transpiled.encodeToByteArray().size.toLong()
+        trackAllocatedBytes(sourceBytes)
         val deferred = CompletableDeferred<Unit>()
         val evalCallId = synchronizedBlock(stateLock) {
             nextCallId++.also {
@@ -509,6 +576,7 @@ private class IosJscSandboxInstance(
                 }
                 val prevCallId = currentExecCallId
                 currentExecCallId = evalCallId
+                currentCallTicks = 0L
                 try {
                     evaluateRaw(ctx, transpiled, entryName)
                     deferred.complete(Unit)
@@ -596,8 +664,8 @@ private class IosJscSandboxInstance(
         invokeExport("onReminderElapsed", argsJson, limits.asyncTimeoutMs)
     }
 
-    // Apple's public JavaScriptCore API does not expose per-JSContext heap usage.
-    override fun memoryUsageBytes(): Long = 0L
+    // Tracked script, bootstrap, metadata, and active payload memory (public JSC API lacks per-context heap stats).
+    override fun memoryUsageBytes(): Long = trackedMemoryBytes.load()
 
     override fun close() {
         if (closed) return
@@ -630,9 +698,14 @@ private class IosJscSandboxInstance(
         if (ctx != null) {
             JSGlobalContextRelease(ctx)
         }
+        trackedMemoryBytes.store(0L)
     }
 
     private companion object {
+        val NEXT_QUEUE_ID = AtomicLong(0L)
+        const val FATAL_FLAG_PROP = "__dzhzFatal"
+        const val MAX_TICKS_PER_CALL = 500_000L
+        const val TICK_DEADLINE_MASK = 0x3FFL
         fun readStringArg(
             ctx: JSContextRef,
             argc: Int,
@@ -727,49 +800,6 @@ private class IosJscSandboxInstance(
         """.trimIndent()
 
         val BOOTSTRAP_FACTORY_JS: String = BOOTSTRAP_PART_1 + "\n" + BOOTSTRAP_PART_2
-
-        val EXPORT_FN_REGEX = Regex("""^\s*export\s+(async\s+)?function\s+([A-Za-z0-9_${'$'}]+)""", RegexOption.MULTILINE)
-        val EXPORT_VAR_REGEX = Regex("""^\s*export\s+(const|let|var)\s+([A-Za-z0-9_${'$'}]+)\s*=""", RegexOption.MULTILINE)
-        val EXPORT_LIST_REGEX = Regex("""^\s*export\s*\{([^}]+)\}\s*;?""", RegexOption.MULTILINE)
-        val EXPORT_DEFAULT_REGEX = Regex("""^\s*export\s+default\s+""", RegexOption.MULTILINE)
-
-        fun transpileEsModule(source: String): String {
-            val exports = mutableListOf<Pair<String, String>>()
-            var out = EXPORT_FN_REGEX.replace(source) { m ->
-                val asyncKw = m.groupValues[1]
-                val name = m.groupValues[2]
-                exports += name to name
-                "${asyncKw}function $name"
-            }
-            out = EXPORT_VAR_REGEX.replace(out) { m ->
-                val kw = m.groupValues[1]
-                val name = m.groupValues[2]
-                exports += name to name
-                "$kw $name ="
-            }
-            out = EXPORT_LIST_REGEX.replace(out) { m ->
-                m.groupValues[1].split(',').forEach { part ->
-                    val token = part.trim()
-                    if (token.isNotEmpty()) {
-                        val pieces = token.split(Regex("""\s+as\s+"""), limit = 2)
-                        val local = pieces[0].trim()
-                        val exported = pieces.getOrElse(1) { local }.trim()
-                        if (local.isNotEmpty() && exported.isNotEmpty()) {
-                            exports += exported to local
-                        }
-                    }
-                }
-                ""
-            }
-            out = EXPORT_DEFAULT_REGEX.replace(out, "globalThis.__dzhzExports.default = ")
-            if (exports.isNotEmpty()) {
-                out += "\n" + exports.joinToString("\n") { (exported, local) ->
-                    val escaped = exported.replace("\\", "\\\\").replace("\"", "\\\"")
-                    "globalThis.__dzhzExports[\"$escaped\"] = $local;"
-                }
-            }
-            return out
-        }
 
         fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 

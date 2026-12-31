@@ -96,7 +96,13 @@ fun PluginJsPageScreen(
                 else -> null
             } ?: return@LifecycleEventObserver
             scope.launch {
-                runCatching { session.onLifecycle(name) }
+                try {
+                    session.onLifecycle(name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Faults and timeouts are surfaced through session callbacks / circuit breaker.
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

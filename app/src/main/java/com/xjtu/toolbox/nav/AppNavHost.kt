@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.nav.PageTransition
 import io.github.dzhz.ui.nav.PageEntries
 import io.github.dzhz.ui.nav.PageStack
@@ -22,6 +23,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.flow.first
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -164,6 +168,15 @@ class AppPageDeps(
     override val login: SiteLoginHost get() = loginState
     override val isDemo: Boolean get() = demo != null
     override fun isOnline(): Boolean = context.isOnline()
+
+    // 离开学堂去网页提交时页面可能退出组合。返回同一账号须沿用原缓存实例才能恢复详情和复查标记。
+    private var lmsCache: Pair<Pair<String, Long>, StoreLmsCache>? = null
+    internal fun lmsCache(account: String, epoch: Long): StoreLmsCache {
+        val owner = account to epoch
+        return lmsCache?.takeIf { it.first == owner }?.second
+            ?: StoreLmsCache(com.xjtu.toolbox.data.DataCache(context, account.ifEmpty { null }), Dispatchers.IO)
+                .also { lmsCache = owner to it }
+    }
 }
 
 /**
@@ -385,6 +398,10 @@ private class PageEnv(
                     onBack = back,
                     onOpenIclassface = { router.open(AppRoute.Iclassface) },
                     onOpenFaceCheckIn = faceCheckInLauncher(loginState.accountType) { router.open(AppRoute.FaceCheckIn) },
+                    replayLinks = remember(loginState.sessionManager, loginState.accountId, loginState.accountType) {
+                        com.xjtu.toolbox.schedule.DataCourseLinkAccess(loginState.sessionManager, loginState.accountType)
+                    },
+                    onNavigate = { router.open(it) },
                     savedState = { createSavedStateHandle() },
                 )
             }
@@ -491,8 +508,14 @@ private class PageEnv(
                 )
             } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
+                val cardAccount = loginState.accountId
+                // 同账号重新登录时站点实例可能不变，清理会话时版本号会变化。
+                val cardSession = remember(site, cardAccount, loginState.campusCardCacheVersion) {
+                    loginState.retrySession()
+                }
                 CampusCardScreen(
-                    source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    source = remember(site, cardSession) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
+                    cachedBalance = com.xjtu.toolbox.card.rememberCardAmounts(cardAccount).balance?.toDouble(),
                     onBack = back,
                     // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
                     glass = io.github.dzhz.ui.glass.LocalGlassStyle.current,
@@ -590,6 +613,7 @@ private class PageEnv(
                 val lmsScope = rememberCoroutineScope()
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
+                val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                 val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
                 // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
@@ -605,8 +629,15 @@ private class PageEnv(
                     initialActivityId = activityId,
                     initialBulletinId = route.bulletinId,
                     initialMessages = route.messages,
-                    cacheStore = remember(accountId) {
-                        StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
+                    cacheStore = deps.lmsCache(accountId, epoch),
+                    // 导航条目退出时会销毁自己的 LifecycleOwner，提交复查要能继续到宿主 Activity 结束。
+                    homeworkScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope,
+                    onHomeworkSubmitted = { course, activity ->
+                        withContext(Dispatchers.IO) {
+                            if (accountId.isNotEmpty() && accountId == com.xjtu.toolbox.account.AccountContext.activeAccountId &&
+                                epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch
+                            ) com.xjtu.toolbox.lms.LmsDueStore.confirmSubmitted(accountId, course, activity)
+                        }
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("lms_hint_shown", true).apply() },
@@ -936,7 +967,7 @@ private class PageEnv(
                                 com.xjtu.toolbox.agent.AndroidAgentHost(agentContext, loginState, demo)
                             },
                             onBack = onAgentBack,
-                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences() } }) else null,
+                            appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel { com.xjtu.toolbox.agent.PidaiPushPreferences(inset = 16.dp) } }) else null,
                         )
                     },
                 ).let { if (demo != null) it.withDemoCapabilities() else it },

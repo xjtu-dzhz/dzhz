@@ -102,8 +102,13 @@ class PluginArchiveStore(
     suspend fun prepare(bytes: ByteArray, source: MarketEntry? = null): Review {
         val signed = inspect(bytes)
         val manifest = signed.runtime
-        if (source != null) require(source.id == manifest.id && source.type == manifest.type &&
-            (source.versionCode == 0 || source.versionCode == manifest.versionCode)) { "安装包与市场条目不一致" }
+        if (source != null) {
+            val idMatches = source.id == manifest.id || PluginRepoAdapters.isProvisionalRepoPlaceholderId(source.id)
+            require(
+                idMatches && source.type == manifest.type &&
+                    (source.versionCode == 0 || source.versionCode == manifest.versionCode),
+            ) { "安装包与市场条目不一致" }
+        }
         unsupported(manifest)?.let { throw IllegalArgumentException(it) }
         return lock.withLock {
             load()

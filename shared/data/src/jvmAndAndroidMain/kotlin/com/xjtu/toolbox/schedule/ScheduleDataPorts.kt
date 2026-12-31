@@ -55,6 +55,8 @@ class DataCourseLinkAccess(
 
     override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? =
         CourseLinks.lmsCourseFor(manager, course)
+
+    override suspend fun lessonReplayFor(session: LessonSession) = CourseLinks.lessonReplayFor(manager, session)
 }
 
 /** 教务会话那一格：取数口、登录态、登录/重认证、按来源取课表。 */
@@ -110,6 +112,8 @@ class DataScheduleSession(
         }
         return bind(site)
     }
+
+    override fun changeEvents(termCode: String) = ScheduleSourceRouter.changeEvents(termCode)
 
     override suspend fun fetchSchedule(
         source: JwxtScheduleSource,

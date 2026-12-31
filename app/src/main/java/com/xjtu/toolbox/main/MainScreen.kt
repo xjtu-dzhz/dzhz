@@ -210,7 +210,8 @@ private fun MainSessionPrewarm(bar: List<BarTab>, loginState: AppLoginState) {
 private fun MainSessionRefresh(loginState: AppLoginState) {
     val context = LocalContext.current
     // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
-    LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
+    // 校园卡余额变更只让界面重读缓存，避免打断正在拉取的其他首页数据源。
+    LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
         launch { refreshHomeStats(context, loginState) }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         // 校内外判定和刷新并行：跟随全局模式的站点在 SessionManager 里等判定落定，直连站点（教务等）不必等
@@ -252,22 +253,12 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
     }
 
     // 首页下拉（#950）、从某页回到首页（#951）：一条一条按顺序处理
-    val loginNow = androidx.compose.runtime.rememberUpdatedState(loginState)
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow { HomeSignals.refreshRequest }
-            .collect { req ->
-                if (req == null) return@collect
-                try {
-                    // 不清那张卡的时间戳：失败退避要留着，提前取不取由刷新器按会话状态定
-                    refreshHomeStats(context, loginNow.value, force = req.force, focus = req.from)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("MainScreen", "首页刷新失败", e) // l10n-ignore
-                } finally {
-                    if (req.force) HomeSignals.pullRefreshing = false
-                }
-            }
+    com.xjtu.toolbox.home.ConsumeHomeRefresh(
+        requests = HomeSignals.refreshes,
+        onError = { android.util.Log.w("MainScreen", "首页刷新失败", it) }, // l10n-ignore
+    ) { req ->
+        // 不清那张卡的时间戳：失败退避要留着，提前取不取由刷新器按会话状态定
+        refreshHomeStats(context, loginState, force = req.force, focus = req.from)
     }
 
     ProactiveReminderLoop(

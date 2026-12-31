@@ -433,7 +433,7 @@ class UiNodeWireCodecTest {
     }
 
     @Test
-    fun `strict mode rejects non-array spans and options unless absent or null`() {
+    fun `strict mode rejects non-array and null spans and options unless absent`() {
         val badRichText = buildJsonObject {
             put("type", "rich_text")
             put("spans", "not-an-array")
@@ -451,7 +451,8 @@ class UiNodeWireCodecTest {
             put("type", "rich_text")
             put("spans", JsonNull)
         }
-        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(nullSpans, strict = true)).spans)
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(nullSpans, strict = true) }
+        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(nullSpans, strict = false)).spans)
 
         val absentSpans = buildJsonObject { put("type", "rich_text") }
         assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(absentSpans, strict = true)).spans)
@@ -473,7 +474,8 @@ class UiNodeWireCodecTest {
             put("type", "select")
             put("options", JsonNull)
         }
-        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(nullOptions, strict = true)).options)
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(nullOptions, strict = true) }
+        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(nullOptions, strict = false)).options)
 
         val absentOptions = buildJsonObject { put("type", "select") }
         assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(absentOptions, strict = true)).options)
@@ -514,6 +516,100 @@ class UiNodeWireCodecTest {
             )
         }
         assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(exceededCount, strict = false) }
+    }
+
+    @Test
+    fun `json byte size and nesting depth limits reject oversized payloads before parse`() {
+        val prefix = """{"type":"text","text":""""
+        val suffix = """"}"""
+        val maxAsciiText = "a".repeat(UiNodeWireCodec.MAX_UI_TREE_JSON_BYTES - prefix.length - suffix.length)
+        val okJson = prefix + maxAsciiText + suffix
+        assertEquals(UiNodeWireCodec.MAX_UI_TREE_JSON_BYTES, okJson.encodeToByteArray().size)
+        assertIs<UiTextNode>(UiNodeWireCodec.decodeFromString(okJson, strict = true))
+
+        val tooLargeAscii = prefix + maxAsciiText + "a" + suffix
+        assertFailsWith<IllegalArgumentException> {
+            UiNodeWireCodec.decodeFromString(tooLargeAscii, strict = false)
+        }
+
+        // Multi-byte UTF-8: char length is under limit, but UTF-8 byte length exceeds limit.
+        val cjkCount = UiNodeWireCodec.MAX_UI_TREE_JSON_BYTES / 3 + 1
+        assertEquals(true, cjkCount + prefix.length + suffix.length < UiNodeWireCodec.MAX_UI_TREE_JSON_BYTES)
+        val tooLargeUtf8 = prefix + "中".repeat(cjkCount) + suffix
+        assertFailsWith<IllegalArgumentException> {
+            UiNodeWireCodec.decodeFromString(tooLargeUtf8, strict = false)
+        }
+
+        // Excessively nested unknown object is rejected prior to JSON DOM parsing.
+        val deep = "{\"a\":".repeat(UiNodeWireCodec.MAX_UI_JSON_NESTING_DEPTH + 1) + "1" + "}".repeat(UiNodeWireCodec.MAX_UI_JSON_NESTING_DEPTH + 1)
+        assertFailsWith<IllegalArgumentException> {
+            UiNodeWireCodec.decodeFromString(deep, strict = false)
+        }
+    }
+
+    @Test
+    fun `spans and options limits are enforced on encode and decode`() {
+        val maxSpansNode = UiRichTextNode(
+            spans = List(UiNodeWireCodec.MAX_UI_RICH_TEXT_SPANS) { UiTextSpan("s$it") },
+        )
+        val encodedSpans = UiNodeWireCodec.encode(maxSpansNode)
+        assertEquals(
+            UiNodeWireCodec.MAX_UI_RICH_TEXT_SPANS,
+            assertIs<UiRichTextNode>(UiNodeWireCodec.decode(encodedSpans, strict = true)).spans.size,
+        )
+
+        val tooManySpansNode = UiRichTextNode(
+            spans = List(UiNodeWireCodec.MAX_UI_RICH_TEXT_SPANS + 1) { UiTextSpan("s$it") },
+        )
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.encode(tooManySpansNode) }
+
+        val tooManySpansJson = buildJsonObject {
+            put("type", "rich_text")
+            put(
+                "spans",
+                buildJsonArray {
+                    repeat(UiNodeWireCodec.MAX_UI_RICH_TEXT_SPANS + 1) {
+                        add(buildJsonObject { put("text", "x") })
+                    }
+                },
+            )
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(tooManySpansJson, strict = false) }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(tooManySpansJson, strict = true) }
+
+        val maxOptionsNode = UiSelectNode(
+            label = "Pick",
+            value = "0",
+            options = List(UiNodeWireCodec.MAX_UI_SELECT_OPTIONS) { UiOption("$it", "Option $it") },
+            actionId = "pick",
+        )
+        val encodedOptions = UiNodeWireCodec.encode(maxOptionsNode)
+        assertEquals(
+            UiNodeWireCodec.MAX_UI_SELECT_OPTIONS,
+            assertIs<UiSelectNode>(UiNodeWireCodec.decode(encodedOptions, strict = true)).options.size,
+        )
+
+        val tooManyOptionsNode = UiSelectNode(
+            label = "Pick",
+            value = "0",
+            options = List(UiNodeWireCodec.MAX_UI_SELECT_OPTIONS + 1) { UiOption("$it", "Option $it") },
+            actionId = "pick",
+        )
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.encode(tooManyOptionsNode) }
+
+        val tooManyOptionsJson = buildJsonObject {
+            put("type", "select")
+            put(
+                "options",
+                buildJsonArray {
+                    repeat(UiNodeWireCodec.MAX_UI_SELECT_OPTIONS + 1) {
+                        add(buildJsonObject { put("key", "$it"); put("label", "L$it") })
+                    }
+                },
+            )
+        }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(tooManyOptionsJson, strict = false) }
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(tooManyOptionsJson, strict = true) }
     }
 
     private fun nestedFillWidth(depth: Int): UiNode {

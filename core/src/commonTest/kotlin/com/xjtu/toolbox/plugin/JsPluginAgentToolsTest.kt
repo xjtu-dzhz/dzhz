@@ -175,4 +175,42 @@ class JsPluginAgentToolsTest {
             )
         }
     }
+
+    @Test
+    fun jsAgentToolsLazyLoadsUnloadedPluginViaEnsureLoaded() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val runtime = PluginJsRuntime(
+            engine = fakeEngine { name, args -> "lazy:$name:$args" },
+            dispatcher = dispatcher,
+        )
+        val record = jsRecord("plugin.lazy")
+        var loadCalls = 0
+        val tools = JsPluginAgentTools(
+            records = { listOf(record) },
+            hostVersion = 200,
+            supportedApi = 2,
+            supportedCapabilities = { setOf("core.ui") },
+            runtime = { runtime },
+            ensureLoaded = { target ->
+                loadCalls++
+                runtime.loadPlugin(target, "export {}", "sha-lazy") {
+                    object : PluginJsHostBridge {
+                        override fun hasCapability(capId: String) = false
+                        override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                        override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                    }
+                }
+                true
+            },
+        )
+        val defs = Json.parseToJsonElement(tools.toolDefinitions).jsonArray
+        val toolName = defs.single().jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
+
+        assertEquals(0, loadCalls)
+        assertEquals("""lazy:echo:{"text":"hello"}""", tools.execute(toolName, """{"text":"hello"}"""))
+        assertEquals(1, loadCalls)
+        // Second invocation reuses the active generation without re-loading.
+        assertEquals("""lazy:echo:{"text":"again"}""", tools.execute(toolName, """{"text":"again"}"""))
+        assertEquals(1, loadCalls)
+    }
 }

@@ -13,14 +13,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.schedule.CustomCourseDraft
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
@@ -118,6 +121,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -144,7 +151,10 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.Foundation.NSRecursiveLock
+import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSThread
+import platform.Foundation.NSURL
+import platform.Foundation.NSUUID
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
 import platform.PDFKit.PDFDocument
@@ -209,6 +219,21 @@ private val hostCacheLock = NSRecursiveLock()
 private var cachedWorkspace: IosWorkspace? = null
 private var cachedHost: IosPluginHost? = null
 
+internal object IosPluginSignals {
+    private val _agentHandoffRevision = MutableStateFlow(0)
+    val agentHandoffRevision = _agentHandoffRevision.asStateFlow()
+
+    private val _homePinsRevision = MutableStateFlow(0)
+    val homePinsRevision = _homePinsRevision.asStateFlow()
+
+    private val _scheduleDraftRevision = MutableStateFlow(0)
+    val scheduleDraftRevision = _scheduleDraftRevision.asStateFlow()
+
+    fun bumpAgentHandoff() { _agentHandoffRevision.update { it + 1 } }
+    fun bumpHomePins() { _homePinsRevision.update { it + 1 } }
+    fun bumpScheduleDraft() { _scheduleDraftRevision.update { it + 1 } }
+}
+
 @Composable
 private fun rememberIosPluginHost(context: IosPageContext): IosPluginHost {
     val host = remember(context.workspace) { obtainIosPluginHost(context) }
@@ -219,6 +244,24 @@ private fun rememberIosPluginHost(context: IosPageContext): IosPluginHost {
         host.updateTheme(dark, primary)
     }
     return host
+}
+
+internal fun ensureIosPluginHost(workspace: IosWorkspace): IosPluginHost {
+    hostCacheLock.lock()
+    try {
+        val current = cachedHost
+        if (cachedWorkspace === workspace && current != null) {
+            return current
+        }
+        current?.dispose()
+        val created = IosPluginHost(workspace) {}
+        cachedWorkspace = workspace
+        cachedHost = created
+        created.primeRecordsAsync()
+        return created
+    } finally {
+        hostCacheLock.unlock()
+    }
 }
 
 private fun obtainIosPluginHost(context: IosPageContext): IosPluginHost {
@@ -569,6 +612,7 @@ internal class IosPluginHost(
                     true
                 },
                 share = ::sharePluginContent,
+                shareWithPlugin = ::sharePluginContentWithPlugin,
                 externalLink = { url ->
                     runOnMain { openInSafari(url) }
                     true
@@ -778,6 +822,20 @@ internal class IosPluginHost(
         refresh()
     }
 
+    fun primeRecordsAsync() {
+        work.launch {
+            runCatching { archiveStore.refresh() }
+            val overlaid = archiveStore.records.value.map(::applyPersistedConsent)
+            withContext(Dispatchers.Main) {
+                records = overlaid
+            }
+        }
+    }
+
+    /** Thread-safe consent-overlaid snapshot for non-UI callers such as [IosAgentHost]. */
+    fun recordsSnapshot(): List<PluginRecord> =
+        archiveStore.records.value.map(::applyPersistedConsent)
+
     suspend fun ensureJsLoaded(record: PluginRecord, forceReload: Boolean = false) = withContext(Dispatchers.IO) {
         if (!record.enabled) throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
         if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
@@ -788,65 +846,68 @@ internal class IosPluginHost(
         }
         if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
 
-        val verified = archiveStore.verifyInstalled(record)
-        val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
-        val entryFile = verified.files[entryPath]
-            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
-        val archiveBytes = archiveStore.bytes(record)
-        val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
-            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
-        val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
-        if (actualSha != entryFile.sha256) {
-            throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
-        }
-        val scriptSource = scriptBytes.decodeToString(throwOnInvalidSequence = true)
-
-        try {
-            jsRuntime.loadPlugin(record, scriptSource, actualSha) { generation ->
-                val grant = PluginCapabilityGrant(
-                    pluginId = record.id,
-                    versionCode = record.versionCode,
-                    generation = generation,
-                    requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
-                    optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
-                    grantedCapabilities = record.grantedCapabilities.toSet(),
-                    deniedCapabilities = record.deniedCapabilities.toSet(),
-                    httpDomains = record.manifest.httpDomains.toSet(),
-                    casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
-                    active = true,
-                )
-                capabilityHost.registerPlugin(grant)
-                object : PluginJsHostBridge {
-                    override fun hasCapability(capId: String): Boolean =
-                        capabilityHost.hasCapability(record.id, capId)
-
-                    override suspend fun invoke(
-                        capId: String,
-                        method: String,
-                        argsJson: String,
-                        inUserGesture: Boolean,
-                    ): String = capabilityHost.invoke(
-                        call = PluginCapabilityCall(
-                            pluginId = record.id,
-                            versionCode = record.versionCode,
-                            generation = generation,
-                            inUserGesture = inUserGesture,
-                        ),
-                        capId = capId,
-                        method = method,
-                        argsJson = argsJson,
-                    )
-
-                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
-                }
+        jsRuntime.ensurePluginLoaded(record.id, forceReload = forceReload) {
+            val verified = archiveStore.verifyInstalled(record)
+            val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
+            val entryFile = verified.files[entryPath]
+                ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+            val archiveBytes = archiveStore.bytes(record)
+            val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
+                ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+            val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
+            if (actualSha != entryFile.sha256) {
+                throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
             }
-            withContext(Dispatchers.Main) { brokenIds = brokenIds - record.id }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (failure: Throwable) {
-            capabilityHost.revokePlugin(record.id, uninstall = false)
-            withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
-            throw failure
+            val scriptSource = scriptBytes.decodeToString(throwOnInvalidSequence = true)
+
+            try {
+                val generation = jsRuntime.loadPlugin(record, scriptSource, actualSha) { gen ->
+                    val grant = PluginCapabilityGrant(
+                        pluginId = record.id,
+                        versionCode = record.versionCode,
+                        generation = gen,
+                        requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
+                        optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
+                        grantedCapabilities = record.grantedCapabilities.toSet(),
+                        deniedCapabilities = record.deniedCapabilities.toSet(),
+                        httpDomains = record.manifest.httpDomains.toSet(),
+                        casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
+                        active = true,
+                    )
+                    capabilityHost.registerPlugin(grant)
+                    object : PluginJsHostBridge {
+                        override fun hasCapability(capId: String): Boolean =
+                            capabilityHost.hasCapability(record.id, capId)
+
+                        override suspend fun invoke(
+                            capId: String,
+                            method: String,
+                            argsJson: String,
+                            inUserGesture: Boolean,
+                        ): String = capabilityHost.invoke(
+                            call = PluginCapabilityCall(
+                                pluginId = record.id,
+                                versionCode = record.versionCode,
+                                generation = gen,
+                                inUserGesture = inUserGesture,
+                            ),
+                            capId = capId,
+                            method = method,
+                            argsJson = argsJson,
+                        )
+
+                        override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                    }
+                }
+                withContext(Dispatchers.Main) { brokenIds = brokenIds - record.id }
+                generation
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Throwable) {
+                capabilityHost.revokePlugin(record.id, uninstall = false)
+                withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
+                throw failure
+            }
         }
     }
 
@@ -965,6 +1026,47 @@ internal class IosPluginHost(
         if (items.isEmpty()) return false
         return withContext(Dispatchers.Main) {
             presentIos(UIActivityViewController(activityItems = items, applicationActivities = null))
+        }
+    }
+
+    private suspend fun sharePluginContentWithPlugin(
+        pluginId: String,
+        title: String,
+        text: String,
+        blobId: String?,
+    ): Boolean {
+        if (blobId.isNullOrBlank()) {
+            return sharePluginContent(title, text, blobId = null)
+        }
+        val stat = capabilityHost.blobCache.stat(pluginId, blobId) ?: return false
+        val bytes = withContext(Dispatchers.IO) { readOwnedBlob(pluginId, blobId) } ?: return false
+        val safeName = stat.name.ifBlank { "share.bin" }
+            .replace('/', '_')
+            .replace('\\', '_')
+            .replace("..", "_")
+            .take(80)
+        val tempDir = NSTemporaryDirectory().trimEnd('/') + "/plugin_share/" + NSUUID().UUIDString
+        val fm = NSFileManager.defaultManager
+        val created = fm.createDirectoryAtPath(tempDir, withIntermediateDirectories = true, attributes = null, error = null)
+        if (!created && !fm.fileExistsAtPath(tempDir)) return false
+        val tempPath = "$tempDir/$safeName"
+        val wrote = withContext(Dispatchers.IO) { bytes.toNSData().writeToFile(tempPath, atomically = true) }
+        if (!wrote) {
+            fm.removeItemAtPath(tempDir, null)
+            return false
+        }
+        val items = mutableListOf<Any>(NSURL.fileURLWithPath(tempPath))
+        if (text.isNotBlank()) items += text
+        return withContext(Dispatchers.Main) {
+            val controller = UIActivityViewController(activityItems = items, applicationActivities = null)
+            controller.completionWithItemsHandler = { _, _, _, _ ->
+                fm.removeItemAtPath(tempDir, null)
+            }
+            val presented = presentIos(controller)
+            if (!presented) {
+                fm.removeItemAtPath(tempDir, null)
+            }
+            presented
         }
     }
 
@@ -1252,14 +1354,44 @@ internal class IosPluginHost(
         if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
         val boundedPrompt = prompt.trim().take(MAX_HANDOFF_PROMPT_CHARS)
         if (boundedPrompt.isEmpty()) return false
+        val boundedContext = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS)
         val payload = buildJsonObject {
             put("pluginId", pluginId)
             put("prompt", boundedPrompt)
-            put("context", contextJson.take(MAX_HANDOFF_CONTEXT_CHARS))
+            put("context", boundedContext)
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
         }.toString()
         agentHandoffsStore.putString(pluginId, payload)
+        IosPluginSignals.bumpAgentHandoff()
         runOnMain { openRouteCallback(AppRoute.Agent) }
+        return true
+    }
+
+    /** Consumes the newest persisted plugin agent handoff and clears it from storage. */
+    fun consumePendingAgentHandoff(): Boolean {
+        val keys = agentHandoffsStore.keys()
+        if (keys.isEmpty()) return false
+        val entries = keys.mapNotNull { key ->
+            val raw = agentHandoffsStore.getString(key) ?: return@mapNotNull null
+            val obj = parseJsonArgs(raw) ?: run {
+                agentHandoffsStore.remove(key)
+                return@mapNotNull null
+            }
+            val createdAt = obj["createdAtMs"]?.jsonPrimitive?.longOrNull ?: 0L
+            Triple(key, createdAt, obj)
+        }
+        val latest = entries.maxByOrNull { it.second } ?: return false
+        agentHandoffsStore.remove(latest.first)
+        val prompt = latest.third.strArg("prompt")?.trim().orEmpty()
+        if (prompt.isEmpty()) return false
+        val context = latest.third.strArg("context")?.takeIf { it.isNotBlank() }
+        val pluginId = latest.third.strArg("pluginId")?.takeIf { it.isNotBlank() }
+        AgentPendingPrompt.set(
+            text = prompt,
+            snapshot = context,
+            draftOnly = true,
+            label = pluginId,
+        )
         return true
     }
 
@@ -1279,17 +1411,23 @@ internal class IosPluginHost(
     private fun updateHomePin(pluginId: String, args: JsonObject, add: Boolean): String {
         val target = resolveShortcutTarget(pluginId, args)
         if (!isSafeShortcutTarget(pluginId, target)) return pluginErrorJson("route_not_allowed")
+        val canonicalRouteId = canonicalShortcutRouteId(pluginId, target)
         val current = readHomePins(pluginId).toMutableList()
+        val settingsPinned = (iosSettings.pinnedQuickRoutes ?: HomeQuickRoutes.defaults(IOS_OPENABLE_ROUTE_IDS)).toMutableList()
         if (add) {
             if (target !in current && current.size >= MAX_HOME_PINS_PER_PLUGIN) {
                 return pluginErrorJson("quota_exceeded")
             }
             if (target !in current) current += target
+            if (canonicalRouteId !in settingsPinned) settingsPinned += canonicalRouteId
         } else {
-            current.removeAll { it == target }
+            current.removeAll { it == target || it == canonicalRouteId }
+            settingsPinned.removeAll { it == canonicalRouteId || it == target }
         }
         val encoded = buildJsonArray { current.forEach { add(JsonPrimitive(it)) } }.toString()
         homePinsStore.putString(pluginId, encoded)
+        iosSettings.pinnedQuickRoutes = settingsPinned
+        IosPluginSignals.bumpHomePins()
         return buildJsonObject {
             put("ok", true)
             put("target", target)
@@ -1297,10 +1435,43 @@ internal class IosPluginHost(
         }.toString()
     }
 
+    /** Reconciles per-plugin stored shortcut lists when the user edits pinned quick routes on Home. */
+    fun syncHomePinsFromSettings(pinnedRouteIds: List<String>) {
+        val activeSet = pinnedRouteIds.toSet()
+        for (pluginId in homePinsStore.keys()) {
+            val existing = readHomePins(pluginId)
+            val filtered = existing.filter { target ->
+                val routeId = canonicalShortcutRouteId(pluginId, target)
+                routeId in activeSet || target in activeSet
+            }
+            if (filtered.size != existing.size) {
+                if (filtered.isEmpty()) {
+                    homePinsStore.remove(pluginId)
+                } else {
+                    val encoded = buildJsonArray { filtered.forEach { add(JsonPrimitive(it)) } }.toString()
+                    homePinsStore.putString(pluginId, encoded)
+                }
+            }
+        }
+        IosPluginSignals.bumpHomePins()
+    }
+
+    private fun canonicalShortcutRouteId(pluginId: String, target: String): String =
+        if (target == "$IOS_PLUGIN_NOTICE_PREFIX$pluginId") {
+            AppRoute.Plugin(pluginId).id
+        } else {
+            appRouteOf(target)?.id ?: target
+        }
+
     private fun readHomePins(pluginId: String): List<String> {
         val raw = homePinsStore.getString(pluginId) ?: return emptyList()
         val array = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
-        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter { it.isNotBlank() }
+        val stored = array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter { it.isNotBlank() }
+        val settingsPins = iosSettings.pinnedQuickRoutes?.toSet() ?: return stored
+        return stored.filter { target ->
+            val routeId = canonicalShortcutRouteId(pluginId, target)
+            routeId in settingsPins || target in settingsPins
+        }
     }
 
     private fun resolveShortcutTarget(pluginId: String, args: JsonObject): String =
@@ -1341,12 +1512,49 @@ internal class IosPluginHost(
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
         }.toString()
         scheduleDraftsStore.putString(pluginId, draft)
+        IosPluginSignals.bumpScheduleDraft()
         runOnMain { openRouteCallback(AppRoute.Schedule) }
         return buildJsonObject {
             put("ok", true)
             put("opened", true)
             put("pluginId", pluginId)
         }.toString()
+    }
+
+    /** Consumes the newest persisted plugin schedule draft and clears it from storage. */
+    fun consumePendingScheduleDraft(): CustomCourseDraft? {
+        val keys = scheduleDraftsStore.keys()
+        if (keys.isEmpty()) return null
+        val entries = keys.mapNotNull { key ->
+            val raw = scheduleDraftsStore.getString(key) ?: return@mapNotNull null
+            val obj = parseJsonArgs(raw) ?: run {
+                scheduleDraftsStore.remove(key)
+                return@mapNotNull null
+            }
+            val createdAt = obj["createdAtMs"]?.jsonPrimitive?.longOrNull ?: 0L
+            Triple(key, createdAt, obj)
+        }
+        val latest = entries.maxByOrNull { it.second } ?: return null
+        scheduleDraftsStore.remove(latest.first)
+        val wrapper = latest.third
+        val payload = (wrapper["payload"] as? JsonObject) ?: wrapper
+        val title = (wrapper.strArg("title") ?: payload.strArg("title") ?: payload.strArg("courseName")).orEmpty()
+        if (title.isBlank()) return null
+        val weeks = (payload["weeks"] as? JsonArray ?: payload["selectedWeeks"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+            ?.toSet()
+            .orEmpty()
+        return CustomCourseDraft(
+            courseName = title.take(MAX_DRAFT_TITLE_CHARS),
+            location = payload.strArg("location").orEmpty(),
+            note = (payload.strArg("note") ?: payload.strArg("notes")).orEmpty(),
+            dayOfWeek = (payload.intArg("dayOfWeek") ?: 1).coerceIn(1, 7),
+            startHour = (payload.intArg("startHour") ?: 8).coerceIn(0, 23),
+            startMinute = (payload.intArg("startMinute") ?: 0).coerceIn(0, 59),
+            endHour = (payload.intArg("endHour") ?: 9).coerceIn(0, 24),
+            endMinute = (payload.intArg("endMinute") ?: 0).coerceIn(0, 59),
+            selectedWeeks = weeks,
+        )
     }
 
     private fun readScheduleDraftJson(pluginId: String): String {

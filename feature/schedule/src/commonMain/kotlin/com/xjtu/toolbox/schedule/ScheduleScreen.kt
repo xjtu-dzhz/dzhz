@@ -130,6 +130,9 @@ fun ScheduleScreen(
     wallpaperEditor: (@Composable (courses: List<CourseItem>, week: Int, onDismiss: () -> Unit) -> Unit)? = null,
     /** 系统日历开关与 ICS 导入面板（只有能读系统日历的端传）：选中的 ICS 正文交给 [onIcs]。 */
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onExport: (() -> Unit)?, onDismiss: () -> Unit) -> Unit)? = null,
+    /** 外部（例如插件 `cap.custom_schedule_draft`）送来的待确认日程草稿；收到后会打开编辑弹窗并回调 [onConsumeCustomDraft]。 */
+    pendingCustomDraft: CustomCourseDraft? = null,
+    onConsumeCustomDraft: (() -> Unit)? = null,
 ) {
     // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
     val windowWide = io.github.dzhz.ui.adaptive.isWideLayout()
@@ -166,6 +169,36 @@ fun ScheduleScreen(
     val selectedTabState = rememberSaveable { mutableIntStateOf(if (host.openWeekViewByDefault) 1 else 0) }
     val s = remember(vm, host) {
         ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
+    }
+    LaunchedEffect(pendingCustomDraft) {
+        val draft = pendingCustomDraft ?: return@LaunchedEffect
+        vm.addScheduleDraft = draft
+        s.showAddCourseDialog = true
+        onConsumeCustomDraft?.invoke()
+    }
+    val request by ScheduleChangeFocus.requests.collectAsState()
+    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
+        val focus = request ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
+        val owner = vm.accountId
+        val target = if (host.trackScheduleSource) withContext(host.io) {
+            ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
+        } else null
+        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
+        if (target == null && vm.initialLoadPending) return@LaunchedEffect
+        if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
+        s.unifiedSelectedCourse = null
+        s.unifiedSheets.close { true }
+        if (target != null) {
+            s.historyFocus = target.time
+            s.showChangeHistory = true
+        } else {
+            // 旧消息或超出本地保留期限时，仍能查看教务提供的本学期记录。
+            val term = vm.currentTermCode.ifBlank { vm.selectedTermCode }
+            s.selectedTab = 2
+            s.changeFocus = term
+            if (term != vm.selectedTermCode) vm.switchTerm(term)
+        }
     }
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
@@ -283,6 +316,8 @@ private class ScheduleScreenState(
     selectedTabState: MutableIntState,
 ) {
     var selectedTab by selectedTabState
+    var changeFocus by mutableStateOf<String?>(null)
+    var historyFocus by mutableStateOf<Long?>(null)
     var showAddCourseDialog by mutableStateOf(false)
     var editingCourse by mutableStateOf<CustomCourse?>(null)
     /** 今日 / 学期两级点课后要弹的详情。周视图有自己那份，见 ScheduleTabContent。 */
@@ -452,12 +487,14 @@ private fun ScheduleDialogs(
     val host = s.host
     ConflictDialog(vm) { s.showAddCourseDialog = true }
     if (s.showChangeHistory && host.trackScheduleSource) {
-        key(vm.accountId) {
+        key(vm.accountId, s.historyFocus) {
             val strings = ScheduleStrings.current
             val account = vm.accountId
-            val records by produceState<List<ScheduleDiff.Record>?>(null, vm.teachingSyncRevision) {
+            val focusTime = s.historyFocus
+            val records by produceState<List<ScheduleDiff.Record>?>(null, vm.teachingSyncRevision, focusTime) {
                 value = kotlinx.coroutines.withContext(host.io) {
                     ScheduleDiff.history(scheduleDiffStore(account.ifEmpty { null }))
+                        .sortedByDescending { it.time == focusTime }
                 }
             }
             BackHandler(enabled = true) { s.showChangeHistory = false }
@@ -755,7 +792,10 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                 // 视图切换已经提到工具栏上了，这里不再重复一份——
                 // 同一个开关两个入口，用户按了哪个都得再确认一次状态。
                 if (host.trackScheduleSource) {
-                    option(strings.diffHistoryMenu, icon = Icons.Default.Event) { s.showChangeHistory = true }
+                    option(strings.diffHistoryMenu, icon = Icons.Default.Event) {
+                        s.historyFocus = null
+                        s.showChangeHistory = true
+                    }
                 }
                 // 课表壁纸：先进取景页预览，再设锁屏 / 桌面或存相册
                 if (hasWallpaper) {
@@ -1242,8 +1282,16 @@ private fun SemesterPage(
         topPadding = refresh.topPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
+        val term = vm.selectedTermCode
+        val changes = remember(s.host, vm.accountId, term, vm.teachingSyncRevision, vm.isSwitching, s.changeFocus) {
+            s.host.session.changeEvents(term).asReversed()
+        }
         SemesterCourseList(
             courses = d.courses,
+            term = term,
+            changes = changes,
+            focus = s.changeFocus == term && s.currentContent == "semester",
+            onFocused = { s.changeFocus = null },
             textbooks = vm.textbooks,
             // 分级布局没有独立的「考试」页，整学期的考试就落在这一级——
             // 「这学期还有哪些考试」本来就是学期尺度的问题。

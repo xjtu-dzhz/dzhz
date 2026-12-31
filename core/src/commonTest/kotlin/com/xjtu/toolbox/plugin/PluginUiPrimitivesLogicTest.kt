@@ -156,8 +156,20 @@ class PluginUiPrimitivesLogicTest {
     }
 
     @Test
+    fun `shouldSyncSliderExternal syncs immediately when not dragging or disabled`() {
+        assertTrue(shouldSyncSliderExternal(dragging = false, enabled = true))
+        assertTrue(shouldSyncSliderExternal(dragging = false, enabled = false))
+        assertTrue(shouldSyncSliderExternal(dragging = true, enabled = false))
+        assertFalse(shouldSyncSliderExternal(dragging = true, enabled = true))
+    }
+
+    @Test
     fun `formatSliderValue avoids integer overflow and adapts precision`() {
-        assertEquals("42", formatSliderValue(42.3f, step = 1f))
+        assertEquals("42", formatSliderValue(42f, step = 1f))
+        assertEquals("42.3", formatSliderValue(42.3f, step = 1f))
+        assertEquals("1.5", formatSliderValue(snapSliderValue(1.5f, min = 0.5f, max = 5.5f, step = 1f), step = 1f))
+        assertEquals("1.5", formatSliderValue(1.5f, step = 1f))
+        assertEquals("-1.5", formatSliderValue(-1.5f, step = 1f))
         assertEquals("3000000000", formatSliderValue(3_000_000_000f, step = 1f))
         assertEquals("-3000000000", formatSliderValue(-3_000_000_000f, step = 10f))
         assertEquals((1e25f).toString(), formatSliderValue(1e25f, step = 1e20f))
@@ -190,6 +202,58 @@ class PluginUiPrimitivesLogicTest {
         )
         assertFalse(shouldAcceptExternalFieldValue(settled, "hello"))
         assertTrue(shouldAcceptExternalFieldValue(settled, "world"))
+    }
+
+    @Test
+    fun `shouldReconcileFieldValue reverts rejected input when renderRevision advances even with unchanged string`() {
+        val initial = FieldDispatchSnapshot(renderRevision = 5, authoritativeValueAtDispatch = "123")
+        val edited = TextFieldValue(text = "123a", selection = TextRange(4), composition = null)
+
+        // While waiting for plugin render (same revision and unchanged authoritative string), keep user input.
+        assertFalse(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 5, dispatch = initial))
+
+        // When a rejected render advances renderRevision with the unchanged authoritative string, revert display.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 6, dispatch = initial))
+
+        // When the plugin normalizes the string even without advancing renderRevision, accept immediately.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123A", renderRevision = 5, dispatch = initial))
+
+        // Active IME composition or pending debounce always blocks rollback.
+        val composing = edited.copy(composition = TextRange(0, 4))
+        assertFalse(shouldReconcileFieldValue(composing, incoming = "123", renderRevision = 6, dispatch = initial))
+        assertFalse(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 6, dispatch = initial, pendingDebounce = true))
+
+        // No pending dispatch reconciles directly when text differs.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 5, dispatch = null))
+        assertFalse(shouldReconcileFieldValue(TextFieldValue("123"), incoming = "123", renderRevision = 6, dispatch = null))
+    }
+
+    @Test
+    fun `computeGridLayout wraps items and computes row heights across column changes`() {
+        val twoCol = computeGridLayout(itemHeights = listOf(40, 60, 30), columns = 2, maxWidth = 210, gapPx = 10)
+        assertEquals(210, twoCol.width)
+        assertEquals(100, twoCol.cellWidth)
+        assertEquals(100, twoCol.height)
+        assertEquals(
+            listOf(
+                GridItemPlacement(x = 0, y = 0, width = 100),
+                GridItemPlacement(x = 110, y = 0, width = 100),
+                GridItemPlacement(x = 0, y = 70, width = 100),
+            ),
+            twoCol.placements,
+        )
+
+        val threeCol = computeGridLayout(itemHeights = listOf(40, 60, 30), columns = 3, maxWidth = 320, gapPx = 10)
+        assertEquals(100, threeCol.cellWidth)
+        assertEquals(60, threeCol.height)
+        assertEquals(
+            listOf(
+                GridItemPlacement(x = 0, y = 0, width = 100),
+                GridItemPlacement(x = 110, y = 0, width = 100),
+                GridItemPlacement(x = 220, y = 0, width = 100),
+            ),
+            threeCol.placements,
+        )
     }
 
     @Test

@@ -15,6 +15,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
+import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeGlanceItem
@@ -31,6 +32,7 @@ import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +58,12 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
     val scope = rememberCoroutineScope()
     val now = rememberCampusNow()
     val state = remember(workspace) { IosHomeState(iosSettings.pinnedQuickRoutes) }
+    val pluginHost = remember(workspace) { ensureIosPluginHost(workspace) }
+    val pluginServices = pluginHost.homeServices()
+    val homePinsRev by IosPluginSignals.homePinsRevision.collectAsState()
+    LaunchedEffect(homePinsRev) {
+        state.pinnedQuick = iosSettings.pinnedQuickRoutes
+    }
     val revision by IosSignals.scheduleRevision.collectAsState()
     val demo = workspace.demo
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
@@ -76,7 +84,7 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
 
     val settingsOpen = remember { mutableStateOf(false) }
     MobileHomeTab(
-        host = IosHomeHost(context, state, scope, now.date, openProfile) { settingsOpen.value = true },
+        host = IosHomeHost(context, state, scope, now.date, pluginHost, pluginServices, openProfile) { settingsOpen.value = true },
         showSettingsSheet = settingsOpen,
         frame = frame,
     )
@@ -172,6 +180,8 @@ internal class IosHomeHost(
     private val state: IosHomeState,
     private val scope: CoroutineScope,
     today: LocalDate,
+    private val pluginHost: IosPluginHost,
+    override val extraServices: List<AppService>,
     private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
 ) : HomeHost {
@@ -185,13 +195,16 @@ internal class IosHomeHost(
     override val honoredCards: Set<HomeCard> =
         if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
 
-    override val openableRouteIds: Set<String> = IOS_OPENABLE_ROUTE_IDS
+    override val openableRouteIds: Set<String> =
+        IOS_OPENABLE_ROUTE_IDS + extraServices.map { it.route.id }.toSet()
     override val fitCardGroups: Boolean get() = true
 
     override val quickRoutes: List<AppRoute>
         get() = if (!showQuickActions) emptyList() else {
-            HomeQuickRoutes.resolve(state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds), audience)
-                .filter { it.id in openableRouteIds }
+            val keys = state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds)
+            val builtin = HomeQuickRoutes.resolve(keys, audience)
+            val byId = builtin.associateBy { it.id } + extraServices.associate { it.route.id to it.route }
+            keys.mapNotNull { byId[it] }.filter { it.id in openableRouteIds }
         }
 
     override val quickEditable: Boolean get() = showQuickActions
@@ -200,6 +213,7 @@ internal class IosHomeHost(
         val ids = routes.map { it.id }
         state.pinnedQuick = ids
         iosSettings.pinnedQuickRoutes = ids
+        pluginHost.syncHomePinsFromSettings(ids)
     }
 
     override val audience: AccountType get() = workspace.accountType

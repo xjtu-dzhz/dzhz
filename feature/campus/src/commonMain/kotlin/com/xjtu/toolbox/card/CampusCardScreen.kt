@@ -133,15 +133,20 @@ fun CampusCardScreen(
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
     /** 「干饭人账单」海报怎么存图（Android 分享、桌面存 PNG）；null（Web）就不显示这个入口。 */
     mealReportExport: MealReportExport? = null,
+    /** 宿主前台刷新得到的实时余额，保留本页当前的流水范围、分页位置与卡面状态。 */
+    cachedBalance: Double? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val strings = CampusStrings.current
     val common = CommonStrings.current
-    val vm: CampusCardViewModel = viewModel {
-        CampusCardViewModel(source, savedState(), onBalanceChanged)
+    val owner = CardPageOwner()
+    val vm: CampusCardViewModel = viewModel(key = owner.key) {
+        CampusCardViewModel(source, savedState(), onBalanceChanged, owner = owner)
     }
+    if (!owner.isCurrent()) return
+    val cardInfo = vm.cardInfo?.let { if (cachedBalance == null) it else it.copy(balance = cachedBalance) }
     com.xjtu.toolbox.ui.components.ReportToPidai(strings.cardTitle, hint = strings.cardPidaiHint) {
-        val info = vm.cardInfo ?: return@ReportToPidai null
+        val info = cardInfo ?: return@ReportToPidai null
         val list = vm.transactions
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter(strings.cardPidaiFilterRange, vm.timeRange.localizedLabel(strings))
@@ -159,6 +164,7 @@ fun CampusCardScreen(
     }
     LaunchedEffect(vm) {
         vm.events.collect { event ->
+            if (!owner.isCurrent()) return@collect
             when (event) {
                 // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
                 CampusCardEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.CampusCard, onBack)
@@ -168,7 +174,6 @@ fun CampusCardScreen(
         }
     }
     val transactions = vm.transactions
-    val cardInfo = vm.cardInfo
     val stats = vm.stats
     // 选的范围不含今天（上月、上学期）时，这段流水说不出今天刷没刷
     val todaySummary = remember(transactions, vm.shown) {
@@ -176,9 +181,9 @@ fun CampusCardScreen(
     }
 
     // 选项卡: 0=概览 1=流水 2=分析
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(vm) { mutableIntStateOf(0) }
     var showCustomRange by remember { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchQuery by rememberSaveable(vm) { mutableStateOf("") }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     var showRangeMenu by remember { mutableStateOf(false) }
@@ -193,7 +198,7 @@ fun CampusCardScreen(
     val rangeLabel = shown?.localizedLabel(strings).orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = io.github.dzhz.ui.adaptive.isWideLayout()
-    var wideTab by rememberSaveable { mutableIntStateOf(0) }
+    var wideTab by rememberSaveable(vm) { mutableIntStateOf(0) }
     PageScaffold(
         title = strings.cardTitle,
         largeTitle = strings.cardTitle,
@@ -207,7 +212,7 @@ fun CampusCardScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (couponStat != null) {
-                    val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
+                    val stat by produceState<CouponEntryStat?>(null, vm) { value = couponStat.invoke() }
                     CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
                 }
                 Box {
@@ -855,7 +860,6 @@ private fun AnalyticsTab(
     if (showReport && mealReport != null && mealReportExport != null) {
         MealReportDialog(mealReport, mealReportExport) { showReport = false }
     }
-    val foodSpend = categorySpending["餐饮"] ?: 0.0 // l10n-ignore
     val meals = mealTimeStats.values.sumOf { it.count }
     val totalSpend = monthlyStats.sumOf { it.totalSpend }
     val strings = CampusStrings.current
@@ -883,7 +887,7 @@ private fun AnalyticsTab(
             }
             // 主食构成排在顶层类别之前：食堂党的钱 95% 以上都在「餐饮」那一块里
             if (foodBreakdown.isNotEmpty()) {
-                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals, foodSpend) } }
+                item { Box(Modifier.enterOnce()) { FoodBreakdownCard(foodBreakdown, meals) } }
             }
             // 某一类独占九成时这张卡只剩一根满条，主食构成已经说完了，不再单独占一屏
             val catTotal = categorySpending.values.sum()
@@ -1016,7 +1020,7 @@ private fun CategoryCard(categories: Map<String, Double>) {
  * 这张把餐饮内部拆开（面食 / 米饭 / 自选 / 汤粥 / 小吃 / 饺包 / 饮品），才看得出口味。
  */
 @Composable
-private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, foodSpend: Double) {
+private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int) {
     if (breakdown.isEmpty()) return
     val total = breakdown.values.sum()
     if (total <= 0) return
@@ -1024,24 +1028,24 @@ private fun FoodBreakdownCard(breakdown: Map<String, Double>, mealCount: Int, fo
     val strings = CampusStrings.current
     val foodColors = listOf("面食", "米饭", "自选", "汤粥", "小吃", "饺包", "饮品").zip(campusCardPalette()).toMap() // l10n-ignore
 
-    val trackColor = DzhzTheme.colors.muted.copy(alpha = 0.12f)
+    val otherColor = DzhzTheme.colors.muted.copy(alpha = 0.4f)
 
     SolidCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp)) {
-            AnalyticsHeader(Icons.Default.Restaurant, strings.cardFoodTitle, "¥" + money0(if (foodSpend > 0) foodSpend else total))
+            AnalyticsHeader(Icons.Default.Restaurant, strings.cardFoodTitle, "¥" + money0(total))
             Spacer(Modifier.height(18.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 var picked by remember(breakdown) { mutableIntStateOf(-1) }
                 var looked by remember(breakdown) { mutableIntStateOf(-1) }
                 val mealsText = strings.cardFoodMeals(mealCount)
                 RingChart(
-                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: trackColor, foodLabel(name, strings)) },
+                    entries.map { (name, amount) -> RingPart(amount.toFloat(), foodColors[name] ?: otherColor, foodLabel(name, strings)) },
                     description = strings.cardFoodDesc(mealsText, entries.joinToString("，") { (name, amount) -> "${foodLabel(name, strings)} " + percent0(amount / total * 100) }), // l10n-ignore
                     title = mealsText, format = { "¥" + money0(it.toDouble()) }, size = 168.dp,
                     picked = picked, onPick = { picked = it }, onLook = { looked = it },
                 )
                 Legend(
-                    entries.map { (name, amount) -> LegendItem(foodLabel(name, strings), foodColors[name] ?: trackColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
+                    entries.map { (name, amount) -> LegendItem(foodLabel(name, strings), foodColors[name] ?: otherColor, "¥" + money0(amount) + " · " + percent0(amount / total * 100)) },
                     picked = if (looked >= 0) looked else picked, onPick = { picked = if (picked == it) -1 else it },
                 )
             }
@@ -1255,6 +1259,7 @@ private fun foodLabel(food: String, strings: CampusStringsTable): String = when 
     "汤粥" -> strings.cardFoodSoup // l10n-ignore
     "小吃" -> strings.cardFoodSnack // l10n-ignore
     "饺包" -> strings.cardFoodDumpling // l10n-ignore
+    "其他" -> strings.cardCatOther // l10n-ignore
     "饮品" -> strings.cardFoodDrink // l10n-ignore
     else -> food
 }

@@ -230,6 +230,8 @@
   "plugin_source_market": "Online Market",
   "plugin_source_repo": "Repository: {url}",
   "plugin_source_pinned": "Update source pinned",
+  "plugin_sub_retry_binding": "Retry binding",
+  "plugin_sub_rebound_toast": "Subscription source rebound",
   "plugin_source_local": "Local import",
   "plugin_about_author": "Author",
   "plugin_about_project": "Project Page",
