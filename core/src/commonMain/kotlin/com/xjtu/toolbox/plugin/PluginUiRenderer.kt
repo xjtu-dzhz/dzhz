@@ -1525,7 +1525,8 @@ private fun formatWholeSliderValue(value: Double, raw: Float): String {
 }
 
 private fun sliderPreviewDecimals(value: Double, step: Double): Int? {
-    val reference = if (step > 0.0) step else abs(value)
+    val fractional = abs(value - round(value))
+    val reference = if (step > 0.0) minOf(step, fractional) else abs(value)
     if (reference < 5e-7) return null
     val minScaled = if (step > 0.0) 1.0 else 10.0
     var decimals = 2
@@ -1534,7 +1535,7 @@ private fun sliderPreviewDecimals(value: Double, step: Double): Int? {
         decimals++
         scale *= 10.0
     }
-    while (step > 0.0 && decimals < 6 && !isNearlyWhole(step * scale)) {
+    while (step > 0.0 && decimals < 6 && (!isNearlyWhole(step * scale) || !isNearlyWhole(value * scale))) {
         decimals++
         scale *= 10.0
     }

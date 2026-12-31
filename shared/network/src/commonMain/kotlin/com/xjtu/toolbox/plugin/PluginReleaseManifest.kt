@@ -257,8 +257,8 @@ object PluginReleaseManifestParser {
         }
 
         val rawDownload = root.str("download")
-        if (rawDownload.isNotEmpty() && !rawDownload.startsWith("https://")) {
-            invalid("download must use https")
+        if (rawDownload.isNotEmpty() && !PluginRepoUrlParser.isSafePublicHttpsUrl(rawDownload)) {
+            invalid("download must be a safe public https URL")
         }
         val sha256 = MarketIndexParser.normalizeSha256(root.str("sha256"))
         if (rawDownload.isNotEmpty() && sha256.isNotEmpty() && !MarketIndexParser.isValidSha256(sha256)) {
@@ -293,9 +293,9 @@ object PluginReleaseManifestParser {
             authorUrl = root.str("authorUrl"),
             projectUrl = root.str("projectUrl"),
             notes = root.str("notes").take(2000),
-            notesUrl = root.str("notesUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            notesUrl = root.str("notesUrl").takeIf { PluginRepoUrlParser.isSafePublicHttpsUrl(it) }.orEmpty(),
             download = rawDownload,
-            mirrors = root.strings("mirrors").filter { it.startsWith("https://") },
+            mirrors = root.strings("mirrors").filter { PluginRepoUrlParser.isSafePublicHttpsUrl(it) },
             sha256 = sha256,
             size = (root["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L,
             minAppVersionCode = minAppVersionCode,

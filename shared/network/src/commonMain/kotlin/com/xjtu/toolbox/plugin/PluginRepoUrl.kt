@@ -94,7 +94,6 @@ object PluginRepoUrlParser {
         return buildRepositoryTarget(host, rawSegments)
     }
 
-    /** Returns true if [rawUrl] is a safe public HTTPS URL (see [requireSafePublicHttpsUrl]). */
     fun isSafePublicHttpsUrl(rawUrl: String): Boolean =
         runCatching { requireSafePublicHttpsUrl(rawUrl) }.isSuccess
 
@@ -264,12 +263,7 @@ object PluginRepoUrlParser {
         if (colon < 0) return authority.lowercase()
         val hostPart = authority.substring(0, colon).lowercase()
         val portPart = authority.substring(colon + 1)
-        if (hostPart.isEmpty() || portPart.isEmpty() || !portPart.all { it in '0'..'9' }) {
-            throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalid)
-        }
-        val port = portPart.toIntOrNull()
-            ?: throw IllegalArgumentException(NetworkStrings.current.repoUrlInvalid)
-        if (port != 443) {
+        if (hostPart.isEmpty() || portPart != "443") {
             throw IllegalArgumentException(NetworkStrings.current.repoUrlUnsupportedHost(authority))
         }
         return hostPart
@@ -280,11 +274,23 @@ object PluginRepoUrlParser {
         if (host == "localhost" || BLOCKED_HOST_SUFFIXES.any(host::endsWith)) return false
         val labels = host.split('.')
         if (labels.any { !isValidDnsLabel(it) }) return false
-        val ipv4 = parseIpv4Octets(labels)
-        if (ipv4 != null) return !isBlockedIpv4(ipv4)
-        // Reject obfuscated single-integer/hex IPv4 forms (e.g. all-numeric TLDs like 0x7f000001).
-        return !labels.last().all { it in '0'..'9' }
+        if (looksNumericHost(labels)) {
+            val ipv4 = parseCanonicalIpv4Octets(labels) ?: return false
+            return !isBlockedIpv4(ipv4)
+        }
+        return true
     }
+
+    private fun looksNumericHost(labels: List<String>): Boolean =
+        labels.last().first() in '0'..'9' || labels.all(::isNumericOrHexLiteral)
+
+    private fun isNumericOrHexLiteral(label: String): Boolean =
+        label.all { it in '0'..'9' } || isHexLiteral(label)
+
+    private fun isHexLiteral(label: String): Boolean =
+        label.length > 2 &&
+            label.startsWith("0x") &&
+            label.substring(2).all { it in '0'..'9' || it in 'a'..'f' }
 
     private fun isValidDnsLabel(label: String): Boolean =
         label.isNotEmpty() &&
@@ -292,12 +298,13 @@ object PluginRepoUrlParser {
             !label.endsWith('-') &&
             label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
 
-    private fun parseIpv4Octets(labels: List<String>): IntArray? {
+    private fun parseCanonicalIpv4Octets(labels: List<String>): IntArray? {
         if (labels.size != 4) return null
         val octets = IntArray(4)
         for (i in 0..3) {
             val part = labels[i]
-            if (!part.all { it in '0'..'9' }) return null
+            if (part.isEmpty() || !part.all { it in '0'..'9' }) return null
+            if (part.length > 1 && part[0] == '0') return null
             val value = part.toIntOrNull() ?: return null
             if (value !in 0..255) return null
             octets[i] = value
@@ -308,18 +315,23 @@ object PluginRepoUrlParser {
     private fun isBlockedIpv4(octets: IntArray): Boolean {
         val a = octets[0]
         val b = octets[1]
+        val c = octets[2]
         return a == 0 ||
             a == 10 ||
             a == 127 ||
             a >= 224 ||
-            isSharedOrPrivateIpv4(a, b)
+            isSharedOrPrivateIpv4(a, b, c)
     }
 
-    private fun isSharedOrPrivateIpv4(a: Int, b: Int): Boolean =
+    private fun isSharedOrPrivateIpv4(a: Int, b: Int, c: Int): Boolean =
         (a == 100 && b in 64..127) ||
             (a == 169 && b == 254) ||
             (a == 172 && b in 16..31) ||
-            (a == 192 && b == 168)
+            (a == 192 && b == 0 && (c == 0 || c == 2)) ||
+            (a == 192 && b == 168) ||
+            (a == 198 && b in 18..19) ||
+            (a == 198 && b == 51 && c == 100) ||
+            (a == 203 && b == 0 && c == 113)
 
     private fun validateRawPathSegments(rawSegments: List<String>) {
         for (segment in rawSegments) {

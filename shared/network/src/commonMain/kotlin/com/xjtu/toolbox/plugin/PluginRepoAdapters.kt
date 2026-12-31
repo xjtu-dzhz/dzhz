@@ -402,7 +402,7 @@ object PluginRepoAdapters {
             tag = tag,
             name = obj.str("name").ifBlank { tag },
             body = obj.str("body"),
-            htmlUrl = obj.str("html_url").takeIf { it.startsWith("https://") }.orEmpty(),
+            htmlUrl = obj.str("html_url").takeIf { isSafeAssetUrl(it) }.orEmpty(),
             prerelease = obj.bool("prerelease"),
             draft = obj.bool("draft"),
             publishedAt = obj.str("published_at").ifBlank { obj.str("created_at") },
@@ -425,7 +425,7 @@ object PluginRepoAdapters {
         val links = ((obj["assets"] as? JsonObject)?.get("links") as? JsonArray)
             ?.mapNotNull(::parseGitLabLink).orEmpty()
         val selfLink = (obj["_links"] as? JsonObject)?.str("self").orEmpty()
-            .takeIf { it.startsWith("https://") }.orEmpty()
+            .takeIf { isSafeAssetUrl(it) }.orEmpty()
         return RepoRelease(
             tag = tag,
             name = obj.str("name").ifBlank { tag },

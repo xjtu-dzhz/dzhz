@@ -19,13 +19,16 @@ class MarketIndexParserTest {
             {
               "id": "top.dzhz.plugin.template", "name": "插件模板", "summary": "s", "type": "dex",
               "version": "1.0.1", "versionCode": 13, "minAppVersionCode": 101, "author": "Hz6826",
-              "download": "https://example.com/a.zip", "mirrors": ["http://insecure/a.zip", "https://m/a.zip"],
+              "download": "https://example.com/a.zip", "mirrors": ["http://insecure.example.com/a.zip", "https://127.0.0.1/a.zip", "https://m.example.com/a.zip"],
               "sha256": "sha256:EF9513F9906C539486C55C4DDEC069B33ED0EC3070E9D6EEED2D0BC7C1664311",
               "size": 792344, "featured": true, "tags": ["示例"], "extra": {"ignored": true}
             },
-            { "id": "bad.type", "name": "x", "type": "apk", "download": "https://e/x.zip" },
-            { "id": "no.https", "name": "x", "type": "web", "download": "http://e/x.zip" },
-            { "id": "top.dzhz.plugin.template", "name": "重复", "type": "web", "download": "https://e/y.zip" }
+            { "id": "bad.type", "name": "x", "type": "apk", "download": "https://e.example.com/x.zip" },
+            { "id": "no.https", "name": "x", "type": "web", "download": "http://e.example.com/x.zip" },
+            { "id": "ssrf.hex", "name": "x", "type": "web", "download": "https://127.0.0.0x1/x.zip" },
+            { "id": "ssrf.octal", "name": "x", "type": "web", "download": "https://0177.0.0.1/x.zip" },
+            { "id": "ssrf.v6", "name": "x", "type": "web", "download": "https://[::ffff:127.0.0.1]/x.zip" },
+            { "id": "top.dzhz.plugin.template", "name": "重复", "type": "web", "download": "https://e.example.com/y.zip" }
           ]
         }
     """.trimIndent()
@@ -42,7 +45,7 @@ class MarketIndexParserTest {
         assertEquals(792344L, entry.size)
         assertTrue(entry.featured)
         assertEquals("ef9513f9906c539486c55c4ddec069b33ed0ec3070e9d6eeed2d0bc7c1664311", entry.sha256)
-        assertEquals(listOf("https://m/a.zip"), entry.mirrors)
+        assertEquals(listOf("https://m.example.com/a.zip"), entry.mirrors)
     }
 
     @Test
@@ -59,7 +62,7 @@ class MarketIndexParserTest {
     @Test
     fun tagsFallBackToEntryTags() {
         val index = MarketIndexParser.parse(
-            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e/a.zip","tags":["生活","工具"]}]}""",
+            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e.example.com/a.zip","tags":["生活","工具"]}]}""",
         )
         assertEquals(listOf("生活", "工具"), index.tags)
     }
@@ -67,7 +70,7 @@ class MarketIndexParserTest {
     @Test
     fun downloadCountAcceptsZeroAndLeavesInvalidOrMissingValuesUnknown() {
         fun parse(fields: String) = MarketIndexParser.parse(
-            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e/a.zip"$fields}]}""",
+            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e.example.com/a.zip"$fields}]}""",
         ).entries.single()
 
         val entry = parse(""","downloadCount":9876543210,"downloadCountUpdatedAt":"2026-12-17T02:00:00Z"""")
@@ -103,7 +106,7 @@ class MarketIndexParserTest {
                       "runtime": "dex",
                       "minHostVersionCode": 108,
                       "download": "https://example.com/pomodoro-dex.zip",
-                      "mirrors": ["http://insecure/m.zip", "https://mirror.example.com/dex.zip"],
+                      "mirrors": ["http://insecure.example.com/m.zip", "https://169.254.169.254/m.zip", "https://mirror.example.com/dex.zip"],
                       "sha256": "SHA256:${shaDex.uppercase()}",
                       "size": 1234
                     },

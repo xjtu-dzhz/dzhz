@@ -144,24 +144,160 @@ class PluginRepoSubscriptionTest {
             "github.com/owner/repo",
             "https://user:pass@github.com/owner/repo",
             "https://localhost/owner/repo",
+            "https://sub.localhost/owner/repo",
+            "https://localhost./owner/repo",
             "https://foo.local/owner/repo",
+            "https://foo.internal/owner/repo",
+            "https://singlelabel/owner/repo",
             "https://127.0.0.1/owner/repo",
+            "https://127.0.0.1./owner/repo",
+            "https://127.0.0.0x1/owner/repo",
+            "https://0x7f.0.0.1/owner/repo",
+            "https://0177.0.0.1/owner/repo",
+            "https://127.1/owner/repo",
+            "https://2130706433/owner/repo",
+            "https://0.0.0.0/owner/repo",
             "https://10.0.0.1/owner/repo",
             "https://172.16.5.4/owner/repo",
+            "https://192.0.0.1/owner/repo",
+            "https://192.0.2.1/owner/repo",
             "https://192.168.1.1/owner/repo",
+            "https://198.18.0.1/owner/repo",
+            "https://198.51.100.1/owner/repo",
+            "https://203.0.113.1/owner/repo",
+            "https://224.0.0.1/owner/repo",
             "https://169.254.169.254/owner/repo",
             "https://100.64.0.1/owner/repo",
+            "https://[::]/owner/repo",
             "https://[::1]/owner/repo",
+            "https://[::ffff:127.0.0.1]/owner/repo",
+            "https://[::ffff:7f00:1]/owner/repo",
+            "https://[0:0:0:0:0:ffff:169.254.169.254]/owner/repo",
+            "https://[fe80::1]/owner/repo",
+            "https://[fc00::1]/owner/repo",
+            "https://[ff00::1]/owner/repo",
+            "https://[2001:db8::1]/owner/repo",
+            "https://[64:ff9b::127.0.0.1]/owner/repo",
             "https://github.com/only-owner",
             "https://github.com/owner/../evil",
             "https://github.com/owner/%2e%2e/evil",
             "https://github.com:8443/owner/repo",
+            "https://github.com:0443/owner/repo",
+            "https://github.com\\@evil.example/owner/repo",
         )
         for (url in invalidUrls) {
             assertNull(PluginRepoUrlParser.parseOrNull(url), "Should reject: $url")
             assertFailsWith<IllegalArgumentException>("Should throw for: $url") {
                 PluginRepoUrlParser.parse(url)
             }
+        }
+        // Valid public DNS labels resembling hex (e.g. .de / .be) remain accepted.
+        assertEquals("f1.de", PluginRepoUrlParser.parse("https://f1.de/alice/plugin").host)
+        assertEquals("123.example.com", PluginRepoUrlParser.parse("https://123.example.com/alice/plugin").host)
+    }
+
+    @Test
+    fun releaseManifestAndMarketIndexEnforceStrictSsrfOnDownloadAndMirrors() {
+        val unsafeHosts = listOf(
+            "https://127.0.0.1/p.zip",
+            "https://127.0.0.0x1/p.zip",
+            "https://0177.0.0.1/p.zip",
+            "https://127.1/p.zip",
+            "https://2130706433/p.zip",
+            "https://169.254.169.254/p.zip",
+            "https://10.0.0.1/p.zip",
+            "https://172.16.0.1/p.zip",
+            "https://192.168.1.1/p.zip",
+            "https://100.64.0.1/p.zip",
+            "https://[::1]/p.zip",
+            "https://[::ffff:127.0.0.1]/p.zip",
+            "https://[::ffff:169.254.169.254]/p.zip",
+            "https://localhost/p.zip",
+            "http://example.com/p.zip",
+            "https://user:pass@example.com/p.zip",
+            "https://example.com:8443/p.zip",
+        )
+        for (badUrl in unsafeHosts) {
+            val manifestWithBadDownload = """
+                {
+                  "schema": 1,
+                  "id": "top.dzhz.plugin.ssrf",
+                  "name": "SSRF",
+                  "version": "1.0.0",
+                  "versionCode": 1,
+                  "type": "js-v1",
+                  "download": "$badUrl",
+                  "sha256": "$shaV1"
+                }
+            """.trimIndent()
+            assertFailsWith<IllegalArgumentException>("Manifest download should reject: $badUrl") {
+                PluginReleaseManifestParser.parse(manifestWithBadDownload)
+            }
+
+            val manifestWithBadMirror = """
+                {
+                  "schema": 1,
+                  "id": "top.dzhz.plugin.ssrf",
+                  "name": "SSRF",
+                  "version": "1.0.0",
+                  "versionCode": 1,
+                  "type": "js-v1",
+                  "download": "https://cdn.example.com/ok.zip",
+                  "mirrors": ["$badUrl", "https://mirror.example.com/ok.zip"],
+                  "notesUrl": "$badUrl",
+                  "sha256": "$shaV1",
+                  "artifacts": [
+                    {
+                      "platform": "all",
+                      "runtime": "js-v1",
+                      "download": "$badUrl",
+                      "sha256": "$shaV1"
+                    },
+                    {
+                      "platform": "all",
+                      "runtime": "js-v1",
+                      "download": "https://cdn.example.com/ok.zip",
+                      "mirrors": ["$badUrl", "https://mirror.example.com/ok.zip"],
+                      "sha256": "$shaV1"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val parsed = PluginReleaseManifestParser.parse(manifestWithBadMirror)
+            assertEquals(listOf("https://mirror.example.com/ok.zip"), parsed.mirrors, "Manifest mirror should drop: $badUrl")
+            assertEquals("", parsed.notesUrl, "Manifest notesUrl should drop: $badUrl")
+            assertEquals(1, parsed.artifacts.size, "Manifest artifact download should drop: $badUrl")
+            assertEquals(
+                listOf("https://mirror.example.com/ok.zip"),
+                parsed.artifacts.single().mirrors,
+                "Manifest artifact mirror should drop: $badUrl",
+            )
+
+            val indexJson = """
+                {
+                  "schema": 1,
+                  "plugins": [
+                    {
+                      "id": "bad.download",
+                      "name": "Bad",
+                      "type": "web",
+                      "download": "$badUrl"
+                    },
+                    {
+                      "id": "good.with.bad.mirror",
+                      "name": "Good",
+                      "type": "web",
+                      "download": "https://cdn.example.com/ok.zip",
+                      "mirrors": ["$badUrl", "https://mirror.example.com/ok.zip"],
+                      "notesUrl": "$badUrl"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val idx = MarketIndexParser.parse(indexJson)
+            assertEquals(listOf("good.with.bad.mirror"), idx.entries.map { it.id }, "Index download should drop: $badUrl")
+            assertEquals(listOf("https://mirror.example.com/ok.zip"), idx.entries.single().mirrors)
+            assertEquals("", idx.entries.single().notesUrl)
         }
     }
 
