@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.core.net.ScheduleRow
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import kotlinx.serialization.json.jsonObject
