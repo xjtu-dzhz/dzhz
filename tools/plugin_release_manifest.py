@@ -153,6 +153,102 @@ def _extract_string_list(manifest: dict, key: str) -> list[str]:
     return [str(item).strip() for item in raw if isinstance(item, str) and item.strip()]
 
 
+BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".arpa")
+
+
+def _is_hex_literal(label: str) -> bool:
+    return (
+        len(label) > 2
+        and label.startswith("0x")
+        and all(ch in "0123456789abcdef" for ch in label[2:])
+    )
+
+
+def _looks_numeric_host(labels: list[str]) -> bool:
+    return labels[-1][0].isdigit() or all(
+        label.isdigit() or _is_hex_literal(label) for label in labels
+    )
+
+
+def _parse_canonical_ipv4(labels: list[str]) -> tuple[int, int, int, int] | None:
+    if len(labels) != 4:
+        return None
+    octets: list[int] = []
+    for part in labels:
+        if not part or not part.isascii() or not part.isdigit():
+            return None
+        if len(part) > 1 and part[0] == "0":
+            return None
+        val = int(part)
+        if val < 0 or val > 255:
+            return None
+        octets.append(val)
+    return (octets[0], octets[1], octets[2], octets[3])
+
+
+def _is_blocked_ipv4(octets: tuple[int, int, int, int]) -> bool:
+    a, b, c, _ = octets
+    return (
+        a == 0
+        or a == 10
+        or a == 127
+        or a >= 224
+        or (a == 100 and 64 <= b <= 127)
+        or (a == 169 and b == 254)
+        or (a == 172 and 16 <= b <= 31)
+        or (a == 192 and b == 0 and c in (0, 2))
+        or (a == 192 and b == 168)
+        or (a == 198 and b in (18, 19))
+        or (a == 198 and b == 51 and c == 100)
+        or (a == 203 and b == 0 and c == 113)
+    )
+
+
+def _is_valid_dns_label(label: str) -> bool:
+    return (
+        bool(label)
+        and not label.startswith("-")
+        and not label.endswith("-")
+        and all(ch.isascii() and (ch.islower() or ch.isdigit() or ch == "-") for ch in label)
+    )
+
+
+def _validate_public_https_url(raw_url: str, flag_name: str) -> str:
+    if not raw_url or any(ord(ch) <= 32 or ord(ch) == 127 or ch == "\\" for ch in raw_url):
+        raise ManifestError(f"{flag_name} must be a valid public https:// URL (got '{raw_url}')")
+    scheme_sep = raw_url.find("://")
+    if scheme_sep <= 0 or raw_url[:scheme_sep].lower() != "https":
+        raise ManifestError(f"{flag_name} must start with https:// (got '{raw_url}')")
+    rest = raw_url[scheme_sep + 3 :].split("#", 1)[0].split("?", 1)[0]
+    authority = rest.split("/", 1)[0]
+    if not authority or "@" in authority or "[" in authority or "]" in authority:
+        raise ManifestError(f"{flag_name} has forbidden authority '{authority}'")
+    if ":" in authority:
+        host, port = authority.split(":", 1)
+        if not host or port != "443":
+            raise ManifestError(f"{flag_name} has unsupported port or host '{authority}'")
+    else:
+        host = authority
+    host = host.lower()
+    if (
+        not host
+        or "." not in host
+        or host.startswith(".")
+        or host.endswith(".")
+        or host == "localhost"
+        or any(host.endswith(suffix) for suffix in BLOCKED_HOST_SUFFIXES)
+    ):
+        raise ManifestError(f"{flag_name} has blocked host '{host}'")
+    labels = host.split(".")
+    if not all(_is_valid_dns_label(label) for label in labels):
+        raise ManifestError(f"{flag_name} has invalid hostname '{host}'")
+    if _looks_numeric_host(labels):
+        ipv4 = _parse_canonical_ipv4(labels)
+        if ipv4 is None or _is_blocked_ipv4(ipv4):
+            raise ManifestError(f"{flag_name} has blocked IP host '{host}'")
+    return raw_url
+
+
 def _validate_manifest_inputs(
     specs: Sequence[ArtifactSpec],
     base_url: str,
@@ -162,17 +258,15 @@ def _validate_manifest_inputs(
     if not specs:
         raise ManifestError("At least one --artifact must be provided")
 
-    base_url = base_url.strip()
-    if not base_url.startswith("https://"):
-        raise ManifestError(f"--base-url must start with https:// (got '{base_url}')")
+    base_url = _validate_public_https_url(base_url.strip(), "--base-url")
 
     channel = channel.strip().lower()
     if channel not in SUPPORTED_CHANNELS:
         raise ManifestError(f"Unsupported --channel '{channel}'; expected 'stable' or 'beta'")
 
     notes_url = notes_url.strip()
-    if notes_url and not notes_url.startswith("https://"):
-        raise ManifestError(f"--notes-url must start with https:// (got '{notes_url}')")
+    if notes_url:
+        notes_url = _validate_public_https_url(notes_url, "--notes-url")
 
     return base_url, channel, notes_url
 

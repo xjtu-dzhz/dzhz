@@ -64,7 +64,7 @@ data class MarketEntry(
         }
 
     fun toLegacyArtifact(): MarketArtifact? {
-        if (!download.startsWith("https://")) return null
+        if (!PluginRepoUrlParser.isSafePublicHttpsUrl(download)) return null
         val runtime = when {
             isWeb -> "web"
             isWebUi -> "web-ui"
@@ -79,7 +79,7 @@ data class MarketEntry(
             requiredCapabilities = requiredCapabilities,
             optionalCapabilities = optionalCapabilities,
             download = download,
-            mirrors = mirrors,
+            mirrors = mirrors.filter { PluginRepoUrlParser.isSafePublicHttpsUrl(it) },
             sha256 = sha256,
             size = size,
         )
@@ -123,7 +123,7 @@ object MarketIndexParser {
         val name = o.str("name")
         val rawType = o.str("type").lowercase()
         if (id.isBlank() || name.isBlank() || rawType !in SUPPORTED_TYPES) return null
-        val download = o.str("download").takeIf { it.startsWith("https://") }.orEmpty()
+        val download = o.str("download").takeIf { PluginRepoUrlParser.isSafePublicHttpsUrl(it) }.orEmpty()
         val minAppVersionCode = o.int("minAppVersionCode") ?: o.int("minHostVersionCode") ?: 0
         val requiredCaps = o.strings("requiredCapabilities")
         val optionalCaps = o.strings("optionalCapabilities")
@@ -149,14 +149,14 @@ object MarketIndexParser {
             authorUrl = o.str("authorUrl"),
             projectUrl = o.str("projectUrl"),
             download = download,
-            mirrors = o.strings("mirrors").filter { it.startsWith("https://") },
+            mirrors = o.strings("mirrors").filter { PluginRepoUrlParser.isSafePublicHttpsUrl(it) },
             sha256 = normalizeSha256(o.str("sha256")),
             size = (o["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L,
             featured = (o["featured"] as? JsonPrimitive)?.booleanOrNull ?: false,
             tags = o.strings("tags"),
             iconName = o.str("iconName"),
             notes = o.str("notes").take(2000),
-            notesUrl = o.str("notesUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            notesUrl = o.str("notesUrl").takeIf { PluginRepoUrlParser.isSafePublicHttpsUrl(it) }.orEmpty(),
             downloadCount = (o["downloadCount"] as? JsonPrimitive)
                 ?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 },
             downloadCountUpdatedAt = o.str("downloadCountUpdatedAt").takeIf { it.isNotEmpty() },
@@ -179,7 +179,7 @@ object MarketIndexParser {
         return array.mapNotNull { element ->
             val o = element as? JsonObject ?: return@mapNotNull null
             val download = o.str("download")
-            if (!download.startsWith("https://")) return@mapNotNull null
+            if (!PluginRepoUrlParser.isSafePublicHttpsUrl(download)) return@mapNotNull null
             val sha256 = normalizeSha256(o.str("sha256"))
             if (!isValidSha256(sha256)) return@mapNotNull null
             val runtime = normalizeRuntime(o.str("runtime").ifBlank { defaultRuntime })
@@ -195,7 +195,7 @@ object MarketIndexParser {
                 requiredCapabilities = reqCaps,
                 optionalCapabilities = optCaps,
                 download = download,
-                mirrors = o.strings("mirrors").filter { it.startsWith("https://") },
+                mirrors = o.strings("mirrors").filter { PluginRepoUrlParser.isSafePublicHttpsUrl(it) },
                 sha256 = sha256,
                 size = (o["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it >= 0L } ?: 0L,
             )

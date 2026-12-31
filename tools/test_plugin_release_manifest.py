@@ -184,15 +184,42 @@ class PluginReleaseManifestTest(unittest.TestCase):
                     self.assertIn(field, str(ctx.exception))
 
     def test_rejects_non_https_base_url(self) -> None:
+        unsafe_urls = [
+            "http://example.com/releases",
+            "https://localhost/releases",
+            "https://127.0.0.1/releases",
+            "https://127.0.0.0x1/releases",
+            "https://0177.0.0.1/releases",
+            "https://127.1/releases",
+            "https://2130706433/releases",
+            "https://169.254.169.254/releases",
+            "https://10.0.0.1/releases",
+            "https://172.16.0.1/releases",
+            "https://192.168.1.1/releases",
+            "https://100.64.0.1/releases",
+            "https://[::1]/releases",
+            "https://[::ffff:127.0.0.1]/releases",
+            "https://user:pass@example.com/releases",
+            "https://example.com:8443/releases",
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             dex_zip = tmp_dir / "a-dex.zip"
             _create_plugin_zip(dex_zip, _base_manifest())
-            with self.assertRaises(prm.ManifestError):
-                prm.build_release_manifest(
-                    [prm.parse_artifact_spec(f"dex={dex_zip}")],
-                    base_url="http://example.com/releases",
-                )
+            for bad in unsafe_urls:
+                with self.subTest(base_url=bad):
+                    with self.assertRaises(prm.ManifestError):
+                        prm.build_release_manifest(
+                            [prm.parse_artifact_spec(f"dex={dex_zip}")],
+                            base_url=bad,
+                        )
+                with self.subTest(notes_url=bad):
+                    with self.assertRaises(prm.ManifestError):
+                        prm.build_release_manifest(
+                            [prm.parse_artifact_spec(f"dex={dex_zip}")],
+                            base_url="https://example.com/releases",
+                            notes_url=bad,
+                        )
 
     def test_rejects_duplicate_artifact_filenames(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
