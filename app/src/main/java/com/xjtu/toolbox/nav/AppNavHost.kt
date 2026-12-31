@@ -312,7 +312,8 @@ private class PageEnv(
         com.xjtu.toolbox.inbox.InboxScreen(
             source = remember(inboxContext, sessionManager, loginState.accountId) {
                 com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
-                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
+                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager),
+                    requeryHomework = com.xjtu.toolbox.inbox.appInboxHomework(inboxContext, sessionManager, loginState.accountId))
             },
             onBack = back,
             onOpen = { router.open(it) },
@@ -434,10 +435,10 @@ private class PageEnv(
             WithSite("qms") { JudgeScreen(site = it, onBack = back) }
         }
         page<AppRoute.SsActivity> {
-            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) {
+            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) { site ->
                 val locationContext = androidx.compose.ui.platform.LocalContext.current
                 com.xjtu.toolbox.ss.SsActivityScreen(
-                    site = it,
+                    source = remember(site) { com.xjtu.toolbox.ss.SsActivityApi(site) },
                     onBack = back,
                     onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
                     locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
@@ -723,7 +724,7 @@ private class PageEnv(
             val annotationStore = remember(jiaocai1Context, reader.ssno, textbookPluginEnabled, epoch) {
                 if (textbookPluginEnabled) AndroidTextbookAnnotations(jiaocai1Context, reader.ssno) else null
             }
-            AndroidTextbookAgentLayout(readerAssistant, loginState, router) { askAgent ->
+            AndroidTextbookAgentLayout(readerAssistant.takeIf { SettingsStore().agentEnabled }, loginState, router) { askAgent ->
                 if (isLocalPdfSsno(reader.ssno)) {
                     val pageTools: ((String, Int) -> Unit)? = if (textbookPluginEnabled) {
                         { title, index ->
@@ -922,10 +923,10 @@ private class PageEnv(
         }
         page<AppRoute.Browser> { browser -> SchoolWebPage(browser, loginState, demo, router, back) }
         // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
-        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
+        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 AppOfficialServicesPage）。
         page<AppRoute.OfficialServices> {
             WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
-                com.xjtu.toolbox.officialservices.OfficialServicesScreen(
+                com.xjtu.toolbox.officialservices.AppOfficialServicesPage(
                     site = site,
                     manager = loginState.sessionManager,
                     onBack = back,

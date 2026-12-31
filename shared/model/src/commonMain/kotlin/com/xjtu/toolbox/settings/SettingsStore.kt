@@ -35,6 +35,9 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
             agentEnabledRevision++
         }
 
+    /** A voice request can only complete while the opt-out preference is unchanged. */
+    val agentAvailabilityRevision: Int get() = agentEnabledRevision
+
     var hasReadEmptyRoomCdnTip: Boolean
         get() = store.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
         set(value) = store.putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value)

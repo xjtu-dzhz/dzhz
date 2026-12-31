@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -25,6 +26,7 @@ import com.xjtu.toolbox.agent.ProactiveReminderLoop
 import com.xjtu.toolbox.agent.ProactiveRules
 import com.xjtu.toolbox.agent.ProactiveSource
 import com.xjtu.toolbox.auth.AuthExpiryHandler
+import com.xjtu.toolbox.auth.AutoReopenGuard
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.campus.iosWebVpn
@@ -42,6 +44,7 @@ import com.xjtu.toolbox.main.pidaiPageTitle
 import com.xjtu.toolbox.main.pidaiTabTitle
 import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
+import com.xjtu.toolbox.main.tryOpenFromOutside
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -55,9 +58,6 @@ import com.xjtu.toolbox.ui.skin.AppSkins
 import kotlinx.coroutines.delay
 import platform.UIKit.endEditing
 import com.xjtu.toolbox.ios.l10n.IosStrings
-
-/** 同一页登录失效后自动重开的冷却：重登后仍失效就停在上一页，不来回弹。 */
-private const val REOPEN_COOLDOWN_MS = 30_000L
 
 /** 登录后的主界面，外壳在公共层（docs/mobile-shell.md），这里接 iOS 的数据和系统能力。换账号时整个重建。 */
 @Composable
@@ -99,7 +99,7 @@ internal fun IosMainShell(
     }
 
     expiry.Reopen()
-    IosLinkEffect(router)
+    IosLinkEffect(router, closePidai = pidai::giveWay)
     IosAccountEffects(workspace)
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
@@ -227,17 +227,14 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
     private var pending by mutableStateOf<AppRoute?>(null)
     private var rounds by mutableIntStateOf(0)
     private val roundOf = mutableMapOf<String, Int>()
-    private val lastAt = mutableMapOf<String, Long>()
+    private val guard = AutoReopenGuard()
 
     /** 底栏上这一页重开过几次。 */
     fun round(route: AppRoute): Int = if (rounds == 0) 0 else roundOf[route.id] ?: 0
 
     override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
         onBack()
-        val now = elapsedRealtimeMs()
-        if (now - (lastAt[route.id] ?: -REOPEN_COOLDOWN_MS) < REOPEN_COOLDOWN_MS) return
-        lastAt[route.id] = now
-        pending = route
+        if (guard.decide(route.id, elapsedRealtimeMs()) == AutoReopenGuard.Decision.REOPEN) pending = route
     }
 
     @Composable
@@ -257,8 +254,9 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
 
 /** 深链、点通知、点小组件进来的目标：主界面在了才处理，一条只处理一次。 */
 @Composable
-private fun IosLinkEffect(router: AppRouter) {
+private fun IosLinkEffect(router: AppRouter, closePidai: () -> Unit) {
     val pending by IosLinks.pending.collectAsState()
+    val close by rememberUpdatedState(closePidai)
     LaunchedEffect(pending) {
         val url = pending ?: return@LaunchedEffect
         IosLinks.consume(url)
@@ -270,7 +268,7 @@ private fun IosLinkEffect(router: AppRouter) {
         // 只预填，不自动发送
         if (link.route == AppRoute.Agent && !iosSettings.agentEnabled) return@LaunchedEffect
         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
-        router.open(link.route)
+        router.tryOpenFromOutside(link.route) { close() }
     }
 }
 
