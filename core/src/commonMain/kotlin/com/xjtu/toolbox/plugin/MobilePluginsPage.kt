@@ -2509,9 +2509,11 @@ private fun MobileInstallDialogHost(
                 DialogButtons(
                     confirm = verb,
                     onConfirm = {
-                        val pending = flow.ready ?: return@DialogButtons
+                        val pending = ready ?: return@DialogButtons
+                        if (flow.ready !== pending || flow.committing || !capState.canInstall(consentDecisions)) {
+                            return@DialogButtons
+                        }
                         val (granted, denied) = computeInstallCapabilityDecisions(
-                            pending = pending,
                             capState = capState,
                             consentDecisions = consentDecisions,
                         )
@@ -2529,7 +2531,7 @@ private fun MobileInstallDialogHost(
                     },
                     cancel = common.cancel,
                     onCancel = ::dismissIfIdle,
-                    enabled = ready != null && !flow.committing && capState.missingRequired.isEmpty(),
+                    enabled = ready != null && !flow.committing && capState.canInstall(consentDecisions),
                 )
             }
         }
@@ -2537,26 +2539,45 @@ private fun MobileInstallDialogHost(
 }
 
 internal data class InstallCapabilityState(
-    val missingRequired: List<String>,
-    val degradedOptional: List<String>,
-    val availableDeclared: Set<String>,
-    val consentTargets: List<String>,
-)
+    val missingRequired: List<String> = emptyList(),
+    val degradedOptional: List<String> = emptyList(),
+    val granted: Set<String> = emptySet(),
+    val denied: Set<String> = emptySet(),
+    val consentTargets: List<String> = emptyList(),
+    val requiredConsent: Set<String> = emptySet(),
+) {
+    fun canInstall(decisions: Map<String, Boolean>): Boolean =
+        missingRequired.isEmpty() && requiredConsent.all { decisions[it] == true }
+}
 
 internal fun computeInstallCapabilityState(
     ready: PluginInstallReview?,
     supportedCaps: Set<String>,
 ): InstallCapabilityState {
-    if (ready == null) return InstallCapabilityState(emptyList(), emptyList(), emptySet(), emptyList())
+    if (ready == null) return InstallCapabilityState()
     // An empty set is authoritative for runtimes without a capability bridge.
     val declared = ready.manifest.requiredCapabilities + ready.manifest.optionalCapabilities
     val available = declared.map(PluginCapabilityMatrix::canonicalId).intersect(supportedCaps)
+    val optional = ready.manifest.optionalCapabilities.map(PluginCapabilityMatrix::canonicalId).toSet()
+    val needsDecision = available.filterTo(mutableSetOf()) { id ->
+        id in PluginCapabilityMatrix.CONSENT_CAPABILITY_IDS ||
+            (id in optional && PluginCapabilityMatrix.specOf(id)?.auth != CapabilityAuthPolicy.IMPLICIT_CORE)
+    }
+    val previous = ready.previousRecord?.takeIf {
+        it.manifest.type == ready.manifest.type && it.manifest.jsRuntime == ready.manifest.jsRuntime
+    }
+    val denied = previous?.deniedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId).intersect(available)
+    val kept = previous?.grantedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId).intersect(available)
+    val granted = (available - needsDecision + kept) - denied
+    // An optional permission might now be mandatory. A previous declaration is not a grant.
+    val requiredConsent = ready.manifest.missingRequiredConsent(granted, denied).intersect(available)
     return InstallCapabilityState(
         missingRequired = ready.missingRequiredCapabilities(supportedCaps),
         degradedOptional = ready.degradedOptionalCapabilities(supportedCaps),
-        availableDeclared = available,
-        consentTargets = ready.newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
-            .filter { it in available },
+        granted = granted,
+        denied = denied - requiredConsent,
+        requiredConsent = requiredConsent,
+        consentTargets = (requiredConsent + (needsDecision - granted - denied)).toList(),
     )
 }
 
@@ -2676,7 +2697,7 @@ private fun InstallDialogReviewBody(
             )
         }
 
-        if (ready.isUpdate && capState.consentTargets.isNotEmpty()) {
+        if (ready.isUpdate && capState.consentTargets.any { it in PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS }) {
             NoticeBar(
                 text = strings.pluginInstallNewSensitiveTitle,
                 tone = NoticeTone.Warning,
@@ -2762,23 +2783,11 @@ private fun InstallDialogNotesSection(
 }
 
 internal fun computeInstallCapabilityDecisions(
-    pending: PluginInstallReview,
     capState: InstallCapabilityState,
     consentDecisions: Map<String, Boolean>,
 ): Pair<List<String>, List<String>> {
-    val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
-    val previousGranted = pending.previousRecord?.grantedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId)
-    val previousDenied = pending.previousRecord?.deniedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId)
-    val targetSet = capState.consentTargets.toSet()
-    val autoGranted = capState.availableDeclared.filterNot { it in sensitiveSet }
-    val keptGranted = previousGranted.filter { it in capState.availableDeclared && it !in targetSet }
-    val chosenGranted = capState.consentTargets.filter { consentDecisions[it] == true }
-    val chosenDenied = capState.consentTargets.filter { consentDecisions[it] != true }
-    val keptDenied = previousDenied.filter { it in capState.availableDeclared && it !in targetSet }
-    val granted = (autoGranted + keptGranted + chosenGranted).distinct()
-    val grantedSet = granted.toSet()
-    val denied = (chosenDenied + keptDenied).distinct().filterNot { it in grantedSet }
-    return granted to denied
+    val (accepted, rejected) = capState.consentTargets.partition { consentDecisions[it] == true }
+    return (capState.granted + accepted).toList() to (capState.denied + rejected).toList()
 }
 
 private fun isPlaceholderSubscriptionSource(
