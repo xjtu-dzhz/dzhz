@@ -552,7 +552,7 @@ plugin.zip
 |---|---|---|
 | UI 调用超时 | `uiTimeoutMs = 200L` | `openPage` + `render`、`render`、`onAction`、`onBack`、`onLifecycle` 单次超时 200 ms |
 | 异步 / 工具超时 | `asyncTimeoutMs = 5_000L` | 模块加载、`executeTool`、`onReminderElapsed` 单次超时 5 s |
-| 堆内存上限 | `maxHeapBytes = 16 MiB` | 执行前后检查 `memoryUsageBytes()`；超限立即触发 `memory_limit_exceeded` 故障熔断并销毁实例 |
+| 内存检查阈值 | `maxHeapBytes = 16 MiB` | 执行前后检查 `memoryUsageBytes()`，超限触发 `memory_limit_exceeded` 并销毁实例。iOS 的 JavaScriptCore 公开接口无法统计单个上下文的堆用量，因此只计入脚本、引导代码、元数据和活动载荷，动态分配的 JS 对象不计入此阈值。 |
 | UI 树体积上限 | `maxTreeJsonBytes = 512 KiB` | 超过上限的 `UiNode` JSON 直接丢弃，防止主线程解析/渲染卡死 |
 | 连续超时熔断 | `maxConsecutiveTimeouts = 3` | 连续 3 次超时触发 `consecutive_timeouts:<label>` 熔断并通知会话 `onFault` |
 | 渲染合并窗口 | `invalidateCoalesceMs = 16L` | 异步 `__host_invalidate(sessionId, appliedSeq)` 在 16 ms 窗口内合并为一次 `render()` |
@@ -562,9 +562,9 @@ plugin.zip
 
 #### 跨端 JS 引擎选型
 
-- **iOS**：选用系统自带 `JavaScriptCore`（零第三方 JIT 依赖、零额外包体开销，满足 iOS 平台与商店合规要求）。
-- **HarmonyOS**：选用系统 `libjsvm.so`（JSVM 独立执行上下文，隔离 DOM 与网络权限）。
-- **Android**：支持 `dex` 与 `js-v1` 双产物；市场与订阅选包时优先 `dex`，其次 `js-v1`、`web-ui`、`web`、`declarative`（其余平台优先 `js-v1`、`web-ui`、`web`、`declarative`、`dex`）。
+- **iOS** 使用系统自带的 `JavaScriptCore` 执行 `js-v1`，实际可用性取决于分发渠道和宿主声明。
+- **HarmonyOS** 在 `feat/harmony` 分支接入系统 `libjsvm.so`。发布插件前请核对该分支宿主实际开放的运行时。
+- **Android** 的市场与订阅目前只接受 `dex`、`web-ui`、`web` 和 `declarative`。若同时发布面向其他平台的 `js-v1` 产物，请为 Android 单独提供兼容产物。
 - **Desktop**：JVM 桌面端当前支持浏览、预览、订阅、校验 `web` / `web-ui` / `declarative` 包（`web` 插件在系统浏览器中打开，`jsEnabledByChannel = false`），`dex` 与 `js-v1` 运行时需在移动端执行。
 
 #### TypeScript 契约
@@ -919,4 +919,3 @@ python3 tools/plugin_release_manifest.py \
 | **Robolectric SDK 35 Compose 模拟测试** | `:app` 单元测试（`app/src/test/java/com/xjtu/toolbox/plugin/`）与 `:shared:data` / `:shared:network` / `:core` JVM 测试 | 校验包结构、验签与 TOFU、88 项能力授权与降级策略、`UiNodeWireCodec` 31 节点编解码、`PluginJsRuntime` 超时/内存/防乱序熔断、协议驱动的开源仓库/清单订阅与多产物选包，以及 Robolectric SDK 35 下的 Compose UI 渲染与授权交互 |
 | **Android x86_64 KVM 真模拟机** | `plugin-emulator-verify.yml` | 在真实 Android x86_64 KVM 模拟器中运行 `PluginEmulatorInstrumentedTest`（3 项）：验证 `PluginUiTree` 交互与中文渲染、三栏「已安装 / 我的订阅 / 在线市场」界面及截图采集，并校验 88 项能力计数且直接调用其中 4 项能力（`DexClassLoader` 与完整包安装链路由 JVM/Robolectric 与后续集成测试覆盖） |
 | **macOS iOS 真模拟器** | `.github/workflows/ios.yml`（Apple Silicon `macos-latest`） | 编译 `:ios:compileKotlinIosArm64` 与 `:ios:compileKotlinIosSimulatorArm64`，通过 XcodeGen + `xcodebuild` 生成 `dzhz-ios-simulator.zip`（arm64 模拟器包）与临时签名 `dzhz-ios.ipa` / `dzhz-ios-no-widget.ipa`，核对 `compose-resources`、`Info.plist` 与扩展签名，并在 iOS 模拟器中验证插件管理与跨端渲染链路 |
-
