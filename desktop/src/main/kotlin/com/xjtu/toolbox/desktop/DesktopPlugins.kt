@@ -52,6 +52,7 @@ import com.xjtu.toolbox.plugin.PluginSubscriptionStore
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
 import com.xjtu.toolbox.plugin.inspectPluginPackage
 import com.xjtu.toolbox.plugin.isSafePluginPath
+import com.xjtu.toolbox.plugin.requireCurrent
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.plugin.webVpnLocked
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -77,6 +78,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -231,39 +234,81 @@ private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginF
 }
 
 private data class DesktopCapabilityDecision(
-    val versionCode: Int,
     val granted: List<String>,
     val denied: List<String>,
     val updateSource: String,
 )
 
-private class DesktopCapabilityDecisionStore(
+internal class DesktopCapabilityDecisionStore(
     private val store: KeyValueStore = keyValueStore(CAPABILITY_DECISIONS_STORE),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val mutation = Mutex()
 
-    fun get(pluginId: String): DesktopCapabilityDecision? {
-        val raw = store.getString(pluginId) ?: return null
+    private fun versionKey(id: String, versionCode: Int) = "$id:$versionCode"
+
+    private fun get(record: PluginRecord): DesktopCapabilityDecision? {
+        val raw = store.getString(versionKey(record.id, record.versionCode)) ?: store.getString(record.id) ?: return null
         val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
         val versionCode = (obj["versionCode"] as? JsonPrimitive)?.intOrNull ?: return null
+        if (versionCode != record.versionCode) return null
         val granted = obj.stringList("granted")
         val denied = obj.stringList("denied")
         val updateSource = (obj["updateSource"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        return DesktopCapabilityDecision(versionCode, granted, denied, updateSource)
+        return DesktopCapabilityDecision(granted, denied, updateSource)
     }
 
-    fun put(pluginId: String, versionCode: Int, granted: List<String>, denied: List<String>, updateSource: String) {
+    fun applyDecision(record: PluginRecord): PluginRecord {
+        val decision = get(record)
+        return record.copy(
+            grantedCapabilities = record.manifest.desktopGrants(decision?.granted ?: record.grantedCapabilities),
+            deniedCapabilities = decision?.denied ?: record.deniedCapabilities,
+            updateSource = decision?.updateSource ?: record.updateSource,
+        )
+    }
+
+    // The registry selects the active version. Serialize staging through commit so a stale
+    // review cannot overwrite or roll back the decisions of a concurrent successful install.
+    suspend fun commit(
+        archive: PluginArchiveStore,
+        review: PluginArchiveStore.Review,
+        granted: List<String>,
+        denied: List<String>,
+        updateSource: String,
+    ) = mutation.withLock {
+        review.requireCurrent(archive.records.value)
+        val manifest = review.manifest
+        check(review.previousRecord?.versionCode != manifest.versionCode)
+        val key = versionKey(manifest.id, manifest.versionCode)
         val payload = buildJsonObject {
-            put("versionCode", versionCode)
-            put("granted", buildJsonArray { granted.distinct().forEach { add(JsonPrimitive(it)) } })
+            put("versionCode", manifest.versionCode)
+            put("granted", buildJsonArray {
+                manifest.desktopGrants(granted).distinct().forEach { add(JsonPrimitive(it)) }
+            })
             put("denied", buildJsonArray { denied.distinct().forEach { add(JsonPrimitive(it)) } })
             put("updateSource", updateSource)
         }
-        store.putString(pluginId, payload.toString())
+        store.putStringDurably(key, payload.toString())
+        try {
+            archive.commit(review)
+        } catch (failure: Throwable) {
+            runCatching { store.putStringDurably(key, null) }
+            throw failure
+        }
+        removeObsolete(manifest.id, keep = key)
     }
 
-    fun remove(pluginId: String) {
-        store.remove(pluginId)
+    suspend fun uninstall(archive: PluginArchiveStore, pluginId: String) = mutation.withLock {
+        archive.update(pluginId) { null }
+        removeObsolete(pluginId, keep = null)
+    }
+
+    private fun removeObsolete(pluginId: String, keep: String?) {
+        // Cleanup of old versions and the legacy key must not fail an already committed install.
+        runCatching {
+            store.keys().filter { it != keep && (it == pluginId || it.startsWith("$pluginId:")) }
+                .forEach(store::remove)
+        }
     }
 
     private fun JsonObject.stringList(key: String): List<String> =
@@ -323,16 +368,7 @@ private object DesktopPluginBackend {
         }
     }
 
-    fun applyDecision(record: PluginRecord): PluginRecord {
-        val decision = decisions.get(record.id)?.takeIf { it.versionCode == record.versionCode }
-        return record.copy(
-            grantedCapabilities = record.manifest.desktopGrants(decision?.granted ?: record.grantedCapabilities),
-            deniedCapabilities = decision?.denied ?: record.deniedCapabilities,
-            updateSource = decision?.updateSource ?: record.updateSource,
-        )
-    }
-
-    fun mergedRecords(): List<PluginRecord> = store.records.value.map(::applyDecision)
+    fun mergedRecords(): List<PluginRecord> = store.records.value.map(decisions::applyDecision)
 
     fun readPackageAvatar(record: PluginRecord, path: String): ImageBitmap? {
         if (path.isBlank() || !isSafePluginPath(path)) return null
@@ -472,7 +508,7 @@ internal class DesktopPluginHost(
     }
 
     private fun overlayReview(review: PluginArchiveStore.Review): PluginInstallReview =
-        DesktopOverlaidReview(review, review.previousRecord?.let(DesktopPluginBackend::applyDecision))
+        DesktopOverlaidReview(review, review.previousRecord?.let(DesktopPluginBackend.decisions::applyDecision))
 
     private fun unwrapReview(pending: PluginInstallReview): PluginArchiveStore.Review =
         (pending as? DesktopOverlaidReview)?.raw ?: requireNotNull(pending as? PluginArchiveStore.Review)
@@ -517,11 +553,7 @@ internal class DesktopPluginHost(
         }
 
     override suspend fun commit(pending: PluginInstallReview) {
-        val review = unwrapReview(pending)
-        withContext(Dispatchers.IO) {
-            DesktopPluginBackend.store.commit(review)
-        }
-        syncRecords()
+        commitWithCapabilities(pending, emptyList(), emptyList(), "")
     }
 
     override suspend fun commitWithCapabilities(
@@ -532,14 +564,7 @@ internal class DesktopPluginHost(
     ) {
         val review = unwrapReview(pending)
         withContext(Dispatchers.IO) {
-            DesktopPluginBackend.store.commit(review)
-            DesktopPluginBackend.decisions.put(
-                pluginId = review.manifest.id,
-                versionCode = review.manifest.versionCode,
-                granted = review.manifest.desktopGrants(granted),
-                denied = denied,
-                updateSource = updateSource,
-            )
+            DesktopPluginBackend.decisions.commit(DesktopPluginBackend.store, review, granted, denied, updateSource)
         }
         syncRecords()
     }
@@ -571,8 +596,7 @@ internal class DesktopPluginHost(
 
     override suspend fun uninstall(id: String) {
         withContext(Dispatchers.IO) {
-            DesktopPluginBackend.store.update(id) { null }
-            DesktopPluginBackend.decisions.remove(id)
+            DesktopPluginBackend.decisions.uninstall(DesktopPluginBackend.store, id)
         }
         DesktopPluginBackend.clearAvatarCache()
         syncRecords()
