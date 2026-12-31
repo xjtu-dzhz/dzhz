@@ -27,7 +27,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.util.weekdayZh
+import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.AppDatePickerDialog
 import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.DayStrip
@@ -55,6 +55,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
+import kotlinx.datetime.number
 
 /**
  * 人脸识别签到查询页。
@@ -239,9 +240,10 @@ private fun DateSwitchRow(
     onPickDate: () -> Unit,
 ) {
     val strings = CampusStrings.current
+    val dates = LocalUiWords.current.dates
     val recent = remember(today) { (13 downTo 0).map { today.minus(it, DateTimeUnit.DAY) } }
     val days = if (date in recent) recent else listOf(date) + recent
-    val monthLabel = "${date.year}-${date.monthNumber.toString().padStart(2, '0')}"
+    val monthLabel = "${date.year}-${date.month.number.toString().padStart(2, '0')}"
     SolidCard(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp),
@@ -265,9 +267,9 @@ private fun DateSwitchRow(
         DayStrip(
             days = days.map {
                 StripDay(
-                    top = if (it == today) strings.dayToday else weekdayZh(it.dayOfWeek.isoDayNumber),
-                    day = "${it.dayOfMonth}",
-                    bottom = if (it != today && it.dayOfMonth == 1) "${it.monthNumber}月" else "", // l10n-ignore
+                    top = if (it == today) strings.dayToday else dates.weekdays[it.dayOfWeek.isoDayNumber - 1],
+                    day = "${it.day}",
+                    bottom = if (it != today && it.day == 1) dates.month(it.month) else "",
                 )
             },
             selected = days.indexOf(date),

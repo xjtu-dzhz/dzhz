@@ -19,10 +19,13 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
+import kotlinx.datetime.number
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -52,6 +55,49 @@ class IclassfaceScreenTest {
             expectedYesterdayMonth = "2026-12",
             crossMonth = true,
         )
+    }
+
+    @Test
+    fun englishLocaleUsesLocalizedMonthAndWeekdayInDayStrip() = SwingUtilities.invokeAndWait {
+        val today = LocalDate(2027, 1, 2)
+        AppLocale.overrideForTest(ResolvedLanguage.EN)
+        val source = object : IclassfaceSource {
+            override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> = emptyList()
+        }
+        val owner = object : LifecycleOwner, ViewModelStoreOwner, NavigationEventDispatcherOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val viewModelStore = ViewModelStore()
+            override val navigationEventDispatcher = NavigationEventDispatcher()
+        }
+        val scene = ImageComposeScene(360, 740, Density(1f)) {
+            CompositionLocalProvider(
+                LocalLifecycleOwner provides owner,
+                LocalViewModelStoreOwner provides owner,
+                LocalNavigationEventDispatcherOwner provides owner,
+            ) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    IclassfaceScreen(source = source, onBack = {}, today = { today })
+                }
+            }
+        }
+        var time = 0L
+        fun settle() = repeat(90) { time += 16_000_000L; scene.render(time) }
+        fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
+        fun nodes() = scene.semanticsOwners.flatMap { tree(it.rootSemanticsNode) }.filter { it.boundsInRoot.height > 0f }
+        fun SemanticsNode.texts() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        try {
+            settle()
+            val dayCells = nodes().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton }
+            val cellTexts = dayCells.flatMap { it.texts() }
+            assertTrue("Jan" in cellTexts, "Expected localized 'Jan' label in English DayStrip, got $cellTexts")
+            assertFalse("1月" in cellTexts, "Hardcoded '1月' must not appear in English DayStrip: $cellTexts")
+            val zhWeekdays = setOf("一", "二", "三", "四", "五", "六", "日")
+            assertTrue(cellTexts.none { it in zhWeekdays }, "Chinese weekdays must not appear in English DayStrip: $cellTexts")
+        } finally {
+            scene.close()
+            owner.viewModelStore.clear()
+            AppLocale.overrideForTest(null)
+        }
     }
 
     private fun verifyYesterdaySelection(
@@ -121,7 +167,7 @@ class IclassfaceScreenTest {
             val dialogLabels = nodes().flatMap { it.texts() }
             assertTrue("选择日期" in dialogLabels && "确定" in dialogLabels, "Date picker dialog did not open: $dialogLabels")
 
-            val yesterdaySpokenPrefix = "${expectedYesterday.monthNumber}月${expectedYesterday.dayOfMonth}日"
+            val yesterdaySpokenPrefix = "${expectedYesterday.month.number}月${expectedYesterday.day}日"
             if (crossMonth) {
                 assertFalse(
                     nodes().any { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && it.descs().any { d -> d.startsWith(yesterdaySpokenPrefix) } },

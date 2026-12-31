@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.lms.l10n.LmsStrings
 import io.github.dzhz.ui.controls.Tag
@@ -39,7 +39,7 @@ internal fun LmsAiAssistantSection(source: LmsSource, courseId: Int, onOpenUrl: 
                     EmptyState(strings.aiFeaturesEmpty, compact = true)
                 } else {
                     FlowRow(
-                        modifier = Modifier.semantics { contentDescription = labels.joinToString(strings.interactionListSep) },
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = labels.joinToString(strings.interactionListSep) },
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

@@ -104,6 +104,23 @@ suspend fun resolveLessonReplay(
     return replay?.let { LessonReplayLink(course.id, it.id) } ?: fallback
 }
 
+private const val MINUTES_PER_HOUR = 60
+private const val START_TOLERANCE_MINUTES = 15
+private const val END_TOLERANCE_MINUTES = 20
+private const val MIN_OVERLAP_PERCENT = 60
+private const val PERCENT_BASE = 100
+
+/** 判断该课次是否存在可播放的回放（直播课优先看内联直播回放列表，否则按 replayCode 拉详情确认）。 */
+suspend fun hasLessonReplay(
+    lesson: LmsActivity,
+    loadDetail: suspend (Int, LmsActivity) -> LmsActivity,
+): Boolean = if (lesson.type == LmsActivityType.LECTURE_LIVE) {
+    lesson.liveReplayVideos.isNotEmpty() ||
+        (!lesson.replayCode.isNullOrBlank() && loadDetail(lesson.id, lesson).liveReplayVideos.isNotEmpty())
+} else {
+    !lesson.replayCode.isNullOrBlank() && loadDetail(lesson.id, lesson).replayVideos.isNotEmpty()
+}
+
 private fun LmsActivityType.isReplayableLesson() =
     this == LmsActivityType.LESSON || this == LmsActivityType.LECTURE_LIVE
 
@@ -155,14 +172,16 @@ private fun matchesTolerant(
     if (recEnd <= recStart || schEnd <= schStart) return false
     val startDiff = kotlin.math.abs(recStart - schStart)
     val endDiff = kotlin.math.abs(recEnd - schEnd)
-    if (startDiff <= 15 && endDiff <= 20) return true
+    if (startDiff <= START_TOLERANCE_MINUTES && endDiff <= END_TOLERANCE_MINUTES) return true
     val overlap = minOf(recEnd, schEnd) - maxOf(recStart, schStart)
     val scheduledLen = schEnd - schStart
     val recordedLen = recEnd - recStart
-    return overlap > 0 && overlap * 100 >= scheduledLen * 60 && overlap * 100 >= recordedLen * 60
+    return overlap > 0 &&
+        overlap * PERCENT_BASE >= scheduledLen * MIN_OVERLAP_PERCENT &&
+        overlap * PERCENT_BASE >= recordedLen * MIN_OVERLAP_PERCENT
 }
 
-private fun LocalDateTime.minuteOfDay(): Int = hour * 60 + minute
+private fun LocalDateTime.minuteOfDay(): Int = hour * MINUTES_PER_HOUR + minute
 
 private fun LocalDateTime?.sameMinute(target: LocalDateTime): Boolean =
     this != null && date == target.date && hour == target.hour && minute == target.minute

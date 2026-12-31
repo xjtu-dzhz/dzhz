@@ -4,13 +4,16 @@ import com.xjtu.toolbox.attendance.AttendanceWaterRecord
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsCourseSummary
+import com.xjtu.toolbox.lms.LmsReplayVideo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 class LessonReplayTest {
@@ -122,6 +125,24 @@ class LessonReplayTest {
                 hasReplay = { fail("Ambiguous overlap must not request playback") },
             ),
         )
+    }
+
+    @Test
+    fun hasLessonReplayHandlesLiveInlineAndDetailLookups() = runTest {
+        val video = LmsReplayVideo(id = 1, label = "cam")
+        val liveInline = LmsActivity(id = 40, type = LmsActivityType.LECTURE_LIVE, liveReplayVideos = listOf(video))
+        assertTrue(hasLessonReplay(liveInline) { _, _ -> fail("Inline live replay must not fetch detail") })
+
+        val liveWithCode = LmsActivity(id = 41, type = LmsActivityType.LECTURE_LIVE, replayCode = "code-1")
+        assertTrue(hasLessonReplay(liveWithCode) { _, b -> b.copy(liveReplayVideos = listOf(video)) })
+        assertFalse(hasLessonReplay(liveWithCode) { _, b -> b })
+
+        val regularNoCode = lesson(42, "2026-09-15 14:30:00", "2026-09-15 16:20:00")
+        assertFalse(hasLessonReplay(regularNoCode) { _, _ -> fail("Blank replayCode must not fetch detail") })
+
+        val regularWithCode = regularNoCode.copy(replayCode = "code-2")
+        assertTrue(hasLessonReplay(regularWithCode) { _, b -> b.copy(replayVideos = listOf(video)) })
+        assertFalse(hasLessonReplay(regularWithCode) { _, b -> b })
     }
 
     private fun lesson(id: Int, start: String, end: String) =

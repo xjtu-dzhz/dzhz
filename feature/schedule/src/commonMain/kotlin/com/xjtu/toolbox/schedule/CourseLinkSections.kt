@@ -7,11 +7,15 @@ import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FactCheck
@@ -143,7 +147,7 @@ fun CourseLinkSections(
 
     // 自成一列、行距统一 6dp。以前这些行和「间隔 + 分割线 + 间隔」直接散在外层 Column 里，
     // 外层每项之间又有 10dp，叠出一条莫名的分割线和大段空白。
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     attendanceGap?.let { GapNote(it) }
     // 本次考勤：一行一句话。
     record?.let { r ->
@@ -164,20 +168,23 @@ fun CourseLinkSections(
 
     val activityId = replay?.activityId
     val replayCourseId = replay?.courseId
-    if (activityId != null && replayCourseId != null) {
+    val hasReplay = activityId != null && replayCourseId != null
+    AnimatedVisibility(visible = replayLoading || hasReplay) {
         SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
             ListRow(
-                title = strings.lmsLessonReplay,
-                leading = { IconTile(SoftIcons.PlayCircle.duo, DzhzTheme.colors.accent, size = 34.dp) },
-                chevron = true,
-                onClick = { onNavigate(AppRoute.Lms(replayCourseId, activityId)) },
-            )
-        }
-    } else if (replayLoading) {
-        SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
-            ListRow(
-                title = strings.lmsLessonReplayLoading,
-                leading = { LoadingArc(size = 18.dp, color = DzhzTheme.colors.accent) },
+                title = if (hasReplay) strings.lmsLessonReplay else strings.lmsLessonReplayLoading,
+                leading = {
+                    if (hasReplay) {
+                        IconTile(SoftIcons.PlayCircle.duo, DzhzTheme.colors.accent, size = 34.dp)
+                    } else {
+                        // 与 IconTile(34.dp) 同宽同高，避免加载完成时整行高度跳变。
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            LoadingArc(size = 18.dp, color = DzhzTheme.colors.accent)
+                        }
+                    }
+                },
+                chevron = hasReplay,
+                onClick = if (hasReplay) ({ onNavigate(AppRoute.Lms(replayCourseId, activityId)) }) else null,
             )
         }
     }

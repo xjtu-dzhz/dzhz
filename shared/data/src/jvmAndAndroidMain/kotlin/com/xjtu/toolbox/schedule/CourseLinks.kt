@@ -7,7 +7,6 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
-import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.lms.LmsApi
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import kotlinx.coroutines.CancellationException
@@ -61,12 +60,7 @@ object CourseLinks {
             } ?: return@withContext null
             val api = LmsApi(site)
             cache.replay(session, api::getMyCourses, api::getCourseActivities, api::getLessonMetadata) { lesson ->
-                if (lesson.type == LmsActivityType.LECTURE_LIVE) {
-                    lesson.liveReplayVideos.isNotEmpty() ||
-                        (!lesson.replayCode.isNullOrBlank() && api.getActivityDetail(lesson.id, lesson).liveReplayVideos.isNotEmpty())
-                } else {
-                    !lesson.replayCode.isNullOrBlank() && api.getActivityDetail(lesson.id, lesson).replayVideos.isNotEmpty()
-                }
+                hasLessonReplay(lesson, api::getActivityDetail)
             }
         }
 

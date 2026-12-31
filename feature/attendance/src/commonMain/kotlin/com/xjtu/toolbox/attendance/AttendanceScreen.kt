@@ -67,6 +67,7 @@ import io.github.dzhz.ui.lists.ExpandArrow
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.PageList
+import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.lists.StatItem
 import io.github.dzhz.ui.lists.StatTiles
 import io.github.dzhz.ui.motion.enterOnce
@@ -308,7 +309,9 @@ private fun RecordList(
                                     label,
                                     leading = {
                                         if (loading) {
-                                            LoadingArc(size = 18.dp, color = accent)
+                                            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                                LoadingArc(size = 18.dp, color = accent)
+                                            }
                                         } else {
                                             IconTile(SoftIcons.PlayCircle.duo, tint, size = 34.dp)
                                         }
@@ -422,15 +425,30 @@ private fun StatList(
         item(key = "stats_overview", span = StaggeredGridItemSpan.FullLine) {
             val colors = SemanticColors.current
             val rateText = if (totalAll == 0) "—" else "${((totalNormal + totalLeave) * 100f / totalAll).roundToInt()}%"
-            StatTiles(
-                items = listOf(
-                    StatItem(strings.statRate, rateText, DzhzTheme.colors.accent),
-                    StatItem(strings.statusNormal, totalNormal.toString(), colors.success.foreground),
-                    StatItem(strings.statusLate, totalLate.toString(), colors.warning.foreground),
-                    StatItem(strings.statusAbsence, totalAbsence.toString(), colors.danger.foreground),
-                ),
-                modifier = Modifier.enterOnce(),
-            )
+            SolidCard(Modifier.enterOnce()) {
+                Column(Modifier.padding(8.dp)) {
+                    StatTiles(
+                        items = listOf(
+                            StatItem(strings.statRate, rateText, DzhzTheme.colors.accent),
+                            StatItem(strings.statusNormal, totalNormal.toString(), colors.success.foreground),
+                            StatItem(strings.statusLate, totalLate.toString(), colors.warning.foreground),
+                            StatItem(strings.statusAbsence, totalAbsence.toString(), colors.danger.foreground),
+                        ),
+                        plain = true,
+                    )
+                    SectionDivider(0.dp, 0.dp)
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StatDotCount(
+                            DzhzTheme.colors.muted.copy(alpha = 0.5f),
+                            "${strings.statusLeave} $totalLeave",
+                        )
+                    }
+                }
+            }
         }
         itemsIndexed(stats, key = { _, it -> it.subjectName + it.subjectCode }) { _, stat ->
             val colors = SemanticColors.current
