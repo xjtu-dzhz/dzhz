@@ -72,12 +72,12 @@
 apksigner verify --print-certs app-release.apk
 ```
 
-核对输出中的 `certificate DN`、`certificate SHA-256 digest` 与 `certificate SHA-1 digest` 是否与上表一致（十六进制指纹对比时忽略大小写与冒号分隔即可）。正式版（`main`）每次发布的 GitHub Release 还会附带包含所有平台安装包校验和的 `SHA256SUMS.txt`，以及 GitHub 构建溯源证明（Artifact Attestations，可使用 `gh attestation verify` 校验）。
+核对输出中的 `certificate DN`、`certificate SHA-256 digest` 与 `certificate SHA-1 digest` 是否与上表一致（十六进制指纹对比时忽略大小写与冒号分隔即可）。6.7.0 起，正式版的 GitHub Release 另附包含所有平台安装包校验和的 `SHA256SUMS.txt`，以及 GitHub 构建溯源证明（Artifact Attestations，可使用 `gh attestation verify` 校验）。
 
 #### ⚠️ 区分「签名证书 SHA-256」与「安装包文件 SHA-256」
 
 - **APK 签名证书 SHA-256 固定不变**：只要官方未更换签名密钥，所有版本的官方正式版、Beta 与 Dev 安装包都使用同一个证书 SHA-256（`ff178f0a...`），用于确认安装包由官方私钥签发、未被篡改或二次打包。
-- **安装包文件 SHA-256 每个版本都不同**：用于校验单个下载文件的完整性，请与对应 GitHub Release 中的 `SHA256SUMS.txt` 或更新清单里的 `sha256` 字段核对，不要把文件哈希与证书哈希混为一谈。
+- **安装包文件 SHA-256 每个版本都不同**：用于校验单个下载文件的完整性，6.7.0 起的正式版请与对应 GitHub Release 中的 `SHA256SUMS.txt` 核对，不要把文件哈希与证书哈希混为一谈。
 
 </details>
 
