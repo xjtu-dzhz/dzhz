@@ -8,8 +8,6 @@ import com.xjtu.toolbox.plugin.MarketArtifactSelector
 import com.xjtu.toolbox.plugin.MarketEntry
 import com.xjtu.toolbox.plugin.PluginCapabilityCall
 import com.xjtu.toolbox.plugin.PluginCapabilityGrant
-import com.xjtu.toolbox.plugin.PluginCapabilityMatrix
-import com.xjtu.toolbox.plugin.PluginHostEnvironment
 import com.xjtu.toolbox.plugin.PluginJsHostBridge
 import com.xjtu.toolbox.plugin.PluginJsLimits
 import com.xjtu.toolbox.plugin.PluginJsRuntime
@@ -305,9 +303,8 @@ class IosPluginSimulatorTest {
     }
 
     @Test
-    fun iosCapabilityHostRoutesMapPinyinAndWebVpnAcross88Capabilities() = runTest {
-        assertEquals(88, PluginCapabilityMatrix.specs.size)
-        val supportedIds = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, hostVersion = 120)
+    fun iosCapabilityHostRoutesMapPinyinAndWebVpnWithProductionCapabilities() = runTest {
+        val supportedIds = iosPluginHostEnvironment(120).supportedCapabilities
         assertTrue("cap.campus_map" in supportedIds)
         assertTrue("cap.pinyin_search" in supportedIds)
         assertTrue("cap.webvpn_url" in supportedIds)
@@ -316,6 +313,7 @@ class IosPluginSimulatorTest {
             delegates = PluginPlatformDelegates(
                 platform = PluginPlatform.IOS,
                 hostVersion = 120,
+                supportedCapabilitiesOverride = supportedIds,
             ),
         )
         val pluginId = "top.dzhz.captest"
@@ -357,6 +355,49 @@ class IosPluginSimulatorTest {
     }
 
     @Test
+    fun iosOnlyOffersBridgeCapabilitiesToJsInBothCatalogAndArchive() {
+        val env = iosPluginHostEnvironment(120)
+        val caps = listOf("cap.storage", "cap.back_handler")
+        val manifest = PluginManifest(
+            id = "top.dzhz.multi",
+            name = "Multi",
+            type = "js",
+            versionCode = 1,
+            jsRuntime = "js-v1",
+            requiredCapabilities = caps,
+        )
+        val artifact = MarketArtifact(
+            runtime = "js-v1",
+            download = "https://example.com/plugin.zip",
+            sha256 = "ab".repeat(32),
+            requiredCapabilities = caps,
+        )
+        val entry = MarketEntry(manifest.id, manifest.name, "", false, "1.0.0", "XJTU")
+        fun select(candidate: MarketArtifact) =
+            MarketArtifactSelector.select(entry.copy(artifacts = listOf(candidate)), env)
+
+        assertIs<ArtifactSelectionResult.Selected>(select(artifact))
+        assertNull(env.iosUnsupportedManifestReason(manifest))
+        assertNotNull(env.iosUnsupportedManifestReason(manifest.copy(jsRuntime = "web")))
+        val unsupported = listOf("cap.file_pick")
+        val missing = assertIs<ArtifactSelectionResult.Incompatible>(select(artifact.copy(requiredCapabilities = unsupported)))
+        assertEquals(missing.message, env.iosUnsupportedManifestReason(manifest.copy(requiredCapabilities = unsupported)))
+        for (type in listOf("web", "web-ui", "declarative")) {
+            val candidate = artifact.copy(runtime = type)
+            val nonJs = manifest.copy(type = type, jsRuntime = "")
+            val rejection = assertIs<ArtifactSelectionResult.Incompatible>(select(candidate))
+            assertEquals("missing_capability", rejection.reasonCode)
+            assertEquals(rejection.message, env.iosUnsupportedManifestReason(nonJs))
+
+            val optional = candidate.copy(requiredCapabilities = emptyList(), optionalCapabilities = caps)
+            val selected = assertIs<ArtifactSelectionResult.Selected>(select(optional))
+            assertEquals(caps, selected.degradedOptionalCapabilities)
+            val optionalManifest = nonJs.copy(requiredCapabilities = emptyList(), optionalCapabilities = caps)
+            assertNull(env.iosUnsupportedManifestReason(optionalManifest))
+        }
+    }
+
+    @Test
     fun iosSelectsJsV1NeverDexAndParsesAllFourGitForges() {
         val validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         val entry = MarketEntry(
@@ -382,13 +423,7 @@ class IosPluginSimulatorTest {
                 ),
             ),
         )
-        val iosEnv = PluginHostEnvironment(
-            platform = "ios",
-            supportedRuntimes = setOf("js-v1", "web", "web-ui", "declarative"),
-            hostVersionCode = 120,
-            supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, 120),
-            jsEnabledByChannel = true,
-        )
+        val iosEnv = iosPluginHostEnvironment(120)
         val selected = assertIs<ArtifactSelectionResult.Selected>(MarketArtifactSelector.select(entry, iosEnv))
         assertEquals("js-v1", selected.artifact.runtime)
 

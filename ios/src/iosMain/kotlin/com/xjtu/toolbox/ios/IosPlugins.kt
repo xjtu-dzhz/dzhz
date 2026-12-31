@@ -23,6 +23,7 @@ import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.ios.l10n.IosStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.network.l10n.NetworkStrings
 import com.xjtu.toolbox.schedule.CustomCourseDraft
 import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.keyValueStore
@@ -414,14 +415,24 @@ private fun readZipEntryBytes(archiveBytes: ByteArray, path: String, limit: Long
     return out.readByteArray()
 }
 
-private fun iosUnsupportedManifestReason(manifest: PluginManifest): String? = when (manifest.type) {
-    "js" -> if (manifest.jsRuntime == SUPPORTED_JS_RUNTIME) {
-        null
-    } else {
-        IosStrings.current.pluginsUnsupportedType(manifest.jsRuntime.ifBlank { manifest.type })
+internal fun iosPluginHostEnvironment(hostVersionCode: Int) = PluginHostEnvironment(
+    platform = "ios",
+    supportedRuntimes = setOf(SUPPORTED_JS_RUNTIME, "web", "web-ui", "declarative"),
+    hostVersionCode = hostVersionCode,
+    supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, hostVersionCode) -
+        IOS_UNIMPLEMENTED_CAPABILITIES,
+    // Only JavaScriptCore installs the host capability bridge.
+    capabilityRuntimes = setOf(SUPPORTED_JS_RUNTIME),
+)
+
+internal fun PluginHostEnvironment.iosUnsupportedManifestReason(manifest: PluginManifest): String? {
+    val runtime = if (manifest.isJs) manifest.jsRuntime else manifest.type
+    if (runtime !in supportedRuntimes || manifest.isJs != (runtime == SUPPORTED_JS_RUNTIME)) {
+        return IosStrings.current.pluginsUnsupportedType(runtime.ifBlank { manifest.type })
     }
-    "web", "web-ui", "declarative" -> null
-    else -> IosStrings.current.pluginsUnsupportedType(manifest.type)
+    val missing = missingCapabilities(runtime, manifest.requiredCapabilities)
+    if (missing.isEmpty()) return null
+    return NetworkStrings.current.artifactSelectMissingCapability(missing.joinToString(", "))
 }
 
 private class IosPluginFiles : PluginFiles {
@@ -562,11 +573,13 @@ internal class IosPluginHost(
         write = { catalogCacheStore.putString("index", it) },
     )
 
+    override val hostEnvironment = iosPluginHostEnvironment(iosEffectiveHostVersion)
+
     val archiveStore = PluginArchiveStore(
         files = files,
         hostVersion = iosEffectiveHostVersion,
         inspect = ::inspectIosPluginArchive,
-        unsupported = ::iosUnsupportedManifestReason,
+        unsupported = hostEnvironment::iosUnsupportedManifestReason,
     )
 
     override val hostVersion: Int = iosEffectiveHostVersion
@@ -577,19 +590,6 @@ internal class IosPluginHost(
 
     override var brokenIds: Set<String> by mutableStateOf(emptySet())
         private set
-
-    // Exclude capabilities without wired iOS delegates so discovery and execution match.
-    private val supportedCapabilities: Set<String> =
-        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion) -
-            IOS_UNIMPLEMENTED_CAPABILITIES
-
-    override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
-        platform = "ios",
-        supportedRuntimes = setOf(SUPPORTED_JS_RUNTIME, "web", "web-ui", "declarative"),
-        hostVersionCode = iosEffectiveHostVersion,
-        supportedCapabilities = supportedCapabilities,
-        jsEnabledByChannel = true,
-    )
 
     override val subscriptionStore: PluginSubscriptionStore = PluginSubscriptionStore(
         store = keyValueStore(IOS_PLUGIN_SUBSCRIPTIONS_STORE),
@@ -684,7 +684,7 @@ internal class IosPluginHost(
                 },
                 share = ::sharePluginContent,
                 shareWithPlugin = ::sharePluginContentWithPlugin,
-                supportedCapabilitiesOverride = supportedCapabilities,
+                supportedCapabilitiesOverride = hostEnvironment.supportedCapabilities,
                 externalLink = { url ->
                     runOnMain { openInSafari(url) }
                     true
@@ -747,10 +747,10 @@ internal class IosPluginHost(
         primaryColorNow = primaryColor
     }
 
-    override fun supportedCapabilityIds(): Set<String> = supportedCapabilities
+    override fun supportedCapabilityIds(): Set<String> = hostEnvironment.supportedCapabilities
 
     override fun supportsHomeEntry(manifest: PluginManifest): Boolean =
-        iosUnsupportedManifestReason(manifest) == null
+        hostEnvironment.iosUnsupportedManifestReason(manifest) == null
 
     override fun cached(url: String): MarketIndex? = catalog.catalog.cached(url)
 
