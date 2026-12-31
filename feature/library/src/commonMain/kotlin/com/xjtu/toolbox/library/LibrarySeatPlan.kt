@@ -578,19 +578,16 @@ class SeatPlanUiState {
 
 /** 底部那张卡（见 `LibraryDock`）要的平面图信息：座位、选中的那个、设施与舒适度，以及「选中并聚焦」。 */
 class PlanDockContext(
-    /** 座位状态是不是实时的：不是就不推荐、不给预约（状态是缓存里的旧值）。 */
+    /** 座位状态是不是实时的：缓存里的旧状态不能用来预约。 */
     val fresh: Boolean,
-    val seats: List<PlanSeat>,
     val selected: PlanSeat?,
     val hasSocket: (PlanSeat) -> Boolean,
     val comfort: Map<String, SeatComfort.Comfort>,
-    /** 选中这个座位并把它移进可见区。 */
-    val pick: (String) -> Unit,
 )
 
 /**
  * 平面图：地图铺满给它的整块区域。图例在左上，右上角一列圆钮（热力、刷新、原图 / 重绘、复位）；
- * 那张卡由页面经 [dock] 给（我的预约、当前区域、推荐 / 已选座位）：
+ * 那张卡由页面经 [dock] 给（我的预约、当前区域、已选座位）：
  * 窄屏浮在地图底部，量出来的高度交给地图让位；宽屏（[dockAside]）放在地图右侧一栏。
  *
  * @param barModifier 卡的外边距（垫出悬浮底栏、导航条）
@@ -679,14 +676,9 @@ fun SeatPlanPanel(
 
     val dockContext = PlanDockContext(
         fresh = statusFresh,
-        seats = seats,
         selected = selectedSeat,
         hasSocket = { seat -> scene?.hasSocket(seat) == true },
         comfort = comfort,
-        pick = { seatId ->
-            selected = seatId
-            seats.firstOrNull { it.seatId == seatId }?.let { target -> scope.launch { ui.transform.focusOn(target.center) } }
-        },
     )
     // 宽屏：卡在右侧一栏，地图底下不用让
     LaunchedEffect(dockAside) { if (dockAside) applyInsets(bottom = 0) }
