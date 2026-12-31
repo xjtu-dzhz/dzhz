@@ -80,7 +80,7 @@ internal fun PluginsSubscriptionsTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hostEnv = remember { PluginV3AndroidBridge.androidHostEnvironment() }
+    val hostEnv = remember { PluginMarket.androidHostEnvironment() }
     val store = remember(demo, context) {
         if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
     }
@@ -281,7 +281,6 @@ internal fun PluginsSubscriptionsTab(
 }
 
 private fun materializeSelectedArtifact(entry: MarketEntry, hostEnv: PluginHostEnvironment): MarketEntry? {
-    if (entry.artifacts.isEmpty()) return entry
     val selected = MarketArtifactSelector.select(entry, hostEnv) as? ArtifactSelectionResult.Selected ?: return null
     val artifact = selected.artifact
     val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
@@ -293,6 +292,8 @@ private fun materializeSelectedArtifact(entry: MarketEntry, hostEnv: PluginHostE
         isWeb = artifact.runtime == "web",
         isWebUi = artifact.runtime == "web-ui",
         minAppVersionCode = artifact.minHostVersionCode,
+        requiredCapabilities = artifact.requiredCapabilities,
+        optionalCapabilities = artifact.optionalCapabilities,
         rawType = normalizedType,
     )
 }
@@ -429,6 +430,7 @@ private fun SubscriptionReleaseNotesDialog(
 ) {
     val uriHandler = LocalUriHandler.current
     val entry = target.cachedEntry
+    val rejection = entry?.let(PluginMarket::incompatibility)
     val versionLabel = entry?.version?.takeIf { it.isNotBlank() } ?: target.releaseTag.ifBlank { "-" }
     val notes = target.availableReleaseNotes.ifBlank { entry?.notes.orEmpty() }
     val releaseUrl = target.releaseUrl.ifBlank { entry?.notesUrl.orEmpty() }
@@ -453,6 +455,9 @@ private fun SubscriptionReleaseNotesDialog(
                     style = DzhzTheme.type.small,
                     color = if (notes.isBlank()) DzhzTheme.colors.muted else DzhzTheme.colors.ink,
                 )
+                if (rejection != null) {
+                    Text(text = rejection.message, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
+                }
                 if (releaseUrl.startsWith("https://", ignoreCase = true)) {
                     TextLink(
                         text = AppStrings.current.pluginsSubViewRelease,
@@ -472,7 +477,7 @@ private fun SubscriptionReleaseNotesDialog(
                 },
                 cancel = CommonStrings.current.close,
                 onCancel = onDismiss,
-                enabled = entry != null,
+                enabled = entry != null && rejection == null,
             )
         }
     }

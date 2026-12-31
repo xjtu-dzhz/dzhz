@@ -245,10 +245,10 @@ internal fun PluginsPage(
                 installedVersionNames = records.associate { it.id to it.versionName.ifBlank { "${it.versionCode}" } },
                 installedRecords = records,
                 onInstallEntry = { entry, installedVersion, source ->
+                    val rejection = PluginMarket.incompatibility(entry)
                     when {
                         demo -> showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
-                        entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
-                            showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
+                        rejection != null -> showBriefMessage(rejection.message)
                         install == null -> install = marketInstall(context, scope, manager, entry, installedVersion, source)
                     }
                 },
@@ -1231,7 +1231,7 @@ internal fun PluginDetailScreen(
     val subscriptionStore = remember(demo, context) {
         if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
     }
-    val hostEnv = remember { PluginV3AndroidBridge.androidHostEnvironment() }
+    val hostEnv = remember { PluginMarket.androidHostEnvironment() }
     val live = records.firstOrNull { it.id == pluginId }
     var resolvedUpdateSource by remember(pluginId) { mutableStateOf<PluginUpdateSource?>(null) }
     var market by remember(pluginId) {
@@ -1350,10 +1350,10 @@ internal fun PluginDetailScreen(
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
         onInstall = { entry ->
             if (!loaded || !marketLoaded) return@DetailPage
+            val rejection = PluginMarket.incompatibility(entry)
             when {
                 demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
-                isHostTooOldForAndroid(entry) ->
-                    showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
+                rejection != null -> showBriefMessage(rejection.message)
                 install == null -> install = marketInstall(
                     context = context,
                     scope = scope,
@@ -1841,22 +1841,13 @@ internal fun resolveDetailInstallAction(
     installedLoaded: Boolean,
     sourceResolved: Boolean,
     uninstalling: Boolean,
-    hostTooOld: Boolean,
+    incompatible: Boolean,
 ): DetailInstallActionState {
     val resolving = !installedLoaded || !sourceResolved
     return DetailInstallActionState(
-        enabled = !resolving && !uninstalling && !hostTooOld,
+        enabled = !resolving && !uninstalling && !incompatible,
         resolving = resolving,
     )
-}
-
-private fun isHostTooOldForAndroid(entry: MarketEntry): Boolean {
-    val env = PluginV3AndroidBridge.androidHostEnvironment()
-    if (entry.artifacts.isEmpty()) return entry.minAppVersionCode > env.hostVersionCode
-    return when (val sel = MarketArtifactSelector.select(entry, env)) {
-        is ArtifactSelectionResult.Selected -> sel.artifact.minHostVersionCode > env.hostVersionCode
-        is ArtifactSelectionResult.Incompatible -> sel.reasonCode == "host_version_too_old"
-    }
 }
 
 @Composable
@@ -1867,12 +1858,12 @@ private fun DetailInstallSection(
     installReady: Boolean,
     onInstall: (MarketEntry) -> Unit,
 ) {
-    val tooOld = isHostTooOldForAndroid(offer)
+    val rejection = PluginMarket.incompatibility(offer)
     val actionState = resolveDetailInstallAction(
         installedLoaded = installReady,
         sourceResolved = installReady,
         uninstalling = uninstalling,
-        hostTooOld = tooOld,
+        incompatible = rejection != null,
     )
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         PillButton(
@@ -1883,7 +1874,7 @@ private fun DetailInstallSection(
             enabled = actionState.enabled,
         )
         Text(
-            if (tooOld) AppStrings.current.pluginsUpdateAppFirst else AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",
+            rejection?.message ?: (AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else ""),
             Modifier.padding(top = 6.dp),
             DzhzTheme.colors.muted,
             style = DzhzTheme.type.note,

@@ -104,6 +104,37 @@ class PluginMarketArtifactTest {
     }
 
     @Test
+    fun missingDexCapabilityBlocksBothLegacyAndArtifactDownloadsButAllowsDegradedFallback() {
+        val base = MarketEntry(
+            id = "top.dzhz.plugin.handoff",
+            name = "Handoff",
+            summary = "",
+            isWeb = false,
+            version = "1.0",
+            author = "Tester",
+            rawType = "dex",
+            download = "https://cdn.example.com/handoff.zip",
+            sha256 = shaDex,
+            requiredCapabilities = listOf("cap.agent_handoff"),
+        )
+        val dex = base.effectiveArtifacts().single()
+        for (entry in listOf(base, base.copy(artifacts = listOf(dex)))) {
+            assertEquals("missing_capability", PluginMarket.incompatibility(entry)?.reasonCode)
+            assertTrue(runCatching { PluginMarket.resolveDownloadArtifact(entry) }.exceptionOrNull() is IOException)
+        }
+        val fallback = dex.copy(
+            runtime = "web",
+            download = "https://cdn.example.com/web.zip",
+            requiredCapabilities = emptyList(),
+            optionalCapabilities = listOf("cap.custom_schedule_draft", "core.ui"),
+        )
+        val entry = base.copy(artifacts = listOf(dex, fallback))
+        assertEquals("web", PluginMarket.resolveDownloadArtifact(entry).runtime)
+        val selected = MarketArtifactSelector.select(entry, env) as ArtifactSelectionResult.Selected
+        assertEquals(fallback.optionalCapabilities, selected.degradedOptionalCapabilities)
+    }
+
+    @Test
     fun selectsAndroidDexArtifactRequiringSupportedCoreUiCapability() {
         val entry = MarketEntry(
             id = "top.dzhz.plugin.coreui",

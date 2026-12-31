@@ -178,11 +178,27 @@ class PluginEmulatorInstrumentedTest {
     @Test
     fun verifyAndroidCapabilityBridgeAndFourForgeRepoParser() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val env = PluginV3AndroidBridge.androidHostEnvironment()
+        val env = PluginMarket.androidHostEnvironment()
         assertEquals("android", env.platform)
         assertEquals(88, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
-        assertEquals(88, env.supportedCapabilities.size)
+        assertEquals(setOf("core.ui", "core.pkg_file"), env.supportedCapabilitiesFor("dex"))
+        val dex = MarketEntry(
+            id = "com.example.emu",
+            name = "Demo",
+            summary = "",
+            isWeb = false,
+            version = "1.0",
+            author = "Test",
+            download = "https://example.com/demo.zip",
+            sha256 = "1".repeat(64),
+            requiredCapabilities = listOf("core.ui", "core.pkg_file"),
+        )
+        assertEquals("dex", PluginMarket.resolveDownloadArtifact(dex).runtime)
+        val unsupported = dex.copy(requiredCapabilities = listOf("cap.agent_handoff"))
+        assertEquals("missing_capability", PluginMarket.incompatibility(unsupported)?.reasonCode)
+        assertTrue(runCatching { PluginMarket.resolveDownloadArtifact(unsupported) }.exceptionOrNull() is java.io.IOException)
 
+        // Exercise the standalone shared host separately from the production DEX v2 entry point.
         val host = PluginV3AndroidBridge.createCapabilityHost(context = context)
         host.registerPlugin(
             PluginCapabilityGrant(

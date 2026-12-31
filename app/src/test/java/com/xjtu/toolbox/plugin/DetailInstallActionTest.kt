@@ -14,7 +14,7 @@ class DetailInstallActionTest {
                 installedLoaded = false,
                 sourceResolved = false,
                 uninstalling = false,
-                hostTooOld = false,
+                incompatible = false,
             ),
         )
         assertEquals(
@@ -23,7 +23,7 @@ class DetailInstallActionTest {
                 installedLoaded = true,
                 sourceResolved = false,
                 uninstalling = false,
-                hostTooOld = false,
+                incompatible = false,
             ),
         )
         assertEquals(
@@ -32,7 +32,7 @@ class DetailInstallActionTest {
                 installedLoaded = false,
                 sourceResolved = true,
                 uninstalling = false,
-                hostTooOld = false,
+                incompatible = false,
             ),
         )
     }
@@ -43,7 +43,7 @@ class DetailInstallActionTest {
             installedLoaded = true,
             sourceResolved = true,
             uninstalling = false,
-            hostTooOld = false,
+            incompatible = false,
         )
         assertTrue(ready.enabled)
         assertFalse(ready.resolving)
@@ -53,7 +53,7 @@ class DetailInstallActionTest {
                 installedLoaded = true,
                 sourceResolved = true,
                 uninstalling = true,
-                hostTooOld = false,
+                incompatible = false,
             ).enabled,
         )
         assertFalse(
@@ -61,7 +61,7 @@ class DetailInstallActionTest {
                 installedLoaded = true,
                 sourceResolved = true,
                 uninstalling = false,
-                hostTooOld = true,
+                incompatible = true,
             ).enabled,
         )
     }

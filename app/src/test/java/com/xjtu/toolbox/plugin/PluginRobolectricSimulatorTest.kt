@@ -224,16 +224,22 @@ class PluginRobolectricSimulatorTest {
     }
 
     @Test
-    fun androidBridgeExposesAllEightyEightCapabilitiesAndDispatchesSharedHostCalls() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<ComposeTestApplication>()
-        val env = PluginV3AndroidBridge.androidHostEnvironment()
+    fun androidMarketOnlyAdvertisesProductionDexCapabilities() {
+        val env = PluginMarket.androidHostEnvironment()
         assertEquals("android", env.platform)
         assertEquals(BuildConfig.VERSION_CODE, env.hostVersionCode)
         assertEquals(setOf("dex", "web", "web-ui", "declarative"), env.supportedRuntimes)
         assertEquals(88, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
-        assertEquals(88, env.supportedCapabilities.size)
-        assertTrue(env.jsEnabledByChannel)
+        assertEquals(setOf("core.ui", "core.pkg_file"), env.supportedCapabilitiesFor("dex"))
+        assertFalse(env.jsEnabledByChannel)
+        for (runtime in listOf("js", "web", "web-ui", "declarative")) {
+            assertTrue(env.supportedCapabilitiesFor(runtime).isEmpty())
+        }
+    }
 
+    @Test
+    fun standaloneAndroidBridgeDispatchesWiredCallsAndRejectsUnconsumedDrafts() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<ComposeTestApplication>()
         val host = PluginV3AndroidBridge.createCapabilityHost(context = context)
         host.registerPlugin(
             PluginCapabilityGrant(
@@ -257,6 +263,13 @@ class PluginRobolectricSimulatorTest {
         val meta = Json.parseToJsonElement(host.invoke(call, "core.meta", "get", "{}")).jsonObject
         assertTrue(meta.getValue("ok").jsonPrimitive.boolean)
         assertEquals("android", meta.getValue("platform").jsonPrimitive.content)
+        for (capability in listOf("cap.agent_handoff", "cap.custom_schedule_draft")) {
+            assertFalse(host.hasCapability(call.pluginId, capability))
+            val result = host.invoke(call, capability, "open", """{"prompt":"test","title":"test"}""")
+            val response = Json.parseToJsonElement(result).jsonObject
+            assertFalse(response.getValue("ok").jsonPrimitive.boolean)
+            assertEquals("capability_unsupported", response.getValue("error").jsonPrimitive.content)
+        }
 
         val time = Json.parseToJsonElement(host.invoke(call, "core.campus_time", "now", "{}")).jsonObject
         assertTrue(time.getValue("ok").jsonPrimitive.boolean)

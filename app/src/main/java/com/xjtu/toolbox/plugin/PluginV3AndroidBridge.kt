@@ -70,26 +70,21 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
 /**
- * Android host bridge wiring [PluginSharedCapabilityHost] (all 88 capabilities across 14 groups)
- * and [PluginSubscriptionStore] to Android platform services.
+ * Android services for the subscription store and standalone shared-host integration.
+ * DEX plugins receive PluginContext v2, so this bridge is not their production capability surface.
  */
 internal object PluginV3AndroidBridge {
     private const val SUBSCRIPTION_STORE_NAME = "plugin_subscriptions"
     private const val REMINDER_STORE_NAME = "plugin_v3_reminders"
-    private const val AGENT_HANDOFF_STORE_NAME = "plugin_agent_handoffs"
     private const val HOME_PINS_STORE_NAME = "plugin_home_pins"
-    private const val SCHEDULE_DRAFT_STORE_NAME = "plugin_schedule_drafts"
     private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val MAX_SUBSCRIPTION_REDIRECTS = 5
     private const val MAX_MEDIA_BLOB_BYTES = 16 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION = 4_096
     private const val MAX_IMAGE_PIXELS = 4_096L * 4_096L
-    private const val MAX_HANDOFF_CHARS = 4_000
-    private const val MAX_DRAFT_CHARS = 4_000
     private const val MAX_HOME_PINS = 50
     private const val UNKNOWN_SSID = "<unknown ssid>"
     private val BODY_REQUIRED_METHODS = setOf("POST", "PUT", "PATCH")
-    private val SCHEDULE_DRAFT_METHODS = setOf("propose", "create", "draft", "open", "submit")
     private val UNSAFE_FILENAME_REGEX = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -126,21 +121,6 @@ internal object PluginV3AndroidBridge {
             }
             .build()
     }
-
-    /** Returns Android's [PluginHostEnvironment] capability and runtime snapshot. */
-    fun androidHostEnvironment(
-        hostVersionCode: Int = BuildConfig.VERSION_CODE,
-        jsEnabledByChannel: Boolean = true,
-    ): PluginHostEnvironment = PluginHostEnvironment(
-        platform = "android",
-        supportedRuntimes = setOf("dex", "web", "web-ui", "declarative"),
-        hostVersionCode = hostVersionCode,
-        supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(
-            PluginPlatform.ANDROID,
-            hostVersionCode,
-        ),
-        jsEnabledByChannel = jsEnabledByChannel,
-    )
 
     /** Lazily creates the persistent HTTPS-only [PluginSubscriptionStore] for Android. */
     fun subscriptionStore(context: Context): PluginSubscriptionStore {
@@ -291,12 +271,11 @@ internal object PluginV3AndroidBridge {
         selfTodo = { pluginId, method, rawArgsJson ->
             handleSelfTodo(pluginId, method, rawArgsJson)
         },
-        customScheduleDraft = { pluginId, method, rawArgsJson ->
-            handleCustomScheduleDraft(appContext, pluginId, method, rawArgsJson)
-        },
-        agentHandoff = { pluginId, prompt, contextJson ->
-            handleAgentHandoff(appContext, pluginId, prompt, contextJson)
-        },
+        // Neither destination consumes plugin drafts. Leave delegates absent and reject discovery too.
+        supportedCapabilitiesOverride = PluginCapabilityMatrix.supportedIdsFor(
+            PluginPlatform.ANDROID,
+            BuildConfig.VERSION_CODE,
+        ) - setOf("cap.custom_schedule_draft", "cap.agent_handoff"),
         networkStatus = { readNetworkStatus(appContext) },
     )
 
@@ -1142,24 +1121,6 @@ internal object PluginV3AndroidBridge {
         return out
     }
 
-    private fun handleAgentHandoff(
-        context: Context,
-        pluginId: String,
-        prompt: String,
-        contextJson: String,
-    ): Boolean = runCatching {
-        val boundedPrompt = prompt.trim().take(MAX_HANDOFF_CHARS)
-        if (boundedPrompt.isEmpty()) return false
-        val payload = buildJsonObject {
-            put("pluginId", pluginId)
-            put("prompt", boundedPrompt)
-            put("context", contextJson.take(MAX_HANDOFF_CHARS))
-            put("createdAtMs", System.currentTimeMillis())
-        }.toString()
-        val store = keyValueStore(AGENT_HANDOFF_STORE_NAME)
-        store.withFreshSnapshot { store.putStringDurably(pluginId, payload) }
-        defaultOpenRoute(context, "agent")
-    }.getOrDefault(false)
 
     private fun handleHomeShortcut(pluginId: String, method: String, rawArgsJson: String): String {
         val args = parseJsonObject(rawArgsJson) ?: return errorJson("invalid_arguments")
@@ -1230,34 +1191,6 @@ internal object PluginV3AndroidBridge {
         put("pins", buildJsonArray { pins.forEach { add(JsonPrimitive(it)) } })
     }.toString()
 
-    private fun handleCustomScheduleDraft(
-        context: Context,
-        pluginId: String,
-        method: String,
-        rawArgsJson: String,
-    ): String {
-        val args = parseJsonObject(rawArgsJson) ?: return errorJson("invalid_arguments")
-        if (method.trim().lowercase() !in SCHEDULE_DRAFT_METHODS) return errorJson("unsupported_method")
-        val title = args.stringArg("title")?.trim().orEmpty()
-        if (title.isEmpty()) return errorJson("invalid_arguments")
-        val payload = buildJsonObject {
-            put("pluginId", pluginId)
-            put("title", title.take(120))
-            put("draft", rawArgsJson.trim().ifBlank { "{}" }.take(MAX_DRAFT_CHARS))
-            put("createdAtMs", System.currentTimeMillis())
-        }.toString()
-        val store = keyValueStore(SCHEDULE_DRAFT_STORE_NAME)
-        val saved = runCatching {
-            store.withFreshSnapshot { store.putStringDurably(pluginId, payload) }
-            true
-        }.getOrDefault(false)
-        if (!saved) return errorJson("storage_failed")
-        return buildJsonObject {
-            put("ok", true)
-            put("saved", true)
-            put("opened", defaultOpenRoute(context, "schedule"))
-        }.toString()
-    }
 
     private fun parseJsonObject(raw: String): JsonObject? = runCatching {
         json.parseToJsonElement(raw.ifBlank { "{}" }) as? JsonObject
