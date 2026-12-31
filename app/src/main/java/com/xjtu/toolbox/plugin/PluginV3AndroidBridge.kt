@@ -42,7 +42,13 @@ import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.keyValueStore
 import io.github.dzhz.ui.hapticsAllowed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -414,7 +420,24 @@ internal object PluginV3AndroidBridge {
         null to source.readByteArray(available).decodeToString()
     }
 
-    private suspend fun executeOkHttp(request: PluginHttpRequest): PluginHttpResponse = withContext(Dispatchers.IO) {
+    private const val PLUGIN_HTTP_TIMEOUT_MS = 30_000L
+
+    private suspend fun withHttpDeadline(
+        timeoutMs: Long,
+        block: suspend CoroutineScope.() -> PluginHttpResponse,
+    ): PluginHttpResponse = withTimeoutOrNull(timeoutMs) {
+        withContext(Dispatchers.IO, block)
+    } ?: throw SocketTimeoutException("plugin_http_timeout")
+
+    internal suspend fun executeOkHttp(
+        request: PluginHttpRequest,
+        client: OkHttpClient = pluginHttpClient,
+        timeoutMs: Long = PLUGIN_HTTP_TIMEOUT_MS,
+    ): PluginHttpResponse = withHttpDeadline(timeoutMs) {
+        cancellingCalls { executeOkHttpBlocking(request, client) }
+    }
+
+    private fun executeOkHttpBlocking(request: PluginHttpRequest, client: OkHttpClient): PluginHttpResponse {
         val builder = Request.Builder().url(request.url)
         for ((name, value) in request.headers) {
             builder.header(name, value)
@@ -428,7 +451,7 @@ internal object PluginV3AndroidBridge {
             else -> builder.method(request.method, bodyBytes)
         }
         val maxBytes = request.maxResponseBytes.coerceAtLeast(0).toLong()
-        pluginHttpClient.newCall(builder.build()).execute().use { response ->
+        return client.newCall(builder.build()).execute().use { response ->
             val headers = LinkedHashMap<String, String>(response.headers.size)
             for (i in 0 until response.headers.size) {
                 headers[response.headers.name(i)] = response.headers.value(i)
@@ -446,6 +469,79 @@ internal object PluginV3AndroidBridge {
                 mimeType = mime,
             )
         }
+    }
+
+    internal suspend fun executeWifiHttp(
+        request: PluginHttpRequest,
+        openConnection: () -> HttpsURLConnection,
+        onStatus: (Int) -> Unit = {},
+        timeoutMs: Long = PLUGIN_HTTP_TIMEOUT_MS,
+    ): PluginHttpResponse = withHttpDeadline(timeoutMs) {
+        val connection = openConnection()
+        // Start before the first blocking operation. Cancellation must disconnect from another
+        // thread even when this one is stuck in read(). Normal completion closes the same way.
+        val closer = launch(Dispatchers.Default, CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                runCatching { connection.disconnect() }
+            }
+        }
+        var status = 0
+        try {
+            ensureActive()
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 20_000
+            connection.requestMethod = request.method
+            for ((name, value) in request.headers) {
+                connection.setRequestProperty(name, value)
+            }
+            val bodyText = request.body ?: "".takeIf { request.method in BODY_REQUIRED_METHODS }
+            if (bodyText != null) {
+                connection.doOutput = true
+                connection.outputStream.use { out -> out.write(bodyText.encodeToByteArray()) }
+            }
+            status = connection.responseCode
+            val headers = LinkedHashMap<String, String>()
+            for ((key, values) in connection.headerFields) {
+                if (key != null && values.isNotEmpty()) {
+                    headers[key] = values.joinToString(", ")
+                }
+            }
+            val maxBytes = request.maxResponseBytes.coerceAtLeast(0)
+            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            val bodyBytes = stream?.use { readBounded(it, maxBytes + 1) } ?: ByteArray(0)
+            val mime = connection.contentType?.substringBefore(';')?.trim().orEmpty()
+                .ifBlank { "application/octet-stream" }
+            PluginHttpResponse(
+                status = status,
+                headers = headers,
+                bodyBytes = bodyBytes,
+                mimeType = mime,
+            )
+        } catch (e: IOException) {
+            ensureActive()
+            throw e
+        } finally {
+            closer.cancel()
+            if (isActive) runCatching { onStatus(status) }
+        }
+    }
+
+    private fun CoroutineScope.readBounded(input: java.io.InputStream, limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (total < limit) {
+            ensureActive()
+            val toRead = minOf(buffer.size, limit - total)
+            val count = input.read(buffer, 0, toRead)
+            if (count < 0) break
+            out.write(buffer, 0, count)
+            total += count
+        }
+        return out.toByteArray()
     }
 
     private class AndroidPluginWifiDelegate(private val appContext: Context) : PluginWifiDelegate {
@@ -488,44 +584,14 @@ internal object PluginV3AndroidBridge {
                 val cm = appContext.getSystemService(ConnectivityManager::class.java)
                     ?: throw IOException("capability_unsupported")
                 val network = findWifiNetwork(cm) ?: throw IOException("wifi_unavailable")
-                val connection = network.openConnection(URL(request.url), Proxy.NO_PROXY) as? HttpsURLConnection
-                    ?: throw IOException("https_required")
-                var status = 0
-                try {
-                    connection.instanceFollowRedirects = false
-                    connection.connectTimeout = 10_000
-                    connection.readTimeout = 20_000
-                    connection.requestMethod = request.method
-                    for ((name, value) in request.headers) {
-                        connection.setRequestProperty(name, value)
-                    }
-                    val bodyText = request.body ?: "".takeIf { request.method in BODY_REQUIRED_METHODS }
-                    if (bodyText != null) {
-                        connection.doOutput = true
-                        connection.outputStream.use { out -> out.write(bodyText.encodeToByteArray()) }
-                    }
-                    status = connection.responseCode
-                    val headers = LinkedHashMap<String, String>()
-                    for ((key, values) in connection.headerFields) {
-                        if (key != null && values.isNotEmpty()) {
-                            headers[key] = values.joinToString(", ")
-                        }
-                    }
-                    val maxBytes = request.maxResponseBytes.coerceAtLeast(0)
-                    val stream = if (status >= 400) connection.errorStream else connection.inputStream
-                    val bodyBytes = stream?.use { readBounded(it, maxBytes + 1) } ?: ByteArray(0)
-                    val mime = connection.contentType?.substringBefore(';')?.trim().orEmpty()
-                        .ifBlank { "application/octet-stream" }
-                    PluginHttpResponse(
-                        status = status,
-                        headers = headers,
-                        bodyBytes = bodyBytes,
-                        mimeType = mime,
-                    )
-                } finally {
-                    runCatching { cm.reportNetworkConnectivity(network, status in 100..599) }
-                    connection.disconnect()
-                }
+                executeWifiHttp(
+                    request = request,
+                    openConnection = {
+                        network.openConnection(URL(request.url), Proxy.NO_PROXY) as? HttpsURLConnection
+                            ?: throw IOException("https_required")
+                    },
+                    onStatus = { status -> cm.reportNetworkConnectivity(network, status in 100..599) },
+                )
             }
 
         private fun findWifiNetwork(cm: ConnectivityManager): Network? = runCatching {
@@ -561,20 +627,6 @@ internal object PluginV3AndroidBridge {
             put("status", status)
             put("ssid", JsonNull)
         }.toString()
-
-        private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray {
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            var total = 0
-            while (total < limit) {
-                val toRead = minOf(buffer.size, limit - total)
-                val count = input.read(buffer, 0, toRead)
-                if (count < 0) break
-                out.write(buffer, 0, count)
-                total += count
-            }
-            return out.toByteArray()
-        }
     }
 
     private fun writeClipboard(context: Context, text: String): Boolean = runCatching {
