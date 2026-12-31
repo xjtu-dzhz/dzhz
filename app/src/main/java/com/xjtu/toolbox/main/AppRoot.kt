@@ -163,7 +163,7 @@ private fun AppSessionContent(
         top = { topRoute },
         tabTitle = tabs::pidaiTabTitle,
     )
-    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
+    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed, closePidai = pidaiStage::giveWay)
     LaunchRouteEffect(
         initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
@@ -361,12 +361,13 @@ private fun SessionLaunchEffects(
     gateReady: Boolean,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
+    closePidai: () -> Unit,
 ) {
     val context = LocalContext.current
     // ── 启动意图 ──
     LaunchedEffect(initialTab) {
         initialTab ?: return@LaunchedEffect
-        router.selectTab(initialTab)
+        router.selectTabFromOutside(initialTab, closePidai)
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }

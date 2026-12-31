@@ -120,6 +120,16 @@ class AppRouterTest {
         assertEquals(AppRoute.Settings, stack.last())
     }
 
+    /** 日程小组件切的是底栏那一格：本来就停在日程上时，浮窗也要收起。 */
+    @Test
+    fun widgetOpeningTheCurrentTabStillClosesThePidaiPanel() {
+        tabs.select(BottomTab.COURSES)
+        var panelOpen = true
+        router().selectTabFromOutside(BottomTab.COURSES) { panelOpen = false }
+        assertFalse(panelOpen)
+        assertEquals(BottomTab.COURSES.name, tabs.selectedId)
+    }
+
     @Test
     fun standaloneWindowHandsBarPagesBackToTheMainWindow() {
         val handed = mutableListOf<MainHandoff.Request>()
