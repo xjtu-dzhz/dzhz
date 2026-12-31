@@ -1183,7 +1183,7 @@ internal class IosPluginHost(
         url: String,
         accept: String,
         allowRedirect: Boolean,
-    ): Pair<String?, String?> = pluginHttpClient.prepareGet(url) {
+    ): Pair<String?, String?> = pluginHttpClient.prepareGet(checkedIosPluginUrl(url)) {
         header(HttpHeaders.Accept, accept)
     }.execute { response ->
         val code = response.status.value
@@ -1205,7 +1205,7 @@ internal class IosPluginHost(
     }
 
     private suspend fun executePluginHttp(request: PluginHttpRequest): PluginHttpResponse =
-        pluginHttpClient.prepareRequest(request.url) {
+        pluginHttpClient.prepareRequest(checkedIosPluginUrl(request.url)) {
             method = HttpMethod.parse(request.method)
             request.headers.forEach { (key, value) -> header(key, value) }
             request.body?.let { setBody(it) }
