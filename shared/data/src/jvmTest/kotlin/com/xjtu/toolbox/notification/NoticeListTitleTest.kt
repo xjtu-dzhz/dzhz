@@ -70,6 +70,22 @@ class NoticeListTitleTest {
     }
 
     @Test
+    fun `日期容器的 class 不分大小写，只写了年月的算没有日期`() {
+        fun row(id: Int, date: String) = """<a href="../info/1012/$id.htm">第 $id 条通知的标题</a>$date"""
+        val items = items(
+            NotificationSource.SOM,
+            list(
+                "tzgg",
+                row(1, """<div class="newsDate"><b>05</b><i>2026-12</i></div>"""),
+                row(2, """<div class="ListTime"><b>28</b><i>2026-11</i></div>"""),
+                row(3, """<div class="date">2012-11</div>"""),
+            ),
+        )
+        assertEquals(listOf(true, true, false), items.map { it.dated })
+        assertEquals(listOf("2026-12-05", "2026-11-28"), items.filter { it.dated }.map { it.date.toString() })
+    }
+
+    @Test
     fun `原来的取法不变：title 属性优先，没有标题标签时用 p 或链接文字`() = check(
         NotificationSource.SOM,
         list(

@@ -31,6 +31,23 @@ class NotificationApi(
 
     private val NotificationSource.domain: String get() = URI(baseUrl).host
 
+    /**
+     * 对一个学院站的一次取数。连不上、过不了人机验证时整站都取不到，不再逐个去试备选路径：
+     * 白发上百个请求，中途碰巧放行还会把别的栏目当成这个来源的通知。
+     */
+    private inner class SiteRead(private val domain: String) {
+        private var blocked = false
+
+        fun unavailable(): Boolean = blocked || isDomainFailed(domain)
+
+        fun fetch(url: String): String = try {
+            fetchSitePage(client, url)
+        } catch (failure: SiteChallengeException) {
+            blocked = true
+            throw failure
+        }
+    }
+
     private fun readOa(request: OaNoticeRequest): String {
         // 列表页也挂着站群的人机验证；检索是表单提交，直接发
         val form = request.form ?: return fetchSitePage(client, request.url)
@@ -47,7 +64,10 @@ class NotificationApi(
         val failed = NotificationPage(emptyList(), hasMore = false, failed = true)
         if (isDomainFailed(source.domain)) return failed
         val site = sites[source]
-        if (site != null) return site.page(page, { isDomainFailed(source.domain) }) { fetchSitePage(client, it) }
+        if (site != null) {
+            val read = SiteRead(source.domain)
+            return site.page(page, read::unavailable, read::fetch)
+        }
         return try {
             OaNotices.page(page, ::readOa)
         } catch (_: Exception) {
@@ -92,7 +112,8 @@ class NotificationApi(
     private fun searchSource(source: NotificationSource, keyword: String, pages: Int): List<Notification> {
         val site = sites[source]
         val items = if (site != null) {
-            site.search(keyword, pages, { isDomainFailed(source.domain) }) { fetchSitePage(client, it) }
+            val read = SiteRead(source.domain)
+            site.search(keyword, pages, read::unavailable, read::fetch)
         } else {
             OaNotices.search(keyword, pages, ::readOa).also { if (it.failed) throw IOException("OA 检索结果认不出来") }.items
         }

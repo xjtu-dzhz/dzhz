@@ -151,6 +151,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         private val YEAR_ONLY_RE = Regex("""\b(\d{4})\b""")
         private val SMALL_NUM_RE = Regex("""\b(\d{1,2})\b""")
         private val DIGITS_RE = Regex("""\d+""")
+        private val DATE_CLASS_RE = Regex("date|time", RegexOption.IGNORE_CASE)
         private val HEADINGS = setOf("h3", "h4", "h5")
         /** CMS 详情、相对路径 info/栏/文.htm，以及书院站点外链的微信稿。 */
         private val ARTICLE_HREF_RE = Regex(
@@ -260,7 +261,9 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         FULL_DATE_RE.find(text)?.let {
             parseDateSafe(it.value)?.let { date -> return date }
         }
-        return parseYearMonthDay(text) ?: parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
+        // 写了「年-月」的只按这一种认：再往下会把 2012-11 拆成 12 月 11 日
+        if (YEAR_MONTH_RE.containsMatchIn(text)) return parseYearMonthDay(text)
+        return parseMonthDayYear(text) ?: parseYearThenMonthDay(text)
     }
 
     // YYYY-MM + DD（SOM/MEC/XSC 模式）
@@ -341,7 +344,7 @@ internal class CampusNoticeSite(private val source: NotificationSource) {
         }
 
         // ── 3. 日期容器拆分拼接（class 含 date/time 或 <time> 标签） ──
-        for (container in el.elements().filter { it.tag == "time" || "date" in it.attr("class") || "time" in it.attr("class") }) {
+        for (container in el.elements().filter { it.tag == "time" || DATE_CLASS_RE.containsMatchIn(it.attr("class")) }) {
             parseSplitDate(textWithSpaces(container))?.let { return it }
         }
 

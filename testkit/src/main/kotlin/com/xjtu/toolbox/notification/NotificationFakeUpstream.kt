@@ -361,7 +361,7 @@ class NotificationFakeUpstream {
         </body></html>
     """.trimIndent()
 
-    /** 挑战页：`dynamic_challenge` 这个串 + 一段 JS 常量。 */
+    /** 挑战页：`dynamic_challenge` 这个串 + 一段 JS 常量。正文要超过 50 字：更短的会先被当成空页面，测不出「把验证页当成列表」。 */
     private fun challengePage(): String {
         val id = "demo-challenge-${challengeSeq.incrementAndGet()}"
         answers[id] = CHALLENGE_ANSWER
@@ -379,7 +379,7 @@ class NotificationFakeUpstream {
         }
         return """
             <html><head><title>人机验证</title></head><body>
-              <div id="dynamic_challenge">请稍候，正在校验你的浏览器环境，通过后会自动继续。</div>
+              <div id="dynamic_challenge">请稍候，正在校验你的浏览器环境，通过后会自动继续。校验期间请不要关闭页面；如果长时间没有跳转，请刷新后重试，或检查浏览器是否停用了脚本。</div>
               <script>
             $constants
               </script>

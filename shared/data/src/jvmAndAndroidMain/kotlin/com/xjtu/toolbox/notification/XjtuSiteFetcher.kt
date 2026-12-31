@@ -188,8 +188,11 @@ private fun solveChallenge(client: OkHttpClient, url: String, challenge: Website
     return json.get("client_id")?.stringValue?.takeIf { it.isNotBlank() }
 }
 
+/** 人机验证没过。验证按域名放行，所以同一站别的页面这时也取不到。 */
+internal class SiteChallengeException(message: String) : IOException(message)
+
 /**
- * 取站群里的一个页面，必要时通过站点的人机验证；过不去就抛异常，验证页不能当成正文交出去。
+ * 取站群里的一个页面，必要时通过站点的人机验证；过不去就抛 [SiteChallengeException]，验证页不能当成正文交出去。
  *
  * 兼容两版挑战页：旧版直接给 `answer`；新版给 `a`/`b`/`operator` 要自己算，并附 `hash`
  * 与新结构的 `browser_info`。通过后 `client_id` 按域名缓存 1 天，后续请求直接带上。
@@ -215,7 +218,7 @@ internal fun fetchSitePage(client: OkHttpClient, url: String): String {
         }
 
         val challenge = extractChallenge(html)
-        if (challenge?.answer == null) throw IOException("challenge page not recognized for $url")
+        if (challenge?.answer == null) throw SiteChallengeException("challenge page not recognized for $url")
 
         val clientId = solveChallenge(client, url, challenge)
         if (clientId != null) {
@@ -225,7 +228,7 @@ internal fun fetchSitePage(client: OkHttpClient, url: String): String {
         }
     }
 
-    throw IOException("challenge failed after retry for $url")
+    throw SiteChallengeException("challenge failed after retry for $url")
 }
 
 private fun isChallenge(html: String) = "dynamic_challenge" in html

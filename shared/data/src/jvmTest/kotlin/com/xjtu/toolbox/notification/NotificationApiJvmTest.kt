@@ -216,13 +216,14 @@ class NotificationApiJvmTest {
         assertEquals(listOf("application/x-www-form-urlencoded" to "_ggzt=%E6%94%BE%E5%81%87&_fromdeptname="), sent)
     }
 
-    /** 一直过不了验证：手上只有验证页，不能当成「这个学院没有通知」。 */
+    /** 一直过不了验证：手上只有验证页，不能当成「这个学院没有通知」；整站都取不到，也不去试别的栏目。 */
     @Test
     fun `挑战始终过不去：算这个来源没取到`() = withFakeNotification { fake ->
         fake.notification.rejectNextChallengePosts.set(100)
         val merged = runBlocking { NotificationApi().getMergedNotificationsWithSkipped(listOf(NotificationSource.CLET)) }
         assertTrue(merged.items.isEmpty())
         assertEquals(setOf(NotificationSource.CLET), merged.skipped)
+        assertEquals(2, fake.notification.challengePosts.get(), "只在列表页上试两轮")
     }
 
     /** 合并按日期倒序；三个源都取得到 ⇒ 没有谁被静默跳过（`skipped` 为空）。 */
