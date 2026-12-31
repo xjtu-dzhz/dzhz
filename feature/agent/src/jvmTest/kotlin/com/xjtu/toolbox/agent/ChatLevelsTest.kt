@@ -22,6 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -31,7 +32,10 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ChatLevelsTest {
     @BeforeTest fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
-    @AfterTest fun tearDown() = Dispatchers.resetMain()
+    @AfterTest fun tearDown() {
+        awaitAgentDisk()
+        Dispatchers.resetMain()
+    }
 
     /** 卡片展开了，对话就要画出来：不能等界面碰巧重画才知道（语音开新对话时整页空白）。 */
     @Test fun panelKnowsItIsOpenWithoutBeingRedrawn() = runTest {
@@ -48,7 +52,8 @@ class ChatLevelsTest {
     }
 
     /** 从小岱主页点进对话，返回先回主页，对话还在；再返回才离开。 */
-    @Test fun backGoesToTheHomeOfPidaiFirst() {
+    // 在界面线程上跑：Compose 的延迟布局回调也在这条线程上，放在测试线程会同时改同一份布局数据，偶发失败
+    @Test fun backGoesToTheHomeOfPidaiFirst() = SwingUtilities.invokeAndWait {
         var left = 0
         val dispatcher = NavigationEventDispatcher(onBackCompletedFallback = { left++ })
         val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
@@ -64,7 +69,8 @@ class ChatLevelsTest {
             }
         }
         var time = 0L
-        fun run() = repeat(60) { scene.render(time).close(); time += 16_000_000 }
+        // 写盘队列会在后台线程改会话列表，先等它做完再画
+        fun run() { awaitAgentDisk(); repeat(60) { scene.render(time).close(); time += 16_000_000 } }
         fun all(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::all)
         fun find(text: String, click: Boolean = false) = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }.firstOrNull { n ->
             (!click || n.config.getOrNull(SemanticsActions.OnClick) != null) && n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text in it.text }
