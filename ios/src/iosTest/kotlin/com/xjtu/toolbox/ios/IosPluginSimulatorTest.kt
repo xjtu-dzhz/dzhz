@@ -355,6 +355,30 @@ class IosPluginSimulatorTest {
     }
 
     @Test
+    fun iosFiltersPersistedAndIncomingGrantsByRuntimeWithoutLosingJsConsent() {
+        val env = iosPluginHostEnvironment(120)
+        val stale = listOf("cap.storage", "cap.file_pick", "cap.back_handler", "cap.storage")
+        val js = jsRecord("top.dzhz.consent").copy(grantedCapabilities = stale)
+        val raw = """{"versionCode":1,"granted":["cap.reminder","cap.file_pick"],"denied":["cap.http"],"updateSource":"market"}"""
+        val restored = env.applyIosConsent(js, raw)
+        assertEquals(listOf("cap.reminder"), restored.grantedCapabilities)
+        assertEquals(listOf("cap.http"), restored.deniedCapabilities)
+        assertEquals("market", restored.updateSource)
+
+        val validJs = listOf("cap.storage", "cap.back_handler")
+        assertEquals(validJs, env.iosGrants(js.manifest, stale))
+        for (fallback in listOf(null, "bad", """{"versionCode":2,"granted":["cap.reminder"]}""")) {
+            assertEquals(validJs, env.applyIosConsent(js, fallback).grantedCapabilities)
+        }
+        for (type in listOf("web", "web-ui", "declarative")) {
+            val nonJs = js.copy(manifest = js.manifest.copy(type = type, jsRuntime = ""))
+            assertTrue(env.iosGrants(nonJs.manifest, stale).isEmpty())
+            assertTrue(env.applyIosConsent(nonJs, raw).grantedCapabilities.isEmpty())
+            assertTrue(env.applyIosConsent(nonJs, null).grantedCapabilities.isEmpty())
+        }
+    }
+
+    @Test
     fun iosOnlyOffersBridgeCapabilitiesToJsInBothCatalogAndArchive() {
         val env = iosPluginHostEnvironment(120)
         val caps = listOf("cap.storage", "cap.back_handler")

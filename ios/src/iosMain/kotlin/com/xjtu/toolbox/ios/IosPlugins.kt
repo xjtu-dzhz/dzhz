@@ -435,6 +435,23 @@ internal fun PluginHostEnvironment.iosUnsupportedManifestReason(manifest: Plugin
     return NetworkStrings.current.artifactSelectMissingCapability(missing.joinToString(", "))
 }
 
+/** A previous host may have granted optional capabilities that this runtime cannot invoke. */
+internal fun PluginHostEnvironment.iosGrants(manifest: PluginManifest, granted: List<String>): List<String> {
+    if (!manifest.isJs || manifest.jsRuntime != SUPPORTED_JS_RUNTIME) return emptyList()
+    return granted.distinct() - missingCapabilities(manifest.jsRuntime, granted).toSet()
+}
+
+internal fun PluginHostEnvironment.applyIosConsent(record: PluginRecord, raw: String?): PluginRecord {
+    val consent = raw?.let {
+        runCatching { AppJson.decodeFromString(PersistedPluginConsent.serializer(), it) }.getOrNull()
+    }?.takeIf { it.versionCode == record.versionCode }
+    return record.copy(
+        grantedCapabilities = iosGrants(record.manifest, consent?.granted ?: record.grantedCapabilities),
+        deniedCapabilities = consent?.denied ?: record.deniedCapabilities,
+        updateSource = consent?.updateSource ?: record.updateSource,
+    )
+}
+
 private class IosPluginFiles : PluginFiles {
     private val fm = NSFileManager.defaultManager
     private val root: String by lazy {
@@ -858,7 +875,7 @@ internal class IosPluginHost(
         }
         val consent = PersistedPluginConsent(
             versionCode = review.manifest.versionCode,
-            granted = granted.distinct(),
+            granted = hostEnvironment.iosGrants(review.manifest, granted),
             denied = denied.distinct(),
             updateSource = updateSource,
         )
@@ -1078,18 +1095,8 @@ internal class IosPluginHost(
     private fun overlayReview(review: PluginArchiveStore.Review): PluginInstallReview =
         IosOverlaidReview(review, review.previousRecord?.let(::applyPersistedConsent))
 
-    private fun applyPersistedConsent(record: PluginRecord): PluginRecord {
-        val raw = consentStore.getString(record.id) ?: return record
-        val consent = runCatching {
-            AppJson.decodeFromString(PersistedPluginConsent.serializer(), raw)
-        }.getOrNull() ?: return record
-        if (consent.versionCode != record.versionCode) return record
-        return record.copy(
-            grantedCapabilities = consent.granted,
-            deniedCapabilities = consent.denied,
-            updateSource = consent.updateSource,
-        )
-    }
+    private fun applyPersistedConsent(record: PluginRecord): PluginRecord =
+        hostEnvironment.applyIosConsent(record, consentStore.getString(record.id))
 
     private fun readPackageFile(pluginId: String, path: String): ByteArray? {
         val record = archiveStore.records.value.firstOrNull { it.id == pluginId } ?: return null
