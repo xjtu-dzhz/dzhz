@@ -158,6 +158,9 @@ private fun updateSourceWireValue(source: PluginUpdateSource?, previous: String)
 private fun MobilePluginHost.effectiveSupportedCapabilities(runtime: String): Set<String> =
     hostEnvironment?.supportedCapabilitiesFor(runtime) ?: supportedCapabilityIds()
 
+private val PluginManifest.capabilityRuntime: String
+    get() = if (isJs) jsRuntime else type
+
 private enum class MobileMarketSort { Hot, New, Name }
 
 @Composable
@@ -1827,7 +1830,7 @@ private fun PluginDetailCapabilitiesSection(
             (MarketArtifactSelector.select(candidateEntry, env) as? ArtifactSelectionResult.Selected)?.artifact
         } else null
     }
-    val runtime = manifest?.type ?: artifact?.runtime ?: candidateEntry?.type.orEmpty()
+    val runtime = manifest?.capabilityRuntime ?: artifact?.runtime ?: candidateEntry?.type.orEmpty()
     val supportedCaps = host.effectiveSupportedCapabilities(runtime)
     val requiredCaps = (manifest?.requiredCapabilities ?: artifact?.requiredCapabilities
         ?: candidateEntry?.requiredCapabilities.orEmpty()).map(PluginCapabilityMatrix::canonicalId).distinct()
@@ -2437,7 +2440,7 @@ private fun MobileInstallDialogHost(
     val version = manifest?.version ?: entry?.version
     val type = manifest?.type ?: entry?.type ?: "dex"
 
-    val supportedCaps = host.effectiveSupportedCapabilities(type)
+    val supportedCaps = host.effectiveSupportedCapabilities(manifest?.capabilityRuntime ?: type)
     val capState = remember(ready, supportedCaps) {
         computeInstallCapabilityState(ready, supportedCaps)
     }
