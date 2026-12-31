@@ -910,4 +910,187 @@ class PluginJsSessionTest {
         assertTrue(trees.last().contains("fresh-after-action"))
         assertFalse(trees.any { it.contains("stale-action-return") })
     }
+
+    @Test
+    fun startWithOversizedTreeNotifiesFaultOnceAndDropsTree() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val maxBytes = 64
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(
+                meta = meta,
+                bridge = bridge,
+                onRenderHandler = { "大".repeat(maxBytes / 3 + 1) },
+            )
+        }
+        val runtime = PluginJsRuntime(
+            engine = engine,
+            limits = PluginJsLimits(maxTreeJsonBytes = maxBytes),
+            dispatcher = dispatcher,
+        )
+        runtime.loadPlugin(jsRecord("top.dzhz.oversized-start"), "export {}", "sha-big-start") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val trees = mutableListOf<String>()
+        val faults = mutableListOf<String>()
+        val session = runtime.openPageSession(
+            "top.dzhz.oversized-start",
+            "main",
+            onTreeJson = { trees += it },
+            onFault = { faults += it },
+        )
+
+        session.start()
+        assertTrue(trees.isEmpty())
+        assertEquals(listOf("tree_too_large"), faults)
+
+        // Subsequent oversized current renders must not notify a second time.
+        assertFalse(session.applyRender(0L, "y".repeat(maxBytes + 1)))
+        assertEquals(listOf("tree_too_large"), faults)
+    }
+
+    @Test
+    fun staleOversizedRenderStaysSilentAndCurrentActionOversizedNotifiesOnce() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val maxBytes = 64
+        lateinit var sandbox: ScriptableSandbox
+        var nextRender = """{"type":"text","text":"ok"}"""
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(
+                meta = meta,
+                bridge = bridge,
+                onRenderHandler = { nextRender },
+                onActionHandler = { _, _, actionId, _ ->
+                    if (actionId == "huge") "h".repeat(maxBytes + 1) else """{"type":"text","text":"small"}"""
+                },
+            ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(
+            engine = engine,
+            limits = PluginJsLimits(maxTreeJsonBytes = maxBytes, invalidateCoalesceMs = 16L),
+            dispatcher = dispatcher,
+        )
+        runtime.loadPlugin(jsRecord("top.dzhz.oversized-stale"), "export {}", "sha-big-stale") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val faults = mutableListOf<String>()
+        val trees = mutableListOf<String>()
+        val session = runtime.openPageSession(
+            "top.dzhz.oversized-stale",
+            "main",
+            onTreeJson = { trees += it },
+            onFault = { faults += it },
+        )
+        session.start()
+        session.dispatchAction("small", null)
+        assertTrue(faults.isEmpty())
+
+        // Stale seq oversized render must stay silent.
+        assertFalse(session.applyRender(0L, "z".repeat(maxBytes + 1)))
+        assertTrue(faults.isEmpty())
+
+        // Current oversized invalidate render notifies once.
+        nextRender = "i".repeat(maxBytes + 1)
+        sandbox.bridge.onInvalidate(session.sessionId, 1L)
+        advanceTimeBy(20L)
+        runCurrent()
+        assertEquals(listOf("tree_too_large"), faults)
+
+        // Subsequent oversized action result does not duplicate notification.
+        session.dispatchAction("huge", null)
+        assertEquals(listOf("tree_too_large"), faults)
+    }
+
+    @Test
+    fun actionWithIntermediateInvalidatePublishesFinalCompletedState() = checkIntermediateInvalidate(false)
+
+    @Test
+    fun inFlightIntermediateInvalidateCannotOverwriteFinalState() = checkIntermediateInvalidate(true)
+
+    private fun checkIntermediateInvalidate(holdIntermediate: Boolean) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val actionStarted = CompletableDeferred<Unit>()
+        val releaseAction = CompletableDeferred<Unit>()
+        val releaseIntermediate = CompletableDeferred<Unit>()
+        var state = "idle"
+        lateinit var sandbox: ScriptableSandbox
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(
+                meta = meta,
+                bridge = bridge,
+                onRenderHandler = {
+                    val snapshot = state
+                    if (holdIntermediate && snapshot == "loading") releaseIntermediate.await()
+                    """{"type":"text","text":"$snapshot"}"""
+                },
+                onActionHandler = { sessionId, seq, _, _ ->
+                    state = "loading"
+                    bridge.onInvalidate(sessionId, seq)
+                    actionStarted.complete(Unit)
+                    releaseAction.await()
+                    state = "completed"
+                    """{"type":"text","text":"completed"}"""
+                },
+            ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(
+            engine = engine,
+            limits = PluginJsLimits(uiTimeoutMs = 5_000L, invalidateCoalesceMs = 16L),
+            dispatcher = dispatcher,
+        )
+        runtime.loadPlugin(jsRecord("top.dzhz.finalstate"), "export {}", "sha-final") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val trees = mutableListOf<String>()
+        val session = runtime.openPageSession("top.dzhz.finalstate", "main", onTreeJson = { trees += it })
+        session.start()
+        assertTrue(trees.last().contains("idle"))
+
+        val actionJob = launch { session.dispatchAction("submit", null) }
+        runCurrent()
+        assertTrue(actionStarted.isCompleted)
+
+        // Intermediate invalidate fires past the 16ms coalesce window and advances renderEpoch.
+        advanceTimeBy(20L)
+        runCurrent()
+        assertTrue(trees.last().contains(if (holdIntermediate) "idle" else "loading"))
+
+        // Action finishes and returns "completed" with its original epoch; runtime refreshes current state.
+        releaseAction.complete(Unit)
+        actionJob.join()
+        releaseIntermediate.complete(Unit)
+        runCurrent()
+        assertEquals(!holdIntermediate, trees.any { it.contains("loading") })
+        assertTrue(trees.last().contains("completed"))
+        assertTrue(sandbox.renderCalls >= 3)
+    }
 }
