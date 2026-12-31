@@ -391,13 +391,20 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
 
         AppRoute.Community -> KtorCommunityPage(context, null)
         is AppRoute.CommunityPost -> KtorCommunityPage(context, route.number)
-        AppRoute.Feedback -> FeedbackScreen(
-            source = context.platform.profile.feedbackSource,
-            onOpenUrl = { url -> if (url.isNotBlank()) context.workspace.scope.launch { context.platform.openExternalBrowser(url) } },
-            onBack = context.back,
-            onOpenCommunity = if (context.isDemo) null else ({ context.open(AppRoute.Community) }),
-            store = if (context.isDemo) FeedbackStore.demo else FeedbackStore,
-        )
+        AppRoute.Feedback -> {
+            val feedbackDiagnostics = remember(context.platform) {
+                { ktorDiagnosticsText(context.platform) }
+            }
+            CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides feedbackDiagnostics) {
+                FeedbackScreen(
+                    source = context.platform.profile.feedbackSource,
+                    onOpenUrl = { url -> if (url.isNotBlank()) context.workspace.scope.launch { context.platform.openExternalBrowser(url) } },
+                    onBack = context.back,
+                    onOpenCommunity = if (context.isDemo) null else ({ context.open(AppRoute.Community) }),
+                    store = if (context.isDemo) FeedbackStore.demo else FeedbackStore,
+                )
+            }
+        }
         AppRoute.Match -> KtorMatchPage(context)
         AppRoute.QrScan -> KtorQrScanPage(context)
         AppRoute.Tips -> TipsScreen(onBack = context.back, onRoute = context.open, openableRouteIds = KTOR_OPENABLE_ROUTE_IDS, history = context.workspace.bulletins.history)
@@ -643,7 +650,15 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val demo = workspace.demo?.student
     val state by workspace.accounts.state.collectAsState()
     var confirming by remember { mutableStateOf(false) }
+    var avatarVersion by remember { mutableIntStateOf(0) }
     val accountId = demo?.studentId ?: workspace.accountId
+    val avatarStorage = remember(workspace, demo) {
+        if (demo != null || accountId.isEmpty()) null
+        else workspace.platform.profile.createAvatarStorage(workspace.epoch, accountId)
+    }
+    val customAvatar by produceState<ImageBitmap?>(null, avatarStorage, avatarVersion) {
+        value = avatarStorage?.let { storage -> runCatching { storage.readCustom()?.image }.getOrNull() }
+    }
     Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
         AccountProfileContent(
             name = demo?.name ?: workspace.nickname ?: accountId,
@@ -652,6 +667,29 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
             accountCount = state.accounts.size + if (demo != null) 1 else 0,
             bottomPadding = frame.bottomPadding,
             topPadding = frame.topPadding,
+            avatar = customAvatar,
+            avatarVersion = avatarVersion,
+            onAvatarClick = avatarStorage?.let { storage ->
+                {
+                    workspace.scope.launch {
+                        val bytes = runCatching {
+                            workspace.platform.pickSystemPhotos(
+                                maxCount = 1,
+                                maxEdge = workspace.platform.profile.profileAvatarDecodeEdge,
+                            ).firstOrNull()
+                        }.getOrNull() ?: return@launch
+                        val bitmap = runCatching {
+                            val maxEdge = workspace.platform.profile.profileAvatarDecodeEdge
+                            io.github.dzhz.ui.platform.decodeImageSize(bytes)?.let { size ->
+                                io.github.dzhz.ui.platform.decodeImage(bytes, size, maxEdge)
+                            }
+                        }.getOrNull() ?: return@launch
+                        if (runCatching { storage.writeCustom(bitmap) }.getOrDefault(false)) {
+                            avatarVersion++
+                        }
+                    }
+                }
+            },
             onNavigate = context.open,
             sponsor = demo == null,
         ) {
@@ -752,7 +790,7 @@ private fun KtorTranscriptPage(context: KtorPageContext) {
     if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageTranscript, context)
     val scope = rememberCoroutineScope()
     KtorSiteGate(context, LoginType.DZPZ) { workspace ->
-        val files = remember(workspace) { ExportedFileHistory(workspace.accountId, keyValueStore("exported_${workspace.accountId}"), openFile = {}) }
+        val files = remember(workspace) { workspace.exportedFiles }
         TranscriptScreen(
             source = remember(workspace) { workspace.accounts.transcript(workspace.epoch) },
             onBack = context.back,
@@ -776,6 +814,10 @@ private fun KtorDegreePage(context: KtorPageContext) {
                 workspace.accounts.degree(workspace.epoch, workspace.accounts.timetable(workspace.epoch, interactive = true), workspace.cache)
             },
             onBack = context.back,
+            onAskAgent = { forward ->
+                AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+                context.open(AppRoute.Agent)
+            },
         )
     }
 }
@@ -870,18 +912,21 @@ private fun KtorSchoolCalendarPage(context: KtorPageContext) {
             }
         },
         onBack = context.back,
+        calendarImage = { selectedYear ->
+            val files = remember(context.workspace) { context.workspace.exportedFiles }
+            com.xjtu.toolbox.calendar.SchoolCalendarImageSlot(
+                selectedYear = selectedYear,
+                source = context.platform.calendar.images,
+            ) { image, bytes ->
+                context.platform.calendar.exportCalendarImage(image, bytes, files, context.workspace::isCurrent)
+            }
+        },
     )
 }
 
 @Composable
 private fun KtorFitnessPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageFitness, context)
-    KtorSiteGate(context, LoginType.FITNESS) { workspace ->
-        FitnessScreen(
-            source = remember(workspace) { ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = true) },
-            onBack = context.back,
-        )
-    }
+    com.xjtu.toolbox.sports.KtorCampusSportsPage(context)
 }
 
 // ── 校园生活页 ──
@@ -905,6 +950,13 @@ private fun KtorCampusCardPage(context: KtorPageContext) {
             onBack = context.back,
             glass = LocalGlassStyle.current,
             onOpenCoupon = { context.open(AppRoute.Coupon) },
+            onCacheUpdated = { KtorSignals.scheduleChanged() },
+            onBalanceChanged = { workspace.platform.refreshWidgets("card") },
+            couponStat = {
+                MobileHomeSummaries.read(workspace.cache, AppRoute.Coupon.id)?.let {
+                    com.xjtu.toolbox.card.CouponEntryStat(it.value, it.detail)
+                }
+            },
             mealReportExport = workspace.platform.media.mealReportExport(workspace::isCurrent),
         )
     }
@@ -1136,7 +1188,35 @@ private fun KtorLmsPage(context: KtorPageContext, route: AppRoute.Lms) {
                 context.open(AppRoute.Agent)
             },
             onOpenUrl = context::openWeb,
+            files = remember(workspace) { workspace.exportedFiles },
             videoPlayer = remember(workspace) { workspace.platform.media.createVideoPlayer(ownsAccount = workspace::isCurrent) },
+            classroomPlayer = { task, onClose ->
+                if (com.xjtu.toolbox.lms.LmsClassroomTask.allowsPage(task.url)) {
+                    val page = remember(workspace, task.url) {
+                        workspace.platform.browser.openPage(
+                            KtorBrowserOpenSpec(
+                                startUrl = task.url,
+                                thenUrl = "",
+                                staticLink = false,
+                                epoch = workspace.epoch,
+                                accountId = workspace.accountId,
+                            ),
+                            KtorLmsIdentity(),
+                        )
+                    }
+                    KtorEmbeddedBrowserView(page, workspace, onClose)
+                } else {
+                    LaunchedEffect(task.url) {
+                        showBriefMessage(DataStrings.current.ktorBrowserActionUnavailable)
+                        onClose()
+                    }
+                }
+            },
+            homeworkScope = workspace.scope,
+            onHomeworkSubmitted = { _, _ ->
+                KtorSignals.scheduleChanged()
+                workspace.platform.refreshWidgets("todo")
+            },
         )
     }
 }
@@ -1214,6 +1294,15 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
         localPdf = remember(route.ssno) { bridge.createLocalPdfStore() },
         shelf = bridge.shelf,
         onBack = context.back,
+        onAskAgent = { pageLabel, _ ->
+            AgentPendingPrompt.set(
+                text = "请帮我讲解教材「${route.title.ifBlank { route.ssno }}」$pageLabel 的内容",
+                snapshot = null,
+                draftOnly = true,
+                label = pageLabel,
+            )
+            context.open(AppRoute.Agent)
+        },
     ) { show ->
         KtorSiteGate(context, LoginType.JIAOCAI) { ws ->
             show(
@@ -1289,6 +1378,9 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
 @Composable
 private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
     val workspace = context.workspace
+    val handoff = remember(workspace.epoch, route.url) {
+        KtorBrowserHandoffBus.consume(workspace.epoch, route.url)
+    }
     val page = remember(workspace, route) {
         workspace.platform.browser.openPage(
             KtorBrowserOpenSpec(
@@ -1297,6 +1389,7 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
                 staticLink = route.external,
                 epoch = workspace.epoch,
                 accountId = if (workspace.isDemo) null else workspace.accountId,
+                handoff = handoff,
             ),
             KtorLmsIdentity(),
         )
@@ -1408,8 +1501,7 @@ private fun KtorOfficialServicesPage(context: KtorPageContext) {
         val open: (String) -> Unit = { url ->
             directory.openInBrowser(url, pageVisible = { true }) {
                 val handoff = directory.browserSession(it, BrowserLoginScope.DIRECTORY_TAP)
-                @Suppress("UNUSED_VARIABLE")
-                val unused = handoff
+                KtorBrowserHandoffBus.put(workspace.epoch, it, handoff)
                 context.open(AppRoute.Browser(it, external = true))
             }
         }
@@ -1445,12 +1537,17 @@ private fun KtorCommunityPage(context: KtorPageContext, postNumber: Int?) {
         ErrorState(message = s.ktorCredentialServiceRetry, onRetry = null, modifier = Modifier.fillMaxSize())
     }
     val auth = remember(client) { GithubOAuthDeviceAuthRepository(client, CommunityRepo.CLIENT_ID) }
-    CommunityScreen(
-        session = session,
-        deviceAuth = auth,
-        onBack = context.back,
-        discussionNumber = postNumber,
-    )
+    val diagnostics = remember(context.platform) {
+        { ktorDiagnosticsText(context.platform) }
+    }
+    CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides diagnostics) {
+        CommunityScreen(
+            session = session,
+            deviceAuth = auth,
+            onBack = context.back,
+            discussionNumber = postNumber,
+        )
+    }
 }
 
 @Composable
@@ -1476,63 +1573,86 @@ private fun KtorMatchPage(context: KtorPageContext) {
     )
 }
 
-@Composable
-private fun KtorQrScanPage(context: KtorPageContext) {
-    val camera = context.platform.qrCamera
-    var granted by remember { mutableStateOf<Boolean?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    if (granted == null) {
-        camera.RequestPermission { ok -> granted = ok }
+private object KtorBrowserHandoffBus {
+    private var epoch: Long = -1L
+    private var url: String = ""
+    private var handoff: com.xjtu.toolbox.account.BrowserSessionHandoff? = null
+
+    fun put(epoch: Long, url: String, value: com.xjtu.toolbox.account.BrowserSessionHandoff) {
+        this.epoch = epoch
+        this.url = url
+        this.handoff = value
     }
-    val s = DataStrings.current
-    PageScaffold(title = s.ktorPageQrScan, onBack = context.back) {
-        when {
-            granted == false || failed -> ErrorState(
-                title = s.ktorCameraOpenFailed,
-                message = s.ktorCameraPermissionRetry,
-                onRetry = {
-                    failed = false
-                    granted = null
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            granted == true -> camera.Preview(
-                modifier = Modifier.fillMaxSize(),
-                onResult = { text ->
-                    showBriefMessage(s.ktorQrScanned(text))
-                    context.back()
-                },
-                onFailure = { failed = true },
-            )
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(s.ktorCameraPermissionRequesting, color = DzhzTheme.colors.muted)
-            }
-        }
+
+    fun consume(epoch: Long, url: String): com.xjtu.toolbox.account.BrowserSessionHandoff? {
+        val current = handoff
+        val match = current != null && this.epoch == epoch && this.url == url
+        this.epoch = -1L
+        this.url = ""
+        this.handoff = null
+        return if (match) current else null
     }
+}
+
+private fun ktorDiagnosticsText(platform: KtorMobilePlatform): String {
+    val device = runCatching { platform.profile.readFeedbackDevice() }.getOrNull()
+    return listOfNotNull(
+        platform.profile.deviceDiagnosticsLabel.takeIf { it.isNotBlank() },
+        device?.model?.takeIf { it.isNotBlank() }?.let { "设备型号：$it" }, // l10n-ignore
+        device?.system?.takeIf { it.isNotBlank() }?.let { "系统版本：$it" }, // l10n-ignore
+    ).joinToString("\n")
 }
 
 @Composable
 private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
     val back = context.back
+    if (route != AppRoute.Games) {
+        DisposableEffect(context.platform) {
+            context.platform.game.setAudioForeground(true)
+            onDispose { context.platform.game.setAudioForeground(false) }
+        }
+    }
     when (route) {
         AppRoute.Games -> GamesScreen(
             onBack = back,
             onNavigate = context.open,
-            supportsOnline = false,
+            supportsOnline = true,
             canOpen = { it.id in KTOR_OPENABLE_ROUTE_IDS },
         )
-        AppRoute.Game2048 -> Gpa2048Screen(onBack = back)
-        AppRoute.GameMerge -> KtorMergeGamePage(context)
-        AppRoute.GameBlocks -> BlocksScreen(onBack = back)
+        AppRoute.Game2048 -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("2048") // l10n-ignore
+            Gpa2048Screen(onBack = back)
+        }
+        AppRoute.GameMerge -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("合成") // l10n-ignore
+            KtorMergeGamePage(context)
+        }
+        AppRoute.GameBlocks -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("方块") // l10n-ignore
+            BlocksScreen(onBack = back)
+        }
         AppRoute.GameHop -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("跳一跳") // l10n-ignore
             val landmarks by produceState<List<ImageBitmap>>(emptyList()) {
                 value = runCatching { context.platform.game.hopLandmarks() }.getOrDefault(emptyList())
             }
             HopScreen(onBack = back, landmarkImages = landmarks)
         }
-        AppRoute.GameGomoku -> GomokuScreen(onBack = back)
-        AppRoute.GameGo -> GoScreen(onBack = back)
-        AppRoute.GameXiangqi -> XiangqiScreen(onBack = back)
+        AppRoute.GameGomoku -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("五子棋") // l10n-ignore
+            val lobby = rememberKtorOnlineLobby(context.platform)
+            GomokuScreen(onBack = back, onlineLobby = lobby)
+        }
+        AppRoute.GameGo -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("围棋") // l10n-ignore
+            val lobby = rememberKtorOnlineLobby(context.platform)
+            GoScreen(onBack = back, onlineLobby = lobby)
+        }
+        AppRoute.GameXiangqi -> {
+            com.xjtu.toolbox.termreport.TrackGamePlaytime("象棋") // l10n-ignore
+            val lobby = rememberKtorOnlineLobby(context.platform)
+            XiangqiScreen(onBack = back, onlineLobby = lobby)
+        }
         else -> KtorUnsupportedScreen(route, back)
     }
 }

@@ -110,8 +110,8 @@ private const val LAUNCHER_SHORTCUT_LIMIT = 4
 internal fun KtorSettingsPage(context: KtorPageContext) {
     val workspace = context.workspace
     val changelog = produceState(emptyList<ChangelogEntry>()) { value = loadKtorChangelog() }
-    val host = remember(workspace) {
-        KtorSettingsHost(workspace, changelog)
+    val host = remember(context) {
+        KtorSettingsHost(context, changelog)
             .withDeveloperOptions(workspace.options)
             .let { if (workspace.isDemo) it.withDemoCapabilities() else it }
     }
@@ -126,6 +126,13 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
     AccountManagerScreen(
         accountManager = remember(accounts, workspace.options) { workspace.options.accounts(accounts) },
         activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId,
+        accountPhoto = if (workspace.isDemo) null else remember(workspace) {
+            com.xjtu.toolbox.account.AccountPhotoSource { id ->
+                produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
+                    value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
+                }.value
+            }
+        },
         accountsRevision = state to workspace.options.added,
         onOpenSettings = { context.open(AppRoute.Settings) },
         onBack = context.back,
@@ -143,9 +150,10 @@ private suspend fun loadKtorChangelog(): List<ChangelogEntry> = withContext(Disp
 }
 
 private class KtorSettingsHost(
-    private val workspace: KtorWorkspace,
+    private val context: KtorPageContext,
     private val changelogState: State<List<ChangelogEntry>>,
 ) : SettingsHost {
+    private val workspace get() = context.workspace
     private val platform get() = workspace.platform
     override val accountType: AccountType get() = workspace.accountType
     override val versionText: String = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview)
@@ -163,6 +171,12 @@ private class KtorSettingsHost(
         KtorDataPrivacySection(workspace, workspace.refreshAppearance)
     }
     override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = { back -> KtorAgentSettings(workspace, back) }
+    override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit)? = if (workspace.isDemo) null else ({ onBack ->
+        val pluginContext = remember(context, onBack) {
+            KtorPageContext(context.workspace, onBack, context.open, context.navigator, context.tabs, context.tabId)
+        }
+        KtorPluginsPage(pluginContext)
+    })
     override val projectStoryPage: @Composable () -> Unit = {
         val installed by produceState<kotlinx.datetime.LocalDate?>(null, platform) {
             value = runCatching { platform.report.loadInstallDate() }.getOrNull()
@@ -414,9 +428,10 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
 internal fun KtorDataPrivacySection(
     workspace: KtorWorkspace?,
     onAppearanceChanged: () -> Unit,
+    guestPlatform: KtorMobilePlatform? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val platform = workspace?.platform
+    val platform = workspace?.platform ?: guestPlatform
     val archive = platform?.archive
     val s = DataStrings.current
 
@@ -503,7 +518,7 @@ internal fun KtorDataPrivacySection(
                             showFailure(s.ktorSettingsExportArchiveEmpty)
                             return@launch
                         }
-                        val ok = activePlatform.saveZip("dzhz-settings.zip", zip, workspace::isCurrent)
+                        val ok = activePlatform.saveZip("dzhz-settings.zip", zip, workspace?.let { it::isCurrent } ?: { true })
                         if (ok) showBriefMessage(s.ktorSettingsExportArchiveDone)
                         onAppearanceChanged()
                     }
@@ -673,7 +688,17 @@ internal fun KtorDataPrivacySection(
                     platform?.refreshWidgets("schedule")
                 },
             )
-            KtorDiagnosticsSection()
+            KtorDiagnosticsSection(
+                telemetryEndpoint = platform?.telemetryEndpoint,
+                telemetryDebug = false,
+                telemetryPreview = platform?.appPreview == true,
+                onTelemetryOptInChanged = { enabled ->
+                    val activePlatform = platform ?: return@KtorDiagnosticsSection
+                    scope.launch {
+                        runCatching { KtorTelemetryReporter.onOptInChanged(activePlatform, enabled) }
+                    }
+                },
+            )
         },
     )
 

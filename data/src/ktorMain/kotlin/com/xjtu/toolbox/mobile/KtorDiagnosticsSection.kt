@@ -54,6 +54,7 @@ internal fun KtorDiagnosticsSection(
     telemetryEndpoint: String? = null,
     telemetryDebug: Boolean = false,
     telemetryPreview: Boolean = false,
+    onTelemetryOptInChanged: (Boolean) -> Unit = {},
 ) {
     val s = DataStrings.current
     val common = CommonStrings.current
@@ -118,6 +119,7 @@ internal fun KtorDiagnosticsSection(
             onCheckedChange = { enabled ->
                 if (telemetryPrefs.setOptIn(enabled)) {
                     telemetryEnabled = enabled
+                    onTelemetryOptInChanged(enabled)
                 } else {
                     showFailure(s.ktorSaveFailedRetry)
                 }

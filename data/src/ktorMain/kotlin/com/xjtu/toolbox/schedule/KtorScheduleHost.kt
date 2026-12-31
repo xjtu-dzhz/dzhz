@@ -87,6 +87,8 @@ internal class KtorScheduleHost(
         ScheduleCapability.ATTENDANCE,
         ScheduleCapability.LMS_LINK,
         ScheduleCapability.SEAT_COUNT,
+        ScheduleCapability.WIDGET_REFRESH,
+        ScheduleCapability.HOME_SIGNALS,
         ScheduleCapability.SCHEDULE_CHANGE_BUBBLE,
     )
 

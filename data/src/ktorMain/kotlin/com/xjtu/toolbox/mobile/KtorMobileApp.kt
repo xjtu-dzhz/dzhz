@@ -72,6 +72,7 @@ import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.main.BriefMessageHost
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
+import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
 import com.xjtu.toolbox.platform.keyValueStore
@@ -292,6 +293,10 @@ internal class KtorWorkspace(
         )
     }
 
+    val exportedFiles: ExportedFileHistory by lazy {
+        platform.media.exportedFileHistory(accountId)
+    }
+
     val lms: LmsSource? by lazy {
         if (demo != null) demo.lms
         else KtorLmsSource(
@@ -299,6 +304,7 @@ internal class KtorWorkspace(
                 accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
             },
             identity = KtorLmsIdentity(),
+            files = platform.media.createLmsFiles(epoch, accountId, exportedFiles),
             postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
             rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
         )
@@ -397,14 +403,19 @@ private fun KtorWindow(
     setBack: ((() -> Boolean)?) -> Unit,
 ) {
     var eulaAccepted by remember { mutableStateOf(ktorSettings.eulaAccepted) }
+    var telemetryDecisionMade by remember(platform) { mutableStateOf(!KtorTelemetryReporter.needsConsent(platform)) }
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-        if (!eulaAccepted) {
-            EulaScreen(onAccept = {
+        when {
+            !eulaAccepted -> EulaScreen(onAccept = {
                 ktorSettings.eulaAccepted = true
                 eulaAccepted = true
             })
-        } else {
-            KtorAccountRoot(platform, appearanceTick, look, refreshAppearance, setBack)
+            !telemetryDecisionMade -> KtorTelemetryConsentDialog { allowed ->
+                telemetryDecisionMade = true
+                scope.launch { runCatching { KtorTelemetryReporter.onConsentDecided(platform, allowed) } }
+            }
+            else -> KtorAccountRoot(platform, appearanceTick, look, refreshAppearance, setBack)
         }
     }
 }
@@ -425,6 +436,12 @@ private fun KtorAccountRoot(
 
     LaunchedEffect(accounts) {
         withContext(Dispatchers.Default) { accounts.restore() }
+    }
+    LaunchedEffect(platform) {
+        runCatching { KtorTelemetryReporter.onForeground(platform) }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        scope.launch { runCatching { KtorTelemetryReporter.onForeground(platform) } }
     }
     LaunchedEffect(options.demo) {
         if (!options.demo) bulletins.check()
@@ -497,7 +514,7 @@ private fun KtorGuest(
             host = rememberGuestSettingsHost(
                 "v${platform.appVersion} (HarmonyOS)",
                 onAppearanceChanged,
-                dataPrivacySection = remember { { KtorDataPrivacySection(null, onAppearanceChanged) } },
+                dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, onAppearanceChanged, platform) } },
             ).withDeveloperOptions(options),
             onBack = back,
         )

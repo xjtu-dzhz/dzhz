@@ -358,6 +358,9 @@ interface LiveViewPayload {
   clickUri: string
   countdownEndMs?: number | null
   paused?: boolean
+  progress?: number | null
+  badgeText?: string | null
+  aliveSeconds?: number | null
 }
 
 const activeCampusLiveViewIds = new Set<number>()
@@ -396,18 +399,63 @@ function makeCampusLiveView(
   payload: LiveViewPayload,
   clickAction?: WantAgent,
 ): liveViewManager.LiveView {
-  const capsule: liveViewManager.TextCapsule = {
+  const paused = Boolean(payload.paused)
+  const accentColor = paused ? '#FF6B7280' : (payload.event === 'WORKOUT' ? '#FF16A34A' : '#FFAF342A')
+  const rawTime = typeof payload.countdownEndMs === 'number' && Number.isFinite(payload.countdownEndMs) && payload.countdownEndMs > 0
+    ? payload.countdownEndMs
+    : 0
+  const remainingMs = rawTime > 86400000 ? Math.max(0, rawTime - Date.now()) : Math.max(0, rawTime)
+  const hasTimer = remainingMs >= 1000 && !paused
+  const capsule: liveViewManager.TextCapsule | liveViewManager.TimerCapsule = hasTimer ? {
+    type: liveViewManager.CapsuleType.CAPSULE_TYPE_TIMER,
+    status: 1,
+    icon: 'schedule.svg',
+    backgroundColor: accentColor,
+    time: remainingMs,
+    isCountdown: true,
+    isPaused: false,
+    content: payload.capsuleText,
+  } : {
     type: liveViewManager.CapsuleType.CAPSULE_TYPE_TEXT,
-    status: payload.paused ? 2 : 1,
+    status: paused ? 2 : 1,
+    icon: 'schedule.svg',
     title: payload.capsuleText,
     content: payload.title,
-    backgroundColor: '#FF2F6BFF',
+    backgroundColor: accentColor,
   }
+  const parts = payload.content.split(' · ').map((s: string) => s.trim()).filter((s: string) => s.length > 0)
+  const content: Array<liveViewManager.RichText> = parts.length > 1 ? [
+    { text: parts[0], textColor: accentColor },
+    { text: ' · ' + parts.slice(1).join(' · ') },
+  ] : [{ text: payload.content }]
+  const badge = (payload.badgeText ?? payload.capsuleText).trim()
+  const extensionData: liveViewManager.ExtensionData | undefined = badge.length > 0 && liveViewManager.ExtensionType ? {
+    type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
+    text: badge,
+  } : undefined
+  const layoutData: liveViewManager.ProgressLayout | liveViewManager.LayoutData =
+    typeof payload.progress === 'number' && Number.isFinite(payload.progress) && liveViewManager.LayoutType ? {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_PROGRESS,
+      progress: Math.max(0, Math.min(100, Math.round(payload.progress))),
+      color: accentColor,
+      backgroundColor: '#26808080',
+    } as liveViewManager.ProgressLayout : {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_DEFAULT,
+    }
+  const derivedAlive = typeof payload.aliveSeconds === 'number' && Number.isFinite(payload.aliveSeconds)
+    ? Math.floor(payload.aliveSeconds)
+    : (remainingMs > 0 ? Math.floor(remainingMs / 1000) : 0)
+  const aliveTime = deviceInfo.sdkApiVersion >= 24 && derivedAlive >= 15 && derivedAlive <= 28800
+    ? derivedAlive
+    : undefined
   const primary: liveViewManager.PrimaryData = {
     title: payload.title,
-    content: [{ text: payload.content, textColor: '#FF1F2329' }],
+    content,
     keepTime: 0,
+    aliveTime,
     clickAction,
+    extensionData,
+    layoutData: layoutData as liveViewManager.ProgressLayout,
   }
   const liveView: liveViewManager.LiveView = {
     id: payload.id,
@@ -419,11 +467,11 @@ function makeCampusLiveView(
       capsule,
     },
   }
-  if (typeof payload.countdownEndMs === 'number' && payload.countdownEndMs > 0) {
+  if (rawTime > 0) {
     liveView.timer = {
-      time: payload.countdownEndMs,
+      time: remainingMs,
       isCountdown: true,
-      isPaused: Boolean(payload.paused),
+      isPaused: paused,
     }
   }
   return liveView

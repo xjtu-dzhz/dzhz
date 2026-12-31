@@ -254,6 +254,7 @@ internal interface KtorReplayDownloadsHandle {
 }
 
 internal interface KtorMediaBridge {
+    fun exportedFileHistory(accountId: String): ExportedFileHistory
     fun createVideoPlayer(
         allowLocalReplay: (String) -> Boolean = { false },
         ownsAccount: () -> Boolean,
@@ -406,6 +407,19 @@ internal interface KtorNotificationsBridge {
     fun isLmsNoticeResolved(route: AppRoute.Lms, owner: String): Boolean
     fun markLmsNoticeResolved(route: AppRoute.Lms, owner: String)
     fun retainLmsNoticeState(current: AppRoute, owner: String?)
+    suspend fun syncLiveView(
+        id: Int,
+        event: String,
+        sequence: Int,
+        title: String,
+        content: String,
+        capsuleText: String,
+        clickUri: String,
+        countdownEndMs: Long? = null,
+        paused: Boolean = false,
+        progress: Int? = null,
+    ): String = "unsupported"
+    suspend fun stopLiveView(id: Int): String = "unsupported"
 }
 
 internal interface KtorPluginsHandle {
@@ -494,6 +508,7 @@ internal interface KtorMobilePlatform {
     fun sportsBgLocationBridgeEnabled(): Boolean
     fun setSportsBgLocationBridgeEnabled(enabled: Boolean)
     val platformTag: String get() = "ktor"
+    val telemetryEndpoint: String? get() = null
     fun schoolLinksPlatformNote(): String? = null
     fun externalStudySceneSpec(): ExternalStudySceneSpec? = null
     fun externalStudySceneEnabled(): Boolean = false

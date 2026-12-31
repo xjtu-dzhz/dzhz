@@ -3,6 +3,7 @@ package com.xjtu.toolbox.harmony
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.Lifecycle
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.account.PROFILE_AVATAR_DECODE_EDGE
 import com.xjtu.toolbox.account.ProfileCustomAvatar
@@ -104,6 +105,7 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.platform.AlbumHandoff
 import com.xjtu.toolbox.platform.BleGatt
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.plugin.MobilePluginHost
 import com.xjtu.toolbox.plugin.PluginArchiveStore
@@ -130,10 +132,16 @@ import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.zyxf.HarmonyStudyHost
 import com.xjtu.toolbox.zyxf.ZyxfBrowseHost
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 private class HarmonyEmbeddedBrowserAdapter(
     private val page: PhoneBrowser,
@@ -271,6 +279,11 @@ private class HarmonyAgentHandle(private val agent: PhoneAgent) : KtorMobileAgen
 
 internal object HarmonyMobilePlatform : KtorMobilePlatform {
     private val lmsNoticeAckState = LmsNoticeAckState()
+    private val fileHistoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun historyStore(accountId: String) = keyValueStore(
+        "download_history_" + (accountId.takeIf { it.isNotBlank() }?.let { casSha256(it.encodeToByteArray()).toHexString() } ?: "guest"),
+    )
 
     override val appVersion: String = PHONE_VERSION
     override val appVersionCode: Int = PHONE_CODE
@@ -405,6 +418,37 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
 
     override val media: KtorMediaBridge = object : KtorMediaBridge {
+        override fun exportedFileHistory(accountId: String): ExportedFileHistory {
+            val epoch = AccountContext.switchEpoch
+            val isCurrent = { AccountContext.switchEpoch == epoch && AccountContext.activeAccountId.orEmpty() == accountId }
+            val store = historyStore(accountId)
+            lateinit var history: ExportedFileHistory
+            val isReadable: suspend (String) -> Boolean = { ref ->
+                try {
+                    isCurrent() && Host.call("fileAvailable", ref) == "true" && isCurrent()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            history = ExportedFileHistory(accountId, store, available = isReadable) { ref ->
+                val record = if (isCurrent()) history.records().firstOrNull { it.uri == ref } else null
+                if (record != null) {
+                    fileHistoryScope.launch {
+                        if (!isCurrent()) return@launch
+                        try {
+                            Host.call("openFile", record.uri, record.mimeType)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            if (isCurrent()) Host.notify("无法访问文件，请在文件管理中检查文件和授权")
+                        }
+                    }
+                }
+            }
+            return history
+        }
         override fun createVideoPlayer(allowLocalReplay: (String) -> Boolean, ownsAccount: () -> Boolean): VideoPlayerHost =
             HarmonyVideoPlayer(allowLocalReplay = allowLocalReplay, ownsAccount = ownsAccount)
         override fun createStudyHost(epoch: Long, accountId: String?, scope: CoroutineScope): KtorStudyHostHandle {
@@ -630,6 +674,45 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             lmsNoticeAckState.markResolved(route, owner)
         override fun retainLmsNoticeState(current: AppRoute, owner: String?) =
             lmsNoticeAckState.retainOnly(current, owner)
+        override suspend fun syncLiveView(
+            id: Int,
+            event: String,
+            sequence: Int,
+            title: String,
+            content: String,
+            capsuleText: String,
+            clickUri: String,
+            countdownEndMs: Long?,
+            paused: Boolean,
+            progress: Int?,
+        ): String {
+            val payload = buildJsonObject {
+                put("id", id)
+                put("event", event)
+                put("sequence", sequence)
+                put("title", title)
+                put("content", content)
+                put("capsuleText", capsuleText)
+                put("clickUri", clickUri)
+                countdownEndMs?.let { put("countdownEndMs", it) }
+                if (paused) put("paused", true)
+                progress?.let { put("progress", it) }
+            }.toString()
+            return try {
+                Host.call("liveViewSync", "", payload)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                "unavailable"
+            }
+        }
+        override suspend fun stopLiveView(id: Int): String = try {
+            Host.call("liveViewStop", id.toString())
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            "unavailable"
+        }
     }
 
     override val profile: KtorProfileBridge = object : KtorProfileBridge {
@@ -727,6 +810,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) =
         SportsRunPreferences.setBgLocationBridgeEnabled(enabled)
     override val platformTag: String = "harmony"
+    override val telemetryEndpoint: String? = PHONE_TELEMETRY_URL.takeIf { it.isNotBlank() }
     override fun schoolLinksPlatformNote(): String =
         if (AppLocale.current == ResolvedLanguage.EN) {
             "HarmonyOS uses App Linking for default link handling; reading domain verification status and auto-detecting the clipboard are not supported yet. Paste a campus link to open it in the built-in browser."

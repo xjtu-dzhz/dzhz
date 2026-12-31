@@ -14,12 +14,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.xjtu.toolbox.account.coupons
+import com.xjtu.toolbox.account.ktorFitnessSource
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
+import com.xjtu.toolbox.fitness.hasResults
+import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.HomeCard
@@ -36,6 +42,7 @@ import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.KtorHomeSources
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.home.MobileHomeTab
+import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.main.HomeTabFrame
@@ -130,7 +137,7 @@ private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): 
 private suspend fun readSavedKtorStats(workspace: KtorWorkspace): Map<String, HomeStat> =
     withContext(Dispatchers.Default) {
         buildMap {
-            for (route in listOf(AppRoute.CampusCard, AppRoute.Library, AppRoute.JwappScore, AppRoute.DegreeProgress, AppRoute.Fitness)) {
+            for (route in listOf(AppRoute.CampusCard, AppRoute.Library, AppRoute.JwappScore, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Coupon)) {
                 MobileHomeSummaries.read(workspace.cache, route.id)?.let { put(route.id, it) }
             }
         }
@@ -181,7 +188,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                 )
                 try {
                     val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
-                    if (cardSnapshot != null) {
+                    if (cardSnapshot != null && workspace.isCurrent()) {
                         val balance = cardSnapshot.cardInfo.balance
                         val stat = HomeStat("¥$balance", DataStrings.current.ktorHomeCampusCardBalance)
                         out[AppRoute.CampusCard.id] = stat
@@ -193,12 +200,80 @@ internal class KtorHomeState(pinned: List<String>?) {
                 }
                 try {
                     val booking = sources.library()
-                    val stat = sources.libraryStat(booking)
-                    if (stat != null) {
-                        out[AppRoute.Library.id] = stat
-                        MobileHomeSummaries.push(workspace.cache, AppRoute.Library, stat.value, stat.detail, stat.lines)
-                    } else {
-                        out.remove(AppRoute.Library.id)
+                    if (workspace.isCurrent()) {
+                        val stat = sources.libraryStat(booking)
+                        if (stat != null) {
+                            out[AppRoute.Library.id] = stat
+                            MobileHomeSummaries.push(workspace.cache, AppRoute.Library, stat.value, stat.detail, stat.lines)
+                        } else {
+                            out.remove(AppRoute.Library.id)
+                        }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    val stat = sources.scores()
+                    if (stat != null && workspace.isCurrent()) {
+                        out[AppRoute.JwappScore.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, AppRoute.JwappScore, stat.value, stat.detail, stat.lines, stat.count)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    val stat = sources.degree()
+                    if (stat != null && workspace.isCurrent()) {
+                        out[AppRoute.DegreeProgress.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, AppRoute.DegreeProgress, stat.value, stat.detail, stat.lines, stat.count)
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    val fitness = ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = false)
+                    val years = orderedFitnessYears(fitness.years())
+                    for (year in years.take(3)) {
+                        val score = try {
+                            fitness.score(year.yearNum)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        if (score.hasResults() && workspace.isCurrent()) {
+                            val stat = fitnessHomeStat(year.name, score)
+                            out[AppRoute.Fitness.id] = stat
+                            MobileHomeSummaries.push(workspace.cache, AppRoute.Fitness, stat.value, stat.detail, stat.lines, stat.count)
+                            break
+                        }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                }
+                try {
+                    val couponSource = workspace.accounts.coupons(workspace.epoch, interactive = false)
+                    val available = couponSource.queryCoupons(CouponFilter.AVAILABLE, pageSize = 20)
+                    val usable = couponSource.queryCoupons(CouponFilter.USABLE, pageSize = 20)
+                    if (workspace.isCurrent()) {
+                        val pending = available.records.size
+                        val usableCount = usable.records.size
+                        val strings = CampusStrings.current
+                        val parts = buildList {
+                            if (pending > 0) add(strings.couponSummaryPending(pending))
+                            if (usableCount > 0) add(strings.couponSummaryUsable(usableCount))
+                        }
+                        val stat = HomeStat(
+                            value = parts.firstOrNull() ?: strings.couponSummaryNone,
+                            detail = parts.drop(1).firstOrNull(),
+                            count = pending + usableCount,
+                        )
+                        out[AppRoute.Coupon.id] = stat
+                        MobileHomeSummaries.push(workspace.cache, AppRoute.Coupon, stat.value, stat.detail, stat.lines, stat.count)
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
