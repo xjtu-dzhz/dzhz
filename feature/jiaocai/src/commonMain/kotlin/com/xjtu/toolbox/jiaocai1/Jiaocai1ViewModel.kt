@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.jiaocai.retryAfterRelogin
 import com.xjtu.toolbox.jiaocai.textbookError
 import com.xjtu.toolbox.jiaocai.l10n.JiaocaiStrings
@@ -108,7 +109,13 @@ class Jiaocai1ViewModel(
                 // 已被取消（新检索顶掉、回到分类树）时，阻塞请求迟到的网络错误不能再写状态盖掉浏览态
                 ensureActive()
                 if (page == 1) errorText = textbookError(e) { JiaocaiStrings.of(it).actionSearchLibrary }
-                else moreFailed = true
+                else {
+                    moreFailed = true
+                    // 列表末尾只有通用的重试，登不上的原因另外说一声
+                    if (e is SessionExpiredFailure) {
+                        com.xjtu.toolbox.platform.showFailure(textbookError(e) { JiaocaiStrings.of(it).actionSearchLibrary }.resolve())
+                    }
+                }
             } finally {
                 // 被新检索顶掉时别把新检索的加载态清了
                 if (isActive) {
