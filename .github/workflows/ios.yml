@@ -12,9 +12,6 @@ name: iOS Build
 on:
   pull_request:
     paths:
-      - 'core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/**'
-      - 'core/src/iosMain/**'
-      - 'shared/*/src/**/plugin/**'
       - 'ios/**'
       - 'iosApp/**'
       - '**/src/iosMain/**'

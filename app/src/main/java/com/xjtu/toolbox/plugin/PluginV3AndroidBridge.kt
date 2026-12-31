@@ -133,7 +133,7 @@ internal object PluginV3AndroidBridge {
         jsEnabledByChannel: Boolean = true,
     ): PluginHostEnvironment = PluginHostEnvironment(
         platform = "android",
-        supportedRuntimes = setOf("dex", "js-v1", "web", "web-ui", "declarative"),
+        supportedRuntimes = setOf("dex", "web", "web-ui", "declarative"),
         hostVersionCode = hostVersionCode,
         supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(
             PluginPlatform.ANDROID,
@@ -881,7 +881,7 @@ internal object PluginV3AndroidBridge {
         if (data.size > MAX_MEDIA_BLOB_BYTES) return@withContext false
         val safeName = sanitizeFileName(name)
         val safeMime = mime.trim().ifBlank { "application/octet-stream" }
-        val dir = File(context.cacheDir, "plugin_exports").apply { mkdirs() }
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val target = File(dir, safeName)
         if (!isInsideDir(target, dir)) return@withContext false
         runCatching { target.writeBytes(data) }.getOrNull() ?: return@withContext false
@@ -890,7 +890,7 @@ internal object PluginV3AndroidBridge {
         launchSendChooser(context, uri, safeName, safeMime)
     }
 
-    // file_provider_paths.xml exposes cache/exports/ rather than cache/plugin_exports/, so fall back to Downloads.
+    // Matches <cache-path name="exports" path="exports/" /> in file_provider_paths.xml.
     private fun resolveExportUri(
         context: Context,
         file: File,

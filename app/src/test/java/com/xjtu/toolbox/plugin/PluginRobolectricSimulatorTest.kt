@@ -229,7 +229,7 @@ class PluginRobolectricSimulatorTest {
         val env = PluginV3AndroidBridge.androidHostEnvironment()
         assertEquals("android", env.platform)
         assertEquals(BuildConfig.VERSION_CODE, env.hostVersionCode)
-        assertEquals(setOf("dex", "js-v1", "web", "web-ui", "declarative"), env.supportedRuntimes)
+        assertEquals(setOf("dex", "web", "web-ui", "declarative"), env.supportedRuntimes)
         assertEquals(88, PluginCapabilityMatrix.ALL_CAPABILITY_IDS.size)
         assertEquals(88, env.supportedCapabilities.size)
         assertTrue(env.jsEnabledByChannel)

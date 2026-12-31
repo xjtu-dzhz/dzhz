@@ -2743,12 +2743,16 @@ private fun commitInstallFlow(
     flow.committing = true
     host.work.launch {
         val result = try {
-            host.commitWithCapabilities(pending, granted, denied, sourceWire)
-            committedSource?.let { src ->
-                runCatching { host.subscriptionStore?.bindPluginSource(pending.manifest.id, src) }
-            }
+            val outcome = commitPluginInstallAndBindSource(
+                commit = { host.commitWithCapabilities(pending, granted, denied, sourceWire) },
+                bindSource = committedSource?.let { src ->
+                    host.subscriptionStore?.let { store ->
+                        { store.bindPluginSource(pending.manifest.id, src) }
+                    }
+                },
+            )
             runCatching { host.refresh() }
-            Result.success(Unit)
+            Result.success(outcome)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2757,10 +2761,11 @@ private fun commitInstallFlow(
         withContext(Dispatchers.Main.immediate) {
             flow.committing = false
             result
-                .onSuccess {
+                .onSuccess { outcome ->
                     onClose()
                     val hint = if (pending.manifest.isWebUi && !pending.isUpdate) webUiHint else ""
-                    showBriefMessage(formatInstalledToast(pending.manifest.name) + hint)
+                    val bindWarn = if (outcome.sourceBindWarning != null) CoreStrings.current.pluginSourceBindFailed else ""
+                    showBriefMessage(formatInstalledToast(pending.manifest.name) + hint + bindWarn)
                 }
                 .onFailure { err ->
                     flow.ready = null

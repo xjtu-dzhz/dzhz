@@ -17,6 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -82,8 +85,23 @@ fun PluginJsPageScreen(
         localFault = startJsSession(session, strings.pluginJsErrorGeneric)
     }
 
-    DisposableEffect(session, screenUxLeases) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(session, screenUxLeases, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val name = when (event) {
+                Lifecycle.Event.ON_START -> "start"
+                Lifecycle.Event.ON_RESUME -> "resume"
+                Lifecycle.Event.ON_PAUSE -> "pause"
+                Lifecycle.Event.ON_STOP -> "stop"
+                else -> null
+            } ?: return@LifecycleEventObserver
+            scope.launch {
+                runCatching { session.onLifecycle(name) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             screenUxLeases?.releaseSession(session.pluginId, session.sessionId)
             session.destroyAsync()
         }

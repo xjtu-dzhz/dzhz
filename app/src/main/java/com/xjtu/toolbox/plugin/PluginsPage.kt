@@ -18,6 +18,7 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.overlay.RoundSheet
 import io.github.xjtudzhz.pinyin.matchesSearch
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -314,20 +315,28 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
             PluginWork.launch {
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
-                        manager.commit(ready)
-                        flow.source?.let { source ->
-                            PluginV3AndroidBridge.subscriptionStore(context).bindPluginSource(ready.manifest.id, source)
-                        }
+                        commitPluginInstallAndBindSource(
+                            commit = { manager.commit(ready) },
+                            bindSource = flow.source?.let { source ->
+                                { PluginV3AndroidBridge.subscriptionStore(context).bindPluginSource(ready.manifest.id, source) }
+                            },
+                        )
                     }
                 }
                 manager.refresh()
                 withContext(Dispatchers.Main) {
                     flow.committing = false
                     result
-                        .onSuccess {
+                        .onSuccess { outcome ->
                             onClose()
-                            showBriefMessage(AppStrings.current.pluginsInstalledToast(if (ready.isUpdate) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall, ready.manifest.name) +
-                                if (ready.manifest.isWebUi && !ready.isUpdate) AppStrings.current.pluginsWebuiEnableHint else "")
+                            val hint = if (ready.manifest.isWebUi && !ready.isUpdate) AppStrings.current.pluginsWebuiEnableHint else ""
+                            val bindWarn = if (outcome.sourceBindWarning != null) CoreStrings.current.pluginSourceBindFailed else ""
+                            showBriefMessage(
+                                AppStrings.current.pluginsInstalledToast(
+                                    if (ready.isUpdate) AppStrings.current.pluginsActionUpdate else AppStrings.current.pluginsActionInstall,
+                                    ready.manifest.name,
+                                ) + hint + bindWarn,
+                            )
                         }
                         .onFailure {
                             flow.ready = null

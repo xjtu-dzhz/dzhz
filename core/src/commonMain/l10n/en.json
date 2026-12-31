@@ -290,5 +290,6 @@
   "plugin_js_error_title": "Plugin page error",
   "plugin_js_error_generic": "Plugin runtime faulted or tripped its circuit breaker",
   "plugin_js_action_timeout": "Plugin action timed out. Please try again.",
-  "plugin_js_reload_desc": "Reload"
+  "plugin_js_reload_desc": "Reload",
+  "plugin_source_bind_failed": " (failed to bind update source; retry from Subscriptions)"
 }

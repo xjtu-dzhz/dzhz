@@ -160,6 +160,7 @@ import platform.UIKit.UIImpactFeedbackStyle
 import platform.UIKit.UINotificationFeedbackGenerator
 import platform.UIKit.UINotificationFeedbackType
 import platform.UIKit.UIPasteboard
+import platform.UIKit.UIScreen
 import platform.UserNotifications.UNUserNotificationCenter
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -464,8 +465,9 @@ internal class IosPluginHost(
     override var brokenIds: Set<String> by mutableStateOf(emptySet())
         private set
 
+    // cap.file_pick is omitted until a native UIDocumentPickerViewController delegate is wired.
     private val supportedCapabilities: Set<String> =
-        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion)
+        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion) - "cap.file_pick"
 
     override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
         platform = "ios",
@@ -489,9 +491,23 @@ internal class IosPluginHost(
         primaryColor = primaryColorNow,
     )
 
+    private var savedScreenBrightness: Double? = null
+
     val screenUxLeases: PluginScreenUxLeases = PluginScreenUxLeases { state: ScreenUxState ->
         runOnMain {
             UIApplication.sharedApplication.idleTimerDisabled = state.keepScreenOn
+            val requested = state.brightness
+            if (requested != null) {
+                if (savedScreenBrightness == null) {
+                    savedScreenBrightness = UIScreen.mainScreen.brightness
+                }
+                UIScreen.mainScreen.brightness = requested.toDouble().coerceIn(0.05, 1.0)
+            } else {
+                savedScreenBrightness?.let { previous ->
+                    UIScreen.mainScreen.brightness = previous
+                    savedScreenBrightness = null
+                }
+            }
         }
     }
 
@@ -979,6 +995,10 @@ internal class IosPluginHost(
             ?: return false
         if (deadlineMs > Clock.System.now().toEpochMilliseconds()) {
             addPluginNotice(noticeId, pluginId, obj, atMs = deadlineMs)
+        } else {
+            val center = UNUserNotificationCenter.currentNotificationCenter()
+            center.removePendingNotificationRequestsWithIdentifiers(listOf(noticeId))
+            center.removeDeliveredNotificationsWithIdentifiers(listOf(noticeId))
         }
         return true
     }
