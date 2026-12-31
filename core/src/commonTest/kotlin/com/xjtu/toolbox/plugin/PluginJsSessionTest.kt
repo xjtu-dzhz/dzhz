@@ -14,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -1231,7 +1232,27 @@ class PluginJsSessionTest {
     }
 
     @Test
-    fun lifecycleEventsDuringReplayPreserveFifoOrder() = runTest {
+    fun lifecycleEventsDuringReplayPreserveFifoOrder() = checkLifecycleReplay {}
+
+    @Test
+    fun replayContinuesAfterLifecycleCallbackThrows() = checkLifecycleReplay {
+        error("lifecycle callback failed")
+    }
+
+    @Test
+    fun replayContinuesAfterLifecycleCallbackTimeout() = checkLifecycleReplay {
+        delay(2_100L)
+    }
+
+    @Test
+    fun cancelledLifecycleReplayClosesSession() = checkLifecycleReplay(expectCancellation = true) {
+        throw CancellationException("lifecycle callback cancelled")
+    }
+
+    private fun checkLifecycleReplay(
+        expectCancellation: Boolean = false,
+        afterStart: suspend () -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val openGate = CompletableDeferred<Unit>()
         val replayStarted = CompletableDeferred<Unit>()
@@ -1261,6 +1282,7 @@ class PluginJsSessionTest {
                     if (event == "start") {
                         replayStarted.complete(Unit)
                         replayGate.await()
+                        afterStart()
                     }
                 }
                 override suspend fun executeTool(name: String, argsJson: String) = "{}"
@@ -1298,6 +1320,14 @@ class PluginJsSessionTest {
         pauseJob.join()
         resumeJob.join()
         session.onLifecycle("stop")
+        if (expectCancellation) {
+            assertTrue(startJob.isCancelled)
+            runCurrent()
+            assertFalse(session.applyRender(1L, "{}"))
+            assertEquals(listOf("openPage", "render", "lifecycle:start", "lifecycle:destroy"), events)
+            return@runTest
+        }
+        assertFalse(startJob.isCancelled)
         assertEquals(
             listOf("openPage", "render", "lifecycle:start", "lifecycle:pause", "lifecycle:resume", "lifecycle:stop"),
             events,

@@ -70,7 +70,13 @@ class PluginJsPageSession internal constructor(
             }
         } ?: return
         if (pending.isNotEmpty()) {
-            replayLifecycleEvents(pending)
+            try {
+                replayLifecycleEvents(pending)
+            } catch (e: CancellationException) {
+                // The only replay worker is going away. Do not leave an open session buffering events.
+                destroyAsync()
+                throw e
+            }
         }
     }
 
@@ -83,7 +89,13 @@ class PluginJsPageSession internal constructor(
                         !closed && runtime.activeGeneration(pluginId) == generation
                     }
                     if (!active) return
-                    runtime.runUiLifecycle(loaded, sessionId, event)
+                    try {
+                        runtime.runUiLifecycle(loaded, sessionId, event)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Match live delivery. The runtime counts timeouts and closes a faulted session.
+                    }
                 }
                 batch = synchronizedBlock(lock) {
                     if (closed || runtime.activeGeneration(pluginId) != generation) {
@@ -180,6 +192,7 @@ class PluginJsPageSession internal constructor(
         val shouldNotify = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock false
             closed = true
+            pendingLifecycleEvents.clear()
             coalesceJob?.cancel()
             coalesceJob = null
             runtime.activeGeneration(pluginId) == generation
