@@ -139,6 +139,9 @@ class PluginJsPageSession internal constructor(
         return accepted
     }
 
+    private var renderEpoch: Long = 0L
+    private var lastAppliedRenderEpoch: Long = 0L
+
     private fun drainPendingPublishes() {
         while (true) {
             val nextTree = synchronizedBlock(publishLock) {
@@ -152,6 +155,16 @@ class PluginJsPageSession internal constructor(
                     tree
                 }
             } ?: return
+            val alive = synchronizedBlock(lock) {
+                !closed && runtime.activeGeneration(pluginId) == generation
+            }
+            if (!alive) {
+                synchronizedBlock(publishLock) {
+                    pendingPublishTree = null
+                    publishing = false
+                }
+                return
+            }
             try {
                 onTreeJson(nextTree)
             } catch (e: Throwable) {
@@ -180,20 +193,32 @@ class PluginJsPageSession internal constructor(
 
     private suspend fun flushPendingInvalidate() {
         delay(runtime.limits.invalidateCoalesceMs)
-        val seqToRender = takePendingInvalidateSeq() ?: return
+        val (seqToRender, myEpoch) = takePendingInvalidateSeq() ?: return
         try {
             val tree = runtime.runUiRender(loaded, sessionId)
-            applyRender(seqToRender, tree)
+            val isLatest = synchronizedBlock(lock) {
+                if (myEpoch < lastAppliedRenderEpoch) {
+                    false
+                } else {
+                    lastAppliedRenderEpoch = myEpoch
+                    true
+                }
+            }
+            if (isLatest) {
+                applyRender(seqToRender, tree)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: PluginJsTimeoutException) {
             // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
         } catch (e: PluginJsFaultException) {
             notifyFault(e.reason)
+        } catch (e: Exception) {
+            notifyFault(e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "render_failed")
         }
     }
 
-    private fun takePendingInvalidateSeq(): Long? = synchronizedBlock(lock) {
+    private fun takePendingInvalidateSeq(): Pair<Long, Long>? = synchronizedBlock(lock) {
         coalesceJob = null
         if (closed || runtime.activeGeneration(pluginId) != generation) {
             pendingInvalidateSeq = -1L
@@ -202,7 +227,7 @@ class PluginJsPageSession internal constructor(
         val seq = pendingInvalidateSeq
         pendingInvalidateSeq = -1L
         val minSeq = maxOf(latestAppliedSeq, latestInputSeq)
-        if (seq < minSeq) null else seq
+        if (seq < minSeq) null else seq to ++renderEpoch
     }
 
     fun close() {

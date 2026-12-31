@@ -146,8 +146,8 @@ class PluginBlobCacheAndQuotaTest {
 
         val alpha = PluginStorageQuotaStore("plugin.alpha", storeFactory = factory, maxTotalBytes = 20)
         val beta = PluginStorageQuotaStore("plugin.beta", storeFactory = factory, maxTotalBytes = 20)
-        assertEquals("plugin_kv_plugin-alpha", alpha.storeName)
-        assertEquals("plugin_kv_plugin-beta", beta.storeName)
+        assertEquals("plugin_kv_s0-plugin-alpha", alpha.storeName)
+        assertEquals("plugin_kv_s0-plugin-beta", beta.storeName)
 
         // "k1" (2) + "你好" (6 UTF-8 bytes) = 8 bytes.
         alpha.write("k1", "你好")
@@ -279,5 +279,70 @@ class PluginBlobCacheAndQuotaTest {
         assertEquals("1", store.read("a"))
         assertEquals("1234", store.read("b"))
         assertEquals(7, store.usedBytes())
+    }
+
+    @Test fun shardAndMetaTablesNeverCollideAcrossDistinctPluginIds() {
+        val backing = mutableMapOf<String, MapPrefs>()
+        val factory: (String) -> KeyValueStore = { name -> backing.getOrPut(name) { MapPrefs() } }
+
+        // Hyphenated IDs remain rejected by PLUGIN_ID_PATTERN.
+        for (invalidId in listOf("plugin.alpha-s1", "plugin.alpha-meta")) {
+            assertFailsWith<IllegalArgumentException>("Expected invalid pluginId: $invalidId") {
+                PluginStorageQuotaStore(invalidId, storeFactory = factory)
+            }
+        }
+
+        val ids = listOf(
+            "plugin.alpha",
+            "plugin.alpha.s1",
+            "plugin.alpha.meta",
+            "plugin.alpha_s1",
+            "plugin.alpha_meta",
+            "plugin..s1",
+            "plugin..meta",
+            "s0.plugin",
+            "s1.plugin",
+            "m.plugin",
+        )
+        val allNames = mutableSetOf<String>()
+        for (id in ids) {
+            val s0 = PluginStorageQuotaStore.slotStoreNameFor(id, 0)
+            val s1 = PluginStorageQuotaStore.slotStoreNameFor(id, 1)
+            val meta = PluginStorageQuotaStore.metaStoreNameFor(id)
+            assertEquals(PluginStorageQuotaStore.storeNameFor(id), s0)
+            assertTrue(s0.startsWith(PluginStorageQuotaStore.STORE_PREFIX))
+            assertTrue(s1.startsWith(PluginStorageQuotaStore.STORE_PREFIX))
+            assertTrue(meta.startsWith(PluginStorageQuotaStore.STORE_PREFIX))
+            assertTrue(allNames.add(s0), "Collision on slot0 for $id: $s0")
+            assertTrue(allNames.add(s1), "Collision on slot1 for $id: $s1")
+            assertTrue(allNames.add(meta), "Collision on meta for $id: $meta")
+        }
+
+        val stores = ids.associateWith { PluginStorageQuotaStore(it, storeFactory = factory, maxTotalBytes = 128) }
+        // Promote plugin.alpha onto slot 1 so both slot1 and metaStore actively hold state.
+        stores.getValue("plugin.alpha").importEntries(mapOf("a" to "alpha-v2"), replace = true)
+        for (id in ids) {
+            if (id != "plugin.alpha") {
+                stores.getValue(id).write("a", "val-$id")
+            }
+        }
+        // Verify full isolation across read, quota accounting, and keys.
+        assertEquals("alpha-v2", stores.getValue("plugin.alpha").read("a"))
+        for (id in ids) {
+            if (id != "plugin.alpha") {
+                assertEquals("val-$id", stores.getValue(id).read("a"))
+                assertEquals("a".length + "val-$id".length, stores.getValue(id).usedBytes())
+            }
+        }
+        // Clearing plugin.alpha (both slots + meta) must not affect plugin.alpha.s1 / .meta / others.
+        stores.getValue("plugin.alpha").clear()
+        assertNull(stores.getValue("plugin.alpha").read("a"))
+        assertEquals(0, stores.getValue("plugin.alpha").usedBytes())
+        for (id in ids) {
+            if (id != "plugin.alpha") {
+                assertEquals("val-$id", stores.getValue(id).read("a"))
+                assertEquals(listOf("a"), stores.getValue(id).keys())
+            }
+        }
     }
 }

@@ -672,7 +672,9 @@ class PluginCapabilityAcceptanceTest {
         // Uninstall wipes storage, secure storage, and blobs.
         host.revokePlugin("plugin.test", uninstall = true)
         assertEquals(0L, host.blobCache.usedBytes("plugin.test"))
-        assertTrue(kvStores.getValue("plugin_kv_plugin-test").data.isEmpty())
+        assertTrue(kvStores.getValue(PluginStorageQuotaStore.slotStoreNameFor("plugin.test", 0)).data.isEmpty())
+        assertTrue(kvStores.getValue(PluginStorageQuotaStore.slotStoreNameFor("plugin.test", 1)).data.isEmpty())
+        assertTrue(kvStores.getValue(PluginStorageQuotaStore.metaStoreNameFor("plugin.test")).data.isEmpty())
         assertTrue(secStores.getValue("plugin_sec_plugin-test").data.isEmpty())
     }
 
