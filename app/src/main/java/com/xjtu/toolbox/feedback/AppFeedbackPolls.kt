@@ -37,10 +37,12 @@ object AppFeedbackPolls : FeedbackPolls {
         val selected = select(fetched.items)
         val ids = selected.map { it.id }
         val live = if (FeedbackApi.isConfigured && ids.isNotEmpty()) {
-            runCatching { FeedbackApi.pollResults(ids) }.getOrDefault(emptyMap())
+            runCatching { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.getOrDefault(emptyMap())
         } else {
             emptyMap()
         }
+        val now = Clock.System.now()
+        selected.forEach { poll -> live[poll.id]?.mine?.let { store.syncVote(poll.id, it, poll.isClosedAt(now)) } }
         return overlayLiveResults(selected, live)
     }
 
