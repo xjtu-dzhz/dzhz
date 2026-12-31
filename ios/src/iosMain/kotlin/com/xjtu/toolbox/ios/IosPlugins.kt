@@ -228,6 +228,7 @@ private const val IOS_PLUGIN_HOME_PINS_STORE = "plugin_home_pins"
 private const val IOS_PLUGIN_SCHEDULE_DRAFTS_STORE = "plugin_schedule_drafts"
 private const val MAX_PDF_TEXT_CHARS = 64_000
 private const val MAX_IMAGE_DIMENSION = 4_096
+private const val MAX_IMAGE_SOURCE_PIXELS = MAX_IMAGE_DIMENSION.toLong() * MAX_IMAGE_DIMENSION
 private const val MAX_HANDOFF_PROMPT_CHARS = 4_000
 private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
 private const val HANDOFF_ACK_TIMEOUT_MS = 3_000L
@@ -422,6 +423,10 @@ private fun readZipEntryBytes(archiveBytes: ByteArray, path: String, limit: Long
     }
     return out.readByteArray()
 }
+
+// UIKit may defer decoding until drawInRect. Limit the source, even for tiny thumbnails.
+internal fun canResizeIosPluginImage(width: Int, height: Int): Boolean =
+    width > 0 && height > 0 && width.toLong() * height <= MAX_IMAGE_SOURCE_PIXELS
 
 internal fun iosPluginHostEnvironment(hostVersionCode: Int) = PluginHostEnvironment(
     platform = "ios",
@@ -1463,7 +1468,7 @@ internal class IosPluginHost(
 
     private fun resizeImageJson(pluginId: String, image: UIImage, args: JsonObject): String {
         val (srcW, srcH) = imagePixelSize(image)
-        if (srcW < 1 || srcH < 1) return pluginErrorJson("image_invalid")
+        if (!canResizeIosPluginImage(srcW, srcH)) return pluginErrorJson("image_invalid")
         val (targetW, targetH) = resolveTargetImageSize(srcW, srcH, args)
             ?: return pluginErrorJson("invalid_arguments")
         val pngBytes = renderResizedPng(image, targetW, targetH) ?: return pluginErrorJson("encode_failed")
