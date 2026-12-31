@@ -258,7 +258,8 @@ abstract class SiteSession(
             withContext(Dispatchers.IO) {
                 client.newCall(request).execute().use { reply ->
                     // 被带去登录页时回的是网页
-                    if (reply.isSuccessful && reply.body.contentType()?.subtype != "html") reply.body.bytes() else null
+                    val page = reply.header("Content-Type").orEmpty().contains("html", ignoreCase = true)
+                    if (reply.isSuccessful && !page) reply.body.bytes() else null
                 }
             }
         }
