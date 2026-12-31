@@ -99,9 +99,9 @@
 | 从某张卡片、某一行长出来的面板 | `ElementSheet` |
 | 整屏盖住当前页 | `OverlayLayer` |
 
-- 弹层一直留在组合里，用 `show` 控制开关。写成 `if (open) RoundSheet(show = true, …)`，关闭时整个被移走，看不到收起的过程。关闭后要清数据的放进 `onClosed`。
-- 说明文字传给 `summary`，不写在内容区里。
-- 面板底部有固定按钮，或一打开就要打字的，传 `halfFirst = false`，否则按钮在屏幕外面。
+- 弹层一直留在组合里，用 `show` 控制开关。写成 `if (open) RoundSheet(show = true, …)`，关闭时整个被移走，看不到收起的过程。关闭后要清数据的放进 `onClosed`。`ElementSheet` 的这两个参数叫 `visible`、`onDismissed`。
+- `RoundDialog`、`RoundSheet` 的说明文字传给 `summary`，不写在内容区里。
+- `RoundSheet` 底部有固定按钮，或一打开就要打字的，传 `halfFirst = false`，否则按钮在屏幕外面。
 - 面板自己会避开键盘和导航条，里面不再加 `navigationBarsPadding`、`imePadding`。
 - 不直接用系统的 `Dialog`、`Popup`。扫码、播放器这类要单独窗口的除外。
 
@@ -115,7 +115,7 @@
 | 重试、上一页、下一页这类要动手的小操作 | `PillButton(small = true)` |
 | 跟在标题或一句话旁边的次要动作（全部、撤回） | `TextLink`，只有文字、不画底 |
 | 弹窗的确认和取消 | `DialogButtons` |
-| 删除、清除、放弃编辑这类做了回不去的 | `DialogButtons(danger = true)` 或 `PillButton(danger = true)`；后果重的加 `holdToConfirm = true`，文字写明「按住删除」 |
+| 删除、清除、放弃编辑这类做了回不去的 | `DialogButtons(danger = true)` 或 `PillButton(danger = true)`；后果重的用 `PillButton(danger = true, holdToConfirm = true)`，文字写明「按住删除」，`DialogButtons` 没有这个参数 |
 
 - 按钮在等结果时传 `phase = ButtonPhase.Busy`，进行中的字写在 `busyText`，不改按钮文字再禁用。一排有几个按钮时，只有点的那一个显示进行中，其余只禁用。
 - `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才够大；紧挨标题的用默认值。

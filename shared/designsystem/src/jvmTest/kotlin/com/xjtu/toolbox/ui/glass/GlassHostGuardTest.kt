@@ -131,6 +131,17 @@ class GlassHostGuardTest {
         """.trimIndent()
         assertTrue(findOffenders(ownModifier).size == 2, findOffenders(ownModifier).toString())
 
+        // 效果写在容器 modifier 的花括号里
+        val braced = """
+            @Composable fun M() {
+                Box(Modifier.let { if (dim) it.alpha(0.5f) else it }) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun N() {
+                Box(modifier = if (dim) { Modifier.alpha(0.5f) } else { Modifier }) { GlassIconMenu(onClick = {}) { } }
+            }
+        """.trimIndent()
+        assertTrue(findOffenders(braced).size == 2, findOffenders(braced).toString())
+
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
             private val GlassBarSwap = ContentTransform(
@@ -167,6 +178,13 @@ class GlassHostGuardTest {
                 PageScaffold(actions = { Crossfade(on) { Icon(it) } }, bottomContent = {
                     DockedPageTabs(tabs, 0, {})
                 })
+            }
+            @Composable fun O() {
+                if (searching) {
+                    Crossfade(on) { Icon(it) }
+                } else {
+                    GlassIconMenu(onClick = {}) { }
+                }
             }
             @Composable fun I() {
                 AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
@@ -272,21 +290,27 @@ class GlassHostGuardTest {
     /** 写着外层效果本身的块，要留着看。 */
     private val effectBlock = Regex("""(\bgraphicsLayer|\b(transitionSpec|enter|exit)\s*=)\s*$""")
 
+    /** 直接当实参写的 lambda：跟在 `(`、`,` 或 `名字 =` 后面。 */
+    private val lambdaArgument = Regex("""(?:[(,]|\b\w+\s*=)\s*$""")
+
     /**
-     * 同一个调用里，前面别的 lambda 参数（顶栏的 `actions = { … }`）是并排的内容，不包着这个玻璃件，挖掉不看。
+     * 挖掉和玻璃件并排的块：同一个调用里前面别的 lambda 参数（顶栏的 `actions = { … }`），以及 `if … else` 的另一支。
+     * 实参里其余的花括号（`Modifier.let { … }`、`modifier = if (…) { … }`）是容器自己的修饰，照样要看。
      */
     private fun withoutSiblingLambdas(statement: String): String = buildString {
+        var depth = 0
         var i = 0
         while (i < statement.length) {
-            if (statement[i] == '{' && !effectBlock.containsMatchIn(this)) {
-                append("{}")
-                i += balancedBlock(statement, i).length
-            } else if (statement[i] == '{') {
+            val c = statement[i]
+            if (c == '{') {
                 val block = balancedBlock(statement, i)
-                append(block)
+                val sibling = !effectBlock.containsMatchIn(this) && (depth == 0 || lambdaArgument.containsMatchIn(this))
+                append(if (sibling) "{}" else block)
                 i += block.length
             } else {
-                append(statement[i++])
+                if (c == '(' || c == '[') depth++ else if (c == ')' || c == ']') depth--
+                append(c)
+                i++
             }
         }
     }
