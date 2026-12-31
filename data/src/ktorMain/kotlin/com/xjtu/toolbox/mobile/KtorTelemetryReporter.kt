@@ -78,6 +78,7 @@ private data class KtorTelemetryBatch(
  * - Re-enabling later in Settings → Data & Privacy reuses the same `install_id`.
  */
 internal object KtorTelemetryReporter {
+    const val DEFAULT_ENDPOINT = "https://api.dzhz.top/telemetry"
     private const val STORE_NAME = "telemetry"
     private const val KEY_CONSENT = "consent"
     private const val KEY_INSTALL_ID = "install_id"

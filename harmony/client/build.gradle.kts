@@ -21,10 +21,7 @@ val phoneVersion = tasks.register("phoneVersion") {
     val requestedName = providers.environmentVariable("DZHZ_VERSION_NAME").orElse("")
     val requestedCode = providers.environmentVariable("DZHZ_VERSION_CODE").orElse("")
     val market = providers.environmentVariable("DZHZ_APPGALLERY_CHANNEL").orElse("false")
-    val telemetryUrl = providers.environmentVariable("TELEMETRY_BASE_URL")
-        .orElse("https://api.dzhz.top/telemetry")
     inputs.property("market", market)
-    inputs.property("telemetryUrl", telemetryUrl)
     inputs.file(app)
     inputs.property("versionName", requestedName)
     inputs.property("versionCode", requestedCode)
@@ -40,13 +37,11 @@ val phoneVersion = tasks.register("phoneVersion") {
             name.matches(Regex("""${Regex.escape(base)}-(dev|beta)\.[1-9]\d*""")))) {
             "Version from Build & Release does not match the Android application"
         }
-        val cleanedTelemetry = telemetryUrl.get().trim().replace("\\", "\\\\").replace("\"", "\\\"")
         val dir = output.get()
         dir.file("version.properties").asFile.writeText("versionName=$name\nversionCode=$code\n")
         dir.file("PhoneVersion.kt").asFile.writeText(
             "package com.xjtu.toolbox.harmony\ninternal const val PHONE_VERSION = \"$name\"\ninternal const val PHONE_CODE = $code\ninternal const val PHONE_PREVIEW = ${name != base}\n" +
-                "internal const val APPGALLERY_CHANNEL = ${market.get() == "true"}\n" +
-                "internal const val PHONE_TELEMETRY_URL = \"$cleanedTelemetry\"\n",
+                "internal const val APPGALLERY_CHANNEL = ${market.get() == "true"}\n",
         )
     }
 }
