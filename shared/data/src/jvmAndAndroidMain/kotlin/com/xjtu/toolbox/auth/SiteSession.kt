@@ -156,12 +156,12 @@ abstract class SiteSession(
     suspend fun <T> whileOpen(block: suspend () -> T): T = login.whileOpen(block)
 
     private inner class OkHttpLogin : SiteLoginPort<SessionBackend> {
-        override suspend fun prepare(foreground: Boolean): SessionBackend {
+        override suspend fun prepare(foreground: Boolean, userInitiated: Boolean): SessionBackend {
             if (account.credentials == null) throw AuthExpiredException(siteName, "未配置凭据")
             // 校内外还没判定完时，跟随判定的站点先等：按旧模式去连校内地址，校外会白等到连接超时
             if (account.manager.followsAccessMode(this@SiteSession)) account.manager.awaitAccessMode()
             val target = checkNotNull(login.route)
-            if (target.accessMode == AccessMode.WEBVPN) account.gateway.ensure(foreground)
+            if (target.accessMode == AccessMode.WEBVPN) account.gateway.ensure(foreground, userInitiated)
             return target
         }
 

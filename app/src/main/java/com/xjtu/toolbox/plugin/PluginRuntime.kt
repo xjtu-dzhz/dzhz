@@ -199,6 +199,7 @@ internal class PluginRuntime(
         }
 
         val mgr = loginState.sessionManager ?: return siteErrorJson("unavailable")
+        if (mgr.credentials == null) return siteErrorJson("not_logged_in")
         val silent = PluginManager.get(appContext).inAgentToolCall()
         return try {
             runBlocking { withSessionGuard(current) { siteCall(site, request, mgr, silent) } }

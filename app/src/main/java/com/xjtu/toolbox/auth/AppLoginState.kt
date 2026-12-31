@@ -327,6 +327,8 @@ class AppLoginState internal constructor(
         campusCardCacheVersion++  // 触发首页校园卡卡片重读（切到新账号命名空间缓存）
     }
 
+    override fun cancelSiteLogins() = siteLogins.clear {}
+
     /**
      * 从一个 [com.xjtu.toolbox.account.Account] 载入身份到内存（切换账号或启动恢复时用）。
      * 仅设置内存态；磁盘 cookies 由 SessionManager.reconfigureForAccount 处理。

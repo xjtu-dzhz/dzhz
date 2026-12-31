@@ -296,7 +296,8 @@ internal fun ToolboxDesktopApp(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
-    } else AccountPageScope(account, demo != null) {
+    // 站点对象跟着会话走：同一个账号重新接回会话（删除没删成）时，页面也要换成新的那批
+    } else AccountPageScope(account to com.xjtu.toolbox.account.AccountContext.switchEpoch, demo != null) {
         DesktopMainShell(auth, options, demo, audience, appearanceTick, target, backTarget,
             bulletins, agent, messageClearance, { appearanceTick++ }, ::navigate, { target = it })
     }

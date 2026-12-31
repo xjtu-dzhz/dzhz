@@ -182,7 +182,7 @@ internal class CampusSession(
     fun close() {
         logins.close()
         ready.value = emptySet()
-        cookies.flush()
+        cookies.close()
         for (isolated in synchronizedBlock(guard) { clients.toList() }) isolated.close()
         gatewayTickets.close()
         client.close()

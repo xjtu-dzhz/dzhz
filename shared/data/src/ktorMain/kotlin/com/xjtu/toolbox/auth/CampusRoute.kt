@@ -80,15 +80,15 @@ internal class CampusSite(
         if (credential === used) invalidate()
     }
 
-    /** 失效可能是网关先过期引起的，重登前让它重新确认一次。 */
+    /** 失效可能是网关先过期引起的，重登前让它重新确认一次；也可能是换了网，路要重新选。 */
     fun invalidate() {
         state.route?.gateway?.expire()
-        state.invalidate()
+        state.unbind()
     }
 
     fun close() = state.close()
 
-    override suspend fun prepare(foreground: Boolean): CampusRoute {
+    override suspend fun prepare(foreground: Boolean, userInitiated: Boolean): CampusRoute {
         state.route?.takeIf { state.hasLogin }?.let { return it }
         return route(foreground).also(state::bind)
     }

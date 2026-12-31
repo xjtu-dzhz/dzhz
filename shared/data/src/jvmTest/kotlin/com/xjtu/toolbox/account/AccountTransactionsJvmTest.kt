@@ -82,7 +82,7 @@ class AccountTransactionsJvmTest {
         assertTrue(added.rsaKeyTime > 0 && added.lastUsedAt > 0)
         assertEquals(second.accountType, store.activeAccount()?.accountType)
         // 先发布网页存储的清理屏障，再换身份；清内存状态时探测结果也没了，换完补测
-        assertEquals(listOf("detect", "verify+ywtb", "web", "clear", "adopt", "load", "refresh", "detect", "added"), host.events)
+        assertEquals(listOf("stop logins", "detect", "verify+ywtb", "web", "clear", "adopt", "load", "refresh", "detect", "added"), host.events)
         assertTrue(add().isFailure)
         assertTrue(transactions.addAccount(" ", first.password, first.accountType).isFailure)
         assertEquals(1, host.events.count { it == "verify+ywtb" })
@@ -95,7 +95,7 @@ class AccountTransactionsJvmTest {
         assertActive(first.accountId)
         assertNull(store.get(second.accountId))
         assertTrue(host.wipes.isEmpty())
-        assertEquals(listOf("detect", "verify+ywtb", "discard", "add failed"), host.events)
+        assertEquals(listOf("stop logins", "detect", "verify+ywtb", "discard", "add failed"), host.events)
     }
 
     @Test fun cancelledVerificationIsRethrownEvenIfDiscardingFails() = runBlocking {
@@ -224,7 +224,10 @@ class AccountTransactionsJvmTest {
         assertEquals(second.accountId, remembered)
         assertEquals(second.accountId, AccountContext.activeAccountId)
         assertEquals(first.accountId, store.activeAccountId())
+        // 先撤「重启后恢复谁」再删记录，中途被杀也不会又恢复成它
+        prefs.onTableWrite = { assertNull(remembered) }
         served.removeAccount(second.accountId, deleteCache = false)
+        prefs.onTableWrite = {}
         assertNull(remembered)
         assertNull(AccountContext.activeAccountId)
         assertEquals(first.accountId, store.activeAccountId())
@@ -296,6 +299,18 @@ class AccountTransactionsJvmTest {
         assertActive(login())
         assertFalse("clear" in host.events)
         assertTrue(host.ownerChanges.none { it })
+    }
+
+    /** 沿用存着的公钥时不顺延有效期：学校换了公钥，旧的会把正确密码也加密成错的。 */
+    @Test fun cachedKeyKeepsItsAgeUntilItIsFetchedAgain() = runBlocking {
+        val fetchedAt = System.currentTimeMillis() - 3_600_000L
+        store.upsert(first.copy(rsaPublicKey = "cached-key", rsaKeyTime = fetchedAt))
+        verifier.verify = { AccountVerification(rsaPublicKey = it.rsaPublicKey) }
+        login()
+        assertEquals(fetchedAt, store.activeAccount()?.rsaKeyTime)
+        verifier.verify = { AccountVerification(rsaPublicKey = "new-key") }
+        login()
+        assertTrue(store.activeAccount()!!.rsaKeyTime > fetchedAt)
     }
 
     @Test fun failedLoginSavesNothing() = runBlocking {
@@ -376,6 +391,7 @@ class AccountTransactionsJvmTest {
             events += "load"
         }
         override suspend fun ensureCampusDetected() { events += "detect" }
+        override fun cancelPendingLogins() { events += "stop logins" }
         override fun updateActivePassword(accountId: String, newPassword: String) {
             check(accountId == loadedAccountId)
             confirmations++
@@ -396,8 +412,10 @@ class AccountTransactionsJvmTest {
         private val values = mutableMapOf<String, String?>()
         var rejectNextPointer = false
         var rejectTable = false
+        var onTableWrite: () -> Unit = {}
         override fun getString(key: String) = values[key]
         override fun putString(key: String, value: String?) {
+            if (key == "accounts") onTableWrite()
             if (key == "accounts" && rejectTable) throw SecureStoreUnavailable("test", -1)
             if (key == "active_account" && rejectNextPointer) {
                 rejectNextPointer = false

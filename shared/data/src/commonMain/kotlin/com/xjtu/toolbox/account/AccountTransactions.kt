@@ -53,6 +53,12 @@ interface AccountTransactionHost {
     fun updateActivePassword(accountId: String, newPassword: String)
     suspend fun ensureCampusDetected() {}
 
+    /**
+     * 要验证另一个账号了：当前账号正在跑的站点登录先停下。它们可能弹短信验证，和新账号的排在一起，
+     * 用户分不清哪个验证码该填给谁。
+     */
+    fun cancelPendingLogins() {}
+
     /** 清掉某账号的登录状态；[cookiesOnly] 为假时连本地数据一起清。没清干净须抛出异常。 */
     suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean)
 
@@ -208,6 +214,7 @@ class AccountTransactions(
         val previousId = AccountContext.activeAccountId
         val ownerChanged = previousId != null && previousId != candidate.accountId
         try {
+            if (ownerChanged) host.cancelPendingLogins()
             detectCampus()
             // 用户亲手填的密码：以前被拒过也放行一次去验，刚验过又被拒的不放行
             CasGate.confirmByUser(candidate.accountId, candidate.password)
@@ -285,9 +292,14 @@ class AccountTransactions(
                 // 先离开这个账号再清：正在用的会话不关掉，会把旧 cookie 写回刚清掉的文件
                 if (active) clearCurrentIdentity()
                 host.wipeAccountFiles(accountId, cookiesOnly = !deleteCache)
+                // 先撤指针再删记录：中途被杀，重启后也不会又恢复成这个账号
+                if (active) pointer.clear()
                 removeRow(account)
             } catch (failure: Throwable) {
-                if (active) failure.recover { enter(account) }
+                if (active) {
+                    failure.recover { enter(account) }
+                    failure.recover { pointer.set(account) }
+                }
                 throw failure
             }
         }
@@ -296,7 +308,6 @@ class AccountTransactions(
             if (next != null) {
                 switchToLocked(next, previous = null)
             } else {
-                pointer.clear()
                 host.refreshNotifications()
             }
         }
@@ -368,8 +379,12 @@ class AccountTransactions(
         nickname = proof.nickname ?: nickname,
         fpVisitorId = proof.fpVisitorId ?: fpVisitorId,
         rsaPublicKey = proof.rsaPublicKey ?: rsaPublicKey,
-        rsaKeyTime = if (proof.rsaPublicKey != null) now() else rsaKeyTime,
+        rsaKeyTime = if (proof.rsaPublicKey == null || reusesKey(proof)) rsaKeyTime else now(),
     )
+
+    /** 用的还是存着的那把公钥，没有重新取过：有效期不能跟着往后推。 */
+    private fun Account.reusesKey(proof: AccountVerification) =
+        proof.rsaPublicKey == rsaPublicKey && freshRsaPublicKey(now()) != null
 
     /** 账号表和激活指针是两个安全库键。第二笔失败时补偿第一笔，不在首笔被拒时删除原表条目。 */
     private fun saveActive(account: Account, existing: Account?) {

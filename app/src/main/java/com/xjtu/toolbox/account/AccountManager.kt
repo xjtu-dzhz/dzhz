@@ -131,6 +131,7 @@ class AccountManager(
 
         override val loadedAccountId: String? get() = holder.accountId.ifEmpty { null }
         override fun clearInMemorySessionState() = holder.clearInMemorySessionState()
+        override fun cancelPendingLogins() = holder.cancelSiteLogins()
 
         /**
          * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。不少校内页面把令牌存在
@@ -354,6 +355,9 @@ interface AppLoginStateHolder {
      */
     var switchNotice: String?
     fun clearInMemorySessionState()
+
+    /** 停下正在跑的站点登录，身份不动。 */
+    fun cancelSiteLogins() {}
     fun loadIdentityFromAccount(account: Account)
     suspend fun ensureCampusDetected()
     /** 取出并清空切换通知。 */
