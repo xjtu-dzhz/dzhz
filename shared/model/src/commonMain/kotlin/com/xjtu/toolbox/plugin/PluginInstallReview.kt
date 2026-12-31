@@ -31,6 +31,16 @@ fun PluginInstallReview.installRecord(signerSha256: String, installedAt: Long): 
 
 private fun canonicalCapabilityId(id: String): String = PluginCapabilityMatrix.canonicalId(id)
 
+/** An explicit denial takes precedence over any grants carried forward from an older version. */
+fun PluginManifest.missingRequiredConsent(granted: Collection<String>, denied: Collection<String>): List<String> {
+    if (requiredCapabilities.isEmpty()) return emptyList()
+    val allowed = granted.map(::canonicalCapabilityId).toSet()
+    val refused = denied.map(::canonicalCapabilityId).toSet()
+    return requiredCapabilities.map(::canonicalCapabilityId).distinct().filter { id ->
+        id in refused || (id in PluginCapabilityMatrix.CONSENT_CAPABILITY_IDS && id !in allowed)
+    }
+}
+
 /** Returns sensitive capabilities newly introduced compared with the previous declaration or grants. */
 fun PluginInstallReview.newSensitiveCapabilities(sensitiveSet: Set<String>): List<String> {
     val canonicalSensitive = sensitiveSet.map(::canonicalCapabilityId).toSet()

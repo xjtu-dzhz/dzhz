@@ -25,6 +25,7 @@ import com.xjtu.toolbox.plugin.ScreenUxState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -352,6 +353,28 @@ class IosPluginSimulatorTest {
             host.invoke(call, "cap.webvpn_url", "decode", """{"url":"$encodedUrl"}"""),
         ).jsonObject
         assertEquals(originalUrl, decodedJson["url"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun requiredConsentIsCheckedBeforeCommitActivationAndOnRestore() {
+        val env = iosPluginHostEnvironment(120)
+        val original = jsRecord("top.dzhz.consent")
+        val manifest = original.manifest.copy(
+            requiredCapabilities = listOf("cap.http", "cap.reminder", "core.ui", "cap.storage"),
+            optionalCapabilities = listOf("cap.focus_quiet"),
+        )
+        val record = original.copy(manifest = manifest)
+        val allowed = listOf("cap.http", "cap.reminder")
+        manifest.requireIosConsent(allowed, listOf("cap.focus_quiet"))
+        for (id in allowed) {
+            assertFailsWith<IllegalArgumentException> { manifest.requireIosConsent(allowed - id, emptyList()) }
+            assertFailsWith<IllegalArgumentException> { manifest.requireIosConsent(allowed, listOf(id)) }
+        }
+        val raw = """{"versionCode":1,"granted":["cap.http","cap.reminder"]}"""
+        assertTrue(env.applyIosConsent(record, raw).enabled)
+        assertFalse(env.applyIosConsent(record.copy(enabled = false), raw).enabled)
+        assertFalse(env.applyIosConsent(record, null).enabled)
+        assertFalse(env.applyIosConsent(record, """{"versionCode":1,"granted":["cap.http"]}""").enabled)
     }
 
     @Test

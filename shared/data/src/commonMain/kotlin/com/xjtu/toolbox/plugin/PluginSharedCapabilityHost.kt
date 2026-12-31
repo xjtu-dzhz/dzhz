@@ -1930,9 +1930,7 @@ class PluginSharedCapabilityHost(
         if (!declared) return "capability_not_declared"
         if (canonical in grant.deniedCapabilities) return "permission_denied"
         val requiresExplicitGrant =
-            spec.sensitive ||
-                spec.auth == CapabilityAuthPolicy.USER_CONSENT ||
-                canonical in grant.optionalCapabilities
+            canonical in PluginCapabilityMatrix.CONSENT_CAPABILITY_IDS || canonical in grant.optionalCapabilities
         if (requiresExplicitGrant && canonical !in grant.grantedCapabilities) {
             return "permission_denied"
         }

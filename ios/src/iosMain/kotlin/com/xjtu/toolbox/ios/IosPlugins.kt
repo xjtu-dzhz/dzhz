@@ -21,6 +21,7 @@ import com.xjtu.toolbox.inbox.SelfTodo
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.ios.l10n.IosStrings
+import com.xjtu.toolbox.core.l10n.CoreStrings
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.network.l10n.NetworkStrings
@@ -67,6 +68,7 @@ import com.xjtu.toolbox.plugin.PluginJsHostBridge
 import com.xjtu.toolbox.plugin.PluginJsPageScreen
 import com.xjtu.toolbox.plugin.PluginJsRuntime
 import com.xjtu.toolbox.plugin.PluginManifest
+import com.xjtu.toolbox.plugin.missingRequiredConsent
 import com.xjtu.toolbox.plugin.PluginPlatform
 import com.xjtu.toolbox.plugin.PluginPlatformDelegates
 import com.xjtu.toolbox.plugin.PluginQuietRequests
@@ -441,13 +443,21 @@ internal fun PluginHostEnvironment.iosGrants(manifest: PluginManifest, granted: 
     return granted.distinct() - missingCapabilities(manifest.jsRuntime, granted).toSet()
 }
 
+internal fun PluginManifest.requireIosConsent(granted: List<String>, denied: List<String>) {
+    val missing = missingRequiredConsent(granted, denied)
+    require(missing.isEmpty()) { "${CoreStrings.current.pluginCapDenied} ${missing.joinToString(", ")}" }
+}
+
 internal fun PluginHostEnvironment.applyIosConsent(record: PluginRecord, raw: String?): PluginRecord {
     val consent = raw?.let {
         runCatching { AppJson.decodeFromString(PersistedPluginConsent.serializer(), it) }.getOrNull()
     }?.takeIf { it.versionCode == record.versionCode }
+    val granted = iosGrants(record.manifest, consent?.granted ?: record.grantedCapabilities)
+    val denied = consent?.denied ?: record.deniedCapabilities
     return record.copy(
-        grantedCapabilities = iosGrants(record.manifest, consent?.granted ?: record.grantedCapabilities),
-        deniedCapabilities = consent?.denied ?: record.deniedCapabilities,
+        enabled = record.enabled && record.manifest.missingRequiredConsent(granted, denied).isEmpty(),
+        grantedCapabilities = granted,
+        deniedCapabilities = denied,
         updateSource = consent?.updateSource ?: record.updateSource,
     )
 }
@@ -865,6 +875,8 @@ internal class IosPluginHost(
         val review = overlaid?.raw ?: pending as PluginArchiveStore.Review
         val previous = review.previousRecord
         val id = review.manifest.id
+        val accepted = hostEnvironment.iosGrants(review.manifest, granted)
+        review.manifest.requireIosConsent(accepted, denied)
         archiveStore.commit(review)
         // A failed commit must leave the current generation intact. Once the archive is replaced,
         // reject old loads before retiring it and admit new loads only after consent is persisted.
@@ -875,7 +887,7 @@ internal class IosPluginHost(
         }
         val consent = PersistedPluginConsent(
             versionCode = review.manifest.versionCode,
-            granted = hostEnvironment.iosGrants(review.manifest, granted),
+            granted = accepted,
             denied = denied.distinct(),
             updateSource = updateSource,
         )
@@ -899,6 +911,11 @@ internal class IosPluginHost(
     }
 
     override suspend fun setEnabled(id: String, enabled: Boolean) = mutateLifecycle {
+        if (enabled) {
+            archiveStore.refresh()
+            val record = applyPersistedConsent(archiveStore.records.value.single { it.id == id })
+            record.manifest.requireIosConsent(record.grantedCapabilities, record.deniedCapabilities)
+        }
         archiveStore.setEnabled(id, enabled)
         if (enabled) {
             lifecycle.enable(id)
@@ -986,6 +1003,7 @@ internal class IosPluginHost(
     }
 
     private fun validateJsLoadRequest(record: PluginRecord) {
+        record.manifest.requireIosConsent(record.grantedCapabilities, record.deniedCapabilities)
         if (!record.enabled || lifecycle.activeEpoch(record.id) == null) {
             throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
         }
