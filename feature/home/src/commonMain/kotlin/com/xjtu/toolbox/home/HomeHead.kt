@@ -221,8 +221,8 @@ private fun rememberHeadline(host: HomeHost): Headline {
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val notices = host.bulletins.takeIf { HomeCard.BULLETIN_BAR in honored }.orEmpty()
     val tip = if (HomeCard.TIPS in honored) {
-        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds, com.xjtu.toolbox.l10n.AppLocale.current) {
-            com.xjtu.toolbox.tips.TipsStore.today(openableRouteIds = host.openableRouteIds)
+        remember(com.xjtu.toolbox.tips.TipsStore.revision, host.openableRouteIds, host.agentEnabled, com.xjtu.toolbox.l10n.AppLocale.current) {
+            com.xjtu.toolbox.tips.TipsStore.today(openableRouteIds = host.openableRouteIds, agentEnabled = host.agentEnabled)
         }
     } else null
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in honored }
@@ -295,7 +295,9 @@ private fun HomeHeadCard(host: HomeHost, state: HomeHeadState, headline: HomeHea
 }
 
 private fun HomeHost.openTodo(todo: HeadItem.Todo) {
-    val target = todo.item.route?.let(::appRouteOf)?.takeIf { openableRouteIds?.contains(it.id) != false }
+    val target = todo.item.route?.let(::appRouteOf)
+        ?.takeIf { openableRouteIds?.contains(it.id) != false }
+        ?.takeUnless { it == AppRoute.Agent && !agentEnabled }
     onRoute(target ?: AppRoute.Inbox)
 }
 
@@ -345,10 +347,7 @@ private fun HomeExam.whenText(now: LocalDateTime): String? =
 
 /** 自己当主角时标题下面那句：从哪来、什么时候。null = 这一条只占一行。 */
 private fun HeadItem.from(now: LocalDateTime, strings: HomeStringsTable): String? = when (this) {
-    is HeadItem.Todo -> listOfNotNull(
-        item.source.takeIf { it.isNotBlank() },
-        HomeHeadlines.whenText(at, now)?.let { if (at != null && at <= now) it else strings.headDueAt(it) } ?: strings.headNoDeadline,
-    ).joinToString(" · ")
+    is HeadItem.Todo -> HomeHeadlines.todoNote(this, now)
     is HeadItem.Exam -> listOfNotNull(strings.headExamLabel, exam.whenText(now), exam.place).joinToString(" · ")
     is HeadItem.Notice -> when {
         bulletin.isPoll -> strings.bulletinKindPoll
@@ -404,7 +403,12 @@ private fun HeadSheet(
             }
             notices.filterNot { it.urgent }.takeIf { it.isNotEmpty() }?.let { panel(it) }
             if (head.line == HeadItem.Tip && tip != null) {
-                HomeTipPanel(onRoute = { leave { host.onRoute(it) } }, bottomGap = 0.dp, openableRouteIds = host.openableRouteIds)
+                HomeTipPanel(
+                    onRoute = { leave { host.onRoute(it) } },
+                    bottomGap = 0.dp,
+                    openableRouteIds = host.openableRouteIds,
+                    agentEnabled = host.agentEnabled,
+                )
             }
             if (HomeCard.INBOX in host.honoredCards) {
                 TextLink(

@@ -25,7 +25,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.campus.IosFaculty
-import com.xjtu.toolbox.campus.activitySite
+import com.xjtu.toolbox.campus.activities
 import com.xjtu.toolbox.campus.campusCard
 import com.xjtu.toolbox.campus.emptyRooms
 import com.xjtu.toolbox.campus.iosBus
@@ -71,6 +71,7 @@ import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.platform.sensitive
+import com.xjtu.toolbox.ss.SsActivityScreen
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
@@ -315,7 +316,7 @@ internal fun IosNotificationPage(context: IosPageContext) {
         source = if (demo) DemoNotices else iosNotices,
         onBack = context.back,
         onNavigate = context.open,
-        onAskAgent = context::askPidai,
+        onAskAgent = if (iosSettings.agentEnabled) context::askPidai else null,
         // 真实账号传 null：页面自己按账号记住选了哪些来源
         preferences = remember(demo) { if (demo) keyValueStore("notification_sources_demo") else null },
         article = if (demo) null else ({ link, close -> IosArticle(context, link, close) }),
@@ -379,13 +380,13 @@ internal fun IosInboxPage(context: IosPageContext) {
     }
     val workspace = context.workspace
     val source = remember(session) {
-        session.schoolInbox(silent = false) { refreshIosLibrary(workspace, session) }
+        session.schoolInbox(silent = false, online = IosNetwork::isOnline) { refreshIosLibrary(workspace, session) }
     }
     LaunchedEffect(session) {
         if (!session.canRefreshSilently()) return@LaunchedEffect
         try {
             // 没到该拉的时候它自己会跳过
-            session.schoolInbox(silent = true).refresh(session.accountId)
+            session.schoolInbox(silent = true, online = IosNetwork::isOnline).refresh(session.accountId)
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
         }
@@ -400,14 +401,14 @@ internal fun IosInboxPage(context: IosPageContext) {
         onBack = context.back,
         onOpen = { id -> appRouteOf(id)?.let(context.open) },
         account = session.accountId,
-        onAskPidai = { item ->
+        onAskPidai = if (!iosSettings.agentEnabled) null else { item ->
             AgentPendingPrompt.set(
                 "展开说说「${item.title}」", // l10n-ignore
                 snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
             )
             context.open(AppRoute.Agent)
         },
-        onForwardToAgent = context::askPidai,
+        onForwardToAgent = if (iosSettings.agentEnabled) context::askPidai else null,
         termStart = termStart,
     )
 }
@@ -416,8 +417,8 @@ internal fun IosInboxPage(context: IosPageContext) {
 internal fun IosSsActivityPage(context: IosPageContext) {
     if (context.demo != null) return IosNoDemoPage(IosStrings.current.campusActivitySignupTitle, context)
     IosSiteGate(context, LoginType.SS) { session ->
-        IosSsActivityScreen(
-            site = remember(session) { session.activitySite() },
+        SsActivityScreen(
+            source = remember(session) { session.activities() },
             onBack = context.back,
             onOpenWeb = context::openWeb,
             locate = { IosLocation.current() },
