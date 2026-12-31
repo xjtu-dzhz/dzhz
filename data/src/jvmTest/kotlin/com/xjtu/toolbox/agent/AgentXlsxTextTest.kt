@@ -5,6 +5,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class AgentXlsxTextTest {
     private fun xlsx(vararg parts: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
@@ -32,6 +33,22 @@ class AgentXlsxTextTest {
         assertEquals("【第 1 页】标题\n【第 2 页】末页", AgentDocReader.officeText("a.pptx", pptx))
         assertEquals(null, AgentDocReader.officeText("a.docx", xlsx("word/other.xml" to "x")))
         assertEquals(null, AgentDocReader.officeText("a.doc", docx))
+    }
+
+    @Test
+    fun `幻灯片按放映顺序编页，不按文件名`() {
+        val pptx = xlsx(
+            "ppt/presentation.xml" to """<p:sldIdLst><p:sldId id="257" r:id="rId3"/><p:sldId id="256" r:id="rId2"/></p:sldIdLst>""",
+            "ppt/_rels/presentation.xml.rels" to """<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/><Relationship Target="/ppt/slides/slide2.xml" Id="rId3"/></Relationships>""",
+            "ppt/slides/slide1.xml" to "<a:t>后放</a:t>", "ppt/slides/slide2.xml" to "<a:t>先放</a:t>",
+        )
+        assertEquals("【第 1 页】先放\n【第 2 页】后放", AgentDocReader.officeText("a.pptx", pptx))
+    }
+
+    @Test
+    fun `解压后过大的文档拒绝读取`() {
+        val bomb = xlsx("word/document.xml" to " ".repeat(17 * 1024 * 1024))
+        assertFailsWith<IllegalStateException> { AgentDocReader.officeText("a.docx", bomb) }
     }
 
     @Test

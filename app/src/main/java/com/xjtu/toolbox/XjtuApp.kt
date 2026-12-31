@@ -74,7 +74,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
-        com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base)
+        com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base) { cache ->
+            if (com.xjtu.toolbox.notification.AutoDndScheduler.isEnabled(base)) {
+                com.xjtu.toolbox.notification.DndUpgradeSchedule.capture(cache)
+            } else null
+        }
         // 首帧 AppLoginStateViewModel 要读账号表、协议版本；趁装 Provider 的空档在后台先解锁
         com.xjtu.toolbox.data.SecurePrefs.prewarm(
             base,
@@ -120,15 +124,21 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
         CrashReporter.install(this)
-        // 自动勿扰在亮屏时会推迟（免得把眼前的通知藏掉）：进程活着时一熄屏就补切，不用等复查闹钟
+        // 自动勿扰会因为亮屏或别的勿扰开着而等待：进程活着时，熄屏或系统勿扰一变就接着判断，不用等复查闹钟
         androidx.core.content.ContextCompat.registerReceiver(
             this,
             object : android.content.BroadcastReceiver() {
                 override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
-                    com.xjtu.toolbox.notification.AutoDndScheduler.onScreenOff(context)
+                    val dnd = com.xjtu.toolbox.notification.AutoDndScheduler
+                    when (intent.action) {
+                        android.content.Intent.ACTION_SCREEN_OFF -> dnd.onScreenOff(context)
+                        android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> dnd.onFilterChanged(context)
+                    }
                 }
             },
-            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF).apply {
+                addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            },
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         // 桌面小组件那条缝：InboxStore 在 :core，写一次收纳就该重画一次小组件，
@@ -147,6 +157,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.emptyroom.StudySeatHooks.apply {
             canRemind = { com.xjtu.toolbox.notification.ReminderNotifier.canPost(this@XjtuApp) }
             onChanged = { com.xjtu.toolbox.notification.StudySeatReminders.requestSync(this@XjtuApp) }
+        }
+        // 场馆快开始、校车快发车：存储在 :shared:model，排闹钟、发通知在这边
+        com.xjtu.toolbox.notification.TimedReminders.apply {
+            supported = true
+            onChanged = { com.xjtu.toolbox.notification.TimedReminderAlarms.requestSync(this@XjtuApp) }
         }
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
@@ -174,6 +189,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.LibraryCountdownNotifier.syncFromStore(this@XjtuApp)
             com.xjtu.toolbox.notification.StudySeatReminders.sync(this@XjtuApp)
             com.xjtu.toolbox.notification.SwipeReminders.sync(this@XjtuApp)
+            com.xjtu.toolbox.notification.TimedReminderAlarms.sync(this@XjtuApp)
             com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)

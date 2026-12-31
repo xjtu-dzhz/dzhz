@@ -35,7 +35,7 @@
 
 `get_lms_activity`（带 `file`）和 `read_zyxf_file` 共用 `AgentDocReader`。
 
-- 从别的应用分享或拖入 PDF、docx、pptx、xlsx 时先在本机取出文字，收进「分享材料」，由用户决定发不发；没有文字的 PDF 附前几页的图。单个文件最大 30 MB，一次最多 3 万字，超出的截断并写明（`AndroidAgentShare.kt`）。
+- 从别的应用分享或拖入 PDF、docx、pptx、xlsx 时先在本机取出文字，收进「分享材料」，由用户决定发不发；没有文字的 PDF 附前几页的图。单个文件最大 30 MB，一次最多 3 万字、4 张图，超出的截断或略去并写明（`AndroidAgentShare.kt`）。
 - PDF 用系统 `PdfRenderer`（Android 15 起才能取文字和检索，更低版本走 OCR 或转图）。系统接口不提供书签，目录取每页首行。
 - 页码越界、倒序或超量直接报错，不静默改页。附件按 ID 或完整文件名匹配，多项匹配时返回候选。
 - `docx` / `pptx` / `xlsx` 本机解 zip 取正文；老式 `doc` / `ppt` 整份送 OCR。
@@ -78,7 +78,7 @@
 - 哪一页不要小岱，由那一页自己调 `PidaiHideOrb()`（全屏视频、实时乐跑），不在舞台里认路由。
 - 新的一端实现 `PidaiStageEnv`（全部有默认值），再把 `PidaiStageHost` 盖在所有页面上面。
 - 该不该冒气泡、冒哪句由公共的 `ProactiveRules` 定，冷却、划掉次数、说过的闲话都存在 `pidai_proactive`。各端给一份 `ProactiveSource`：手上有什么就填什么，没有的留空，那条提醒就不触发，不要拿默认值充数。安卓是 `AndroidProactiveSource`，桌面和网页共用 `ShellProactiveSource`。
-- 后台简报、系统通知只有安卓有（`PidaiJobs`）。
+- 后台简报、系统通知只有安卓有（`PidaiJobs`）。简报只读本机缓存；定时任务在建的时候得到用户同意（`campus_data`）才静默登录查询课表、成绩等，要短信验证或密码失效时按没查到处理，不重试。
 - 网页要接着 serve 并登录后才放小岱，因为对话在服务端。整页对话和卡片用同一份会话（`WebAgent`），卡片收起不打断正在生成的回答。
 - 网页的系统提示由服务端拼，角色口吻在那里不生效，所以不显示那一栏。
 - 形象和停靠位置按设备存（`pidai_appearance`、`pidai_orb`），不跟账号走。

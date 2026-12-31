@@ -15,6 +15,7 @@ import com.xjtu.toolbox.account.AccountContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
+import com.xjtu.toolbox.app.l10n.AppStrings
 
 @Composable
 internal fun rememberAgentDropTarget(): Modifier {
@@ -43,7 +44,8 @@ internal fun rememberAgentDropTarget(): Modifier {
                             receiveAgentShare(material.text, material.images)
                             saved = true
                         }
-                        if (material.unsupported) com.xjtu.toolbox.platform.showBriefMessage("部分内容暂不支持，请分享文字、链接、图片、PDF 或新版 Office 文档")
+                        (material.notice ?: AppStrings.current.agentDropPartialUnsupported.takeIf { material.unsupported })
+                            ?.let { com.xjtu.toolbox.platform.showBriefMessage(it) }
                     } finally {
                         permission?.release()
                         if (!saved) imported?.images?.forEach { File(it).delete() }
@@ -55,7 +57,9 @@ internal fun rememberAgentDropTarget(): Modifier {
     }
     return Modifier.dragAndDropTarget(
         shouldStartDragAndDrop = { event -> event.toAndroidDragEvent().clipDescription?.let {
-            it.hasMimeType("text/*") || it.hasMimeType("image/*") || DOCUMENT_TYPES.keys.any(it::hasMimeType)
+            // 有的应用拖文件时只写 octet-stream，先收下，再按文件名判断
+            it.hasMimeType("text/*") || it.hasMimeType("image/*") || it.hasMimeType("application/octet-stream") ||
+                DOCUMENT_TYPES.keys.any(it::hasMimeType)
         } == true },
         target = target,
     )

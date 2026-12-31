@@ -13,6 +13,7 @@ import com.xjtu.toolbox.attendance.l10n.AttendanceStringsTable
 import com.xjtu.toolbox.platform.showBriefMessage
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.GlassToolbarTextButton
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.FullPageState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
@@ -49,9 +50,14 @@ import io.github.dzhz.ui.feedback.ErrorState
 import com.xjtu.toolbox.cache.savedPages
 import com.xjtu.toolbox.cache.savedSubtitle
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.CourseLinkAccess
+import com.xjtu.toolbox.schedule.LessonReplayLink
+import com.xjtu.toolbox.schedule.LessonSession
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.theme.SemanticColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,8 +69,12 @@ fun AttendanceScreen(
     onBack: () -> Unit,
     /** 「快速考勤流水」（`AppRoute.Iclassface`）那一屏的入口。 */
     onOpenIclassface: (() -> Unit)? = null,
+    /** 本科生正式账号才提供，进入应用内的专用核验页。 */
+    onOpenFaceCheckIn: (() -> Unit)? = null,
     /** 宿主的 saved state（「上次选的学期」在进程被回收后要还在）。 */
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
+    replayLinks: CourseLinkAccess? = null,
+    onNavigate: (AppRoute) -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: AttendanceViewModel = viewModel(key = "attendance") {
@@ -73,6 +83,9 @@ fun AttendanceScreen(
     val state by vm.state.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    if (onOpenFaceCheckIn != null) {
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onCheckInResume() }
+    }
 
     fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, onBack)
     LaunchedEffect(vm) {
@@ -105,6 +118,12 @@ fun AttendanceScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onOpenFaceCheckIn != null) {
+                    GlassToolbarTextButton(strings.faceTitle, onClick = {
+                        vm.leavingForCheckIn()
+                        onOpenFaceCheckIn()
+                    })
+                }
                 // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
                 // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
                 // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
@@ -162,7 +181,7 @@ fun AttendanceScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) { tab ->
                         when (tab) {
-                            0 -> RecordList(state.records, page.top)
+                            0 -> RecordList(state.records, page.top, replayLinks, onNavigate)
                             1 -> StreamList(
                                 streams = state.streams,
                                 supported = source.capabilities.streams,
@@ -208,8 +227,18 @@ private fun AttendanceListShell(
 private fun RecordList(
     records: List<AttendanceWaterRecord>,
     topPadding: androidx.compose.ui.unit.Dp,
+    replayLinks: CourseLinkAccess?,
+    onNavigate: (AppRoute) -> Unit,
 ) {
     val strings = AttendanceStrings.current
+    var selected by remember(records, replayLinks) { mutableStateOf<AttendanceWaterRecord?>(null) }
+    val session = selected?.let { LessonSession.from(it) }
+    var link by remember(session, replayLinks) { mutableStateOf<LessonReplayLink?>(null) }
+    var loading by remember(session, replayLinks) { mutableStateOf(session != null) }
+    LaunchedEffect(session, replayLinks) {
+        link = session?.let { replayLinks?.lessonReplayFor(it) }
+        loading = false
+    }
     AttendanceListShell(
         isEmpty = records.isEmpty(),
         empty = { EmptyState(title = strings.emptyRecords, modifier = it) },
@@ -219,15 +248,35 @@ private fun RecordList(
             Column(Modifier.enterOnce()) {
                 Text(date, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 8.dp), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                 SolidCard(Modifier.fillMaxWidth()) {
-                    for (record in day) ListRow(
-                        record.courseName, note = listOf("${record.startTime}–${record.endTime}", record.location).filter { it.isNotBlank() }.joinToString(" · "),
-                        trailing = {
-                            // 正常的不抢眼，缺勤、迟到一眼看得见
-                            val status = record.status
-                            if (status == WaterType.NORMAL) Text(status.localizedName(strings), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
-                            else Tag(status.localizedName(strings), color = if (status == WaterType.ABSENCE) DzhzTheme.colors.danger else SemanticColors.current.warning.foreground)
-                        },
-                    )
+                    for (record in day) {
+                        val expandable = replayLinks != null && LessonSession.from(record) != null
+                        val expanded = selected == record
+                        ListRow(
+                            record.courseName,
+                            note = listOf("${record.startTime}–${record.endTime}", record.location).filter { it.isNotBlank() }.joinToString(" · "),
+                            trailing = {
+                                val status = record.status
+                                if (status == WaterType.NORMAL) Text(status.localizedName(strings), color = DzhzTheme.colors.muted, style = DzhzTheme.type.note)
+                                else Tag(status.localizedName(strings), color = if (status == WaterType.ABSENCE) DzhzTheme.colors.danger else SemanticColors.current.warning.foreground)
+                            },
+                            chevron = expandable,
+                            onClick = { selected = if (expanded) null else record }.takeIf { expandable },
+                        )
+                        if (expanded) {
+                            val target = link
+                            val label = when {
+                                loading -> strings.replayLoading
+                                target?.activityId != null -> strings.lessonReplay
+                                target != null -> strings.lmsCourse
+                                else -> strings.lmsCourseUnavailable
+                            }
+                            ListRow(
+                                label,
+                                chevron = target != null,
+                                onClick = target?.let { { onNavigate(AppRoute.Lms(it.courseId, it.activityId)) } },
+                            )
+                        }
+                    }
                 }
             }
         }

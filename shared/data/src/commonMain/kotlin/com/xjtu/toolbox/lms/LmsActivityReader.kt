@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
@@ -23,15 +24,25 @@ internal class LmsActivityReader(
     /** 从没交过的作业可能没有这个字段或为 null，都是 0 次。 */
     suspend fun submitCount(id: Int): Int = activity(id)["user_submit_count"].safeInt()
 
+    suspend fun lessonMetadata(brief: LmsActivity): LmsActivity {
+        val row = activity(brief.id)
+        val summary = extractActivityBrief(row)
+        if (summary.type != LmsActivityType.LESSON) return summary
+        return withLmsActivityMedia(summary, row, includeReplayVideos = false, loadReplays = replays).mergeBrief(brief)
+    }
+
     suspend fun detail(id: Int, brief: LmsActivity?): LmsActivity {
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
         }
+        // 随堂测试的编号属于 classroom-exams，请求同号 activities 可能拿到另一项活动。
+        if (brief?.type == LmsActivityType.CLASSROOM) return brief
         val row = activity(id)
         val data = row.obj("data")
         val summary = extractActivityBrief(row)
         val detail = summary.copy(
             description = lmsActivityBody(data),
+            interactionMaterial = if (summary.type == LmsActivityType.INTERACTION) parseInteractionMaterial(row) else null,
             topicCategoryId = summary.topicCategoryId ?: data?.get("category_id").safeIntOrNull(),
             uploads = row["uploads"].safeArray().mapNotNull { item ->
                 try {
@@ -42,7 +53,7 @@ internal class LmsActivityReader(
             },
         )
         if (detail.type != LmsActivityType.HOMEWORK) {
-            return withLmsActivityMedia(detail, row, replays).mergeBrief(brief)
+            return withLmsActivityMedia(detail, row, loadReplays = replays).mergeBrief(brief)
         }
         val homework = detail.copy(
             groupId = row["group_id"].safeIntOrNull(),

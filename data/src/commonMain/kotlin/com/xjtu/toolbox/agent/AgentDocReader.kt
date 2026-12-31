@@ -1,3 +1,4 @@
+// l10n-ignore-file: LLM agent tool output protocol text
 package com.xjtu.toolbox.agent
 
 import java.util.zip.ZipInputStream
@@ -82,10 +83,26 @@ object AgentDocReader {
         return Doc("「$name」幻灯片文字：\n$body\n共 ${slides.size} 页；本次页码：${r.joinToString(",")}\n${ToolReply.EXTERNAL_DATA}")
     }
 
-    private fun pptxSlides(bytes: ByteArray): List<String> =
-        zipEntries(bytes) { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
-            .sortedBy { (n, _) -> Regex("""slide(\d+)\.xml""").find(n)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
-            .map { (_, xml) -> xmlTexts(xml, "a:t").joinToString(" ") }
+    /** 按放映顺序。调整过顺序的演示文稿，文件名里的编号和放映顺序对不上；索引读不出时才按编号排。 */
+    private fun pptxSlides(bytes: ByteArray): List<String> {
+        val parts = zipEntries(bytes) { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") || it == PRESENTATION || it == PRESENTATION_RELS }.toMap()
+        val slides = parts - PRESENTATION - PRESENTATION_RELS
+        val targets = Regex("""<Relationship\s[^>]*>""").findAll(parts[PRESENTATION_RELS].orEmpty())
+            .associate { xmlAttribute(it.value, "Id") to xmlAttribute(it.value, "Target") }
+        val shown = Regex("""<p:sldId\s[^>]*>""").findAll(parts[PRESENTATION].orEmpty())
+            .mapNotNull { targets[xmlAttribute(it.value, "r:id")] }
+            .map { if (it.startsWith("/")) it.drop(1) else "ppt/$it" }
+            .filter { it in slides }.distinct().toList()
+        val names = shown.ifEmpty {
+            slides.keys.sortedBy { Regex("""slide(\d+)\.xml""").find(it)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+        }
+        return names.map { xmlTexts(slides.getValue(it), "a:t").joinToString(" ") }
+    }
+
+    private const val PRESENTATION = "ppt/presentation.xml"
+    private const val PRESENTATION_RELS = "ppt/_rels/presentation.xml.rels"
+
+    private fun xmlAttribute(tag: String, name: String): String? = Regex("""\s$name="([^"]*)"""").find(tag)?.groupValues?.get(1)
 
     private fun docxText(bytes: ByteArray): String =
         zipEntries(bytes) { it == "word/document.xml" }.firstOrNull()?.second
@@ -124,12 +141,31 @@ object AgentDocReader {
         cells.joinToString("\t").trimEnd()
     }.filter { it.isNotBlank() }.joinToString("\n")
 
+    /** 压缩包可以很小、解开却极大：一边解一边数，超过上限就停，不等它占满内存。 */
+    private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 32 * 1024 * 1024
+
+    private fun readBounded(zip: ZipInputStream, limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = zip.read(buffer)
+            if (count < 0) return out.toByteArray()
+            check(out.size() + count <= limit) { "文档解压后过大，未读取" }
+            out.write(buffer, 0, count)
+        }
+    }
+
     private fun zipEntries(bytes: ByteArray, want: (String) -> Boolean): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
+        var left = MAX_TOTAL_BYTES
         ZipInputStream(bytes.inputStream()).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                if (!e.isDirectory && want(e.name)) out += e.name to zip.readBytes().toString(Charsets.UTF_8)
+                if (e.isDirectory || !want(e.name)) continue
+                val content = readBounded(zip, minOf(MAX_ENTRY_BYTES, left))
+                left -= content.size
+                out += e.name to content.toString(Charsets.UTF_8)
             }
         }
         return out
