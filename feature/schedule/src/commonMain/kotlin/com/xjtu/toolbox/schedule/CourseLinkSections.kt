@@ -7,11 +7,15 @@ import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.FieldRow
 import io.github.dzhz.ui.lists.ExpandBody
 import io.github.dzhz.ui.lists.ExpandArrow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FactCheck
@@ -29,9 +33,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.ui.components.GapNote
+import io.github.dzhz.ui.controls.IconTile
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.l10n.ScheduleStrings
@@ -119,16 +127,27 @@ fun CourseLinkSections(
         lmsCourse = if (ScheduleCapability.LMS_LINK in host.honored) host.courseLinks?.lmsCourseFor(course) else null
     }
 
+    val links = host.courseLinks
+    val replaySession = occurrence
+        ?.takeIf { ScheduleCapability.LMS_LINK in host.honored && it.date <= todayOnCampus() && !course.isUserCreated && !course.isExam }
+        ?.let { LessonSession(course, it.date) }
+    var replay by remember(links, replaySession) { mutableStateOf<LessonReplayLink?>(null) }
+    var replayLoading by remember(links, replaySession) { mutableStateOf(links != null && replaySession != null) }
+    LaunchedEffect(links, replaySession) {
+        replay = replaySession?.let { links?.lessonReplayFor(it) }
+        replayLoading = false
+    }
+
     val hasBook = mine.isNotEmpty()
     // 教材没取到时要说一声，所以它也算"这一区有东西"。
     val bookProblem = textbooksProblem?.takeIf { !hasBook }
     // 地图上找得到这栋楼才给入口
     val building = remember(course.location) { course.location.takeIf { it.isNotBlank() }?.let { CampusMaps.find(it)?.second } }
-    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null && building == null) return
+    if (!hasBook && bookProblem == null && record == null && lmsCourse == null && attendanceGap == null && building == null && replay?.activityId == null && !replayLoading) return
 
     // 自成一列、行距统一 6dp。以前这些行和「间隔 + 分割线 + 间隔」直接散在外层 Column 里，
     // 外层每项之间又有 10dp，叠出一条莫名的分割线和大段空白。
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     attendanceGap?.let { GapNote(it) }
     // 本次考勤：一行一句话。
     record?.let { r ->
@@ -145,6 +164,34 @@ fun CourseLinkSections(
             subtitle = null,
             onClick = null,
         )
+    }
+
+    val activityId = replay?.activityId
+    val replayCourseId = replay?.courseId
+    val hasReplay = activityId != null && replayCourseId != null
+    val onReplayClick: (() -> Unit)? = if (hasReplay) {
+        { onNavigate(AppRoute.Lms(replayCourseId, activityId)) }
+    } else {
+        null
+    }
+    AnimatedVisibility(visible = replayLoading || hasReplay) {
+        SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
+            ListRow(
+                title = if (hasReplay) strings.lmsLessonReplay else strings.lmsLessonReplayLoading,
+                leading = {
+                    if (hasReplay) {
+                        IconTile(SoftIcons.PlayCircle.duo, DzhzTheme.colors.accent, size = 34.dp)
+                    } else {
+                        // 与 IconTile(34.dp) 同宽同高，避免加载完成时整行高度跳变。
+                        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                            LoadingArc(size = 18.dp, color = DzhzTheme.colors.accent)
+                        }
+                    }
+                },
+                chevron = hasReplay,
+                onClick = onReplayClick,
+            )
+        }
     }
 
     // ── 教材 ──
