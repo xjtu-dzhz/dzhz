@@ -39,7 +39,6 @@ import com.xjtu.toolbox.plugin.MarketEntry
 import com.xjtu.toolbox.plugin.MarketIndex
 import com.xjtu.toolbox.plugin.MobilePluginManagement
 import com.xjtu.toolbox.plugin.PluginArchiveStore
-import com.xjtu.toolbox.plugin.PluginCapabilityMatrix
 import com.xjtu.toolbox.plugin.PluginCatalog
 import com.xjtu.toolbox.plugin.PluginCatalogSettings
 import com.xjtu.toolbox.plugin.PluginFiles
@@ -48,7 +47,6 @@ import com.xjtu.toolbox.plugin.PluginInstallReview
 import com.xjtu.toolbox.plugin.PluginJsPageScreen
 import com.xjtu.toolbox.plugin.PluginJsRuntime
 import com.xjtu.toolbox.plugin.PluginManifest
-import com.xjtu.toolbox.plugin.PluginPlatform
 import com.xjtu.toolbox.plugin.PluginRecord
 import com.xjtu.toolbox.plugin.PluginSubscriptionStore
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
@@ -56,6 +54,7 @@ import com.xjtu.toolbox.plugin.inspectPluginPackage
 import com.xjtu.toolbox.plugin.isSafePluginPath
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.plugin.webVpnLocked
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -99,6 +98,31 @@ private const val MARKET_CACHE_FILE_NAME: String = "market_cache.txt"
 private const val MAX_AVATAR_BYTES: Int = 2 * 1024 * 1024
 private const val MAX_AVATAR_CACHE_ENTRIES: Int = 64
 private const val CAPABILITY_DECISIONS_STORE: String = "plugin_capabilities_desktop"
+
+// Desktop opens web links externally and manages document packages. None of these
+// runtimes exposes the shared capability bridge to plugin code.
+private val desktopPluginEnvironment = PluginHostEnvironment(
+    platform = "desktop",
+    supportedRuntimes = setOf("web", "web-ui", "declarative"),
+    hostVersionCode = DESKTOP_HOST_VERSION,
+    supportedCapabilities = emptySet(),
+    jsEnabledByChannel = false,
+)
+
+internal fun desktopUnsupportedManifestReason(manifest: PluginManifest): String? = when (manifest.type) {
+    in desktopPluginEnvironment.supportedRuntimes -> {
+        val missing = desktopPluginEnvironment.missingCapabilities(manifest.type, manifest.requiredCapabilities)
+        if (missing.isEmpty()) null else CoreStrings.current.pluginInstallMissingRequired(
+            missing.joinToString(CommonStrings.current.listSeparator),
+        )
+    }
+    "dex" -> DesktopStrings.current.pluginDesktopDexUnsupported
+    "js" -> DesktopStrings.current.pluginDesktopJsUnsupported
+    else -> DesktopStrings.current.pluginDesktopRuntimeUnsupported(manifest.type)
+}
+
+private fun PluginManifest.desktopGrants(granted: List<String>): List<String> =
+    granted - desktopPluginEnvironment.missingCapabilities(type, granted).toSet()
 
 private val DESKTOP_SAFE_FILE_KEY = Regex("^[A-Za-z0-9._-]{1,128}$")
 
@@ -264,7 +288,7 @@ private object DesktopPluginBackend {
             files = files,
             hostVersion = DESKTOP_HOST_VERSION,
             inspect = ::inspectArchive,
-            unsupported = ::unsupportedManifestReason,
+            unsupported = ::desktopUnsupportedManifestReason,
         )
     }
     private val avatarCache = object : LinkedHashMap<String, ImageBitmap?>(32, 0.75f, true) {
@@ -279,24 +303,13 @@ private object DesktopPluginBackend {
         }
     }
 
-    fun unsupportedManifestReason(manifest: PluginManifest): String? = when (manifest.type) {
-        "web", "web-ui", "declarative" -> null
-        "dex" -> DesktopStrings.current.pluginDesktopDexUnsupported
-        "js" -> DesktopStrings.current.pluginDesktopJsUnsupported
-        else -> DesktopStrings.current.pluginDesktopRuntimeUnsupported(manifest.type)
-    }
-
     fun applyDecision(record: PluginRecord): PluginRecord {
-        val decision = decisions.get(record.id)
-        return if (decision != null && decision.versionCode == record.versionCode) {
-            record.copy(
-                grantedCapabilities = decision.granted,
-                deniedCapabilities = decision.denied,
-                updateSource = decision.updateSource,
-            )
-        } else {
-            record
-        }
+        val decision = decisions.get(record.id)?.takeIf { it.versionCode == record.versionCode }
+        return record.copy(
+            grantedCapabilities = record.manifest.desktopGrants(decision?.granted ?: record.grantedCapabilities),
+            deniedCapabilities = decision?.denied ?: record.deniedCapabilities,
+            updateSource = decision?.updateSource ?: record.updateSource,
+        )
     }
 
     fun mergedRecords(): List<PluginRecord> = store.records.value.map(::applyDecision)
@@ -364,13 +377,7 @@ internal class DesktopPluginHost(
     override val subscriptionStore: PluginSubscriptionStore
         get() = DesktopPluginBackend.subscriptions
 
-    override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
-        platform = "desktop",
-        supportedRuntimes = setOf("web", "web-ui", "declarative"),
-        hostVersionCode = DESKTOP_HOST_VERSION,
-        supportedCapabilities = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.DESKTOP, DESKTOP_HOST_VERSION),
-        jsEnabledByChannel = false,
-    )
+    override val hostEnvironment: PluginHostEnvironment = desktopPluginEnvironment
 
     override val jsRuntime: PluginJsRuntime? = null
 
@@ -421,6 +428,8 @@ internal class DesktopPluginHost(
         if (selection is ArtifactSelectionResult.Selected) return null
         val type = entry.type.lowercase()
         return when {
+            selection is ArtifactSelectionResult.Incompatible && selection.reasonCode == "missing_capability" ->
+                selection.message
             type == "dex" || type == "js" || type == "js-v1" ->
                 DesktopStrings.current.pluginDesktopMobileRuntimeRequired
             selection is ArtifactSelectionResult.Incompatible -> selection.message
@@ -512,7 +521,7 @@ internal class DesktopPluginHost(
             DesktopPluginBackend.decisions.put(
                 pluginId = review.manifest.id,
                 versionCode = review.manifest.versionCode,
-                granted = granted,
+                granted = review.manifest.desktopGrants(granted),
                 denied = denied,
                 updateSource = updateSource,
             )
@@ -531,7 +540,13 @@ internal class DesktopPluginHost(
 
     override suspend fun setEnabled(id: String, enabled: Boolean) {
         withContext(Dispatchers.IO) {
-            DesktopPluginBackend.store.setEnabled(id, enabled)
+            val store = DesktopPluginBackend.store
+            if (enabled) {
+                if (store.records.value.isEmpty()) store.refresh()
+                val manifest = store.records.value.single { it.id == id }.manifest
+                desktopUnsupportedManifestReason(manifest)?.let { throw IllegalArgumentException(it) }
+            }
+            store.setEnabled(id, enabled)
         }
         syncRecords()
     }
