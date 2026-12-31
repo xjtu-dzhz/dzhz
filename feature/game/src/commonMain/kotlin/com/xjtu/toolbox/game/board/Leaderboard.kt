@@ -132,7 +132,9 @@ object Leaderboard {
         val identity = LeaderboardStore.identity(game)
         return if (identity == null || !identity.silent) {
             // 账留到玩家答完：他可能直接按返回退出去，下次进这个游戏还得能问一句
-            PendingAsk(game, score, snapshot?.me?.name?.takeIf { it != LeaderboardStore.ANONYMOUS } ?: identity?.name)
+            // 榜上已经是匿名的就留空，不拿本机记着的旧名字填回去
+            val onBoard = snapshot?.me
+            PendingAsk(game, score, if (onBoard == null) identity?.name else onBoard.name.takeIf { it != LeaderboardStore.ANONYMOUS })
         } else {
             val error = runCatching { LeaderboardApi.submit(game, uid, identity.name, score, keepName = true) }
                 .onFailure { Log.w(TAG, "静默上报失败：$game", it) }

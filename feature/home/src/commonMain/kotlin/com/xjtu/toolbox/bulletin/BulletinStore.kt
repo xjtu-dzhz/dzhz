@@ -146,8 +146,11 @@ class BulletinStore internal constructor(private val prefs: KeyValueStore) {
     /**
      * 按服务端说的对一遍：同一台手机的另一个盒子可能投过、改投过。[selected] 是空的表示服务端没有这台设备的票，
      * 本机那份作废；截止以后票会被清理，那时只更新、不作废。
+     *
+     * [was] 是发请求时本机记的那份：等结果的时候又投了一次的，结果已经旧了，不用。
      */
-    fun syncVote(id: String, selected: List<String>, closed: Boolean) {
+    fun syncVote(id: String, selected: List<String>, was: List<String>?, closed: Boolean) {
+        if (myVote(id) != was) return
         if (selected.isNotEmpty()) recordVote(id, selected)
         else if (!closed) prefs.remove(KEY_VOTE_PREFIX + id)
     }

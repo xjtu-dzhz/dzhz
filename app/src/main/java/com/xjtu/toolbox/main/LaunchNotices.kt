@@ -55,7 +55,8 @@ class LaunchNotices(
         vote = { pollId, selected -> FeedbackApi.vote(pollId = pollId, selected = selected, anonId = FeedbackStore.anonId()) },
         openUrl = { openUrl(it) },
         votesOf = { ids ->
-            FeedbackApi.pollResults(ids, FeedbackStore.anonId()).mapNotNull { (id, poll) -> poll.mine?.let { id to it } }.toMap()
+            // 外层只等三秒，到点要能真的断开
+            com.xjtu.toolbox.network.cancellingCalls { FeedbackApi.pollResults(ids, FeedbackStore.anonId()) }.mapNotNull { (id, poll) -> poll.mine?.let { id to it } }.toMap()
         },
     )
 

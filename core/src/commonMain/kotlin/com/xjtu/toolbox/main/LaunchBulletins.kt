@@ -87,6 +87,7 @@ class LaunchBulletins(
         val now = Clock.System.now()
         val open = items.filter { it.isPoll && it.id !in store.askedVotes && it.id !in store.ackedIds && BulletinRules.isActive(it, now, versionName, versionCode) }
         if (open.isEmpty()) return
+        val before = open.associate { it.id to store.myVote(it.id) }
         val votes = try {
             // 只是为了少问一次，等太久就不等了
             withTimeoutOrNull(3_000) { ask(open.map { it.id }) } ?: return
@@ -95,7 +96,7 @@ class LaunchBulletins(
         } catch (_: Exception) {
             return
         }
-        votes.forEach { (id, selected) -> store.syncVote(id, selected, closed = false) }
+        votes.forEach { (id, selected) -> store.syncVote(id, selected, before[id], closed = false) }
         store.askedVotes += votes.keys
     }
 
