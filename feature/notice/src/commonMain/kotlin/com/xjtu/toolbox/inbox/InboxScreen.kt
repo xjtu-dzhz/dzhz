@@ -234,13 +234,7 @@ fun InboxScreen(
         refreshing = true
         error = null
         try {
-            var fetchFailure: Exception? = null
-            try { source.refresh(account) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { fetchFailure = e }
-            // 本端专属的补拉（:app 现查图书馆座位；Web 空实现）
-            source.afterRefresh(data)
-            fetchFailure?.let { throw it }
+            source.refreshWithLocal(account, data)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -460,7 +454,7 @@ fun InboxScreen(
     // 关掉时不立刻移出组合：留着演完缩回那一行，演完（onDismissFinished）才清。换一条就换一个弹窗
     shownDetail?.let { d ->
         key(d.id) {
-            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
+            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI || !com.xjtu.toolbox.settings.SettingsStore().agentEnabled) null else {
                 { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
             }
             InboxDetailDialog(
@@ -783,8 +777,10 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
     }
     // 学校不少消息的标题就是系统名，和来源重复，这时直接拿正文当标题
     val titleIsSource = item.title == item.source && body.isNotBlank()
+    val today = todayOnCampus()
+    val title = if (titleIsSource) body else remember(item, today) { item.listTitle(today) }
     MessageRow(
-        title = if (titleIsSource) body else item.title,
+        title = title,
         source = item.source,
         time = e.timeText ?: timeLabel(item, strings),
         icon = categoryIcon(item.category),
@@ -805,7 +801,7 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
         joinBelow = joinBelow,
         done = e.done,
         urgent = urgent,
-        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞
+        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞。短标题照样飞，会展开成全文
         anchor = anchor.takeUnless { titleIsSource },
         onLongClick = if (e.menu == null) null else preview::open,
     )

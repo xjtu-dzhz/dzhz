@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -43,6 +44,7 @@ import com.xjtu.toolbox.main.pidaiPageTitle
 import com.xjtu.toolbox.main.pidaiTabTitle
 import com.xjtu.toolbox.main.rememberMainTabs
 import com.xjtu.toolbox.main.rememberTopSubRoute
+import com.xjtu.toolbox.main.tryOpenFromOutside
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -81,19 +83,23 @@ internal fun IosMainShell(
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
     val context = remember(workspace, router) { IosPageContext(workspace, bulletins, router::back, router::open) }
     val topRoute by rememberTopSubRoute(backStack)
+    val agentEnabled = iosSettings.agentEnabled
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
     val expiry = remember(router) { IosAuthExpiry(router) }
     val corner = rememberIosScreenCorner()
 
     // 两处要用同一份：戳它时回的话，来自提醒循环刚读到的内容
     val proactive = remember(workspace) { ShellProactiveSource(workspace.schedule, workspace.accountId) }
     val pidai = rememberIosPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
-    if (!demo) {
+    if (!demo && agentEnabled) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         ProactiveReminderLoop(proactive, workspace.accountId)
     }
 
     expiry.Reopen()
-    IosLinkEffect(router)
+    IosLinkEffect(router, closePidai = pidai::giveWay)
     IosAccountEffects(workspace)
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
@@ -144,7 +150,10 @@ private fun IosMainTabs(
     val workspace = context.workspace
     val demo = workspace.demo != null
     // 放上来的功能的图标跟着主题走
-    val bar = remember(appearanceTick, workspace, AppSkins.current) { BarTab.barOf(iosBarIds(workspace.accountType)) }
+    val agentEnabled = iosSettings.agentEnabled
+    val bar = remember(appearanceTick, workspace, AppSkins.current, agentEnabled) {
+        BarTab.barOf(iosBarIds(workspace.accountType), agentEnabled)
+    }
     val accounts by workspace.accounts.changes.collectAsState(workspace.accounts.current())
     MobileMainScreen(
         router = router,
@@ -245,8 +254,9 @@ internal class IosAuthExpiry(private val router: AppRouter) : AuthExpiryHandler 
 
 /** 深链、点通知、点小组件进来的目标：主界面在了才处理，一条只处理一次。 */
 @Composable
-private fun IosLinkEffect(router: AppRouter) {
+private fun IosLinkEffect(router: AppRouter, closePidai: () -> Unit) {
     val pending by IosLinks.pending.collectAsState()
+    val close by rememberUpdatedState(closePidai)
     LaunchedEffect(pending) {
         val url = pending ?: return@LaunchedEffect
         IosLinks.consume(url)
@@ -256,8 +266,9 @@ private fun IosLinkEffect(router: AppRouter) {
             return@LaunchedEffect
         }
         // 只预填，不自动发送
+        if (link.route == AppRoute.Agent && !iosSettings.agentEnabled) return@LaunchedEffect
         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
-        router.open(link.route)
+        router.tryOpenFromOutside(link.route) { close() }
     }
 }
 
