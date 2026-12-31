@@ -864,6 +864,10 @@ fun SemesterCourseList(
     // 排好序的考试：未结束在前、已结束折叠。与考试倒计时横幅点开的弹窗共用同一套排序，见 ExamList.kt。
     val examData = remember(exams) { sortExamsForList(exams) }
     var examsEndedExpanded by rememberSaveable { mutableStateOf(false) }
+    // 可保存状态都放在下面的 return 之前：同一函数里的几份共用一个存储键、按调用顺序取回，
+    // 空课表时少取一份，剩下的滚动位置下次会被当成折叠开关取走，类型不符而闪退（#1478）。
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var expanded by rememberSaveable(term) { mutableStateOf(false) }
 
     if (merged.isEmpty() && examData.total == 0 && changes.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(top = topPadding, bottom = bottomPadding)) {
@@ -874,9 +878,7 @@ fun SemesterCourseList(
         }
         return
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     io.github.dzhz.ui.glass.ReportScrollPosition(listState)
-    var expanded by rememberSaveable(term) { mutableStateOf(false) }
     LaunchedEffect(focus, changes) {
         if (!focus || changes.isEmpty()) return@LaunchedEffect
         expanded = true
@@ -962,6 +964,20 @@ private fun ScheduleChangeEvent.changeSummary(): String {
 @Composable
 private fun ChangeDetails(event: ScheduleChangeEvent) {
     val strings = ScheduleStrings.current
+    val semantic = SemanticColors.current
+    val isRoomOnly = event.kind == ScheduleChangeEvent.Kind.MOVED &&
+        event.fromDay == event.toDay && event.fromStartSection == event.toStartSection &&
+        event.fromEndSection == event.toEndSection && event.weeks == event.toWeeks &&
+        event.toLocation.isNotBlank() && event.fromLocation != event.toLocation
+    val (kindLabel, kindColor) = when (event.kind) {
+        ScheduleChangeEvent.Kind.CANCELLED -> strings.semesterChangesCancelled to semantic.danger.foreground
+        ScheduleChangeEvent.Kind.ADDED -> strings.semesterChangesAdded to semantic.success.foreground
+        ScheduleChangeEvent.Kind.MOVED -> if (isRoomOnly) {
+            strings.semesterChangesRoom to DzhzTheme.colors.accent
+        } else {
+            strings.semesterChangesMoved to semantic.warning.foreground
+        }
+    }
     fun slot(weeks: List<Int>, day: Int, start: Int, end: Int, room: String): String {
         val time = if (day in 1..7 && start > 0 && end >= start) {
             strings.semesterSlotItem(localizedWeekdayShort(day, AppLocale.current), start.toString(), end.toString())
@@ -974,15 +990,39 @@ private fun ChangeDetails(event: ScheduleChangeEvent) {
             time, room.ifBlank { strings.semesterChangesUnknownRoom },
         ).joinToString(" · ")
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(event.changeTitle(), style = DzhzTheme.type.body, fontWeight = FontWeight.Bold)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(io.github.dzhz.ui.surface.AppInsetColor, io.github.dzhz.ui.surface.ContinuousRoundedShape(Corners.Block))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                event.courseName.ifBlank { event.courseCode.ifBlank { strings.examUnknownCourse } },
+                Modifier.weight(1f),
+                style = DzhzTheme.type.body,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Tag(kindLabel, color = kindColor)
+        }
         if (event.kind != ScheduleChangeEvent.Kind.ADDED) {
             val before = slot(event.weeks, event.fromDay, event.fromStartSection, event.fromEndSection, event.fromLocation)
-            Text("${strings.semesterChangesBefore}  $before", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Dot(DzhzTheme.colors.muted, size = 6.dp)
+                Text("${strings.semesterChangesBefore}  $before", style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
+            }
         }
         if (event.kind != ScheduleChangeEvent.Kind.CANCELLED) {
             val after = slot(event.toWeeks.ifEmpty { event.weeks }, event.toDay, event.toStartSection, event.toEndSection, event.toLocation)
-            Text("${strings.semesterChangesAfter}  $after", style = DzhzTheme.type.note, color = DzhzTheme.colors.ink)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Dot(kindColor, size = 6.dp)
+                Text("${strings.semesterChangesAfter}  $after", style = DzhzTheme.type.note, color = DzhzTheme.colors.ink)
+            }
         }
     }
 }

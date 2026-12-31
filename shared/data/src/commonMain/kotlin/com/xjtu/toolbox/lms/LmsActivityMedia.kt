@@ -14,13 +14,14 @@ import kotlinx.serialization.json.JsonObject
 internal suspend fun withLmsActivityMedia(
     detail: LmsActivity,
     row: JsonObject,
+    includeReplayVideos: Boolean = true,
     loadReplays: suspend (String, Int) -> List<LmsReplayVideo>,
 ): LmsActivity {
     val data = row.obj("data")
     val external = data?.obj("external_live_detail")
     return when (detail.type) {
-        LmsActivityType.LESSON -> fillLessonMedia(detail, row, data, external, loadReplays)
-        LmsActivityType.LECTURE_LIVE -> fillLectureLiveMedia(detail, external, loadReplays)
+        LmsActivityType.LESSON -> fillLessonMedia(detail, row, data, external, loadReplays, includeReplayVideos)
+        LmsActivityType.LECTURE_LIVE -> fillLectureLiveMedia(detail, external, loadReplays, includeReplayVideos)
         else -> detail
     }
 }
@@ -31,12 +32,13 @@ private suspend fun fillLessonMedia(
     data: JsonObject?,
     external: JsonObject?,
     loadReplays: suspend (String, Int) -> List<LmsReplayVideo>,
+    includeReplayVideos: Boolean,
 ): LmsActivity {
     val properties = row.obj("lesson_resource")?.obj("properties")
     val replayCode = row["replay_code"].nonEmptyText()
         ?: properties?.get("replay_code").nonEmptyText()
         ?: external?.get("replay_id").nonEmptyText()
-    val videos = loadLmsReplays(replayCode, detail.id, loadReplays)
+    val videos = if (includeReplayVideos) loadLmsReplays(replayCode, detail.id, loadReplays) else emptyList()
     return detail.copy(
         replayCode = replayCode,
         lessonStart = data?.get("lesson_start").safeStringOrNull(),
@@ -51,10 +53,13 @@ private suspend fun fillLectureLiveMedia(
     detail: LmsActivity,
     external: JsonObject?,
     loadReplays: suspend (String, Int) -> List<LmsReplayVideo>,
+    includeReplayVideos: Boolean = true,
 ): LmsActivity {
     val replayId = external?.get("replay_id").nonEmptyText()
         ?: external?.get("replay_id").safeInt().takeIf { it > 0 }?.toString()
-    val inline = external?.arr("replay_videos").orEmpty().mapNotNull(::parseInlineReplayVideo)
+    val inline = external?.arr("replay_videos").orEmpty()
+        .mapNotNull(::parseInlineReplayVideo)
+        .filter { it.playUrl.isNotBlank() || it.downloadUrl.isNotBlank() }
     val streams = external?.arr("streams").orEmpty().mapNotNull(::parseLiveStream)
     val room = external?.obj("room")
     return detail.copy(
@@ -64,7 +69,7 @@ private suspend fun fillLectureLiveMedia(
         liveStatus = external?.get("status").safeStringOrNull(),
         liveInstructorNames = external?.arr("instructor_names").orEmpty().mapNotNull { it.safeStringOrNull() },
         liveStreams = streams,
-        liveReplayVideos = inline.ifEmpty { loadLmsReplays(replayId, detail.id, loadReplays) },
+        liveReplayVideos = if (includeReplayVideos) inline.ifEmpty { loadLmsReplays(replayId, detail.id, loadReplays) } else inline,
         externalLiveId = external?.get("id").safeInt(),
         viewLive = external?.get("view_live").safeBoolean(),
         viewRecord = external?.get("view_record").safeBoolean(),
