@@ -90,7 +90,7 @@
 |---|---|
 | `app/build.gradle.kts` 的 `defaultConfig.versionName` | 只写本次迭代的目标正式版核心号，例如 `5.2.2`。不得手写 `-beta.N`、`-dev.N`；预发布后缀由 CI 统一生成。 |
 | `app/build.gradle.kts` 的 `defaultConfig.versionCode` | 按发布节奏递增；发布前确认不低于线上任何可覆盖版本。 |
-| `desktop/build.gradle.kts` 的 `desktopPackageVersion` | 必须与 `app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（jpackage 限制）。`DesktopPackageVersionJvmTest` 会校验。 |
+| `desktop/build.gradle.kts` 的 `desktopPackageVersion` | 必须与 `app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（jpackage 限制）。`PackagingConsistencyGuardTest` 会校验。 |
 | `shared/model/src/commonMain/resources/content/changelog.json` | 在数组顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
 | `README.md` 的版本徽章 | 发版后如有必要更新。 |
 | CI 与发布脚本 | 不得硬编码版本号；必须从 `app/build.gradle.kts` 读取核心版本号，并据此生成 beta 后缀、tag 与更新清单。 |
@@ -251,9 +251,10 @@ Review 与合并：
   ./gradlew :app:testDebugUnitTest
   ```
 
-- CI 会运行 `pr-gate`：`:app` 必须能编译，`:core` 与 `:web` 必须能编译到 wasmJs，所有 KMP 模块的 `jvmTest` 以及 `:server`、`:desktop` 的测试都要通过。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
+- CI 会运行 `pr-gate`：按模块依赖找出这次改动影响到的模块，它们的编译和测试都要通过；对不上模块的改动（根构建脚本、版本目录等）跑全量。依赖关系从 Gradle 脚本里读，新增模块不用改 CI；要强制全量就贴 `ci/full` 标签。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
+- 扫描全仓库源码的规则检查在 [`guard/`](guard)，它是独立构建，不依赖业务模块，改了代码的 PR 都会跑，本地用 `./gradlew -p guard test`。新增一条就在里面加一个 `*GuardTest`：用 `Repo` 取源码，用 `KotlinText` 分清代码、注释和字符串；附一条「检查本身认得出违规写法」的用例；例外写进名单并注明原因，名单里用不上的条目会报错。只看一个模块自己的检查仍放在那个模块里。
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
-- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 不检查 iOS 编译；`iOS Build` 只在 iOS 自己的文件变动或手动触发时运行。
+- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 会把公共层编译到 `iosArm64`，编不过不能合并；链接、模拟器测试和启动验证在 `iOS Build`，只在 iOS 自己的文件变动或手动触发时运行。
 - 只做 Android 的开发者可以在用户级 `~/.gradle/gradle.properties`（不进仓库）写 `toolbox.ios=false` 关掉 iOS 目标，省去 Kotlin/Native 工具链下载与同步时间；不得在仓库根的 `gradle.properties` 或 CI 里关掉它。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
 
@@ -264,17 +265,19 @@ Review 与合并：
 - 用到这些接口时，也只把调系统的部分留在 Android。什么时候提醒、提醒什么这类规则写在公共层，留接口给各端实现；
 - 需要直连学校的功能代码照旧放 `:data`（见下方模块说明）；
 - 公共层不加没有鸿蒙（`ohosArm64`）版本的库，也不用 Compose 1.13 才有的接口：鸿蒙端直接编译公共层源码，目前是 Compose 1.12；
-- PR 往 `app` 加了新文件的，必须在描述里说明为什么不能放公共层。
+- PR 往 `app` 加了新文件的，必须在描述里说明为什么不能放公共层；
+- 加新页面要在各端登记，位置见 [`docs/mobile-shell.md`](docs/mobile-shell.md#加一个页面)。
 
 模块依赖方向：
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖。例外有两个。`:feature:agent-rive` 是 `:feature:agent` 里骨骼角色的画法，依赖后者，只由 `:app`、`:desktop`、`:web` 引用，`:core` 和 `:server` 不引用（免得把原生库带进去）。`:feature:termreport` 是学期手账和年度手账，要把校园卡、小游戏、小岱、首页的数据放在一起算，所以依赖那几个功能模块和 `:shared:data`；没有 wasmJs 目标；
 - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `:shared:network` 的 serve 客户端，iOS 用 `:shared:data` 的 Ktor 实现）；
+- 界面文案写在模块的 `l10n/zh-CN.json` 和同目录的 `en.json`，构建时生成 `XxxStrings`，页面里用 `XxxStrings.current.键名`；参数写成 `{name}`，两种语言的参数要一致。译法拿不准的在英文后面加 `(?)`。不用翻译的中文（解析学校页面的关键字、只给模型或日志看的文字）在行尾写 `// l10n-ignore`，`L10nGuardTest` 会查；
 - 大段文字和静态数据放成单独的文件，不写成 Kotlin 字符串，见 [`docs/bundled-content.md`](docs/bundled-content.md)；
 - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
 - `:core` 只放各端共用的应用壳（`shell/`；手机端再往上一层是 `main/`、`nav/`，见 [`docs/mobile-shell.md`](docs/mobile-shell.md)）与演示模式（`demo/`），不放功能代码；
-- `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账的联网取数、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
-- `:ios` 是 iOS 壳，依赖 `:core`、`:shared:data` 与 `:feature:termreport`，在手机上直连学校，不连 `:server`；取数用 `ktorMain` 的公共代码，经 `shared/data/src/iosMain` 的 `campus` 包给 `:ios` 用。`:data` 没有 iOS 目标，其中不碰 Java 的少数文件由 `ios/build.gradle.kts` 直接编进来；
+- `:data` 放同时用到 `:shared:data` 和功能模块的代码，例如后台提醒检查、小岱工具层、学辅资料页、学期手账的联网取数。目标是 jvm、android 和 iOS，网页端用不到：不依赖平台的放 `commonMain`，用到 OkHttp、`java.*` 的放 `jvmAndAndroidMain`；只依赖其中一边的代码仍应放进 `:feature:*` 或 `:shared:*`；
+- `:ios` 是 iOS 壳，依赖 `:core`、`:shared:data`、`:data` 与 `:feature:termreport`，在手机上直连学校，不连 `:server`；取数用 `ktorMain` 的公共代码，经 `shared/data/src/iosMain` 的 `campus` 包给 `:ios` 用；
 - 通用控件、玻璃、转场和卡片板在独立的组件库 [compose-dzhz-ui](https://github.com/xjtu-dzhz/compose-dzhz-ui)，盒子经子模块 `thirdparty/compose-dzhz-ui` 直接引源码。首次拉取后执行 `git submodule update --init`。改控件先改库，合入后在盒子里把子模块更新到新提交；同时改两边时在 `local.properties` 写 `dzhz.ui.dir=本机的库目录`；`:shared:designsystem` 只留盒子自己的（主题包、课程颜色、小岱卡片、GitHub 帖子）；
 - 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。唯一的例外是 `app/pr-test.keystore`：它是故意公开的测试签名，只签 PR 测试包。
 

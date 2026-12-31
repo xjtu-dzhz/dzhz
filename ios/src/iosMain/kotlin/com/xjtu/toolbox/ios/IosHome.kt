@@ -34,6 +34,7 @@ import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.nav.awaitHomeSettled
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
@@ -71,7 +72,9 @@ internal fun IosHomeScreen(context: IosPageContext, frame: HomeTabFrame, openPro
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
 
     LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now) {
-        state.show(withContext(Dispatchers.Default) { readIosHome(workspace, now) })
+        val data = withContext(Dispatchers.Default) { readIosHome(workspace, now) }
+        awaitHomeSettled()
+        state.show(data)
     }
     // 从别的格、别的页回来，切回前台，都算露出来一次；该不该查由各自的间隔定
     val visible = LocalPageVisible.current
@@ -151,16 +154,27 @@ internal class IosHomeState(pinned: List<String>?) {
         if (remote.isEmpty()) remote = saved
     }
 
+    private var scheduleFilled = false
+
     /** 静默刷新：不弹登录，取不到就留着原来的。 */
     suspend fun refresh(workspace: IosWorkspace, force: Boolean = false) {
         if (workspace.demo != null || refreshing) return
         refreshing = true
         try {
             val latest = loadIosHomeCampusStats(workspace, force)
+            awaitHomeSettled()
             // 每次都是当下全部的格子：预约取消了，那一格要跟着消失
             if (workspace.isCurrent()) remote = latest
         } finally {
             refreshing = false
+        }
+        if (scheduleFilled) return
+        scheduleFilled = true // 补的途中再露出来一次，不重复补
+        var filled = false
+        try {
+            filled = fillIosSchedule(workspace)
+        } finally {
+            scheduleFilled = filled // 切到后台会取消，也算没补上
         }
     }
 }
