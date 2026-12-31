@@ -24,8 +24,8 @@ class PluginStorageQuotaStore(
 
     val storeName: String = storeNameFor(pluginId)
     private val slot0: KeyValueStore = storeFactory(storeName)
-    private val slot1: KeyValueStore = storeFactory("$storeName-s1")
-    private val metaStore: KeyValueStore = storeFactory("$storeName-meta")
+    private val slot1: KeyValueStore = storeFactory(slotStoreNameFor(pluginId, 1))
+    private val metaStore: KeyValueStore = storeFactory(metaStoreNameFor(pluginId))
     private val lock = Any()
 
     fun read(key: String): String? {
@@ -167,15 +167,32 @@ class PluginStorageQuotaStore(
     companion object {
         const val MAX_TOTAL_BYTES: Int = 1024 * 1024
         const val STORE_PREFIX: String = "plugin_kv_"
+        private const val SLOT0_ROLE: String = "s0"
+        private const val SLOT1_ROLE: String = "s1"
+        private const val META_ROLE: String = "m"
         private const val META_SLOT_KEY: String = "slot"
 
         fun isValidKey(key: String): Boolean =
             key.isNotEmpty() && !key.endsWith(WRITTEN_AT_SUFFIX) && key.none { it.isISOControl() }
 
-        /** Encodes `.` as `-` (disallowed by [PLUGIN_ID_PATTERN]) so Web `PREFIX + name + "." + key` is prefix-free. */
-        fun storeNameFor(pluginId: String): String {
+        private fun roleStoreNameFor(role: String, pluginId: String): String {
             require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
-            return "$STORE_PREFIX${pluginId.replace('.', '-')}"
+            return "$STORE_PREFIX$role-${pluginId.replace('.', '-')}"
         }
+
+        /**
+         * Collision-free, injective primary store name using a fixed role prefix disjoint from the
+         * encoded plugin ID. Replacing `.` with `-` (disallowed by [PLUGIN_ID_PATTERN]) keeps Web
+         * `PREFIX + name + "." + key` prefix-free and prevents any plugin ID from colliding with
+         * another plugin's slot/meta tables.
+         */
+        fun storeNameFor(pluginId: String): String = roleStoreNameFor(SLOT0_ROLE, pluginId)
+
+        fun slotStoreNameFor(pluginId: String, slot: Int): String {
+            require(slot == 0 || slot == 1) { "Invalid storage slot: $slot" }
+            return roleStoreNameFor(if (slot == 1) SLOT1_ROLE else SLOT0_ROLE, pluginId)
+        }
+
+        fun metaStoreNameFor(pluginId: String): String = roleStoreNameFor(META_ROLE, pluginId)
     }
 }
