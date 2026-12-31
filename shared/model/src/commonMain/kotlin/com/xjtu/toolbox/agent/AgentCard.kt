@@ -6,7 +6,7 @@ import com.xjtu.toolbox.util.formatHalfUp
 
 private const val CARD_DETAIL_ROWS = 60
 private val timestamp = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?""")
-private val privateField = Regex("""(?i)https?://|[?&=#]|[0-9]{6,}|token|signature|付款码|支付码|二维码|签名|\p{Cc}""")
+private val privateField = Regex("""(?i)https?://|[0-9]{6,}|token|signature|付款码|支付码|二维码|签名|\p{Cc}""")
 
 /** 工具只暴露展示所需字段。卡面标识、原始流水摘要和服务端错误不进入卡片、缓存或模型。 */
 fun agentCardWidget(info: CardInfo, rows: List<Transaction>?, days: Int?): CardWidget {

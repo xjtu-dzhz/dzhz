@@ -157,7 +157,12 @@ internal class IosHomeState(pinned: List<String>?) {
         }
         if (scheduleFilled) return
         scheduleFilled = true // 补的途中再露出来一次，不重复补
-        scheduleFilled = fillIosSchedule(workspace)
+        var filled = false
+        try {
+            filled = fillIosSchedule(workspace)
+        } finally {
+            scheduleFilled = filled // 切到后台会取消，也算没补上
+        }
     }
 }
 

@@ -63,6 +63,13 @@ class CardAgentQueryTest {
         }
     }
 
+    @Test fun ordinarySymbolsInMerchantNamesAreKept() = runTest {
+        source.rows = listOf(Transaction("2026-10-04", "3#楼超市", -2.0, 5.0), Transaction("2026-10-04", "茶&咖啡", -3.0, 5.0))
+        val text = read().text
+        assertContains(text, "3#楼超市")
+        assertContains(text, "茶&咖啡")
+    }
+
     @Test fun pagedAggregateAndExplicitDetail() = runTest {
         source.rows = List(61) { Transaction("2026-10-04", "餐厅$it", -1.0, 5.0) }
         val short = read(999)
