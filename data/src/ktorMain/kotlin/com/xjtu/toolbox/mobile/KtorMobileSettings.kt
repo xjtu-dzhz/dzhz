@@ -137,7 +137,6 @@ internal fun KtorNoticeSection(workspace: KtorWorkspace) {
     val scope = rememberCoroutineScope()
     val notifications = workspace.scheduleNotifications
     val s = DataStrings.current
-    SmallTitle(s.ktorSettingsSectionNotifications)
     SettingsCard {
         ArrowPreference(
             title = s.ktorSettingsNotificationPerms,

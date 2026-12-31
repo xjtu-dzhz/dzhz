@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 
 import io.github.dzhz.ui.lists.EntryCard
+import io.github.dzhz.ui.lists.ExpandRow
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.theme.strong
@@ -2184,7 +2185,7 @@ internal fun unscheduledCreditLabel(course: UnscheduledCourse, credits: Map<Stri
     return ScheduleStrings.current.creditLabel(formatCreditValue(parsed))
 }
 
-/** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
+/** 没排时间地点的课（#360），常驻页面顶部：2 门及以上默认收起，点开可逐门忽略或填时间地点存成自定义日程。 */
 @Composable
 private fun UnscheduledBanner(
     courses: List<UnscheduledCourse>,
@@ -2194,33 +2195,44 @@ private fun UnscheduledBanner(
     modifier: Modifier = Modifier,
 ) {
     val strings = ScheduleStrings.current
+    var expanded by remember(courses.size <= 1) { mutableStateOf(courses.size <= 1) }
     WallpaperPanel(modifier) {
-        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
-            Text(
-                strings.unscheduledBannerTitle(courses.size),
-                style = DzhzTheme.type.small,
-                fontWeight = FontWeight.Medium,
-                color = DzhzTheme.colors.muted,
-            )
-            courses.forEach { u ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(u.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val detail = listOfNotNull(
-                            u.teacher.takeIf { it.isNotEmpty() },
-                            u.weeksText.takeIf { it.isNotEmpty() },
-                            unscheduledCreditLabel(u, credits),
-                        ).joinToString(" · ")
-                        if (detail.isNotEmpty()) {
-                            Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
+        ExpandRow(
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            header = {
+                Text(
+                    strings.unscheduledBannerTitle(courses.size),
+                    style = DzhzTheme.type.small,
+                    fontWeight = FontWeight.Medium,
+                    color = DzhzTheme.colors.muted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            },
+        ) {
+            Column(Modifier.padding(start = 14.dp, end = 10.dp, bottom = 6.dp)) {
+                courses.forEach { u ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            Text(u.name, style = DzhzTheme.type.body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            val detail = listOfNotNull(
+                                u.teacher.takeIf { it.isNotEmpty() },
+                                u.weeksText.takeIf { it.isNotEmpty() },
+                                unscheduledCreditLabel(u, credits),
+                            ).joinToString(" · ")
+                            if (detail.isNotEmpty()) {
+                                Text(detail, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted, maxLines = 1)
+                            }
                         }
+                        io.github.dzhz.ui.controls.TextLink(
+                            text = strings.unscheduledIgnore,
+                            onClick = { onDismiss(u) },
+                            color = DzhzTheme.colors.muted,
+                        )
+                        if (onFill != null) PillButton(strings.unscheduledFillTime, { onFill(u) }, small = true)
                     }
-                    io.github.dzhz.ui.controls.TextLink(
-                        text = strings.unscheduledIgnore,
-                        onClick = { onDismiss(u) },
-                        color = DzhzTheme.colors.muted,
-                    )
-                    if (onFill != null) PillButton(strings.unscheduledFillTime, { onFill(u) }, small = true)
                 }
             }
         }

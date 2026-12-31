@@ -8,6 +8,11 @@ export default class EntryAbility extends UIAbility {
 
   async onWindowStageCreate(stage: window.WindowStage): Promise<void> {
     this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
+    try {
+      await stage.getMainWindowSync().setWindowLayoutFullScreen(true)
+    } catch (_) {
+      // Keep default window framing on devices that reject layout full-screen.
+    }
     await stage.loadContent('pages/Index')
   }
 }

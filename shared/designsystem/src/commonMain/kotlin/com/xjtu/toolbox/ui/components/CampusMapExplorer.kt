@@ -185,11 +185,16 @@ fun CampusMapExplorer(
     val marks by rememberUpdatedState(Marks(selected, kind, start, end))
     // 换校区时 state 换了、画面大小没变，要把大小交给新的那份
     var size by remember { mutableStateOf(Size.Zero) }
-    SideEffect { state.view = size }
+    val viewSize = size
+    SideEffect { if (viewSize != Size.Zero) state.view = viewSize }
 
     Canvas(
         modifier.fillMaxSize().clipToBounds()
-            .onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
+            .onSizeChanged {
+                val next = Size(it.width.toFloat(), it.height.toFloat())
+                size = next
+                state.view = next
+            }
             .onWheelZoom { at, factor -> state.zoomAround(at, factor) }
             .pointerInput(state) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
