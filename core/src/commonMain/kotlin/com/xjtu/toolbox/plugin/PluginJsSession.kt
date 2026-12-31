@@ -104,9 +104,18 @@ class PluginJsPageSession internal constructor(
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
             ++latestInputSeq to ++renderEpoch
         } ?: return
-        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
-        if (updatedTree != null) {
+        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture) ?: return
+        val completionEpoch = synchronizedBlock(lock) {
+            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+            if (seq < maxOf(latestInputSeq, latestAppliedSeq)) return@synchronizedBlock null
+            // An invalidate may have published a loading state or still be rendering it.
+            // Take a fresh snapshot after the action instead of replaying either stale tree.
+            if (renderEpoch == actionEpoch) actionEpoch else ++renderEpoch
+        } ?: return
+        if (completionEpoch == actionEpoch) {
             applyRenderWithEpoch(seq, actionEpoch, updatedTree)
+        } else {
+            renderAndApply(seq, completionEpoch)
         }
     }
 
@@ -196,7 +205,8 @@ class PluginJsPageSession internal constructor(
         expectedEpoch: Long?,
         treeJson: String,
     ): Boolean {
-        if (treeJson.encodeToByteArray().size > runtime.limits.maxTreeJsonBytes) return false
+        val maxBytes = runtime.limits.maxTreeJsonBytes
+        val oversized = treeJson.length > maxBytes || treeJson.encodeToByteArray().size > maxBytes
         val acceptedEpoch = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock null
             if (runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
@@ -204,10 +214,16 @@ class PluginJsPageSession internal constructor(
             if (appliedSeq < minAcceptedSeq) return@synchronizedBlock null
             val epoch = expectedEpoch ?: ++renderEpoch
             if (epoch < lastAppliedRenderEpoch) return@synchronizedBlock null
-            latestAppliedSeq = appliedSeq
-            lastAppliedRenderEpoch = epoch
+            if (!oversized) {
+                latestAppliedSeq = appliedSeq
+                lastAppliedRenderEpoch = epoch
+            }
             epoch
         } ?: return false
+        if (oversized) {
+            notifyFault("tree_too_large")
+            return false
+        }
         return publishTree(appliedSeq, acceptedEpoch, treeJson)
     }
 
@@ -290,6 +306,10 @@ class PluginJsPageSession internal constructor(
     private suspend fun flushPendingInvalidate() {
         delay(runtime.limits.invalidateCoalesceMs)
         val (seqToRender, myEpoch) = takePendingInvalidateSeq() ?: return
+        renderAndApply(seqToRender, myEpoch)
+    }
+
+    private suspend fun renderAndApply(seqToRender: Long, myEpoch: Long) {
         try {
             val tree = runtime.runUiRender(loaded, sessionId)
             applyRenderWithEpoch(seqToRender, myEpoch, tree)

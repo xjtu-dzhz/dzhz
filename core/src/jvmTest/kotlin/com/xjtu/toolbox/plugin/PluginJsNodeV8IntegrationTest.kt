@@ -2,6 +2,7 @@ package com.xjtu.toolbox.plugin
 
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.io.IOException
@@ -174,8 +175,13 @@ class PluginJsNodeV8IntegrationTest {
         limits: PluginJsLimits,
         private val bridge: PluginJsHostBridge,
     ) : PluginJsSandboxInstance {
-        private val process = ProcessBuilder("node", "--max-old-space-size=16", "-e", workerScript)
-            .redirectErrorStream(false)
+        // Passing JS via node -e loses embedded quotes on Windows. Keep stdin for the RPC channel.
+        private val workerFile = File.createTempFile("dzhz-plugin-worker-", ".cjs").apply {
+            deleteOnExit()
+            writeText(workerScript)
+        }
+        private val process = ProcessBuilder("node", "--max-old-space-size=16", workerFile.absolutePath)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start()
         private val writer = BufferedWriter(OutputStreamWriter(process.outputStream, Charsets.UTF_8))
         private val reader = BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8))

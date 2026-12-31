@@ -401,20 +401,17 @@ class PluginJsRuntime(
             tripFault(loaded, "memory_limit_exceeded")
             throw PluginJsFaultException("memory_limit_exceeded")
         }
-        val promoted = synchronizedBlock(lock) {
+        val displaced = synchronizedBlock(lock) {
             if (loaded.faulted || loadingGenerations[loaded.pluginId] != loaded.generation) {
-                false
-            } else {
-                loadingGenerations.remove(loaded.pluginId)
-                if (loadingPlugins[loaded.pluginId] === loaded) {
-                    loadingPlugins.remove(loaded.pluginId)
-                }
-                activePlugins[loaded.pluginId] = loaded
-                true
+                throw PluginJsFaultException("plugin_retired_during_load")
             }
+            loadingGenerations.remove(loaded.pluginId)
+            loadingPlugins.remove(loaded.pluginId)
+            // Another load can promote while retirePlugin is closing the old sandbox.
+            activePlugins.put(loaded.pluginId, loaded)
         }
-        if (!promoted) {
-            throw PluginJsFaultException("plugin_retired_during_load")
+        if (displaced != null && displaced !== loaded) {
+            closeGeneration(displaced, "retired", notifyFault = false)
         }
         if (producedBytecode != null) {
             runCatching { codeCache?.write(cacheKey, producedBytecode) }
@@ -625,7 +622,10 @@ class PluginJsRuntime(
         }
     }
 
-    private fun tripFault(loaded: LoadedPlugin, reason: String) {
+    private fun tripFault(loaded: LoadedPlugin, reason: String) =
+        closeGeneration(loaded, reason, notifyFault = true)
+
+    private fun closeGeneration(loaded: LoadedPlugin, reason: String, notifyFault: Boolean) {
         val sessions = synchronizedBlock(lock) {
             if (loaded.faulted) return@synchronizedBlock null
             loaded.faulted = true
@@ -649,8 +649,6 @@ class PluginJsRuntime(
         }
         loaded.scope.cancel()
         runCatching { loaded.instance.close() }
-        for (session in sessions) {
-            session.notifyFault(reason)
-        }
+        if (notifyFault) sessions.forEach { it.notifyFault(reason) }
     }
 }
