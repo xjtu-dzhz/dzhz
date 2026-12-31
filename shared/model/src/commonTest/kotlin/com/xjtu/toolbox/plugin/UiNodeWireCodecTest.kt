@@ -433,7 +433,7 @@ class UiNodeWireCodecTest {
     }
 
     @Test
-    fun `strict mode rejects non-array spans and options unless absent or null`() {
+    fun `strict mode rejects non-array and null spans and options unless absent`() {
         val badRichText = buildJsonObject {
             put("type", "rich_text")
             put("spans", "not-an-array")
@@ -451,7 +451,8 @@ class UiNodeWireCodecTest {
             put("type", "rich_text")
             put("spans", JsonNull)
         }
-        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(nullSpans, strict = true)).spans)
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(nullSpans, strict = true) }
+        assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(nullSpans, strict = false)).spans)
 
         val absentSpans = buildJsonObject { put("type", "rich_text") }
         assertEquals(emptyList(), assertIs<UiRichTextNode>(UiNodeWireCodec.decode(absentSpans, strict = true)).spans)
@@ -473,7 +474,8 @@ class UiNodeWireCodecTest {
             put("type", "select")
             put("options", JsonNull)
         }
-        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(nullOptions, strict = true)).options)
+        assertFailsWith<IllegalArgumentException> { UiNodeWireCodec.decode(nullOptions, strict = true) }
+        assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(nullOptions, strict = false)).options)
 
         val absentOptions = buildJsonObject { put("type", "select") }
         assertEquals(emptyList(), assertIs<UiSelectNode>(UiNodeWireCodec.decode(absentOptions, strict = true)).options)

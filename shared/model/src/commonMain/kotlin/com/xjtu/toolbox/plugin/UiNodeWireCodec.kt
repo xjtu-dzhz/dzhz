@@ -797,7 +797,6 @@ object UiNodeWireCodec {
 
     private fun JsonObject.arrayOrEmpty(key: String, strict: Boolean): JsonArray {
         val raw = this[key] ?: return JsonArray(emptyList())
-        if (raw is JsonNull) return JsonArray(emptyList())
         return raw as? JsonArray ?: if (strict) {
             throw IllegalArgumentException("Expected array for '$key'")
         } else {

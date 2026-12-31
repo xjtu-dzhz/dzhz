@@ -1404,6 +1404,9 @@ private fun sanitizeSliderSpec(min: Float, max: Float, step: Float): SanitizedSl
     return SanitizedSliderSpec(low, high, safeStep, stepCount)
 }
 
+internal fun shouldSyncSliderExternal(dragging: Boolean, enabled: Boolean): Boolean =
+    !dragging || !enabled
+
 @Composable
 private fun PluginSlider(
     node: UiSliderNode,
@@ -1413,10 +1416,10 @@ private fun PluginSlider(
     val spec = sanitizeSliderSpec(node.min, node.max, node.step)
     val external = snapSliderValue(node.value, spec.low, spec.high, spec.step)
     var localValue by remember(spec.low, spec.high, spec.step) { mutableFloatStateOf(external) }
-    var dragging by remember(node.min, node.max, node.step) { mutableStateOf(false) }
+    var dragging by remember(node.min, node.max, node.step, node.enabled) { mutableStateOf(false) }
 
-    LaunchedEffect(external, dragging) {
-        if (!dragging) localValue = external
+    LaunchedEffect(external, dragging, node.enabled) {
+        if (shouldSyncSliderExternal(dragging, node.enabled)) localValue = external
     }
 
     val previewText = formatSliderValue(localValue, spec.step) + node.unit
@@ -1475,17 +1478,14 @@ internal fun formatSliderValue(value: Float, step: Float): String {
     if (!valueD.isFinite()) return value.toString()
     val normalized = if (valueD == 0.0) 0.0 else valueD
     val stepD = if (step.isFinite() && step > 0f) step.toDouble() else 0.0
-    if (isIntegerSliderFormat(normalized, stepD)) {
+    if (isIntegerSliderFormat(normalized)) {
         return formatWholeSliderValue(normalized, value)
     }
     val decimals = sliderPreviewDecimals(normalized, stepD) ?: return value.toString()
     return formatFixedSliderValue(normalized, decimals, value)
 }
 
-private fun isIntegerSliderFormat(value: Double, step: Double): Boolean {
-    val integerStep = step >= 1.0 && step == round(step)
-    return integerStep || value == round(value)
-}
+private fun isIntegerSliderFormat(value: Double): Boolean = value == round(value)
 
 private fun formatWholeSliderValue(value: Double, raw: Float): String {
     val rounded = round(value)

@@ -156,8 +156,20 @@ class PluginUiPrimitivesLogicTest {
     }
 
     @Test
+    fun `shouldSyncSliderExternal syncs immediately when not dragging or disabled`() {
+        assertTrue(shouldSyncSliderExternal(dragging = false, enabled = true))
+        assertTrue(shouldSyncSliderExternal(dragging = false, enabled = false))
+        assertTrue(shouldSyncSliderExternal(dragging = true, enabled = false))
+        assertFalse(shouldSyncSliderExternal(dragging = true, enabled = true))
+    }
+
+    @Test
     fun `formatSliderValue avoids integer overflow and adapts precision`() {
-        assertEquals("42", formatSliderValue(42.3f, step = 1f))
+        assertEquals("42", formatSliderValue(42f, step = 1f))
+        assertEquals("42.3", formatSliderValue(42.3f, step = 1f))
+        assertEquals("1.5", formatSliderValue(snapSliderValue(1.5f, min = 0.5f, max = 5.5f, step = 1f), step = 1f))
+        assertEquals("1.5", formatSliderValue(1.5f, step = 1f))
+        assertEquals("-1.5", formatSliderValue(-1.5f, step = 1f))
         assertEquals("3000000000", formatSliderValue(3_000_000_000f, step = 1f))
         assertEquals("-3000000000", formatSliderValue(-3_000_000_000f, step = 10f))
         assertEquals((1e25f).toString(), formatSliderValue(1e25f, step = 1e20f))
