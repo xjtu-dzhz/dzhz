@@ -290,17 +290,19 @@ export class ScheduleNotice {
         icon: 'schedule.svg', backgroundColor: '#FFAF342A',
         time: notice.targetAt - now, isCountdown: true, isPaused: false, content: label,
       }
+      const countdownTimer: liveViewManager.LiveViewTimer = {
+        time: notice.targetAt - now, isCountdown: true, isPaused: false
+      }
+      // API 24 validates an explicitly undefined preset and rejects the update with 401.
+      if (notice.countdownPresetTitle && notice.countdownPresetContent) {
+        countdownTimer.capsuleCountdownPreset = {
+          presetTitle: notice.countdownPresetTitle,
+          presetContent: notice.countdownPresetContent
+        }
+      }
       const view: liveViewManager.LiveView = {
         id: id, event: 'SCHEDULE', isMute: true,
-        timer: {
-          time: notice.targetAt - now,
-          isCountdown: true,
-          isPaused: false,
-          capsuleCountdownPreset: notice.countdownPresetTitle && notice.countdownPresetContent ? {
-            presetTitle: notice.countdownPresetTitle,
-            presetContent: notice.countdownPresetContent,
-          } : undefined,
-        },
+        timer: countdownTimer,
         liveViewData: {
           primary: {
             title: '课程提醒', content: [{ text: label }], keepTime: 0, aliveTime: aliveSeconds, clickAction: launch,

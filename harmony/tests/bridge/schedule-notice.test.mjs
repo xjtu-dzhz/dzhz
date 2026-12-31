@@ -264,7 +264,8 @@ test('course timer is anonymous, updates in place and stops on cancellation', as
   assert.equal(api.active.liveViewData.capsule.time, course.expiresAt - now)
   assert.equal(api.active.liveViewData.capsule.content, '距结束')
   assert.equal(api.active.timer.time, course.expiresAt - now)
-  assert.equal(api.active.timer.capsuleCountdownPreset, undefined)
+  // The ArkTS bridge validates present keys, even when their value is undefined.
+  assert.equal(Object.hasOwn(api.active.timer, 'capsuleCountdownPreset'), false)
   assert.equal(api.active.liveViewData.capsule.capsuleCountdownPreset, undefined)
   assert.equal(api.active.liveViewData.primary.aliveTime, 600)
   await host.binder.cancel(String(id))
