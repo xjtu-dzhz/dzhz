@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.channel
+import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.attendance.AppAttendanceSource
-import com.xjtu.toolbox.attendance.attendanceSite
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.lms.LmsSource
@@ -34,7 +35,7 @@ internal fun CampusSession.courseLinks(
                 storageEnabled = { true },
             ) {
                 if (!canRefreshSilently()) null
-                else AppAttendanceSource(attendanceSite(this@courseLinks, interactive = false))
+                else AppAttendanceSource(channel(LoginType.ATTENDANCE, interactive = false))
             }
         }
 

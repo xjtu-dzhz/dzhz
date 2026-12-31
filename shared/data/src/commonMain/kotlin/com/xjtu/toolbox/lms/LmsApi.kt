@@ -7,7 +7,6 @@ import com.xjtu.toolbox.auth.read
 import com.xjtu.toolbox.auth.SiteReply
 import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.SiteCall
-import com.xjtu.toolbox.auth.LmsLogin
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
 import com.xjtu.toolbox.platform.Log
@@ -106,8 +105,8 @@ class LmsApi internal constructor(
     suspend fun getAllCourseBulletins(page: Int = 1) = messages.bulletins(false, page)
     suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
     suspend fun markBulletinRead(bulletin: LmsBulletin) = messages.markBulletinRead(bulletin)
-    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE) =
-        messages.notifications(offset, limit)
+    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE, enabled: () -> Boolean = { true }) =
+        messages.notifications(offset, limit, enabled)
     suspend fun unreadNotificationCount() = messages.unreadNotificationCount()
     suspend fun markNotificationsRead(types: Collection<String> = LMS_NOTIFICATION_TYPES) =
         messages.markNotificationsRead(types)

@@ -95,7 +95,7 @@ internal expect fun decodeCampusGbk(bytes: ByteArray): String
  * 正文可能是 UTF-8 也可能是 GBK：老系统回 GBK，经 WebVPN 网关时会被转成 UTF-8。
  * 先按 UTF-8 宽松解，出现替换字符说明不是，再按 GB18030 解一遍。
  */
-internal fun decodeCampusText(bytes: ByteArray): String {
+fun decodeCampusText(bytes: ByteArray): String {
     val utf8 = bytes.decodeToString()
     return if ('\uFFFD' in utf8) decodeCampusGbk(bytes) else utf8
 }

@@ -70,21 +70,6 @@ internal actual fun casAuthRequest(request: CasRequest, host: String): CasAuthRe
 suspend fun SiteSession.executeQuery(request: Request, followRedirects: Boolean = true): Response =
     executeWithReAuth(request, followRedirects, replayOnAuthFailure = true)
 
-/**
- * 已知查询保留原有续登。提交只执行一次，禁用连接重试、自动跳转和鉴权重放。
- *
- * [replayOnExpired]：提交被登录拦下（学校没有执行）时，重登后补发一次。只给重复一次结果也一样的，如取消、签到。
- */
-internal suspend fun SiteSession.executeBusinessRequest(
-    request: CasRequest,
-    readOnly: Boolean,
-    replayOnExpired: Boolean = readOnly,
-): CasResponse = executeWithReAuth(
-    request.toOkHttpRequest(oneShot = !readOnly),
-    followRedirects = readOnly,
-    replayOnAuthFailure = replayOnExpired,
-)
-
 /** 写请求不跟随跳转，仍须从 Location 识别登录失效。 */
 internal fun CasResponse.redirectsToLogin(siteLogin: (CasUrl) -> Boolean = { false }): Boolean {
     if (!isRedirect) return false

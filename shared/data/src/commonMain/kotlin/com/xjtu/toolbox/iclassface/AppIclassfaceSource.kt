@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.iclassface
 
 import com.xjtu.toolbox.auth.SiteChannel
-import com.xjtu.toolbox.auth.IclassfaceSite
 import kotlinx.coroutines.*
 import kotlinx.datetime.LocalDate
 

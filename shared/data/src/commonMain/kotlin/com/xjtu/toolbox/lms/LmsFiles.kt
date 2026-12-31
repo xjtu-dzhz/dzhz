@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import kotlinx.coroutines.flow.Flow
+
 /**
  * 学堂的文件：图片、附件、下载和回放队列。边下边存、跨站取图要用各端自己的网络库，落盘位置也不同，所以由各端实现。
  */
@@ -20,6 +22,12 @@ interface LmsFiles {
 
     /** 本端能不能把课堂回放排进下载队列。 */
     val supportsVideoQueue: Boolean
+
+    /** 队列有变化时发一次，页面据此重读状态；没有队列为 null。 */
+    val replayQueueChanges: Flow<Unit>? get() = null
+
+    /** 同一个回放在队列里的键。下载地址每次带的签名不同，不能直接拿来认。 */
+    fun replayQueueKey(activityId: Int, video: LmsReplayVideo): String? = video.fileDownloadUrl?.let(::replayDownloadKey)
 
     /** 返回排进去的条数。 */
     suspend fun queueReplayVideos(courseName: String, activityTitle: String, activityId: Int, videos: List<LmsReplayVideo>): Int

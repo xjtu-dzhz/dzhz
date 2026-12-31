@@ -32,7 +32,7 @@ class EmptyRoomSourceJvmTest {
 
     @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withSiteLogin(JwxtSession()) { site, fake ->
         val result = runBlocking {
-            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE) { site.client }
+            queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE) { site }
         }
         assertTrue(result.direct)
         assertEquals(NO_DATA_DATE, fake.emptyRoom.lastCdnDate)

@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.IO
 import com.xjtu.toolbox.auth.SiteChannel
-import com.xjtu.toolbox.auth.LmsLogin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -151,6 +151,8 @@ class AppLmsSource internal constructor(
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult = withContext(Dispatchers.IO) { files.save(job) }
 
     override val supportsVideoQueue: Boolean get() = files.supportsVideoQueue
+    override val replayQueueChanges: Flow<Unit>? get() = files.replayQueueChanges
+    override fun replayQueueKey(activityId: Int, video: LmsReplayVideo): String? = files.replayQueueKey(activityId, video)
 
     override suspend fun queueReplayVideos(
         courseName: String,

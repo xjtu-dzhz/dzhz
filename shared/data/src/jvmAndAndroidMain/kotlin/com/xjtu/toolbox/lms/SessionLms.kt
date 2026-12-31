@@ -1,7 +1,6 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.auth.LmsLogin
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.platform.Log
 import kotlinx.coroutines.CancellationException
