@@ -648,7 +648,12 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 
 权威定义位于 `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginCapabilityMatrix.kt`，运行时网关位于 `shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginSharedCapabilityHost.kt`。
 
-iOS 列按[当前 iOS 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt)实际开放的能力标注。共享矩阵中有 13 项能力尚未在 iOS 接入，已按 `IOS_UNIMPLEMENTED_CAPABILITIES` 标为「不支持」。如果插件在缺少这些能力时仍能运行，请将它们列入 `optionalCapabilities`，以免阻止插件在 iOS 上安装或启用。
+市场和订阅按每个产物的运行时筛选，安装时再检查签名包内的清单。缺少必需能力时，该产物不可安装。插件能在缺少某项能力时运行，就将它列入 `optionalCapabilities` 并提供降级处理。
+
+- [Android DEX](../app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt) 沿用 v2 的 `PluginPage` 和 `PluginContext`。宿主渲染页面、提供主题与返回导航，还允许读取包内文件，对应 `core.ui`（含别名 `cap.back_handler`）和 `core.pkg_file`。DEX 没有通用的 v3 能力调用接口。旧版通知、只读工具和站点接口仍按原有规则使用。
+- [iOS 的 `js-v1` 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt) 按照 `IOS_UNIMPLEMENTED_CAPABILITIES` 排除尚未接入的 13 项能力。
+- Android、iOS 和[桌面端](../desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopPlugins.kt) 的 `web`、`web-ui`、`declarative` 产物保留各自功能，但不提供 v3 能力调用接口。桌面端目前仅支持这三种运行时。
+- HarmonyOS 和 Web 列列出共享层的平台定义。发布前还需核对目标分支及发行渠道实际开放的能力。
 
 授权策略说明：
 - `IMPLICIT_CORE`：核心基础能力，默认隐式可用。
@@ -659,96 +664,96 @@ iOS 列按[当前 iOS 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/Ios
 
 #### 全部 88 项能力清单
 
-| 能力 ID | 分组 | 授权策略 | 敏感 | Android | HarmonyOS | iOS | Desktop | Web | 说明与降级策略 |
+| 能力 ID | 分组 | 授权策略 | 敏感 | Android DEX | HarmonyOS | iOS JS | Desktop | Web | 说明与降级策略 |
 |---|---|---|---|---|---|---|---|---|---|
-| `core.ui` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 主题令牌与返回导航（兼容别名：`cap.back_handler`） |
-| `core.meta` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 插件身份、版本、平台与当前活跃能力快照 |
-| `core.pkg_file` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 只读访问已签名包内文件 |
-| `core.i18n` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 当前语言代码、字节大小格式化与跨端数字格式化 |
-| `core.campus_time` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 北京校园时间、作息节次、节气与学期码 |
-| `core.theme_skin` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 扩展主题与皮肤表面色/强调色令牌 |
-| `cap.nav_page` | `navigation` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 列出并打开 `SAFE_OPENABLE_ROUTE_IDS` 内的安全宿主页面 |
-| `cap.nav_plugin` | `navigation` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 用户手势后跳转到已安装插件页面 |
-| `cap.campus_browser` | `navigation` | `USER_GESTURE` | 是 | 支持 | 支持 | 支持 | 支持 | 不支持 | 在宿主校园浏览器打开 `*.xjtu.edu.cn` 或已声明 HTTPS URL；Web 沙箱无内置校园浏览器 |
-| `cap.webvpn_url` | `navigation` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 基于共享 AES-128-CFB 编解码器双向转换 XJTU WebVPN URL |
-| `cap.bundled_guide` | `navigation` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 读取和搜索随包校园指南 Markdown 与内置小贴士 |
-| `cap.home_shortcut` | `navigation` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 查询或固定安全页面/插件到首页；Desktop 仅支持应用内首页固定，Web 依赖 PWA 支持 |
-| `cap.feedback` | `ui` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | Toast、错误提示条、调试日志及尽力触感；Web 无触感仅保留 Toast 与日志 |
-| `cap.haptic` | `ui` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 不支持 | 降级 | 手势触发短触感反馈；Desktop 不支持，Web 仅尽力调用振动 API |
-| `cap.screen_ux` | `ui` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 前台常亮、亮度与敏感内容标记租约；Desktop 缺系统 API 时空操作，Web 仅支持 Wake Lock |
-| `cap.dialog_sheet` | `ui` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 手势后弹出宿主风格确认弹窗或操作表单 |
-| `cap.storage` | `storage` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 按插件隔离的键值存储（UTF-8 配额 1 MiB） |
-| `cap.secure_storage` | `storage` | `DECLARED` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 按插件隔离的加密键值存储命名空间；Web 无硬件密钥库，降级为禁用或会话级存储 |
-| `cap.blob_cache` | `storage` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 按插件隔离的 Blob 缓存（配额 32 MiB，单次区间读 8 MiB） |
-| `cap.state_backup` | `storage` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 通过有界 JSON 或 Blob 导出/导入本插件 `cap.storage` 快照 |
-| `cap.codec` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | Base64、Base64URL、zlib deflate/inflate、二维码编解码及 Code128 编码；Web 若无解码器则扫码解码不可用 |
-| `cap.barcode` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 专用二维码编解码与 Code128 条码编码；Web 若无解码器则解码不可用 |
-| `cap.crypto` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 标准哈希、HMAC、AES-CBC-128、AES-GCM-128/256 与 CSPRNG（不暴露宿主密钥） |
-| `cap.pinyin_search` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 中文拼音匹配、首字母匹配、排序检索与单字读音 |
-| `cap.html_parse` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 纯 Kotlin 容错 HTML DOM 文本提取、链接枚举与元素查询 |
-| `cap.markdown` | `compute` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 纯 Kotlin Markdown 纯文本摘要、标题与行内链接提取 |
-| `cap.http` | `network` | `DECLARED` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 白名单域名 HTTPS 请求（无 Cookie、不跟跨域重定向）；Web 受浏览器 CORS 限制 |
-| `cap.bg_download` | `network` | `DECLARED` | 是 | 支持 | 支持 | 降级 | 支持 | 不支持 | 白名单 HTTPS Range 下载直入插件 Blob 缓存（上限 16 MiB）；iOS 受后台时间限制，Web 不支持 |
-| `cap.cas_site` | `network` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 不支持 | 宿主代理访问已声明 CAS 站点（不暴露会话 Cookie）；Web 沙箱无宿主 CAS 会话 |
-| `cap.network_status` | `network` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 查询在线状态、传输类型与校内/WebVPN 模式；Web 仅提供粗粒度在线/连接类型 |
-| `cap.http_wifi_bind` | `network` | `USER_CONSENT` | 是 | 支持 | 降级 | 不支持 | 不支持 | 不支持 | 绑定当前 Wi-Fi 发起白名单 HTTPS 请求；HarmonyOS 视网络句柄绑定可用性而定 |
-| `cap.wifi_info` | `network` | `USER_CONSENT` | 是 | 支持 | 降级 | 不支持 | 不支持 | 不支持 | 读取最小化 Wi-Fi 连接信息。HarmonyOS 受系统权限与 SSID 脱敏约束 |
-| `cap.file_pick` | `files` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 用户触发的文件选择，返回插件作用域 Blob 句柄 |
-| `cap.file_export` | `files` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 用户触发的字节或自有 Blob 导出 |
-| `cap.pdf_read` | `files` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 不支持 | 读取插件自有 PDF Blob 的文本或元数据；Web 无原生 PDF 解析管道 |
-| `cap.image_ops` | `files` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 检查、缩放、转换或确认保存插件自有图片 Blob；Web 保存相册回退为浏览器下载 |
-| `cap.archive_read` | `files` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 通过 `BoundedZip` 安全只读枚举与有界提取 ZIP32 条目 |
-| `cap.clipboard` | `system` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | **只写**剪贴板（read/get/paste 一律拒绝）；Web 需安全上下文与活跃手势 |
-| `cap.share` | `system` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 用户触发分享文本或自有 Blob；Desktop 回退复制或保存，Web 视 Web Share API 或回退复制 |
-| `cap.external_link` | `system` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 手势后打开外部 `https://` 或 `tel:` 链接 |
-| `cap.dialer` | `system` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 规范化并交由系统拨号器处理电话号码；Desktop/Web 委托给 `tel:` 处理器 |
-| `cap.reminder` | `schedule` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 不支持 | 插件作用域的宿主通知/提醒槽位；Web 无持久化后台提醒 |
-| `cap.focus_quiet` | `schedule` | `USER_CONSENT` | 是 | 支持 | 支持 | 降级 | 降级 | 降级 | 临时勿扰/专注请求，停用或卸载自动释放；iOS（无 Focus Filter 时）、Desktop、Web 仅应用内静默 |
-| `cap.calendar_draft` | `schedule` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 生成 RFC 5545 `.ics` 草稿（`buildIcs`）或打开系统日历草稿；Desktop/Web 回退为导出/下载 `.ics` |
-| `cap.self_todo` | `schedule` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 读写宿主待办中属于插件作用域的个人待办 |
-| `cap.custom_schedule_draft` | `schedule` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 提交需用户确认的自定义日程草稿（禁止静默改写课表） |
-| `cap.school_tool` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 访问下文全部 29 个只读校园工具；Web 需宿主后端代理 |
-| `cap.user_profile` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 读取脱敏用户公开资料（不含凭据或卡号）；Web 未登录时不可用 |
-| `cap.academic_calendar` | `academic` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 细分只读：`get_calendar` |
-| `cap.academic_schedule` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_schedule`；Web 需后端代理或缓存快照 |
-| `cap.academic_exams` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_exam_schedule`；Web 需后端代理或缓存快照 |
-| `cap.academic_courses` | `academic` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`search_school_courses`；Web 需后端代理 |
-| `cap.academic_grades` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_grades`；Web 需后端代理或缓存快照 |
-| `cap.academic_degree` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_degree_progress`；Web 需后端代理 |
-| `cap.academic_attendance` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_attendance`；Web 需后端代理 |
-| `cap.lms_read` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_lms`、`get_lms_activity`；Web 需后端代理 |
-| `cap.zyxf_read` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`list_zyxf`、`read_zyxf_file`；Web 需后端代理 |
-| `cap.textbook_catalog` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_textbooks`；Web 需后端代理 |
-| `cap.reader_extension` | `learning` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 教材阅读器小岱入口与批注色板/笔宽扩展；Web 无原生阅读器扩展 |
-| `cap.reader_page_grant` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 只读访问用户显式授权的当前打开教材单页；Web 不支持 |
-| `cap.judge_read` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读评教待办/完成状态；Web 需后端代理 |
-| `cap.campus_card` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_card_info`（永不暴露付款码）；Web 需后端代理 |
-| `cap.campus_library` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_library`；Web 需后端代理 |
-| `cap.campus_empty_room` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_empty_rooms`；Web 需后端代理 |
-| `cap.campus_venue` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_venue_slots`；Web 需后端代理 |
-| `cap.campus_bus` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_campus_bus`；Web 需后端代理 |
-| `cap.campus_map` | `campus_life` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 离线校园地图查询、最近 POI 与步行路径规划 |
-| `cap.campus_weather` | `campus_life` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 读取已缓存校园天气快照（不触发未授权联网请求） |
-| `cap.campus_notices` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_notifications`；Web 需后端代理 |
-| `cap.campus_directory` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`search_yellow_page`、`find_faculty`、`advisor_contact`；Web 需后端代理 |
-| `cap.campus_sports` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_fitness_score`；Web 需后端代理 |
-| `cap.campus_activity` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读智慧社区活动列表与报名状态；Web 需后端代理 |
-| `cap.campus_coupons` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_coupons`；Web 需后端代理 |
-| `cap.community_read` | `community` | `USER_CONSENT` | 否 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读社区帖子列表与详情；Web 需后端代理 |
-| `cap.bulletin_read` | `community` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 只读应用内公告与服务状态通知 |
-| `cap.agent_tool` | `community` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 注册与调用清单声明的宿主代理小岱工具；Web 限于宿主支持的派发方式 |
-| `cap.agent_handoff` | `community` | `USER_GESTURE` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 用户手势将草稿提示词或上下文移交给小岱页面；Web 在面板可用时打开 |
-| `cap.qr_scan_pick` | `community` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 一次性用户触发扫码取码结果（不开放原始相机流）；Desktop/Web 无相机扫码 |
-| `cap.offline_ocr` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 降级 | 不支持 | 对插件自有图片 Blob 执行端侧离线 OCR；Desktop 视可选本地引擎，Web 不支持 |
-| `cap.offline_speech` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有音频 Blob 或录音会话执行端侧离线语音转写；Desktop/Web 不支持 |
-| `cap.dzpz_read` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读电子凭证申请状态与列表摘要（不未经授权导出盖章 PDF）；Web 需后端代理 |
-| `cap.iclassface_read` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读思源课堂签到/考勤课程汇总与明细；Web 需后端代理 |
-| `cap.ebook_shelf` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读教材巡航线上电子书架检索与目录元数据；Web 需后端代理 |
-| `cap.term_stats` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 只读脱敏学期与本地功能使用聚合统计摘要（默认回退至 `plugin_term_stats_cache`） |
-| `cap.ywtb_portal` | `campus_life` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 只读一网通办服务目录与官方常用校内链接（内置精选目录兜底） |
-| `cap.inbox_read` | `community` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读校内站内信/师生消息信箱摘要；Web 需后端代理 |
-| `cap.schedule_match` | `schedule` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 纯 Kotlin 7×11 课表空闲节次反转与多人碰课交集计算（最多 32 人） |
-| `cap.widget_slot` | `ui` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 插件专属隔离桌面小组件摘要槽位（`plugin_widget_<id>`）写入/读取/清空；Desktop/Web 仅应用内存储 |
+| `core.ui` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 不支持 | 支持 | 主题令牌与返回导航（兼容别名：`cap.back_handler`） |
+| `core.meta` | `core` | `IMPLICIT_CORE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 插件身份、版本、平台与当前活跃能力快照 |
+| `core.pkg_file` | `core` | `IMPLICIT_CORE` | 否 | 支持 | 支持 | 支持 | 不支持 | 支持 | 只读访问已签名包内文件 |
+| `core.i18n` | `core` | `IMPLICIT_CORE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 当前语言代码、字节大小格式化与跨端数字格式化 |
+| `core.campus_time` | `core` | `IMPLICIT_CORE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 北京校园时间、作息节次、节气与学期码 |
+| `core.theme_skin` | `core` | `IMPLICIT_CORE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 扩展主题与皮肤表面色/强调色令牌 |
+| `cap.nav_page` | `navigation` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 列出并打开 `SAFE_OPENABLE_ROUTE_IDS` 内的安全宿主页面 |
+| `cap.nav_plugin` | `navigation` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 用户手势后跳转到已安装插件页面 |
+| `cap.campus_browser` | `navigation` | `USER_GESTURE` | 是 | 不支持 | 支持 | 支持 | 不支持 | 不支持 | 在宿主校园浏览器打开 `*.xjtu.edu.cn` 或已声明 HTTPS URL；Web 沙箱无内置校园浏览器 |
+| `cap.webvpn_url` | `navigation` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 基于共享 AES-128-CFB 编解码器双向转换 XJTU WebVPN URL |
+| `cap.bundled_guide` | `navigation` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 读取和搜索随包校园指南 Markdown 与内置小贴士 |
+| `cap.home_shortcut` | `navigation` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 查询或固定安全页面/插件到首页；Desktop 仅支持应用内首页固定，Web 依赖 PWA 支持 |
+| `cap.feedback` | `ui` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | Toast、错误提示条、调试日志及尽力触感；Web 无触感仅保留 Toast 与日志 |
+| `cap.haptic` | `ui` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 手势触发短触感反馈；Desktop 不支持，Web 仅尽力调用振动 API |
+| `cap.screen_ux` | `ui` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 前台常亮、亮度与敏感内容标记租约；Desktop 缺系统 API 时空操作，Web 仅支持 Wake Lock |
+| `cap.dialog_sheet` | `ui` | `USER_GESTURE` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 支持 | 手势后弹出宿主风格确认弹窗或操作表单 |
+| `cap.storage` | `storage` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 按插件隔离的键值存储（UTF-8 配额 1 MiB） |
+| `cap.secure_storage` | `storage` | `DECLARED` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 按插件隔离的加密键值存储命名空间；Web 无硬件密钥库，降级为禁用或会话级存储 |
+| `cap.blob_cache` | `storage` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 按插件隔离的 Blob 缓存（配额 32 MiB，单次区间读 8 MiB） |
+| `cap.state_backup` | `storage` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 通过有界 JSON 或 Blob 导出/导入本插件 `cap.storage` 快照 |
+| `cap.codec` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | Base64、Base64URL、zlib deflate/inflate、二维码编解码及 Code128 编码；Web 若无解码器则扫码解码不可用 |
+| `cap.barcode` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 专用二维码编解码与 Code128 条码编码；Web 若无解码器则解码不可用 |
+| `cap.crypto` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 标准哈希、HMAC、AES-CBC-128、AES-GCM-128/256 与 CSPRNG（不暴露宿主密钥） |
+| `cap.pinyin_search` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 中文拼音匹配、首字母匹配、排序检索与单字读音 |
+| `cap.html_parse` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 纯 Kotlin 容错 HTML DOM 文本提取、链接枚举与元素查询 |
+| `cap.markdown` | `compute` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 纯 Kotlin Markdown 纯文本摘要、标题与行内链接提取 |
+| `cap.http` | `network` | `DECLARED` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 白名单域名 HTTPS 请求（无 Cookie、不跟跨域重定向）；Web 受浏览器 CORS 限制 |
+| `cap.bg_download` | `network` | `DECLARED` | 是 | 不支持 | 支持 | 降级 | 不支持 | 不支持 | 白名单 HTTPS Range 下载直入插件 Blob 缓存（上限 16 MiB）；iOS 受后台时间限制，Web 不支持 |
+| `cap.cas_site` | `network` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 不支持 | 宿主代理访问已声明 CAS 站点（不暴露会话 Cookie）；Web 沙箱无宿主 CAS 会话 |
+| `cap.network_status` | `network` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 查询在线状态、传输类型与校内/WebVPN 模式；Web 仅提供粗粒度在线/连接类型 |
+| `cap.http_wifi_bind` | `network` | `USER_CONSENT` | 是 | 不支持 | 降级 | 不支持 | 不支持 | 不支持 | 绑定当前 Wi-Fi 发起白名单 HTTPS 请求；HarmonyOS 视网络句柄绑定可用性而定 |
+| `cap.wifi_info` | `network` | `USER_CONSENT` | 是 | 不支持 | 降级 | 不支持 | 不支持 | 不支持 | 读取最小化 Wi-Fi 连接信息。HarmonyOS 受系统权限与 SSID 脱敏约束 |
+| `cap.file_pick` | `files` | `USER_GESTURE` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 支持 | 用户触发的文件选择，返回插件作用域 Blob 句柄 |
+| `cap.file_export` | `files` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 用户触发的字节或自有 Blob 导出 |
+| `cap.pdf_read` | `files` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 不支持 | 读取插件自有 PDF Blob 的文本或元数据；Web 无原生 PDF 解析管道 |
+| `cap.image_ops` | `files` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 检查、缩放、转换或确认保存插件自有图片 Blob；Web 保存相册回退为浏览器下载 |
+| `cap.archive_read` | `files` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 通过 `BoundedZip` 安全只读枚举与有界提取 ZIP32 条目 |
+| `cap.clipboard` | `system` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | **只写**剪贴板（read/get/paste 一律拒绝）；Web 需安全上下文与活跃手势 |
+| `cap.share` | `system` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 用户触发分享文本或自有 Blob；Desktop 回退复制或保存，Web 视 Web Share API 或回退复制 |
+| `cap.external_link` | `system` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 手势后打开外部 `https://` 或 `tel:` 链接 |
+| `cap.dialer` | `system` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 规范化并交由系统拨号器处理电话号码；Desktop/Web 委托给 `tel:` 处理器 |
+| `cap.reminder` | `schedule` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 不支持 | 插件作用域的宿主通知/提醒槽位；Web 无持久化后台提醒 |
+| `cap.focus_quiet` | `schedule` | `USER_CONSENT` | 是 | 不支持 | 支持 | 降级 | 不支持 | 降级 | 临时勿扰/专注请求，停用或卸载自动释放；iOS（无 Focus Filter 时）、Desktop、Web 仅应用内静默 |
+| `cap.calendar_draft` | `schedule` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 生成 RFC 5545 `.ics` 草稿（`buildIcs`）或打开系统日历草稿；Desktop/Web 回退为导出/下载 `.ics` |
+| `cap.self_todo` | `schedule` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 读写宿主待办中属于插件作用域的个人待办 |
+| `cap.custom_schedule_draft` | `schedule` | `USER_GESTURE` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 提交需用户确认的自定义日程草稿（禁止静默改写课表） |
+| `cap.school_tool` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 访问下文全部 29 个只读校园工具；Web 需宿主后端代理 |
+| `cap.user_profile` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 读取脱敏用户公开资料（不含凭据或卡号）；Web 未登录时不可用 |
+| `cap.academic_calendar` | `academic` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 细分只读：`get_calendar` |
+| `cap.academic_schedule` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_schedule`；Web 需后端代理或缓存快照 |
+| `cap.academic_exams` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_exam_schedule`；Web 需后端代理或缓存快照 |
+| `cap.academic_courses` | `academic` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`search_school_courses`；Web 需后端代理 |
+| `cap.academic_grades` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_grades`；Web 需后端代理或缓存快照 |
+| `cap.academic_degree` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_degree_progress`；Web 需后端代理 |
+| `cap.academic_attendance` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_attendance`；Web 需后端代理 |
+| `cap.lms_read` | `learning` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_lms`、`get_lms_activity`；Web 需后端代理 |
+| `cap.zyxf_read` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`list_zyxf`、`read_zyxf_file`；Web 需后端代理 |
+| `cap.textbook_catalog` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_textbooks`；Web 需后端代理 |
+| `cap.reader_extension` | `learning` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 教材阅读器小岱入口与批注色板/笔宽扩展；Web 无原生阅读器扩展 |
+| `cap.reader_page_grant` | `learning` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 只读访问用户显式授权的当前打开教材单页；Web 不支持 |
+| `cap.judge_read` | `learning` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读评教待办/完成状态；Web 需后端代理 |
+| `cap.campus_card` | `campus_life` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_card_info`（永不暴露付款码）；Web 需后端代理 |
+| `cap.campus_library` | `campus_life` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_library`；Web 需后端代理 |
+| `cap.campus_empty_room` | `campus_life` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_empty_rooms`；Web 需后端代理 |
+| `cap.campus_venue` | `campus_life` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_venue_slots`；Web 需后端代理 |
+| `cap.campus_bus` | `campus_life` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_campus_bus`；Web 需后端代理 |
+| `cap.campus_map` | `campus_life` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 离线校园地图查询、最近 POI 与步行路径规划 |
+| `cap.campus_weather` | `campus_life` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 读取已缓存校园天气快照（不触发未授权联网请求） |
+| `cap.campus_notices` | `campus_life` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_notifications`；Web 需后端代理 |
+| `cap.campus_directory` | `campus_life` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`search_yellow_page`、`find_faculty`、`advisor_contact`；Web 需后端代理 |
+| `cap.campus_sports` | `campus_life` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_fitness_score`；Web 需后端代理 |
+| `cap.campus_activity` | `campus_life` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读智慧社区活动列表与报名状态；Web 需后端代理 |
+| `cap.campus_coupons` | `campus_life` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 细分只读：`get_coupons`；Web 需后端代理 |
+| `cap.community_read` | `community` | `USER_CONSENT` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 只读社区帖子列表与详情；Web 需后端代理 |
+| `cap.bulletin_read` | `community` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 支持 | 只读应用内公告与服务状态通知 |
+| `cap.agent_tool` | `community` | `USER_CONSENT` | 是 | 不支持 | 支持 | 不支持 | 不支持 | 降级 | 注册与调用清单声明的宿主代理小岱工具；Web 限于宿主支持的派发方式 |
+| `cap.agent_handoff` | `community` | `USER_GESTURE` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 用户手势将草稿提示词或上下文移交给小岱页面；Web 在面板可用时打开 |
+| `cap.qr_scan_pick` | `community` | `USER_GESTURE` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 一次性用户触发扫码取码结果（不开放原始相机流）；Desktop/Web 无相机扫码 |
+| `cap.offline_ocr` | `ai_local` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有图片 Blob 执行端侧离线 OCR；Desktop 视可选本地引擎，Web 不支持 |
+| `cap.offline_speech` | `ai_local` | `DECLARED` | 否 | 不支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有音频 Blob 或录音会话执行端侧离线语音转写；Desktop/Web 不支持 |
+| `cap.dzpz_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读电子凭证申请状态与列表摘要（不未经授权导出盖章 PDF）；Web 需后端代理 |
+| `cap.iclassface_read` | `academic` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读思源课堂签到/考勤课程汇总与明细；Web 需后端代理 |
+| `cap.ebook_shelf` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读教材巡航线上电子书架检索与目录元数据；Web 需后端代理 |
+| `cap.term_stats` | `learning` | `USER_CONSENT` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 只读脱敏学期与本地功能使用聚合统计摘要（默认回退至 `plugin_term_stats_cache`） |
+| `cap.ywtb_portal` | `campus_life` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 只读一网通办服务目录与官方常用校内链接（内置精选目录兜底） |
+| `cap.inbox_read` | `community` | `USER_CONSENT` | 是 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 只读校内站内信/师生消息信箱摘要；Web 需后端代理 |
+| `cap.schedule_match` | `schedule` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 支持 | 纯 Kotlin 7×11 课表空闲节次反转与多人碰课交集计算（最多 32 人） |
+| `cap.widget_slot` | `ui` | `DECLARED` | 否 | 不支持 | 支持 | 支持 | 不支持 | 降级 | 插件专属隔离桌面小组件摘要槽位（`plugin_widget_<id>`）写入/读取/清空；Desktop/Web 仅应用内存储 |
 
 #### 14 大分组统计
 
@@ -919,5 +924,5 @@ python3 tools/plugin_release_manifest.py \
 | 验证层级 | 载体 / 工作流 | 覆盖范围 |
 |---|---|---|
 | **Robolectric SDK 35 Compose 模拟测试** | `:app` 单元测试（`app/src/test/java/com/xjtu/toolbox/plugin/`）与 `:shared:data` / `:shared:network` / `:core` JVM 测试 | 校验包结构、验签与 TOFU、88 项能力授权与降级策略、`UiNodeWireCodec` 31 节点编解码、`PluginJsRuntime` 超时/内存/防乱序熔断、协议驱动的开源仓库/清单订阅与多产物选包，以及 Robolectric SDK 35 下的 Compose UI 渲染与授权交互 |
-| **Android x86_64 KVM 真模拟机** | `plugin-emulator-verify.yml` | 在真实 Android x86_64 KVM 模拟器中运行 `PluginEmulatorInstrumentedTest`（3 项）：验证 `PluginUiTree` 交互与中文渲染、三栏「已安装 / 我的订阅 / 在线市场」界面及截图采集，并校验 88 项能力计数且直接调用其中 4 项能力（`DexClassLoader` 与完整包安装链路由 JVM/Robolectric 与后续集成测试覆盖） |
+| **Android x86_64 KVM 模拟器** | `plugin-emulator-verify.yml` | `PluginEmulatorInstrumentedTest` 的三项测试验证中文交互、插件页三栏及截图、Android 市场对兼容和不兼容 DEX 的选包结果。另用独立的共享宿主测试 88 项规范能力的计数和其中 4 项调用。模拟器测试未加载第三方 DEX。 |
 | **macOS iOS 真模拟器** | `.github/workflows/ios.yml`（Apple Silicon `macos-latest`） | 编译 `:ios:compileKotlinIosArm64` 与 `:ios:compileKotlinIosSimulatorArm64`，通过 XcodeGen + `xcodebuild` 生成 `dzhz-ios-simulator.zip`（arm64 模拟器包）与临时签名 `dzhz-ios.ipa` / `dzhz-ios-no-widget.ipa`，核对 `compose-resources`、`Info.plist` 与扩展签名，并在 iOS 模拟器中验证插件管理与跨端渲染链路 |
