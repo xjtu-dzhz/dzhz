@@ -55,7 +55,7 @@ harmony/tools/build.sh --skip-tests arm64-v8a
 | JVM HTML 报告 | `harmony/tests/build/reports/tests/jvmTest/index.html` |
 | 构建摘要 | `harmony/build/logs/` |
 
-默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.harmony` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
+默认 ARM64 产物为 **未签名 Release-Lite**。ARM64 包还需要与 `com.xjtu.toolbox.hm` 和设备匹配的合法签名，未签名包不能作为正式版直接分发。签名材料不进入仓库、普通 PR 和工作流。
 
 ```bash
 abi=arm64-v8a

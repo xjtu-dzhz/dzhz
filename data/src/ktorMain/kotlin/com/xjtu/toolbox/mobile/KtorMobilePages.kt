@@ -161,12 +161,8 @@ import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.mobilePage
-import com.xjtu.toolbox.notification.MergedNotificationPage
-import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.Notification
-import com.xjtu.toolbox.notification.NotificationPage
 import com.xjtu.toolbox.notification.NotificationScreen
-import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryScreen
 import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryViewModel
 import com.xjtu.toolbox.pay.PaymentCodeScreen
@@ -1066,11 +1062,7 @@ private fun KtorFacultyPage(context: KtorPageContext) {
 private fun KtorNotificationPage(context: KtorPageContext) {
     val demo = context.demo != null
     val source = remember {
-        object : NoticeSource {
-            override suspend fun page(source: NotificationSource, page: Int) = NotificationPage(emptyList(), hasMore = false)
-            override suspend fun merged(sources: List<NotificationSource>, page: Int) = MergedNotificationPage(emptyList(), emptySet(), hasMore = false)
-            override suspend fun search(sources: List<NotificationSource>, keyword: String) = MergedNotificationPage(emptyList(), emptySet(), hasMore = false)
-        }
+        com.xjtu.toolbox.notification.KtorNoticeSource(ktorCampusPublicClient)
     }
     NotificationScreen(
         source = source,
@@ -1526,7 +1518,7 @@ private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
         AppRoute.Games -> GamesScreen(
             onBack = back,
             onNavigate = context.open,
-            supportsOnline = true,
+            supportsOnline = false,
             canOpen = { it.id in KTOR_OPENABLE_ROUTE_IDS },
         )
         AppRoute.Game2048 -> Gpa2048Screen(onBack = back)

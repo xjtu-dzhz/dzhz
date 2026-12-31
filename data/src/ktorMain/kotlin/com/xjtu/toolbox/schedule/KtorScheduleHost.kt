@@ -49,6 +49,7 @@ internal class KtorScheduleHost(
     override val studentId: String = accountId
     override fun enrollYear(): Int? = enrollYearOf(epoch, accountId)
     override val hasCredentials: Boolean get() = isLoggedIn
+    override val attendanceBadgeEnabled: Boolean get() = com.xjtu.toolbox.settings.SettingsStore().scheduleAttendanceBadge
     override val friendTimetables: FriendTimetables = FriendTimetables.forAccount(accountId, ::isCurrent)
     override val session: ScheduleSession get() = this
     override val login: ScheduleLogin get() = this

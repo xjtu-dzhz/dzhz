@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.io.readByteArray
 
 /** 调用方传入禁用重定向的公共客户端，绝不复用校园登录会话。 */
-internal class KtorNoticeSource(private val public: HttpClient) : NoticeSource {
+class KtorNoticeSource(private val public: HttpClient) : NoticeSource {
     private val sites = NotificationSource.entries.associateWith(::CampusNoticeSite)
     private val limit = Semaphore(4)
 

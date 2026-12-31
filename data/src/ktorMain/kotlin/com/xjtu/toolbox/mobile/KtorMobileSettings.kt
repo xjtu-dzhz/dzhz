@@ -84,7 +84,6 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.SystemCalendarReadPreferences
 import com.xjtu.toolbox.settings.mobileVersionText
 import com.xjtu.toolbox.settings.visitAppCache
-import com.xjtu.toolbox.shell.ShellPidaiSettings
 import com.xjtu.toolbox.util.formatByteSize
 import com.xjtu.toolbox.widget.ScheduleCards
 import io.github.dzhz.ui.controls.AppCheckbox
@@ -164,6 +163,12 @@ private class KtorSettingsHost(
         KtorDataPrivacySection(workspace, workspace.refreshAppearance)
     }
     override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? = { back -> KtorAgentSettings(workspace, back) }
+    override val projectStoryPage: @Composable () -> Unit = {
+        val installed by produceState<kotlinx.datetime.LocalDate?>(null, platform) {
+            value = runCatching { platform.report.loadInstallDate() }.getOrNull()
+        }
+        com.xjtu.toolbox.termreport.ProjectStoryBody(installed, onOpenUrl)
+    }
 
     override val updateSection: (@Composable () -> Unit)? = { KtorUpdateSection(workspace) }
 
@@ -860,6 +865,11 @@ internal fun KtorAgentSettings(workspace: KtorWorkspace, onBack: () -> Unit) {
     AgentSettingsStandalone(
         host = workspace.agent.host,
         onBack = onBack,
-        appearanceSection = if (workspace.isDemo) null else ({ ShellPidaiSettings() }),
+        appearanceSection = if (workspace.isDemo) null else ({
+            Column {
+                KtorPidaiPushSection(workspace)
+                KtorExternalStudySceneSection(workspace.platform)
+            }
+        }),
     )
 }

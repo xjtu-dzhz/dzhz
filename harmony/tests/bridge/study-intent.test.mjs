@@ -47,7 +47,7 @@ function setup({
   let loadContentCalls = 0
 
   const context = {
-    abilityInfo: { bundleName: 'com.xjtu.toolbox.harmony', moduleName: 'entry', name: 'EntryAbility' },
+    abilityInfo: { bundleName: 'com.xjtu.toolbox.hm', moduleName: 'entry', name: 'EntryAbility' },
     startAbility: async () => { startAbilityCalls++ },
   }
   const pageLoader = {

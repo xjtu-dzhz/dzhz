@@ -52,7 +52,7 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
     },
   )
 
-  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.harmony' } }
+  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }
   const p1 = JSON.stringify({
     id: 4101,
     event: 'QUEUE',
@@ -94,7 +94,7 @@ test('FormManager checks API >= 18 and calls formProvider.openFormManager safely
     },
   )
   assert.equal(low.canOpenLauncherFormManager(), false)
-  assert.equal(low.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.harmony' } }), false)
+  assert.equal(low.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }), false)
   assert.equal(opened, null)
 
   const high = loadEts(
@@ -107,9 +107,9 @@ test('FormManager checks API >= 18 and calls formProvider.openFormManager safely
     },
   )
   assert.equal(high.canOpenLauncherFormManager(), true)
-  assert.equal(high.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.harmony' } }), true)
+  assert.equal(high.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }), true)
   assert.deepEqual(JSON.parse(JSON.stringify(opened)), {
-    bundleName: 'com.xjtu.toolbox.harmony',
+    bundleName: 'com.xjtu.toolbox.hm',
     abilityName: 'EntryAbility',
     moduleName: 'entry',
   })
