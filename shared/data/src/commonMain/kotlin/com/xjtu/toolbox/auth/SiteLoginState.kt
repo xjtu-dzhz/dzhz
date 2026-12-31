@@ -19,8 +19,8 @@ internal interface SiteLoginPort<R : Any> {
     /** 定下现在该走哪条路；走网关的先把网关登好。参数见 [GatewayLogin.ensure]。 */
     suspend fun prepare(foreground: Boolean, userInitiated: Boolean): R
 
-    /** 取回 [route] 上存着的登录凭证；没有或已过期返回 false。 */
-    suspend fun restore(route: R): Boolean = false
+    /** 读出 [route] 上存着的登录凭证，返回把它装进内存的动作；没有或已过期返回 null。 */
+    suspend fun restore(route: R): (() -> Unit)? = null
 
     /** false = 明确失效，null = 本站没有探活手段。网络不通抛 [IOException]。 */
     suspend fun probe(route: R): Boolean? = null
@@ -86,8 +86,9 @@ internal class SiteLoginState<R : Any>(
         restorePending = true
     }
 
-    /** 现在这条路不能用了：登录态作废，途中的登录也不算数，下次重新选路。 */
-    fun unbind() = synchronizedBlock(guard) {
+    /** 现在这条路不能用了：登录态作废，途中的登录也不算数，下次重新选路。[stillCurrent] 为假说明已经登好新的，不动。 */
+    fun unbind(stillCurrent: () -> Boolean = { true }) = synchronizedBlock(guard) {
+        if (!stillCurrent()) return@synchronizedBlock
         reset()
         route = null
     }
@@ -148,8 +149,8 @@ internal class SiteLoginState<R : Any>(
         val target = port.prepare(foreground = !silent, userInitiated)
         return loginLock.withLock {
             checkSessionGuard()
-            if (route !== target) return@withLock false
             restore(target)
+            if (route !== target) return@withLock false
             // 等锁期间别人可能刚登完
             if (!force && recentlyValidated) return@withLock true
             if (force && staleEpoch >= 0 && hasLogin && loginEpoch > staleEpoch) return@withLock true
@@ -162,7 +163,8 @@ internal class SiteLoginState<R : Any>(
                     account.trace("WARN", siteKey, "会话探活网络异常，暂时复用现有状态：${e.message ?: e::class.simpleName}")
                     return@withLock route === target
                 }
-                if (route !== target) return@withLock false
+                // 换出去又换回来，或刚被判失效，凭证都已经清掉
+                if (route !== target || !hasLogin) return@withLock false
                 // 真探过才续存；没有探活手段的只在登录时存，存着的年龄就是会话年龄
                 if (valid != false) return@withLock confirm(target, save = valid == true)
                 invalidate()
@@ -213,11 +215,13 @@ internal class SiteLoginState<R : Any>(
 
     private suspend fun restore(target: R) {
         if (!restorePending) return
-        val found = port.restore(target)
+        val adopt = port.restore(target)
         synchronizedBlock(guard) {
             if (route !== target || !restorePending) return@synchronizedBlock
             restorePending = false
-            if (found) hasLogin = true // validatedAt 仍是 0：用之前先探活
+            if (adopt == null) return@synchronizedBlock
+            adopt()
+            hasLogin = true // validatedAt 仍是 0：用之前先探活
         }
     }
 }

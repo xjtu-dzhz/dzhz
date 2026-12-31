@@ -157,12 +157,9 @@ abstract class SiteSession(
             return target
         }
 
-        override suspend fun restore(route: SessionBackend): Boolean {
-            val tokens = withContext(Dispatchers.IO) { runCatching { route.snapshots.load(siteKey) }.getOrNull() }
-                ?: return false
-            localToken.putAll(tokens)
-            return true
-        }
+        override suspend fun restore(route: SessionBackend): (() -> Unit)? =
+            withContext(Dispatchers.IO) { runCatching { route.snapshots.load(siteKey) }.getOrNull() }
+                ?.let { tokens -> { localToken.putAll(tokens) } }
 
         override suspend fun probe(route: SessionBackend): Boolean? =
             withContext(Dispatchers.IO) { cancellingCalls { validateLogin() } }
@@ -217,27 +214,31 @@ abstract class SiteSession(
     private suspend fun send(request: Request, followRedirects: Boolean, replayable: Boolean): Response? {
         checkSessionGuard()
         val route = checkNotNull(login.route) { "SiteSession[$siteKey]: backend not bound" }
-        val response = withContext(Dispatchers.IO) {
+        val call = withContext(Dispatchers.IO) {
             val client = if (followRedirects) route.client else route.client.newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .apply { if (!replayable) retryOnConnectionFailure(false) }
                 .build()
-            val call = client.newCall(decorateRequest(request.newBuilder()).build())
-            // 切号、站点注销时阻塞在读上的请求也要立刻断开
-            val registration = login.lifetime.invokeOnCompletion { call.cancel() }
-            try {
-                call.execute()
-            } finally {
-                registration.dispose()
-            }
+            client.newCall(decorateRequest(request.newBuilder()).build())
         }
+        // 切号、站点注销时阻塞在读上的请求也要立刻断开
+        val registration = login.lifetime.invokeOnCompletion { call.cancel() }
+        var response: Response? = null
         try {
+            withContext(Dispatchers.IO) { response = call.execute() }
             checkSessionGuard()
-        } catch (e: StaleSessionOperation) {
-            response.close()
+            return inspect(checkNotNull(response), replayable)
+        } catch (e: Throwable) {
+            response?.close()
             throw e
+        } finally {
+            registration.dispose()
         }
+    }
+
+    /** 能用的响应原样或读完后交回；认证失效的关掉，返回 null。 */
+    private suspend fun inspect(response: Response, replayable: Boolean): Response? {
         // 只对文本类响应做预览。二进制流（PDF/图片/附件下载）不可能是 CAS 登录页，
         // 却要为此多拷贝+解码 8KB —— 下载路径上白白多一次缓冲。
         val preview = if (isTextualResponse(response)) {

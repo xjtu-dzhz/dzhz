@@ -132,7 +132,9 @@ internal class AccountCookies(private var store: KeyValueStore? = null) {
             val snapshot = synchronizedBlock(entries) {
                 if (dirty) entries.values.filterNot { it.expiredAt(now) }.also { dirty = false } else null
             } ?: return
+            // 没写成的下次再写
             runCatching { target.putString(name, AppJson.encodeToString(snapshot)) }
+                .onFailure { synchronizedBlock(entries) { dirty = true } }
         }
 
         override fun close() = memory.close()
@@ -166,7 +168,11 @@ private class SavedCookie(
         cookie.domain, cookie.path, cookie.secure, cookie.httpOnly, cookie.extensions,
     )
 
-    val key: String get() = listOf(name, domain ?: url.substringAfter("://").substringBefore(':'), path.orEmpty()).joinToString("\n")
+    /** 没写明域和路径的按设置它的地址算，和内存里那份的规则一致。 */
+    val key: String get() {
+        val from = Url(url)
+        return listOf(name, domain ?: from.host, path?.takeIf { it.startsWith('/') } ?: from.encodedPath).joinToString("\n")
+    }
 
     fun expiredAt(now: Long): Boolean = expiresAt != null && expiresAt <= now
 

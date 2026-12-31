@@ -21,7 +21,7 @@ internal class AccountSession(
     val accountSuffix: String?,
 ) {
     val logins = AccountLogins(
-        onPasswordRejected = { manager.publishPasswordRejection(this, it) },
+        onRejectionChanged = { manager.publishPasswordRejection(this) },
         trace = manager::recordDiagnostic,
     )
     private val backends = AccessMode.entries.associateWith {
