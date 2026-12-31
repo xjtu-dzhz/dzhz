@@ -43,6 +43,8 @@
 <details>
 <summary>🔐 验证官方签名</summary>
 
+请只从官网 [dzhz.top](https://dzhz.top)、本仓库的 Releases 或应用内更新获取安装包，不要安装群聊里转发的。来源不确定时，按下面的方法核对签名；对不上就不要安装，也不要在里面登录。
+
 #### 官方包名
 
 - **正式版 / 测试版（Beta）**：`com.xjtu.toolbox`
