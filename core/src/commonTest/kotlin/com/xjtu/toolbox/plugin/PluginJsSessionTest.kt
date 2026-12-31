@@ -1003,10 +1003,12 @@ class PluginJsSessionTest {
         session.start()
         session.dispatchAction("small", null)
         assertTrue(faults.isEmpty())
+        val acceptedTrees = trees.toList()
 
         // Stale seq oversized render must stay silent.
         assertFalse(session.applyRender(0L, "z".repeat(maxBytes + 1)))
         assertTrue(faults.isEmpty())
+        assertEquals(acceptedTrees, trees)
 
         // Current oversized invalidate render notifies once.
         nextRender = "i".repeat(maxBytes + 1)
@@ -1014,10 +1016,79 @@ class PluginJsSessionTest {
         advanceTimeBy(20L)
         runCurrent()
         assertEquals(listOf("tree_too_large"), faults)
+        assertEquals(acceptedTrees, trees)
 
         // Subsequent oversized action result does not duplicate notification.
         session.dispatchAction("huge", null)
         assertEquals(listOf("tree_too_large"), faults)
+        assertEquals(acceptedTrees, trees)
+
+        nextRender = """{"type":"text","text":"ok"}"""
+        val actionFaults = mutableListOf<String>()
+        val fresh = runtime.openPageSession(
+            "top.dzhz.oversized-stale",
+            "main",
+            onTreeJson = { trees += it },
+            onFault = { actionFaults += it },
+        )
+        fresh.start()
+        val beforeAction = trees.toList()
+        fresh.dispatchAction("huge", null)
+        assertEquals(listOf("tree_too_large"), actionFaults)
+        assertEquals(beforeAction, trees)
+    }
+
+    @Test
+    fun completionTimeoutPropagatesAndOnlyFullSuccessResetsTheBreaker() = runTest {
+        val pluginId = "top.dzhz.completion"
+        val limits = PluginJsLimits(uiTimeoutMs = 100L, invalidateCoalesceMs = 5L, maxConsecutiveTimeouts = 2)
+        var slowRender = false
+        lateinit var sandbox: ScriptableSandbox
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(meta: PluginJsMeta, limits: PluginJsLimits, bridge: PluginJsHostBridge) =
+                ScriptableSandbox(
+                    meta = meta,
+                    bridge = bridge,
+                    onRenderHandler = {
+                        if (slowRender) delay(limits.uiTimeoutMs + 1)
+                        "{}"
+                    },
+                    onActionHandler = { sessionId, seq, actionId, _ ->
+                        slowRender = false
+                        bridge.onInvalidate(sessionId, seq)
+                        delay(limits.invalidateCoalesceMs + 1)
+                        slowRender = actionId == "slow"
+                        "{}"
+                    },
+                ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(engine, limits, dispatcher = StandardTestDispatcher(testScheduler))
+        runtime.loadPlugin(jsRecord(pluginId), "export {}", "sha") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val faults = mutableListOf<String>()
+        val session = runtime.openPageSession(pluginId, "main", onTreeJson = {}, onFault = { faults += it })
+        session.start()
+        // A background timeout contributes to the breaker without escaping the coalescing job.
+        slowRender = true
+        sandbox.bridge.onInvalidate(session.sessionId, 0L)
+        advanceTimeBy(120L)
+        assertTrue(faults.isEmpty())
+        session.dispatchAction("fast", null)
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertTrue(faults.isEmpty())
+        session.dispatchAction("fast", null)
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertTrue(faults.isEmpty())
+        assertFailsWith<PluginJsTimeoutException> { session.dispatchAction("slow", null) }
+        assertEquals(listOf("consecutive_timeouts:ui_render_timeout"), faults)
+        assertNull(runtime.activeGeneration(pluginId))
     }
 
     @Test

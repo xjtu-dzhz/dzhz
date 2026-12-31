@@ -36,6 +36,7 @@ class PluginJsPageSession internal constructor(
     private val pendingLifecycleEvents = mutableListOf<String>()
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
+    private var runningActionSeq: Long? = null
     private var latestAppliedSeq: Long = 0L
     private var renderEpoch: Long = 0L
     private var lastAppliedRenderEpoch: Long = 0L
@@ -102,20 +103,27 @@ class PluginJsPageSession internal constructor(
     suspend fun dispatchAction(actionId: String, value: String?, userGesture: Boolean = true) {
         val (seq, actionEpoch) = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            ++latestInputSeq to ++renderEpoch
+            runningActionSeq = ++latestInputSeq
+            latestInputSeq to ++renderEpoch
         } ?: return
-        val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture) ?: return
-        val completionEpoch = synchronizedBlock(lock) {
-            if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            if (seq < maxOf(latestInputSeq, latestAppliedSeq)) return@synchronizedBlock null
-            // An invalidate may have published a loading state or still be rendering it.
-            // Take a fresh snapshot after the action instead of replaying either stale tree.
-            if (renderEpoch == actionEpoch) actionEpoch else ++renderEpoch
-        } ?: return
-        if (completionEpoch == actionEpoch) {
-            applyRenderWithEpoch(seq, actionEpoch, updatedTree)
-        } else {
-            renderAndApply(seq, completionEpoch)
+        try {
+            val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
+            val completionEpoch = synchronizedBlock(lock) {
+                if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
+                if (seq < maxOf(latestInputSeq, latestAppliedSeq)) return@synchronizedBlock null
+                // Invalidation may already have displayed an intermediate state.
+                if (updatedTree != null && renderEpoch != actionEpoch) ++renderEpoch else actionEpoch
+            } ?: return
+            if (completionEpoch == actionEpoch) {
+                runtime.recordSuccess(loaded)
+                if (updatedTree != null) applyRenderWithEpoch(seq, actionEpoch, updatedTree)
+            } else {
+                renderAndApply(seq, completionEpoch, completion = true)
+            }
+        } finally {
+            synchronizedBlock(lock) {
+                if (runningActionSeq == seq) runningActionSeq = null
+            }
         }
     }
 
@@ -309,14 +317,17 @@ class PluginJsPageSession internal constructor(
         renderAndApply(seqToRender, myEpoch)
     }
 
-    private suspend fun renderAndApply(seqToRender: Long, myEpoch: Long) {
+    private suspend fun renderAndApply(seqToRender: Long, myEpoch: Long, completion: Boolean = false) {
         try {
-            val tree = runtime.runUiRender(loaded, sessionId)
+            // A successful intermediate render is only a partial result for the current input.
+            val resetOnSuccess = completion || synchronizedBlock(lock) { runningActionSeq != seqToRender }
+            val tree = runtime.runUiRender(loaded, sessionId, resetOnSuccess)
             applyRenderWithEpoch(seqToRender, myEpoch, tree)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: PluginJsTimeoutException) {
-            // Circuit breaker tracks consecutive timeouts and notifies onFault when tripped.
+        } catch (e: PluginJsTimeoutException) {
+            if (completion) throw e
+            // Background invalidation has no caller. The runtime still counts the timeout.
         } catch (e: PluginJsFaultException) {
             notifyFault(e.reason)
         } catch (e: Exception) {

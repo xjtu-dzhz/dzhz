@@ -525,7 +525,8 @@ class PluginJsRuntime(
     internal suspend fun runUiRender(
         loaded: LoadedPlugin,
         sessionId: String,
-    ): String = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_render_timeout") {
+        resetOnSuccess: Boolean,
+    ): String = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_render_timeout", resetOnSuccess) {
         loaded.instance.render(sessionId)
     }
 
@@ -536,7 +537,7 @@ class PluginJsRuntime(
         actionId: String,
         value: String?,
         userGesture: Boolean = true,
-    ): String? = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_action_timeout") {
+    ): String? = runWithTimeout(loaded, limits.uiTimeoutMs, "ui_action_timeout", resetOnSuccess = false) {
         loaded.instance.onAction(sessionId, seq, actionId, value, userGesture)
     }
 
@@ -586,6 +587,7 @@ class PluginJsRuntime(
         loaded: LoadedPlugin,
         timeoutMs: Long,
         label: String,
+        resetOnSuccess: Boolean = true,
         block: suspend () -> T,
     ): T {
         checkActiveAndMemory(loaded)
@@ -603,12 +605,16 @@ class PluginJsRuntime(
         }
         val result = wrapped.getOrThrow()
         checkActiveAndMemory(loaded)
+        if (resetOnSuccess) recordSuccess(loaded)
+        return result
+    }
+
+    internal fun recordSuccess(loaded: LoadedPlugin) {
         synchronizedBlock(lock) {
             if (activePlugins[loaded.pluginId] === loaded && !loaded.faulted) {
                 loaded.consecutiveTimeouts = 0
             }
         }
-        return result
     }
 
     private fun recordTimeout(loaded: LoadedPlugin, label: String) {
