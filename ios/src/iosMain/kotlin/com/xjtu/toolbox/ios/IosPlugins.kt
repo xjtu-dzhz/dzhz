@@ -607,17 +607,17 @@ internal class IosPluginHost(
     private val catalogCacheStore = keyValueStore(IOS_PLUGIN_CATALOG_STORE)
     private val consentStore = keyValueStore(IOS_PLUGIN_CONSENT_STORE)
     private val homePinsStore = keyValueStore(IOS_PLUGIN_HOME_PINS_STORE)
-    private val scheduleDraftsStore = keyValueStore(IOS_PLUGIN_SCHEDULE_DRAFTS_STORE)
     private val avatarCache = mutableMapOf<String, ImageBitmap?>()
     private val lifecycle = IosPluginLifecycle()
-    private val handoffs = IosPluginAgentHandoffs(workspace.accountId, lifecycle) {
-        when {
-            !workspace.scope.isActive -> null
-            workspace.options.demo -> DEMO_ACCOUNT_ID
-            else -> workspace.accounts.current().takeIf { it.committed }?.active?.accountId
-        }
-    }
+    private val handoffs = IosPluginAgentHandoffs(workspace.accountId, lifecycle, ::activeAccount)
+    private val scheduleDrafts = IosPluginScheduleDrafts(workspace.accountId, lifecycle, ::activeAccount)
     private val lifecycleMutation = Mutex()
+
+    private fun activeAccount(): String? = when {
+        !workspace.scope.isActive -> null
+        workspace.options.demo -> DEMO_ACCOUNT_ID
+        else -> workspace.accounts.current().takeIf { it.committed }?.active?.accountId
+    }
 
     @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
     @Volatile private var isDarkThemeNow: Boolean = false
@@ -656,9 +656,11 @@ internal class IosPluginHost(
     init {
         // Earlier builds stored unowned drafts. Never load them into an account's inbox.
         work.launch(Dispatchers.IO) {
-            runCatching {
-                val legacy = keyValueStore(IOS_PLUGIN_AGENT_HANDOFFS_STORE, retainCorruptCopy = false)
-                if (legacy.keys().isNotEmpty()) legacy.clear()
+            for (name in listOf(IOS_PLUGIN_AGENT_HANDOFFS_STORE, IOS_PLUGIN_SCHEDULE_DRAFTS_STORE)) {
+                runCatching {
+                    val legacy = keyValueStore(name, retainCorruptCopy = false)
+                    if (legacy.keys().isNotEmpty()) legacy.clear()
+                }
             }
         }
     }
@@ -993,7 +995,7 @@ internal class IosPluginHost(
         consentStore.keys().filter { it == id || it.startsWith("$id:") }.forEach(consentStore::remove)
         handoffs.clear(id)
         homePinsStore.remove(id)
-        scheduleDraftsStore.remove(id)
+        scheduleDrafts.clear(id)
         subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
         archiveStore.update(id) { null }
         avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
@@ -1132,6 +1134,7 @@ internal class IosPluginHost(
     fun dispose() {
         lifecycle.dispose()
         handoffs.clear()
+        scheduleDrafts.clear()
         for (record in archiveStore.records.value) {
             jsRuntime.retirePlugin(record.id, uninstall = false)
             capabilityHost.revokePlugin(record.id, uninstall = false)
@@ -1681,19 +1684,26 @@ internal class IosPluginHost(
     }
 
     private suspend fun handleCustomScheduleDraft(pluginId: String, method: String, rawArgsJson: String): String {
+        val epoch = lifecycle.activeEpoch(pluginId) ?: return pluginErrorJson("session_expired")
         val args = parseJsonArgs(rawArgsJson) ?: return pluginErrorJson("invalid_arguments")
-        return when (method.trim().lowercase()) {
-            "create", "draft", "open", "propose", "add", "save" -> saveScheduleDraftJson(pluginId, args, rawArgsJson)
-            "get", "read", "latest" -> readScheduleDraftJson(pluginId)
-            "clear", "delete", "remove" -> {
-                scheduleDraftsStore.remove(pluginId)
-                buildJsonObject { put("ok", true) }.toString()
+        return withContext(Dispatchers.Main) {
+            if (!scheduleDrafts.isCurrent(pluginId, epoch)) return@withContext pluginErrorJson("session_expired")
+            when (method.trim().lowercase()) {
+                "create", "draft", "open", "propose", "add", "save" -> saveScheduleDraftJson(pluginId, epoch, args, rawArgsJson)
+                "get", "read", "latest" -> buildJsonObject {
+                    put("ok", true)
+                    put("draft", scheduleDrafts.read(pluginId) ?: JsonNull)
+                }.toString()
+                "clear", "delete", "remove" -> {
+                    scheduleDrafts.clear(pluginId)
+                    buildJsonObject { put("ok", true) }.toString()
+                }
+                else -> pluginErrorJson("unsupported_method")
             }
-            else -> pluginErrorJson("unsupported_method")
         }
     }
 
-    private fun saveScheduleDraftJson(pluginId: String, args: JsonObject, rawArgsJson: String): String {
+    private fun saveScheduleDraftJson(pluginId: String, epoch: Long, args: JsonObject, rawArgsJson: String): String {
         if (rawArgsJson.encodeToByteArray().size > MAX_SCHEDULE_DRAFT_BYTES) {
             return pluginErrorJson("payload_too_large")
         }
@@ -1704,10 +1714,10 @@ internal class IosPluginHost(
             put("title", title.take(MAX_DRAFT_TITLE_CHARS))
             put("payload", args)
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
-        }.toString()
-        scheduleDraftsStore.putString(pluginId, draft)
+        }
+        if (!scheduleDrafts.offer(pluginId, epoch, draft)) return pluginErrorJson("session_expired")
         IosPluginSignals.bumpScheduleDraft()
-        runOnMain { openRouteCallback(AppRoute.Schedule) }
+        openRouteCallback(AppRoute.Schedule)
         return buildJsonObject {
             put("ok", true)
             put("opened", true)
@@ -1715,22 +1725,9 @@ internal class IosPluginHost(
         }.toString()
     }
 
-    /** Consumes the newest persisted plugin schedule draft and clears it from storage. */
+    /** The schedule page still requires the user to confirm the draft before saving. */
     fun consumePendingScheduleDraft(): CustomCourseDraft? {
-        val keys = scheduleDraftsStore.keys()
-        if (keys.isEmpty()) return null
-        val entries = keys.mapNotNull { key ->
-            val raw = scheduleDraftsStore.getString(key) ?: return@mapNotNull null
-            val obj = parseJsonArgs(raw) ?: run {
-                scheduleDraftsStore.remove(key)
-                return@mapNotNull null
-            }
-            val createdAt = obj["createdAtMs"]?.jsonPrimitive?.longOrNull ?: 0L
-            Triple(key, createdAt, obj)
-        }
-        val latest = entries.maxByOrNull { it.second } ?: return null
-        scheduleDraftsStore.remove(latest.first)
-        val wrapper = latest.third
+        val wrapper = scheduleDrafts.consume() ?: return null
         val payload = wrapper["payload"] as? JsonObject ?: wrapper
         val title = (wrapper.strArg("title") ?: payload.strArg("title") ?: payload.strArg("courseName")).orEmpty()
         if (title.isBlank()) return null
@@ -1749,15 +1746,6 @@ internal class IosPluginHost(
             endMinute = (payload.intArg("endMinute") ?: 0).coerceIn(0, 59),
             selectedWeeks = weeks,
         )
-    }
-
-    private fun readScheduleDraftJson(pluginId: String): String {
-        val raw = scheduleDraftsStore.getString(pluginId)
-        val parsed = raw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
-        return buildJsonObject {
-            put("ok", true)
-            put("draft", parsed ?: JsonNull)
-        }.toString()
     }
 
     private fun readOwnedBlob(pluginId: String, blobId: String): ByteArray? {

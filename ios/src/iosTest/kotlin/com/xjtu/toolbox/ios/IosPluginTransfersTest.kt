@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -15,8 +16,64 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class IosPluginTransfersTest {
+    @Test
+    fun scheduleDraftCannotCrossAccountsOrBeRevivedBySwitchingBack() {
+        var account: String? = "a"
+        val host = IosPluginScheduleDrafts("a", IosPluginLifecycle()) { account }
+        val other = IosPluginScheduleDrafts("b", IosPluginLifecycle()) { account }
+        val draft = buildJsonObject { put("title", "private") }
+        assertTrue(host.offer("plugin", 0, draft))
+        account = "b"
+        assertNull(other.consume())
+        assertNull(host.read("plugin"))
+        assertFalse(host.offer("plugin", 0, draft))
+        assertNull(host.consume())
+        account = "a"
+        assertNull(host.consume())
+        account = null
+        assertFalse(host.offer("plugin", 0, draft))
+    }
+
+    @Test
+    fun scheduleEditorOnlyReceivesTheNewestProposalOnce() {
+        val host = IosPluginScheduleDrafts("a", IosPluginLifecycle()) { "a" }
+        val first = buildJsonObject { put("title", "first") }
+        val latest = buildJsonObject { put("title", "latest") }
+        assertTrue(host.offer("first", 0, first))
+        assertNull(host.read("other"))
+        assertTrue(host.offer("other", 0, latest))
+        host.clear("first")
+        assertNull(host.read("first"))
+        assertEquals(latest, host.read("other"))
+        assertEquals(latest, host.consume())
+        assertNull(host.consume())
+        assertTrue(host.offer("other", 0, first))
+        host.clear("other")
+        assertNull(host.consume())
+    }
+
+    @Test
+    fun scheduleDraftExpiresWithTheInstallationAndWorkspace() {
+        val lifecycle = IosPluginLifecycle()
+        val host = IosPluginScheduleDrafts("a", lifecycle) { "a" }
+        val draft = buildJsonObject { put("title", "private") }
+        assertTrue(host.offer("plugin", 0, draft))
+        lifecycle.invalidate("plugin")
+        lifecycle.enable("plugin")
+        assertNull(host.read("plugin"))
+        assertNull(host.consume())
+        assertFalse(host.offer("plugin", 0, draft))
+        assertTrue(host.offer("plugin", 1, draft))
+        lifecycle.dispose()
+        host.clear()
+        assertNull(host.consume())
+        assertFalse(host.offer("plugin", 1, draft))
+    }
+
     @Test
     fun onlyTheOwningAccountCanReceiveAndUseADraft() = runTest {
         var account = "a"

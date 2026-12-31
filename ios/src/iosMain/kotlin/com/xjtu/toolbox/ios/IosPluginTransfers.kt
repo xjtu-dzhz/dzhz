@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 
 private const val HANDOFF_ACK_TIMEOUT_MS = 3_000L
 
@@ -60,6 +61,34 @@ internal class IosPluginAgentHandoffs(
         val request = pending.value ?: return
         if (pluginId != null && request.draft.label != pluginId) return
         if (pending.compareAndSet(request, null)) request.ack.complete(false)
+    }
+}
+
+/** The editor accepts one draft. A newer proposal replaces the previous one, even across plugins. */
+internal class IosPluginScheduleDrafts(
+    private val owner: String,
+    private val lifecycle: IosPluginLifecycle,
+    private val activeAccount: () -> String?,
+) {
+    private class Draft(val pluginId: String, val epoch: Long, val body: JsonObject)
+    private val pending = MutableStateFlow<Draft?>(null)
+
+    fun isCurrent(pluginId: String, epoch: Long): Boolean =
+        activeAccount() == owner && lifecycle.activeEpoch(pluginId) == epoch
+
+    fun offer(pluginId: String, epoch: Long, body: JsonObject): Boolean {
+        if (activeAccount() != owner) return false
+        return lifecycle.registerIfCurrent(pluginId, epoch) { pending.value = Draft(pluginId, epoch, body) }
+    }
+
+    fun read(pluginId: String): JsonObject? = pending.value
+        ?.takeIf { it.pluginId == pluginId && isCurrent(it.pluginId, it.epoch) }?.body
+
+    fun consume(): JsonObject? = pending.getAndUpdate { null }
+        ?.takeIf { isCurrent(it.pluginId, it.epoch) }?.body
+
+    fun clear(pluginId: String? = null) {
+        pending.getAndUpdate { draft -> draft?.takeUnless { pluginId == null || it.pluginId == pluginId } }
     }
 }
 
