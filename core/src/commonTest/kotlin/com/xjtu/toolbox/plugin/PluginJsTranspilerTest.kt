@@ -240,6 +240,33 @@ class PluginJsTranspilerTest {
     }
 
     @Test
+    fun recognizesRegexAfterStatementBlocksAndKeepsFollowingGuards() {
+        val prefixes = listOf(
+            "{}", "if (ok) {}", "try {} catch (error) {}", "function f() {}", "class C {}", "label: {}",
+            "switch (v) { default: break; }", "async function* values() {}", "if (ok) { const x = {}; }",
+            "run()\nfunction next() {}", "const result = 1\nclass Next {}", "let n = 1\n{}",
+        )
+        for (prefix in prefixes) {
+            val out = PluginJsTranspiler.transpile("""$prefix /* end */ /"/.test(s); while (ready()) step();""")
+            assertTrue(out.contains("""/"/.test(s); while (ready()) { __dzhz_tick(); step(); }"""), out)
+        }
+        val escaped = """if (true) {} /\d/.test("1");"""
+        assertEquals(escaped, PluginJsTranspiler.transpile(escaped))
+    }
+
+    @Test
+    fun preservesDivisionAfterObjectsAndExpressionBodies() {
+        for (value in listOf("{}", "{ nested: {} }", "class {}", "class C extends base(Foo) {}", "\n{}")) {
+            val source = "const n = $value / 2; while (ready()) step();"
+            assertEquals("const n = $value / 2; while (ready()) { __dzhz_tick(); step(); }", PluginJsTranspiler.transpile(source))
+        }
+        for (fn in listOf("function ()", "function named(x = {})", "async function* values()")) {
+            val code = PluginJsTranspiler.transpile("const n = $fn {} / 2; while (ready()) step();")
+            assertTrue(code.endsWith("} / 2; while (ready()) { __dzhz_tick(); step(); }"), code)
+        }
+    }
+
+    @Test
     fun preservesDivisionAfterGroupsAndCallsIncludingMethodsNamedLikeControlKeywords() {
         val source = """
             const x = (8 + 4) / 3;

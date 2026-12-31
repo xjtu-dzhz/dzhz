@@ -47,7 +47,8 @@ object PluginJsTranspiler {
         "new", "instanceof", "else", "do", "yield", "await", "export", "default",
     )
 
-    private val CONTROL_HEAD_KEYWORDS = setOf("if", "while", "for")
+    private val CONTROL_HEAD_KEYWORDS = setOf("if", "while", "for", "switch", "catch", "with")
+    private val BLOCK_PREFIXES = setOf("else", "do", "try", "finally", "catch")
     private val INITIALIZER_END = setOf(",", ";", "]", "}")
     private val EXPRESSION_END = setOf(")", "]", "}", "++", "--")
 
@@ -98,34 +99,100 @@ object PluginJsTranspiler {
         }
     }
 
+    private enum class BraceKind { STATEMENT, OBJECT, EXPRESSION_BODY }
+
+    private data class ParenContext(val control: Boolean, val functionBody: BraceKind?)
+
     private class Lexer(val source: String) {
         val n = source.length
         val tokens = mutableListOf<Token>()
         val templateBraceStack = mutableListOf<Int>()
         private var lastSignificant: Token? = null
-        private val controlHeads = ArrayDeque<Boolean>()
+        private val parens = ArrayDeque<ParenContext>()
+        private val braces = ArrayDeque<BraceKind>()
+        private val pendingClasses = mutableMapOf<Int, BraceKind>()
+        private var brackets = 0
+        private val depth get() = parens.size + braces.size + brackets
         private var pendingControlHead = false
-        private var closedControlHead = false
+        private var pendingFunction: BraceKind? = null
+        private var closedParen: ParenContext? = null
+        private var closedBlock = false
+        private var statementStart = true
+        private var previousStatementStart = false
+        private var lineBreak = false
         var i = 0
 
         fun emit(kind: TokenKind, start: Int, end: Int, value: String = source.substring(start, end)) {
             val tok = Token(kind, value, start, end)
             tokens += tok
-            if (kind == TokenKind.WHITESPACE || kind == TokenKind.COMMENT) return
-            // A statement can start after a control head, but not after a call or grouped expression.
-            closedControlHead = kind == TokenKind.PUNCT && tok.text == ")" &&
-                controlHeads.removeLastOrNull() == true
-            if (kind == TokenKind.PUNCT && tok.text == "(") controlHeads.addLast(pendingControlHead)
-            pendingControlHead = kind == TokenKind.IDENT && tok.text in CONTROL_HEAD_KEYWORDS &&
-                lastSignificant?.text != "." && lastSignificant?.text != "?."
+            if (kind == TokenKind.WHITESPACE || kind == TokenKind.COMMENT) {
+                if (value.any(::isLineTerminator)) lineBreak = true
+                return
+            }
+            if (lineBreak && canEndStatement()) statementStart = true
+            lineBreak = false
+            val beginsStatement = statementStart
+            updateDelimiters(tok)
+            updateKeywords(tok, beginsStatement)
+            previousStatementStart = beginsStatement
             lastSignificant = tok
+        }
+
+        private fun canEndStatement(): Boolean {
+            val prev = lastSignificant ?: return true
+            return when (prev.kind) {
+                TokenKind.PUNCT -> prev.text in EXPRESSION_END
+                TokenKind.IDENT -> prev.text == "return" ||
+                    (prev.text !in REGEX_PRECEDING_KEYWORDS && prev.text != "extends")
+                TokenKind.TEMPLATE_PART -> prev.text.endsWith("\u0060")
+                else -> true
+            }
+        }
+
+        private fun updateDelimiters(tok: Token) {
+            val punct = tok.text.takeIf { tok.kind == TokenKind.PUNCT }
+            val opening = if (punct == "{") classifyBrace() else null
+            closedParen = if (punct == ")") parens.removeLastOrNull() else null
+            closedBlock = punct == "}" && braces.removeLastOrNull() == BraceKind.STATEMENT
+            when (punct) {
+                "(" -> parens.addLast(ParenContext(pendingControlHead, pendingFunction))
+                "[" -> brackets++
+                "]" -> if (brackets > 0) brackets--
+                ";" -> pendingClasses.remove(depth)
+            }
+            if (opening != null) braces.addLast(opening)
+            val label = punct == ":" && previousStatementStart && lastSignificant?.kind == TokenKind.IDENT
+            statementStart = closedBlock || closedParen?.control == true || label || punct == ";" ||
+                opening == BraceKind.STATEMENT || opening == BraceKind.EXPRESSION_BODY
+        }
+
+        private fun updateKeywords(tok: Token, beginsStatement: Boolean) {
+            val prev = lastSignificant?.text
+            val keyword = tok.text.takeIf { tok.kind == TokenKind.IDENT && prev != "." && prev != "?." }
+            pendingControlHead = keyword in CONTROL_HEAD_KEYWORDS || (keyword == "await" && prev == "for")
+            if (keyword == "function" || keyword == "class") {
+                val declaration = beginsStatement || (previousStatementStart && prev == "async")
+                val body = if (declaration) BraceKind.STATEMENT else BraceKind.EXPRESSION_BODY
+                if (keyword == "function") pendingFunction = body else pendingClasses[depth] = body
+            } else if (tok.kind != TokenKind.IDENT && tok.text != "*") {
+                pendingFunction = null
+            }
+            if (keyword in BLOCK_PREFIXES || keyword == "export" || keyword == "default") statementStart = true
+        }
+
+        private fun classifyBrace(): BraceKind {
+            pendingClasses.remove(depth)?.let { return it }
+            closedParen?.functionBody?.let { return it }
+            if (lastSignificant?.text == "=>") return BraceKind.EXPRESSION_BODY
+            if (lastSignificant?.text == "default") return BraceKind.OBJECT
+            return if (statementStart || closedParen != null) BraceKind.STATEMENT else BraceKind.OBJECT
         }
 
         fun canStartRegex(): Boolean {
             val prev = lastSignificant ?: return true
             return when (prev.kind) {
                 TokenKind.IDENT -> prev.text in REGEX_PRECEDING_KEYWORDS
-                TokenKind.PUNCT -> closedControlHead || prev.text in REGEX_PRECEDING_PUNCT
+                TokenKind.PUNCT -> closedBlock || closedParen?.control == true || prev.text in REGEX_PRECEDING_PUNCT
                 TokenKind.TEMPLATE_PART -> prev.text.endsWith("\${")
                 else -> false
             }
