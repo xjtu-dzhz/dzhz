@@ -108,10 +108,11 @@ class SiteLoginStateTest {
         val port = Port()
         val state = site(account(), port)
         state.ensure()
-        port.route = "网关"
-        state.ensure()
-        port.route = "直连"
-        state.ensure()
+        for (route in listOf("网关", "直连")) {
+            port.route = route
+            state.bind(route)
+            state.ensure()
+        }
         assertEquals(listOf("直连", "网关"), port.logins)
         assertEquals("直连-1", port.token)
     }
