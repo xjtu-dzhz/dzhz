@@ -98,6 +98,28 @@ class AppRouterTest {
         assertEquals(AppRoute.Agent, stack.last())
     }
 
+    /** 浮窗盖在所有页面上面：从通知打开别的页要先收起它；去的就是小岱、或者没打开，都留着。 */
+    @Test
+    fun openingFromOutsideNeverLeavesThePageUnderThePidaiPanel() {
+        val router = router()
+        var panelOpen = true
+        router.pidaiOverlay = { opensPidaiPanel(null, tabs.selectedId, panelOpen).also { if (it) panelOpen = true } }
+        fun open(route: AppRoute) = router.tryOpenFromOutside(route) { panelOpen = false }
+
+        open(AppRoute.Agent)
+        assertTrue(panelOpen)
+        assertEquals(1, stack.size)
+
+        host.online = false
+        assertFalse(open(AppRoute.PaymentCode))
+        assertTrue(panelOpen)
+
+        host.online = true
+        assertTrue(open(AppRoute.Settings))
+        assertFalse(panelOpen)
+        assertEquals(AppRoute.Settings, stack.last())
+    }
+
     @Test
     fun standaloneWindowHandsBarPagesBackToTheMainWindow() {
         val handed = mutableListOf<MainHandoff.Request>()
