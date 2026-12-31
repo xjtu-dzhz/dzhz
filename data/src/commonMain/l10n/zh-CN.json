@@ -246,7 +246,6 @@
   "ktor_settings_section_notifications": "通知与提醒",
   "ktor_settings_notification_perms": "通知权限与系统设置",
   "ktor_settings_notification_perms_summary": "管理课程提醒与校园通知通道",
-  "ktor_settings_section_data": "数据与备份",
   "ktor_settings_export_archive": "导出设置存档",
   "ktor_settings_export_archive_summary": "导出当前设备配置与偏好",
   "ktor_settings_export_archive_guest": "登录后可导出完整数据",

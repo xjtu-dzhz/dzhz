@@ -30,6 +30,7 @@ import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.settings.ChangelogEntry
 import com.xjtu.toolbox.settings.ChangelogSource
+import com.xjtu.toolbox.settings.DataPrivacySections
 import com.xjtu.toolbox.settings.ScheduleSourceOption
 import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.settings.SettingsHost
@@ -160,27 +161,28 @@ internal fun KtorDataPrivacySection(
     val scope = rememberCoroutineScope()
     val archive = workspace?.platform?.archive
     val s = DataStrings.current
-    SmallTitle(s.ktorSettingsSectionData)
-    SettingsCard {
-        ArrowPreference(
-            title = s.ktorSettingsExportArchive,
-            summary = if (archive != null) s.ktorSettingsExportArchiveSummary else s.ktorSettingsExportArchiveGuest,
-            startAction = { SettingsIcon(Icons.Default.CloudUpload, SettingsColors.Teal) },
-            onClick = {
-                val platform = workspace?.platform ?: return@ArrowPreference
-                scope.launch {
-                    val zip = archive?.buildSettingsArchiveZip()
-                    if (zip == null) {
-                        showFailure(s.ktorSettingsExportArchiveEmpty)
-                        return@launch
+    DataPrivacySections(
+        localData = {
+            ArrowPreference(
+                title = s.ktorSettingsExportArchive,
+                summary = if (archive != null) s.ktorSettingsExportArchiveSummary else s.ktorSettingsExportArchiveGuest,
+                startAction = { SettingsIcon(Icons.Default.CloudUpload, SettingsColors.Teal) },
+                onClick = {
+                    val platform = workspace?.platform ?: return@ArrowPreference
+                    scope.launch {
+                        val zip = archive?.buildSettingsArchiveZip()
+                        if (zip == null) {
+                            showFailure(s.ktorSettingsExportArchiveEmpty)
+                            return@launch
+                        }
+                        val ok = platform.saveZip("dzhz-settings.zip", zip, workspace::isCurrent)
+                        if (ok) showBriefMessage(s.ktorSettingsExportArchiveDone)
+                        onAppearanceChanged()
                     }
-                    val ok = platform.saveZip("dzhz-settings.zip", zip, workspace::isCurrent)
-                    if (ok) showBriefMessage(s.ktorSettingsExportArchiveDone)
-                    onAppearanceChanged()
-                }
-            },
-        )
-        if (workspace != null && !workspace.isDemo) {
+                },
+            )
+        },
+        cloudBackup = if (workspace == null || workspace.isDemo) null else ({
             val remoteHost = remember(workspace) {
                 workspace.platform.archive.createRemoteBackupHost(
                     allowCredentials = false,
@@ -194,8 +196,8 @@ internal fun KtorDataPrivacySection(
             WebDavBackupPreference(remoteHost, scope) {
                 onAppearanceChanged()
             }
-        }
-    }
+        }),
+    )
 }
 
 @Composable

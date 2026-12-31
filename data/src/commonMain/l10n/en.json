@@ -246,7 +246,6 @@
   "ktor_settings_section_notifications": "Notifications & Reminders",
   "ktor_settings_notification_perms": "Notification permissions & system settings",
   "ktor_settings_notification_perms_summary": "Manage class reminders and campus notification channels",
-  "ktor_settings_section_data": "Data & Backup",
   "ktor_settings_export_archive": "Export settings archive",
   "ktor_settings_export_archive_summary": "Export current device settings and preferences",
   "ktor_settings_export_archive_guest": "Sign in to export full data",
