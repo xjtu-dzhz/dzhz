@@ -3,6 +3,8 @@ package com.xjtu.toolbox.auth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** 站点登录失败的冷却，安卓、桌面、网页服务端和 iOS 共用这一份。 */
 class SiteLoginCooldownTest {
@@ -28,6 +30,15 @@ class SiteLoginCooldownTest {
         cooldown.check("library", "图书馆")
         cooldown.cleared("jwxt")
         cooldown.check("jwxt", "教务系统")
+    }
+
+    @Test
+    fun `登录被推后、用户取消和切号不算站点的失败`() {
+        listOf(
+            MfaRequiredException("教务系统"), LoginCooldownException("教务系统", 5L), MfaCancelledException("教务系统"),
+            AccountSwitchedException("教务系统"), PasswordInvalidatedException("教务系统"),
+        ).forEach { assertFalse(isSiteLoginFailure(it), it.toString()) }
+        assertTrue(isSiteLoginFailure(java.io.IOException("connect timed out")))
     }
 
     @Test

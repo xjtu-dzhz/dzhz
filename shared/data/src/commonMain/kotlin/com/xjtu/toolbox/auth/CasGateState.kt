@@ -3,6 +3,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.deviceBootId
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.toHex
@@ -19,6 +20,7 @@ import kotlin.time.Clock
 internal class CasGateState(
     private val wallMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val elapsedMs: () -> Long = ::elapsedRealtimeMs,
+    private val bootId: () -> String? = ::deviceBootId,
 ) {
     @Serializable
     private data class AccountRecord(
@@ -27,7 +29,7 @@ internal class CasGateState(
     )
 
     /**
-     * 退避同时记两个截止时刻：[untilElapsedMs] 不受改系统时间影响，但设备重启后作废；
+     * 退避同时记两个截止时刻：[untilElapsedMs] 不受改系统时间影响，但只在同一次开机（[bootId]）内有意义；
      * [untilWallMs] 跨得过重启，但会随系统时间变。读回时取较晚的一个，最多等满 [durationMs]。
      */
     @Serializable
@@ -36,6 +38,7 @@ internal class CasGateState(
         val durationMs: Long = 0L,
         val untilWallMs: Long = 0L,
         val untilElapsedMs: Long = 0L,
+        val bootId: String? = null,
     )
 
     private val guard = Any()
@@ -107,16 +110,23 @@ internal class CasGateState(
     /** 统一认证认了这组账号密码。[background] 的成功不解除「要用户亲自验证」。 */
     fun succeeded(username: String?, background: Boolean) = locked {
         loadBackoff()
-        val hadBackoff = failures > 0
+        val nothingSaved = backoffLoaded && failures == 0
         failures = 0
         backoffUntil = 0L
-        if (hadBackoff) write(BACKOFF_KEY, null)
+        // 存储刚才没读出来时也照样删，并从这里起以内存为准，免得它恢复后又把旧的退避带回来
+        backoffLoaded = true
+        if (!nothingSaved) write(BACKOFF_KEY, null)
         if (username != null) {
             confirmed.remove(username)
             passes.remove(username)
             val record = load(username)
             val next = AccountRecord(needsVerification = background && record.needsVerification)
-            if (record != next) save(username, next)
+            val loaded = username in loadedAccounts
+            when {
+                // 存储没读出来，不知道里面有没有「要用户亲自验证」。后台的成功解除不了它，只改内存，不去覆盖
+                background && !loaded -> accounts[username] = next
+                record != next || !loaded -> save(username, next)
+            }
         }
     }
 
@@ -170,8 +180,10 @@ internal class CasGateState(
         val duration = saved.durationMs.coerceIn(0L, CasGate.BACKOFF_MAX_MS)
         val now = elapsedMs()
         val wallLeft = saved.untilWallMs - wallMs()
-        // 开机时长比记录时还短，说明设备重启过，这个时刻作废
-        val sameBoot = now >= saved.untilElapsedMs - saved.durationMs
+        val boot = bootId()
+        // 开机时长比记录时还短，肯定重启过；没变短也可能是重启后又开了很久，再比开机标识。有的系统给不出标识，只看时长
+        val sameBoot = now >= saved.untilElapsedMs - saved.durationMs &&
+            (boot == null || saved.bootId == null || boot == saved.bootId)
         val elapsedLeft = if (sameBoot) saved.untilElapsedMs - now else 0L
         val left = maxOf(wallLeft, elapsedLeft).coerceIn(0L, duration)
         failures = maxOf(failures, saved.failures)
@@ -182,7 +194,7 @@ internal class CasGateState(
 
     private fun saveBackoff(durationMs: Long, leftMs: Long = durationMs) = write(
         BACKOFF_KEY,
-        json.encodeToString(BackoffRecord(failures, durationMs, wallMs() + leftMs, elapsedMs() + leftMs)),
+        json.encodeToString(BackoffRecord(failures, durationMs, wallMs() + leftMs, elapsedMs() + leftMs, bootId())),
     )
 
     private fun write(key: String, value: String?) {

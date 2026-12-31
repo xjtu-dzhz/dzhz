@@ -589,10 +589,7 @@ internal class CampusSession(
             }
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
-            // 密码被拒由闸门管，用户取消验证、切换账号都不是这个站点的问题
-            if (e !is PasswordInvalidatedException && e !is MfaCancelledException && e !is AccountSwitchedException) {
-                loginCooldown.failed(siteKey)
-            }
+            if (isSiteLoginFailure(e)) loginCooldown.failed(siteKey)
             throw e
         }
         loginCooldown.cleared(siteKey)

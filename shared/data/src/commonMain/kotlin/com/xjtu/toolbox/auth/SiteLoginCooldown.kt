@@ -1,7 +1,18 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.error.AccountSwitchedFailure
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.synchronizedBlock
+
+/**
+ * 这次没登上能不能算到站点头上。密码被拒由 [CasGate] 管；等短信验证、还在冷却是登录往后推；
+ * 用户取消验证、切换账号也都不是站点的问题。这些都不进冷却，条件一满足就能再登。
+ */
+internal fun isSiteLoginFailure(error: Throwable): Boolean = when (error) {
+    is PasswordInvalidatedException, is MfaCancelledException, is AccountSwitchedFailure, is SiteAuthenticationDeferred -> false
+    else -> true
+}
 
 /**
  * 站点登录失败后的冷却：这个站点刚登失败，后台 60 秒内不再试，别的站点不受影响。用户主动点开的不查。

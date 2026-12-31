@@ -157,6 +157,7 @@ class SchoolInboxCoreTest {
             },
             dispatcher = dispatcher, silent = silent, core = core,
             publishIfCurrent = { if (publish) it() },
+            online = { true },
         )
         val oldMessage = InboxItem("lms-message:fixture", InboxCategories.school("思源学堂"), "思源学堂", "历史消息")
         val readAt = mapOf(oldMessage.id to 123L)

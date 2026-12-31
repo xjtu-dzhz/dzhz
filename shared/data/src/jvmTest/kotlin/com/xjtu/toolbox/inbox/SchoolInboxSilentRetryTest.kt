@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.auth.MfaRequiredException
 import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.home.HomeRefreshPolicy
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ class SchoolInboxSilentRetryTest {
     private var failedAt = 0L
     private var connects = 0
     private var online = true
+    private var loginError: Exception = IOException("login failed")
     private val reAuthSilently = mutableListOf<Boolean>()
 
     private val core = SchoolInboxCore(object : SchoolInboxStorage {
@@ -41,7 +43,7 @@ class SchoolInboxSilentRetryTest {
             connect = { _, _ ->
                 connects++
                 reAuthSilently += currentCoroutineContext()[SilentReAuth] != null
-                transport ?: throw IOException("login failed")
+                transport ?: throw loginError
             },
             dispatcher = Dispatchers.Unconfined,
             silent = silent,
@@ -81,6 +83,16 @@ class SchoolInboxSilentRetryTest {
         round(silent = false)
         assertEquals(3, connects)
         assertEquals(listOf(true, false, false), reAuthSilently, "后台那次取数途中重登也要静默")
+    }
+
+    @Test
+    fun `等短信验证不歇半小时，验证完下一轮就取`() {
+        loginError = MfaRequiredException("一网通办")
+        assertTrue(round(silent = true))
+        val expired = SchoolInboxTransport { throw MfaRequiredException("一网通办") }
+        assertTrue(round(silent = true, expired), "取到一半要重新登录的也一样")
+        round(silent = true)
+        assertEquals(3, connects)
     }
 
     @Test

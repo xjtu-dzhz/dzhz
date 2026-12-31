@@ -455,7 +455,7 @@ internal class KtorAccounts(
         JwxtScheduleCore(transport = teachingTransport(epoch, interactive))
 
     fun schoolInbox(
-        epoch: Long, accountId: String?, silent: Boolean,
+        epoch: Long, accountId: String?, silent: Boolean, online: () -> Boolean,
         requeryLibraryBooking: (suspend () -> Unit)? = null,
     ): InboxSource {
         fun checkOwner() {
@@ -488,6 +488,7 @@ internal class KtorAccounts(
                     publish()
                 }
             },
+            online = online,
         )
     }
 

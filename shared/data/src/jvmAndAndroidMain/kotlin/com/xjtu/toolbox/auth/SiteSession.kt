@@ -402,8 +402,7 @@ abstract class SiteSession(
                     throw e
                 }
                 AuthTrace.error("[$siteKey] runLogin(silent=$silent)", e)
-                // 用户自己取消验证不算登录失败，不进冷却
-                if (e is MfaCancelledException) throw e
+                if (!isSiteLoginFailure(e)) throw e
                 manager?.reportLoginFailure(siteKey)
                 manager?.recordDiagnostic("ERROR", siteKey, "登录失败：${e.message ?: e.javaClass.simpleName}")
                 throw e

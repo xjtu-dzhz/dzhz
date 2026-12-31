@@ -145,37 +145,38 @@ internal suspend fun loadIosHomeCampusStats(
     val card = IosCardCache(workspace)
     val status = IosLibraryStatus(session.accountId)
     val urgent = status.fact?.actions.orEmpty().any { it in URGENT_BOOKING_ACTIONS }
-    // 一个一个来：前一个登录被拒或要短信验证，后一个就不再试
-    val goOn = refreshWhenDue(session, LoginType.CAMPUS_CARD, card.savedAt, CARD_INTERVAL_MS, force) {
+    // 一个一个来：前一个登录被拒或要短信验证，后一个就不再登录，会话还有效的照常取
+    val mayLogin = refreshWhenDue(session, LoginType.CAMPUS_CARD, card.savedAt, CARD_INTERVAL_MS, force) {
         refreshIosCard(card, session)
     }
-    if (goOn) {
-        refreshWhenDue(
-            session, LoginType.LIBRARY, status.checkedAt,
-            if (urgent) LIBRARY_URGENT_INTERVAL_MS else LIBRARY_INTERVAL_MS, force,
-        ) { refreshIosLibrary(workspace, session) }
-    }
+    refreshWhenDue(
+        session, LoginType.LIBRARY, status.checkedAt,
+        if (urgent) LIBRARY_URGENT_INTERVAL_MS else LIBRARY_INTERVAL_MS, force, mayLogin,
+    ) { refreshIosLibrary(workspace, session) }
     iosSavedCampusStats(workspace)
 }
 
-/** 到点才静默取一次。失败不吭声，只有页面自己被取消时才往外抛。返回这一轮还能不能接着登别的站点。 */
+/** 到点才静默取一次；[mayLogin] 为 false 时只在会话刚确认有效、取数不会登录时才取。失败不吭声，只有页面自己被取消时才往外抛。返回这一轮还能不能接着登别的站点。 */
 private suspend fun refreshWhenDue(
     session: IosCampusSession,
     type: LoginType,
     succeededAt: Long,
     intervalMs: Long,
     force: Boolean,
+    mayLogin: Boolean = true,
     fetch: suspend () -> Unit,
 ): Boolean {
     if (!session.canRefreshSilently()) return false
+    val validated = session.recentlyValidated(type)
+    if (!mayLogin && !validated) return false
     val stamps = iosAccountStore("campus_card_data_cache", session.accountId)
     val failedKey = "home_failed_at_${type.name}"
     val smsKey = "home_needs_sms_${type.name}"
-    // 上次卡在短信验证、现在用户已经验证过的，不用再歇
+    // 上次卡在短信验证、现在用户已经验证过的，直接补上，不等间隔
     val verified = stamps.getBoolean(smsKey, false) && !CasGate.needsVerification(session.accountId)
-    val failedAt = stamps.getLong(failedKey, 0L).takeIf { it > 0L && !verified }
-    val early = force && session.recentlyValidated(type)
-    if (!HomeRefreshPolicy.shouldFetch(iosNowMs(), succeededAt, failedAt, intervalMs, early)) return true
+    val failedAt = stamps.getLong(failedKey, 0L).takeIf { it > 0L }
+    val early = force && validated
+    if (!verified && !HomeRefreshPolicy.shouldFetch(iosNowMs(), succeededAt, failedAt, intervalMs, early)) return true
 
     fun rest(needsSms: Boolean) = session.publishIfCurrent {
         stamps.putLong(failedKey, iosNowMs())
@@ -201,7 +202,7 @@ private suspend fun refreshWhenDue(
             HomeRefreshFailure.SKIP -> true
             HomeRefreshFailure.RETRY -> {
                 // 手机没网不是学校那边的问题，不记
-                if (IosNetwork.online.value != false) rest(needsSms = false)
+                if (IosNetwork.isOnline()) rest(needsSms = false)
                 true
             }
         }

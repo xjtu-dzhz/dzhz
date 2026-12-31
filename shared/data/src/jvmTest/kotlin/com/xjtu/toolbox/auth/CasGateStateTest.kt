@@ -12,8 +12,9 @@ class CasGateStateTest {
     private val store = MemoryStore()
     private var wall = 1_800_000_000_000L
     private var elapsed = 5_000_000L
+    private var boot: String? = "boot-1"
 
-    private fun process() = CasGateState({ wall }, { elapsed }).apply { persistIn { store } }
+    private fun process() = CasGateState({ wall }, { elapsed }, { boot }).apply { persistIn { store } }
 
     private fun CasGateState.failUntilBackoff(): Long {
         repeat(2) { assertEquals(0L, failed(CasGate::backoffFor)) }
@@ -108,6 +109,41 @@ class CasGateStateTest {
     }
 
     @Test
+    fun `重启后开机时长又超过记录时，不把上次开机的截止时刻算进来`() {
+        elapsed = 60_000L
+        process().failUntilBackoff()
+        wall += 24 * 60 * 60_000L
+        elapsed = 70_000L
+        boot = "boot-2"
+        assertEquals(0L, process().backoffRemainingMs())
+    }
+
+    @Test
+    fun `登录成功时存储读不出来，恢复后也不带回旧标记`() {
+        process().apply {
+            markNeedsVerification("2200000001")
+            failUntilBackoff()
+        }
+        store.readable = false
+        val restarted = process()
+        restarted.succeeded("2200000001", background = false)
+        store.readable = true
+        assertFalse(restarted.needsVerification("2200000001"))
+        assertEquals(0L, restarted.backoffRemainingMs())
+        assertTrue(store.values.isEmpty(), store.values.toString())
+    }
+
+    @Test
+    fun `存储读不出来时，后台的成功不会删掉待验证标记`() {
+        process().markNeedsVerification("2200000001")
+        store.readable = false
+        val restarted = process()
+        restarted.succeeded("2200000001", background = true)
+        store.readable = true
+        assertTrue(restarted.needsVerification("2200000001"))
+    }
+
+    @Test
     fun `把系统时间往后调跳不过退避`() {
         val backoff = process().failUntilBackoff()
         wall += 24 * 60 * 60_000L
@@ -141,7 +177,8 @@ class CasGateStateTest {
 
     private class MemoryStore : KeyValueStore {
         val values = mutableMapOf<String, String>()
-        override fun getString(key: String): String? = values[key]
+        var readable = true
+        override fun getString(key: String): String? = if (readable) values[key] else error("unavailable")
         override fun putString(key: String, value: String?) {
             if (value == null) values.remove(key) else values[key] = value
         }

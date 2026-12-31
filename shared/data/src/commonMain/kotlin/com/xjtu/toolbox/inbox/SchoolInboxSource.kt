@@ -2,6 +2,7 @@ package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,7 +19,7 @@ internal class SchoolInboxSource(
     private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
     private val core: SchoolInboxCore = SchoolInboxCore(),
     /** 设备此刻有没有网。断网不是学校那边的问题，不记失败，网络回来就能再试。 */
-    private val online: () -> Boolean = { true },
+    private val online: () -> Boolean,
 ) : InboxSource {
     override suspend fun refresh(account: String?) {
         if (silent) refreshSilently(account) else fetch(account)
@@ -35,7 +36,8 @@ internal class SchoolInboxSource(
         } catch (e: AccountSwitchedException) {
             throw e
         } catch (e: Exception) {
-            markFailure(account)
+            // 等短信验证、站点冷却只是登录往后推，不歇半小时：验证完或冷却过了，下一次刷新就能取
+            if (e !is SiteAuthenticationDeferred) markFailure(account)
             throw e
         }
     }

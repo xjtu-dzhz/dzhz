@@ -103,14 +103,21 @@ class HomeLoginRestTest {
         assertEquals("旧数据", HomeStats.collect(app, null)[AppRoute.Attendance.id]?.detail)
         assertFalse(CasGate.needsVerification(account))
         assertTrue(HomeStats.isVerificationPending(app, AppRoute.Attendance, account))
+
+        // 补取时站点还在冷却：标记要留着，不然冷却过了还得等满半小时
+        LoginType.entries.forEach { sessions.reportLoginFailure(it.siteKey()) }
+        HomeStatsRefresher.refreshDue(app, sessions)
+        assertEquals("冷却中不登录", 1, logins.get())
+        assertTrue(HomeStats.isVerificationPending(app, AppRoute.Attendance, account))
     }
 
     @Test fun profileFailureRestsHomeRoundsButNotTheUser() = runBlocking {
         val logins = AtomicInteger()
+        var failure: IOException = MfaRequiredException("hello")
         listOf(LoginType.JWXT, LoginType.YWTB).forEach { sessions.register(FakeSite(it.siteKey()) {}) }
         sessions.register(FakeSite("hello") {
             logins.incrementAndGet()
-            throw IOException("synthetic")
+            throw failure
         })
         val accounts = AccountManager(app, AccountStore(), {}, {}).also {
             it.sessionManager = sessions
@@ -122,6 +129,10 @@ class HomeLoginRestTest {
             sessions.clearLoginFailure("hello") // 站点层 60 秒的冷却另算
             HelloProfileStore.ensure(app, accounts, silent = true, restAfterFailure = true)
         }
+        repeat(2) { homeRound() }
+        assertEquals("等短信验证不算失败，验证完下一轮就能取", 2, logins.getAndSet(0))
+
+        failure = IOException("synthetic")
         repeat(3) { homeRound() }
         assertEquals(1, logins.get())
 

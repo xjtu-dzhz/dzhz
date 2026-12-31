@@ -2,6 +2,7 @@
 package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.Log
@@ -103,7 +104,7 @@ class SchoolInboxCore internal constructor(
         account: String?,
         publishIfCurrent: (() -> Unit) -> Unit = { it() },
     ) {
-        refreshPart("messages") {
+        val fetched = refreshPart("messages") {
             val root = get(transport, SchoolInboxEndpoint.MESSAGES)
             // 业务报错不应在接下来的 30 分钟内抑制重试。
             if (root["data"] !is JsonArray && root.obj("data")?.arr("list") == null) {
@@ -129,6 +130,8 @@ class SchoolInboxCore internal constructor(
                 store.setTodos(InboxCategories.BOOKING, todos, account)
             }
         }
+        // 取到一半要重新登录、又被推后的，告诉调用方，别和学校那边出错混在一起
+        fetched.exceptionOrNull()?.takeIf { it is SiteAuthenticationDeferred }?.let { throw it }
     }
 
     /** 只重拉事务中心待办。失败保留上次结果。 */

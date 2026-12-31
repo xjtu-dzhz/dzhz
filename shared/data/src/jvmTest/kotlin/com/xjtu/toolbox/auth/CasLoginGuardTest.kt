@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.CasSafetyVerifyPage
 import com.xjtu.toolbox.library.TestRsaKey
 import com.xjtu.toolbox.platform.dataRootOverride
@@ -132,6 +133,18 @@ class CasLoginGuardTest {
         restart()
         assertFailsWith<PasswordInvalidatedException> { signIn(cas, "教务", silent = true) }
         assertEquals(posted, cas.passwordPosts.get())
+    }
+
+    @Test
+    fun `切号后才返回的密码被拒，不算到新账号头上`() {
+        val manager = SessionManager()
+        val before = AccountContext.switchEpoch
+        AccountContext.advanceSwitchEpoch()
+        manager.reportPasswordInvalidated("webvpn", "WebVPN", before)
+        manager.checkPasswordValid()
+
+        manager.reportPasswordInvalidated("webvpn", "WebVPN", AccountContext.switchEpoch)
+        assertFailsWith<PasswordInvalidatedException> { manager.checkPasswordValid() }
     }
 
     @Test

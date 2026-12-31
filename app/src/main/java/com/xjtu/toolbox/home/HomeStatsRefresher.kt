@@ -562,7 +562,6 @@ object HomeStatsRefresher {
                 Log.d(TAG, "abort round: account switched")
                 return
             }
-            if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
             val siteKey = s.loginType?.siteKey()
             val epochBefore = siteKey?.let { manager?.getSiteOrNull(it)?.loginEpoch }
             justLoggedIn = siteKey != null
@@ -587,6 +586,8 @@ object HomeStatsRefresher {
                     stat.needsRetry -> HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
                     else -> HomeStats.markFetched(context, s.route, roundAccount)
                 }
+                // 有了结果才撤标记：冷却、断网、中途取消的，下一轮还要直接补
+                if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
                 publishStatsChanged()
                 Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}") // l10n-ignore
             } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
@@ -627,7 +628,10 @@ object HomeStatsRefresher {
                 }
                 // 半小时后重试，不按正常 TTL 锁死——故障多是暂时的（网关抖动、系统维护），
                 // 按 2 天/7 天锁住会让"修好了却还是不显示"。
-                if (!accountChanged()) HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                if (!accountChanged()) {
+                    HomeStats.markFailed(context, s.route, s.ttlMs, roundAccount)
+                    if (waited) HomeStats.clearVerificationPending(context, s.route, roundAccount)
+                }
                 Log.w(TAG, "${s.route.id} refresh failed (retry in 30min): ${e.message}")
             }
         }

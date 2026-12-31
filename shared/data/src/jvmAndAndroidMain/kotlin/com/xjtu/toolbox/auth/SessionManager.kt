@@ -262,7 +262,9 @@ class SessionManager : MfaDialogSource {
      * 任一站点确认凭据无效时调用。所有后续 ensureLogin 将立即抛 [PasswordInvalidatedException]，
      * 阻断同账号的连续错密请求。用户重新输入凭据（[setCredentials]）后状态自动清除。
      */
-    fun reportPasswordInvalidated(siteKey: String, siteName: String) {
+    /** [accountEpoch] 是发起登录时的账号代数：结果回来时已经切了号，就不能记到现在这个账号头上。 */
+    fun reportPasswordInvalidated(siteKey: String, siteName: String, accountEpoch: Long = AccountContext.switchEpoch) {
+        if (AccountContext.switchEpoch != accountEpoch) return
         if (_passwordInvalidated.value) return
         _passwordInvalidated.value = true
         _passwordInvalidatedSite.value = siteName.ifEmpty { siteKey }
@@ -345,7 +347,7 @@ class SessionManager : MfaDialogSource {
                 cookieJar = backend.cookieJar,
             )
             login.background = !foreground
-            var result = webVpnAttempt { login.login(creds.first, creds.second) }
+            var result = webVpnAttempt(entryEpoch) { login.login(creds.first, creds.second) }
             while (true) {
                 checkSessionGuard()
                 when (result.state) {
@@ -363,7 +365,7 @@ class SessionManager : MfaDialogSource {
                         // 和站点登录同一套上报。放在票据兜底之前：上次留下的旧票据不能把真的密码错盖过去
                         if (result.credentialRejected) {
                             recordDiagnostic("ERROR", "webvpn", "WebVPN 凭据无效：$msg")
-                            reportPasswordInvalidated("webvpn", "WebVPN")
+                            reportPasswordInvalidated("webvpn", "WebVPN", entryEpoch)
                             throw PasswordInvalidatedException("WebVPN", msg)
                         }
                         // 网关已登录时 /login?cas_login=true 会 302 回它记住的上次访问地址（可能是某个
@@ -392,20 +394,20 @@ class SessionManager : MfaDialogSource {
                         if (ctx.flow == MFAFlow.MFA_DETECT) ctx.sendVerifyCode()
                         if (!verifyMfaWithUser("webvpn", "WebVPN（非校园网接入）", ctx)) throw MfaCancelledException("WebVPN")
                         checkSessionGuard()
-                        result = webVpnAttempt { login.login() }
+                        result = webVpnAttempt(entryEpoch) { login.login() }
                     }
                     LoginState.REQUIRE_CAPTCHA -> throw IOException("WebVPN 需要图形验证码")
-                    LoginState.REQUIRE_ACCOUNT_CHOICE -> result = webVpnAttempt { login.login(accountType = accountType) }
+                    LoginState.REQUIRE_ACCOUNT_CHOICE -> result = webVpnAttempt(entryEpoch) { login.login(accountType = accountType) }
                 }
             }
         }
     }
 
     /** 闸门因为密码早被拒过而没放行时，和当场被拒一样熔断。 */
-    private inline fun webVpnAttempt(attempt: () -> LoginResult): LoginResult = try {
+    private inline fun webVpnAttempt(accountEpoch: Long, attempt: () -> LoginResult): LoginResult = try {
         throughGate("WebVPN", attempt)
     } catch (e: PasswordInvalidatedException) {
-        reportPasswordInvalidated("webvpn", "WebVPN")
+        reportPasswordInvalidated("webvpn", "WebVPN", accountEpoch)
         throw e
     }
 

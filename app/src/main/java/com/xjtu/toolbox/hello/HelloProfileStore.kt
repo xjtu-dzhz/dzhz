@@ -10,6 +10,7 @@ import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import kotlinx.coroutines.Dispatchers
@@ -122,8 +123,8 @@ object HelloProfileStore {
             } catch (e: Exception) {
                 Log.w(TAG, "fetch profile failed: ${e.message}")
                 accounts.withActivation(activation) {
-                    // 手机没网不是学校那边的问题，不记
-                    if (restAfterFailure && HomeStatsRefresher.isOnline(context)) {
+                    // 等短信验证、站点冷却只是登录往后推，手机没网也不是学校那边的问题，都不记
+                    if (restAfterFailure && e !is SiteAuthenticationDeferred && HomeStatsRefresher.isOnline(context)) {
                         cache.put(FAILED_KEY, System.currentTimeMillis().toString())
                     }
                     local

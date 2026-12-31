@@ -140,7 +140,7 @@ internal class IosScheduleHost(private val workspace: IosWorkspace) : ScheduleHo
     override val attendanceBadgeEnabled: Boolean get() = iosSettings.scheduleAttendanceBadge
     override val openWeekViewByDefault: Boolean get() = iosSettings.scheduleOpenWeekView
 
-    override fun isOnline(): Boolean = IosNetwork.online.value != false
+    override fun isOnline(): Boolean = IosNetwork.isOnline()
 
     override fun onScheduleSynced() = IosSignals.scheduleChanged()
 
