@@ -42,6 +42,8 @@ LINE_COMMENT = re.compile(r"(?<!:)//.*$", re.MULTILINE)
 
 # 模块用什么插件，决定它的 JVM 测试任务叫什么；都对不上的（:ios、:plugin:api 等）没有 JVM 测试。
 KMP_WITH_JVM = re.compile(r'"(toolbox\.kmp\.(library|mobile-jvm)|com\.android\.kotlin\.multiplatform\.library)"')
+# 约定插件默认带 iOS 目标；:core、:ios 没用约定插件，自己声明
+IOS_TARGET = re.compile(r'"toolbox\.kmp\.(library|mobile-jvm)"|\biosArm64\(')
 KOTLIN_JVM = re.compile(r"\blibs\.plugins\.kotlin\.jvm\b")
 
 # 这两个模块各占一个 job，不进 jvm 任务。
@@ -55,6 +57,7 @@ class Module:
     dependencies: frozenset[str] = frozenset()
     jvm_test: str | None = None
     reads: frozenset[str] = frozenset()
+    ios: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,10 +66,11 @@ class Plan:
     guard: bool = False
     app: bool = False
     wasm: bool = False
+    ios: bool = False
     jvm_tasks: tuple[str, ...] = ()
 
     def outputs(self) -> dict[str, str]:
-        flags = {"guard": self.guard, "app": self.app, "jvm": bool(self.jvm_tasks), "wasm": self.wasm}
+        flags = {"guard": self.guard, "app": self.app, "jvm": bool(self.jvm_tasks), "wasm": self.wasm, "ios": self.ios}
         return {name: str(value).lower() for name, value in flags.items()} | {"jvm_tasks": " ".join(self.jvm_tasks)}
 
 
@@ -89,7 +93,13 @@ def read_module(name: str, path: str, build_script: str) -> Module:
             jvm_test = f"{name}:jvmTest"
         elif KOTLIN_JVM.search(script):
             jvm_test = f"{name}:test"
-    return Module(path, frozenset(PROJECT_DEPENDENCY.findall(script)), jvm_test, frozenset(FILE_REFERENCE.findall(script)))
+    return Module(
+        path,
+        dependencies=frozenset(PROJECT_DEPENDENCY.findall(script)),
+        jvm_test=jvm_test,
+        reads=frozenset(FILE_REFERENCE.findall(script)),
+        ios=bool(IOS_TARGET.search(script)),
+    )
 
 
 def with_dependents(changed: Iterable[str], modules: Mapping[str, Module]) -> set[str]:
@@ -125,6 +135,7 @@ def plan_for(affected: Iterable[str], modules: Mapping[str, Module], reason: str
         guard=True,
         app=APP in affected,
         wasm=WEB in affected,
+        ios=any(modules[name].ios for name in affected),
         jvm_tasks=tuple(sorted(modules[name].jvm_test for name in affected if modules[name].jvm_test)),
     )
 

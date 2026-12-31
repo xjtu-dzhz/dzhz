@@ -254,7 +254,7 @@ Review 与合并：
 - CI 会运行 `pr-gate`：按模块依赖找出这次改动影响到的模块，它们的编译和测试都要通过；对不上模块的改动（根构建脚本、版本目录等）跑全量。依赖关系从 Gradle 脚本里读，新增模块不用改 CI；要强制全量就贴 `ci/full` 标签。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
 - 扫描全仓库源码的规则检查在 [`guard/`](guard)，它是独立构建，不依赖业务模块，改了代码的 PR 都会跑，本地用 `./gradlew -p guard test`。新增一条就在里面加一个 `*GuardTest`：用 `Repo` 取源码，用 `KotlinText` 分清代码、注释和字符串；附一条「检查本身认得出违规写法」的用例；例外写进名单并注明原因，名单里用不上的条目会报错。只看一个模块自己的检查仍放在那个模块里。
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
-- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 不检查 iOS 编译；`iOS Build` 只在 iOS 自己的文件变动或手动触发时运行。
+- 共享层（`:shared:{model,navigation,designsystem,network}`、`:feature:*`、`:core`）同时有 iOS 目标（`iosArm64`、`iosSimulatorArm64`）。新增 `expect` 时要在 `iosMain` 补 `actual`，暂时做不了的可以先 `TODO()` 或返回空值并写明原因。iOS 的 klib 在 Windows、Linux 上也能编，例如 `./gradlew :shared:model:compileKotlinIosArm64`；链接与运行要在 Mac 上，见 [`iosApp/README.md`](iosApp/README.md)。`pr-gate` 会把公共层编译到 `iosArm64`，编不过不能合并；链接、模拟器测试和启动验证在 `iOS Build`，只在 iOS 自己的文件变动或手动触发时运行。
 - 只做 Android 的开发者可以在用户级 `~/.gradle/gradle.properties`（不进仓库）写 `toolbox.ios=false` 关掉 iOS 目标，省去 Kotlin/Native 工具链下载与同步时间；不得在仓库根的 `gradle.properties` 或 CI 里关掉它。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
 

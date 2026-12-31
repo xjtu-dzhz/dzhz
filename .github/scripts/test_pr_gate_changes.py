@@ -6,10 +6,10 @@ from pr_gate_changes import APP, REPO_ROOT, WEB, Module, Plan, load_modules, mak
 MODULES = {
     APP: Module("app", frozenset({":core"})),
     WEB: Module("web", frozenset({":core"})),
-    ":core": Module("core", frozenset({":shared:lib"}), ":core:jvmTest"),
-    ":shared:lib": Module("shared/lib", jvm_test=":shared:lib:jvmTest"),
+    ":core": Module("core", frozenset({":shared:lib"}), ":core:jvmTest", ios=True),
+    ":shared:lib": Module("shared/lib", jvm_test=":shared:lib:jvmTest", ios=True),
     ":tool": Module("tool", jvm_test=":tool:test", reads=frozenset({"app/assets", "app/build.gradle.kts"})),
-    ":ios": Module("ios", frozenset({":core"})),
+    ":ios": Module("ios", frozenset({":core"}), ios=True),
 }
 FULL = make_plan([], MODULES, full=True)
 
@@ -19,15 +19,17 @@ def plan(*files: str) -> Plan:
 
 
 class PlanTest(unittest.TestCase):
-    def assertPlan(self, actual: Plan, *, guard=True, app=False, wasm=False, jvm=()):
-        self.assertEqual((actual.guard, actual.app, actual.wasm, actual.jvm_tasks), (guard, app, wasm, tuple(jvm)), actual.reason)
+    def assertPlan(self, actual: Plan, *, guard=True, app=False, wasm=False, ios=False, jvm=()):
+        self.assertEqual(
+            (actual.guard, actual.app, actual.wasm, actual.ios, actual.jvm_tasks), (guard, app, wasm, ios, tuple(jvm)), actual.reason,
+        )
 
     def assertFull(self, actual: Plan):
-        self.assertPlan(actual, app=True, wasm=True, jvm=(":core:jvmTest", ":shared:lib:jvmTest", ":tool:test"))
+        self.assertPlan(actual, app=True, wasm=True, ios=True, jvm=(":core:jvmTest", ":shared:lib:jvmTest", ":tool:test"))
 
     def test_change_reaches_every_dependent(self):
-        self.assertPlan(plan("core/src/A.kt"), app=True, wasm=True, jvm=[":core:jvmTest"])
-        self.assertPlan(plan("shared/lib/src/A.kt"), app=True, wasm=True, jvm=[":core:jvmTest", ":shared:lib:jvmTest"])
+        self.assertPlan(plan("core/src/A.kt"), app=True, wasm=True, ios=True, jvm=[":core:jvmTest"])
+        self.assertPlan(plan("shared/lib/src/A.kt"), app=True, wasm=True, ios=True, jvm=[":core:jvmTest", ":shared:lib:jvmTest"])
         self.assertPlan(plan("tool/src/A.kt", "app/src/B.kt"), app=True, jvm=[":tool:test"])
 
     def test_change_reaches_modules_that_read_the_file(self):
@@ -38,7 +40,7 @@ class PlanTest(unittest.TestCase):
     def test_leaf_modules_still_run_the_guard(self):
         self.assertPlan(plan("app/src/A.kt"), app=True)
         self.assertPlan(plan("web/src/A.kt"), wasm=True)
-        self.assertPlan(plan("ios/src/A.kt"))
+        self.assertPlan(plan("ios/src/A.kt"), ios=True)
         self.assertPlan(plan("guard/src/test/A.kt"))
 
     def test_documents_and_bots_run_nothing(self):
@@ -61,7 +63,7 @@ class PlanTest(unittest.TestCase):
     def test_outputs(self):
         self.assertEqual(
             FULL.outputs(),
-            {"guard": "true", "app": "true", "jvm": "true", "wasm": "true", "jvm_tasks": ":core:jvmTest :shared:lib:jvmTest :tool:test"},
+            {"guard": "true", "app": "true", "jvm": "true", "wasm": "true", "ios": "true", "jvm_tasks": ":core:jvmTest :shared:lib:jvmTest :tool:test"},
         )
         self.assertEqual(plan("app/src/A.kt").outputs()["jvm"], "false")
 
@@ -75,7 +77,7 @@ class ReadModuleTest(unittest.TestCase):
         """
         self.assertEqual(
             read_module(":x", "x", script),
-            Module("x", frozenset({":a", ":b:c"}), ":x:jvmTest", frozenset({"app/assets"})),
+            Module("x", frozenset({":a", ":b:c"}), ":x:jvmTest", frozenset({"app/assets"}), ios=True),
         )
         self.assertEqual(read_module(":y", "y", "plugins { alias(libs.plugins.kotlin.jvm) }").jvm_test, ":y:test")
         self.assertIsNone(read_module(":z", "z", "plugins { alias(libs.plugins.android.library) }").jvm_test)
@@ -97,6 +99,12 @@ class RepositoryTest(unittest.TestCase):
             with self.subTest(name):
                 if name not in (APP, WEB) and any((sources / test).is_dir() for test in ("jvmTest", "test")):
                     self.assertIsNotNone(module.jvm_test)
+
+    def test_modules_with_ios_sources_are_compiled_for_ios(self):
+        for name, module in self.modules.items():
+            with self.subTest(name):
+                if (REPO_ROOT / module.path / "src/iosMain").is_dir():
+                    self.assertTrue(module.ios)
 
     def test_files_read_across_modules_exist(self):
         for name, module in self.modules.items():
