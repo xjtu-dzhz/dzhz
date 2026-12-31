@@ -351,11 +351,9 @@ class SessionManager : MfaDialogSource, AccountVerifier {
 
     /** 教务登上就算账号密码有效：它校外也能直连。只在校内可达的站点不能当判据。 */
     override suspend fun verify(account: Account, withYwtb: Boolean): AccountVerification {
-        val candidate = synchronized(accountLock) {
-            newSession(VERIFYING_SUFFIX).also {
-                it.clearAuth() // 上次验证到一半进程就没了的话，会留下别人的登录状态
-                prepared = it
-            }
+        val candidate = withContext(Dispatchers.IO) {
+            synchronized(accountLock) { newSession(VERIFYING_SUFFIX).also { prepared = it } }
+                .also { it.clearAuth() } // 上次验证到一半进程就没了的话，会留下别人的登录状态
         }
         candidate.credentials = account.accountId to account.password
         candidate.accountType = account.accountType.toXjtuLoginAccountType()

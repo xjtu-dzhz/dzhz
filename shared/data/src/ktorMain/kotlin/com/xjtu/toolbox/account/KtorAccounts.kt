@@ -196,6 +196,7 @@ internal class KtorAccounts(
     private val host = object : AccountTransactionHost {
         override val loadedAccountId get() = session?.account?.accountId
         override fun clearInMemorySessionState() = detach()
+        override fun cancelPendingLogins() = siteLogins.clear {}
         override fun clearWebStorage(ownerChanged: Boolean) = clearBrowser()
         override fun reconfigureForAccount(suffix: String) = Unit // 会话在 loadIdentityFromAccount 里建，存储跟着账号走
         override fun reconfigureForAnonymous() { AccountContext.activeAccountType = AccountType.UNDERGRADUATE }

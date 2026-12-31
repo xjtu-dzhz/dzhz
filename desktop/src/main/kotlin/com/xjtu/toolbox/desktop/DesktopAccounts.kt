@@ -50,6 +50,7 @@ internal class DesktopAccounts(private val auth: DesktopAuth) : AccountsControll
 internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransactionHost {
     override val loadedAccountId: String? get() = auth.activeAccountId
     override fun clearInMemorySessionState() = auth.cancelPrewarm()
+    override fun cancelPendingLogins() = auth.cancelPrewarm()
     override fun clearWebStorage(ownerChanged: Boolean) = Unit // 桌面没有内置浏览器
     override fun reconfigureForAccount(suffix: String) = auth.sessionManager.reconfigureForAccount(suffix)
     override fun reconfigureForAnonymous() = auth.dropToAnonymous()

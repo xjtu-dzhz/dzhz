@@ -332,7 +332,6 @@ class DesktopAuth(
     /** 回到未登录（匿名命名空间）。删掉最后一条账号、或者新增失败要回滚时用。 */
     internal fun dropToAnonymous() {
         cancelPrewarm()
-        sessionManager.clearCredentials()
         sessionManager.reconfigureForAnonymous()
         writeActiveAccountId(null)
         username = ""
