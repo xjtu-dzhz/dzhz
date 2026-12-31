@@ -86,6 +86,7 @@ import com.xjtu.toolbox.plugin.inspectPluginPackage
 import com.xjtu.toolbox.plugin.isSafePluginPath
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileError
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileJson
+import com.xjtu.toolbox.plugin.requireCurrent
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.plugin.webVpnEnabled
 import com.xjtu.toolbox.util.AppJson
@@ -469,6 +470,33 @@ internal fun PluginHostEnvironment.applyIosConsent(record: PluginRecord, raw: St
         deniedCapabilities = denied,
         updateSource = consent?.updateSource ?: record.updateSource,
     )
+}
+
+internal val PluginManifest.iosConsentKey: String get() = "$id:$versionCode"
+
+/** The registry selects the active version. Stage its consent without overwriting the old version. */
+internal suspend fun PluginInstallReview.commitWithIosConsent(
+    installed: List<PluginRecord>,
+    granted: List<String>,
+    denied: List<String>,
+    updateSource: String,
+    writeDurably: (String, String?) -> Unit,
+    commitArchive: suspend () -> Unit,
+) {
+    // A repeated review must never replace the consent of an already committed version.
+    requireCurrent(installed)
+    check(previousRecord?.versionCode != manifest.versionCode)
+    manifest.requireIosConsent(granted, denied)
+    val consent = PersistedPluginConsent(manifest.versionCode, granted, denied.distinct(), updateSource)
+    val key = manifest.iosConsentKey
+    writeDurably(key, AppJson.encodeToString(PersistedPluginConsent.serializer(), consent))
+    try {
+        commitArchive()
+    } catch (failure: Throwable) {
+        // A leftover staged value is unreachable unless a retry first replaces it with fresh consent.
+        runCatching { writeDurably(key, null) }
+        throw failure
+    }
 }
 
 private class IosPluginFiles : PluginFiles {
@@ -898,25 +926,17 @@ internal class IosPluginHost(
         val previous = review.previousRecord
         val id = review.manifest.id
         val accepted = hostEnvironment.iosGrants(review.manifest, granted)
-        review.manifest.requireIosConsent(accepted, denied)
-        archiveStore.commit(review)
-        // A failed commit must leave the current generation intact. Once the archive is replaced,
-        // reject old loads before retiring it and admit new loads only after consent is persisted.
+        review.commitWithIosConsent(
+            archiveStore.records.value, accepted, denied, updateSource, consentStore::putStringDurably,
+        ) { archiveStore.commit(review) }
+        // A failed consent or archive write must leave the current generation intact.
         lifecycle.invalidate(id)
         if (previous != null) {
             jsRuntime.retirePlugin(previous.id, uninstall = false)
             capabilityHost.revokePlugin(previous.id, uninstall = false)
+            runCatching { consentStore.remove(previous.manifest.iosConsentKey) }
+            runCatching { consentStore.remove(id) } // Legacy unversioned entry.
         }
-        val consent = PersistedPluginConsent(
-            versionCode = review.manifest.versionCode,
-            granted = accepted,
-            denied = denied.distinct(),
-            updateSource = updateSource,
-        )
-        consentStore.putString(
-            id,
-            AppJson.encodeToString(PersistedPluginConsent.serializer(), consent),
-        )
         if (review.startsEnabled) lifecycle.enable(id)
         avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
         refresh()
@@ -970,7 +990,7 @@ internal class IosPluginHost(
         lifecycle.invalidate(id)
         jsRuntime.retirePlugin(id, uninstall = true)
         capabilityHost.revokePlugin(id, uninstall = true)
-        consentStore.remove(id)
+        consentStore.keys().filter { it == id || it.startsWith("$id:") }.forEach(consentStore::remove)
         handoffs.clear(id)
         homePinsStore.remove(id)
         scheduleDraftsStore.remove(id)
@@ -1133,7 +1153,10 @@ internal class IosPluginHost(
         IosOverlaidReview(review, review.previousRecord?.let(::applyPersistedConsent))
 
     private fun applyPersistedConsent(record: PluginRecord): PluginRecord =
-        hostEnvironment.applyIosConsent(record, consentStore.getString(record.id))
+        hostEnvironment.applyIosConsent(
+            record,
+            consentStore.getString(record.manifest.iosConsentKey) ?: consentStore.getString(record.id),
+        )
 
     private fun readPackageFile(pluginId: String, path: String): ByteArray? {
         val record = archiveStore.records.value.firstOrNull { it.id == pluginId } ?: return null
