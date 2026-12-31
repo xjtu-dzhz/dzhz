@@ -121,6 +121,7 @@ fun TipsScreen(
     }
     val strings = HomeStrings.current
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
+    val agentEnabled = com.xjtu.toolbox.settings.SettingsStore().agentEnabled
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
     val dismissed = remember(revision) { TipsStore.dismissedCount }
@@ -153,7 +154,9 @@ fun TipsScreen(
                 }
             }
             TipKind.entries.forEach { kind ->
-                val items = Tips.all.filter { it.kind == kind && it.shownOn(openableRouteIds) }
+                val items = Tips.all.filter {
+                    it.kind == kind && it.shownOn(openableRouteIds) && (agentEnabled || it.route != AppRoute.Agent)
+                }
                 if (items.isEmpty()) return@forEach
                 SmallTitle(kind.label)
                 SettingsCard {
