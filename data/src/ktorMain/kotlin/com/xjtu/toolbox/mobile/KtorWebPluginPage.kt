@@ -13,6 +13,7 @@ import com.xjtu.toolbox.account.BrowserSessionHandoff
 import com.xjtu.toolbox.auth.casUrlOrNull
 import com.xjtu.toolbox.auth.isSchoolCookieSubdomain
 import com.xjtu.toolbox.browser.BrowserReturnPositions
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.MobileEmbeddedBrowserPage
@@ -50,7 +51,8 @@ internal fun KtorWebPluginRoute(
         key(route, epoch, active?.accountId) {
             var page by remember { mutableStateOf<MobileEmbeddedBrowserPage?>(null) }
             var failure by remember { mutableStateOf<String?>(null) }
-            var pluginName by remember { mutableStateOf("网页插件") }
+            val strings = DataStrings.current
+            var pluginName by remember { mutableStateOf(strings.ktorWebPluginTitle) }
             LaunchedEffect(Unit) {
                 try {
                     val session = plugins.webRecord(route.pluginId)
@@ -60,7 +62,7 @@ internal fun KtorWebPluginRoute(
                     if (active == null && (session.record.manifest.webVpn == "required" ||
                             WebVpnUrl.isWebVpnUrl(session.record.manifest.webStartUrl))
                     ) {
-                        failure = "此插件需要登录校园账号后使用"
+                        failure = strings.ktorWebPluginLoginRequired
                         return@LaunchedEffect
                     }
                     val useVpn = active != null && session.record.webVpnEnabled()
@@ -81,7 +83,7 @@ internal fun KtorWebPluginRoute(
                             throw cancel
                         } catch (_: Exception) {
                             if (useVpn) {
-                                failure = "WebVPN 会话准备失败"
+                                failure = strings.ktorWebPluginVpnFailed
                                 return@LaunchedEffect
                             }
                         }
@@ -152,11 +154,11 @@ internal fun KtorWebPluginRoute(
                         }
                     }
                     page = null
-                    failure = "插件状态已变更，请重新打开"
+                    failure = strings.ktorWebPluginStateChanged
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
-                    failure = "请检查该插件是否已安装并启用"
+                    failure = strings.ktorWebPluginCheckEnabled
                 }
             }
             val current = page

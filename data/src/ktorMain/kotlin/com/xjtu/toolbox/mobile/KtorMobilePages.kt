@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import com.xjtu.toolbox.account.venues
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.faculty.FacultyUrls
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -447,7 +448,7 @@ internal fun KtorAgentContent(
 
 @Composable
 internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, header: SchedulePageHeader) {
-    val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage("登录已过期，请下拉刷新") } }
+    val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage(DataStrings.current.ktorScheduleLoginExpiredRefresh) } }
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         Box(Modifier.fillMaxSize().nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
             ScheduleScreen(
@@ -489,9 +490,9 @@ internal fun rememberKtorStudyTab(context: KtorPageContext): StudyTab? {
                         onExpandedChange = {},
                         showCancel = false,
                         requestFocusOnExpand = false,
-                        placeholder = "搜索课程资料",
-                        cancelText = "取消",
-                        clearDescription = "清除搜索",
+                        placeholder = DataStrings.current.ktorStudySearchPlaceholder,
+                        cancelText = DataStrings.current.ktorCancel,
+                        clearDescription = DataStrings.current.ktorStudySearchClear,
                         dark = LocalIsDarkTheme.current,
                         onSearch = {
                             vm.runSearch()
@@ -539,8 +540,9 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
             sponsor = demo == null,
         ) {
             ProfileMenuGroup {
+                val s = DataStrings.current
                 PreferenceItem(
-                    if (demo != null) "退出演示模式" else "退出当前账号",
+                    if (demo != null) s.ktorExitDemoMode else s.ktorLogoutCurrentAccount,
                     icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) },
                     danger = true,
                     onClick = { confirming = true },
@@ -549,14 +551,15 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
         }
     }
     if (confirming) {
+        val s = DataStrings.current
         RoundDialog(
             show = true,
             onDismissRequest = { confirming = false },
-            title = if (demo != null) "退出演示模式" else "退出登录",
-            summary = if (demo != null) "退出后将返回登录页" else "退出后需要重新登录统一身份认证",
+            title = if (demo != null) s.ktorExitDemoMode else s.ktorLogoutTitle,
+            summary = if (demo != null) s.ktorLogoutDemoSummary else s.ktorLogoutSummary,
         ) {
             DialogButtons(
-                confirm = "确认",
+                confirm = s.ktorConfirm,
                 onConfirm = {
                     confirming = false
                     workspace.scope.launch {
@@ -566,11 +569,11 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (e: Exception) {
-                            showFailure(workspace.platform.errorMessage(e, "退出失败"))
+                            showFailure(workspace.platform.errorMessage(e, s.ktorLogoutFailed))
                         }
                     }
                 },
-                cancel = "取消",
+                cancel = s.ktorCancel,
                 onCancel = { confirming = false },
             )
         }
@@ -630,7 +633,7 @@ private fun KtorScorePage(context: KtorPageContext) {
 
 @Composable
 private fun KtorTranscriptPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("电子成绩单", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageTranscript, context)
     val scope = rememberCoroutineScope()
     KtorSiteGate(context, LoginType.DZPZ) { workspace ->
         val files = remember(workspace) { ExportedFileHistory(workspace.accountId, keyValueStore("exported_${workspace.accountId}"), openFile = {}) }
@@ -675,12 +678,13 @@ private fun KtorSchoolCoursePage(context: KtorPageContext) {
 
 @Composable
 private fun KtorJudgePage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("学生评教", context)
+    val s = DataStrings.current
+    if (context.isDemo) return KtorNoDemoPage(s.ktorPageJudge, context)
     if (context.workspace.accountType == AccountType.POSTGRADUATE) {
-        PageScaffold(title = "学生评教", onBack = context.back) { page ->
+        PageScaffold(title = s.ktorPageJudge, onBack = context.back) { page ->
             EmptyState(
-                title = "研究生评教暂未接入",
-                subtitle = "请前往网页端或桌面端完成评教",
+                title = s.ktorJudgePgUnsupportedTitle,
+                subtitle = s.ktorJudgePgUnsupportedSubtitle,
                 modifier = Modifier.fillMaxSize().padding(top = page.top),
             )
         }
@@ -691,13 +695,14 @@ private fun KtorJudgePage(context: KtorPageContext) {
             JudgeViewModel(workspace.accounts.judge(workspace.epoch)) { unfinished, _ ->
                 workspace.publishIfCurrent {
                     val todos = if (unfinished > 0) {
-                        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", "学生评教", "还有 $unfinished 门课程未评教", AppRoute.Judge.id))
+                        val strings = DataStrings.current
+                        listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", strings.ktorPageJudge, strings.ktorJudgeUnfinishedTodo(unfinished), AppRoute.Judge.id))
                     } else emptyList()
                     InboxStore.setTodos(InboxCategories.JUDGE, todos, workspace.accountId)
                 }
             }
         }
-        JudgeListScreen("学生评教", vm, context.back)
+        JudgeListScreen(s.ktorPageJudge, vm, context.back)
     }
 }
 
@@ -726,7 +731,7 @@ private fun KtorAttendancePage(context: KtorPageContext) {
 
 @Composable
 private fun KtorIclassfacePage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("快速考勤流水", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageIclassface, context)
     KtorSiteGate(context, LoginType.ICLASSFACE) { workspace ->
         IclassfaceScreen(source = remember(workspace) { workspace.accounts.checkins(workspace.epoch, interactive = true) }, onBack = context.back)
     }
@@ -751,7 +756,7 @@ private fun KtorSchoolCalendarPage(context: KtorPageContext) {
 
 @Composable
 private fun KtorFitnessPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("体测成绩", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageFitness, context)
     KtorSiteGate(context, LoginType.FITNESS) { workspace ->
         FitnessScreen(
             source = remember(workspace) { ktorFitnessSource(workspace.accounts, workspace.epoch, interactive = true) },
@@ -794,7 +799,7 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LoginGate(
             type = LoginType.CAMPUS_CARD,
-            title = "付款码",
+            title = DataStrings.current.ktorPagePaymentCode,
             cached = false,
             loginState = login,
             onBack = close,
@@ -817,7 +822,7 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
 
 @Composable
 private fun KtorCouponPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("加餐券", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageCoupon, context)
     KtorSiteGate(context, LoginType.COUPON) { workspace ->
         CouponScreen(
             source = remember(workspace) { workspace.accounts.coupons(workspace.epoch, interactive = true) },
@@ -860,7 +865,7 @@ private fun KtorLibraryPage(context: KtorPageContext) {
 
 @Composable
 private fun KtorVenuePage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("体育场馆", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageVenue, context)
     KtorSiteGate(context, LoginType.VENUE) { workspace ->
         MobileVenuePage(
             source = remember(workspace) {
@@ -892,17 +897,18 @@ private fun KtorEmptyRoomPage(context: KtorPageContext) {
 
 @Composable
 private fun KtorYellowPagePage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("校内黄页", context)
+    val s = DataStrings.current
+    if (context.isDemo) return KtorNoDemoPage(s.ktorPageYellowPage, context)
     YellowPageScreen(
         api = remember(context.workspace) { mobileYellowPageApi(ktorCampusPublicClient, context.workspace.cache) },
         onBack = context.back,
-        errorText = { it.message ?: "加载黄页失败" },
+        errorText = { it.message ?: s.ktorYellowPageLoadFailed },
     )
 }
 
 @Composable
 private fun KtorFacultyPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("教师主页", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageFaculty, context)
     val transport = remember { FacultyKtor(ktorCampusPublicClient.engine) }
     val images = remember(transport) { FacultyImages(transport) }
     DisposableEffect(transport) { onDispose { transport.close() } }
@@ -944,7 +950,7 @@ private fun KtorNotificationPage(context: KtorPageContext) {
 
 @Composable
 private fun KtorInboxPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("消息收纳", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageInbox, context)
     val workspace = context.workspace
     val source = remember(workspace) {
         workspace.accounts.schoolInbox(workspace.epoch, workspace.accountId, silent = false)
@@ -956,8 +962,8 @@ private fun KtorInboxPage(context: KtorPageContext) {
         account = workspace.accountId,
         onAskPidai = { item ->
             AgentPendingPrompt.set(
-                "展开说说「${item.title}」",
-                snapshot = "用户从消息收纳点进来：\n${item.title}\n${item.body}",
+                DataStrings.current.ktorInboxAskPidai(item.title),
+                snapshot = DataStrings.current.ktorInboxSnapshot(item.title, item.body),
             )
             context.open(AppRoute.Agent)
         },
@@ -1017,7 +1023,7 @@ private fun KtorTextbookPage(context: KtorPageContext, route: AppRoute) {
             termTextbooks = textbooks,
             onBack = context.back,
             onOpenBook = { ssno, title -> context.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-            onUnavailableLibrary = { showBriefMessage("演示模式暂不支持在线教材") },
+            onUnavailableLibrary = { showBriefMessage(DataStrings.current.ktorDemoNoOnlineTextbooks) },
         )
         return
     }
@@ -1072,7 +1078,7 @@ private fun KtorTextbooksBody(context: KtorPageContext, route: AppRoute, online:
 
 @Composable
 private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jiaocai1Reader) {
-    if (context.isDemo) return KtorNoDemoPage(route.title.ifBlank { "教材阅读" }, context)
+    if (context.isDemo) return KtorNoDemoPage(route.title.ifBlank { DataStrings.current.ktorPageTextbookReader }, context)
     val workspace = context.workspace
     val bridge = workspace.platform.textbooks
     MobileTextbookReader(
@@ -1100,7 +1106,7 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
 @Composable
 private fun KtorZyxfPage(context: KtorPageContext) = ZyxfRoutePage(context.back) { frame ->
     if (context.isDemo) {
-        Box(Modifier.fillMaxSize().padding(top = frame.topPadding)) { EmptyState("演示模式暂不支持学辅资料") }
+        Box(Modifier.fillMaxSize().padding(top = frame.topPadding)) { EmptyState(DataStrings.current.ktorDemoNoZyxf) }
     } else {
         val workspace = context.workspace
         val scope = rememberCoroutineScope()
@@ -1123,7 +1129,7 @@ private fun KtorZyxfPage(context: KtorPageContext) = ZyxfRoutePage(context.back)
 
 @Composable
 private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.DownloadManager) {
-    if (context.isDemo) return KtorNoDemoPage("下载管理", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageDownloads, context)
     val workspace = context.workspace
     val scope = rememberCoroutineScope()
     val replays = remember(workspace) {
@@ -1143,7 +1149,7 @@ private fun KtorDownloadsPage(context: KtorPageContext, route: AppRoute.Download
         files = files,
         onPlayTask = { task ->
             val request = replays.playback(task)
-            if (request == null) showBriefMessage("本地文件不存在") else playing = request
+            if (request == null) showBriefMessage(DataStrings.current.ktorDownloadLocalMissing) else playing = request
         },
         focusFileUri = route.focusFileUri,
     )
@@ -1230,7 +1236,7 @@ internal fun KtorEmbeddedBrowserView(
 
 @Composable
 private fun KtorOfficialServicesPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("官方服务", context)
+    if (context.isDemo) return KtorNoDemoPage(DataStrings.current.ktorPageOfficialServices, context)
     KtorSiteGate(context, LoginType.YWTB) { workspace ->
         val directory = workspace.directory ?: return@KtorSiteGate
         val open: (String) -> Unit = { url ->
@@ -1264,12 +1270,13 @@ private fun KtorOfficialServicesPage(context: KtorPageContext) {
 
 @Composable
 private fun KtorCommunityPage(context: KtorPageContext, postNumber: Int?) {
-    if (context.isDemo) return KtorNoDemoPage("校园社区", context)
+    val s = DataStrings.current
+    if (context.isDemo) return KtorNoDemoPage(s.ktorPageCommunity, context)
     val client = communityClient ?: return KtorPageBox {
-        ErrorState(message = "社区服务尚未初始化", onRetry = null, modifier = Modifier.fillMaxSize())
+        ErrorState(message = s.ktorCommunityNotInitialized, onRetry = null, modifier = Modifier.fillMaxSize())
     }
     val session = remember { SecureGithubSession.available() } ?: return KtorPageBox {
-        ErrorState(message = "请确认系统凭据服务可用后重试", onRetry = null, modifier = Modifier.fillMaxSize())
+        ErrorState(message = s.ktorCredentialServiceRetry, onRetry = null, modifier = Modifier.fillMaxSize())
     }
     val auth = remember(client) { GithubOAuthDeviceAuthRepository(client, CommunityRepo.CLIENT_ID) }
     CommunityScreen(
@@ -1282,9 +1289,10 @@ private fun KtorCommunityPage(context: KtorPageContext, postNumber: Int?) {
 
 @Composable
 private fun KtorMatchPage(context: KtorPageContext) {
-    if (context.isDemo) return KtorNoDemoPage("课表匹配", context)
+    val s = DataStrings.current
+    if (context.isDemo) return KtorNoDemoPage(s.ktorPageMatch, context)
     val workspace = context.workspace
-    val schedule = workspace.ktorSchedule ?: return KtorNoDemoPage("课表匹配", context)
+    val schedule = workspace.ktorSchedule ?: return KtorNoDemoPage(s.ktorPageMatch, context)
     MobileMatchScreen(
         host = remember(workspace) {
             KtorMatchHost(
@@ -1310,11 +1318,12 @@ private fun KtorQrScanPage(context: KtorPageContext) {
     if (granted == null) {
         camera.RequestPermission { ok -> granted = ok }
     }
-    PageScaffold(title = "扫码", onBack = context.back) {
+    val s = DataStrings.current
+    PageScaffold(title = s.ktorPageQrScan, onBack = context.back) {
         when {
             granted == false || failed -> ErrorState(
-                title = "无法打开相机",
-                message = "请检查相机权限后重试",
+                title = s.ktorCameraOpenFailed,
+                message = s.ktorCameraPermissionRetry,
                 onRetry = {
                     failed = false
                     granted = null
@@ -1324,13 +1333,13 @@ private fun KtorQrScanPage(context: KtorPageContext) {
             granted == true -> camera.Preview(
                 modifier = Modifier.fillMaxSize(),
                 onResult = { text ->
-                    showBriefMessage("已扫描：$text")
+                    showBriefMessage(s.ktorQrScanned(text))
                     context.back()
                 },
                 onFailure = { failed = true },
             )
             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("正在请求相机权限…", color = DzhzTheme.colors.muted)
+                Text(s.ktorCameraPermissionRequesting, color = DzhzTheme.colors.muted)
             }
         }
     }

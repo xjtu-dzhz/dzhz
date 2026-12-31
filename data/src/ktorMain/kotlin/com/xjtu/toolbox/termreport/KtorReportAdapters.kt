@@ -8,6 +8,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.calendar.SchoolTerm
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.home.CachedHomeStat
@@ -268,8 +269,8 @@ fun cachedStudentYears(
             .flatMap { it.rows.flatten() }.filter { it.level == StudentFieldLevel.PUBLIC }
         fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
             ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
-        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null
-        val len = num("学制")?.takeIf { it in 1..10 } ?: return null
+        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null // l10n-ignore — 上游档案字段名
+        val len = num("学制")?.takeIf { it in 1..10 } ?: return null // l10n-ignore — 上游档案字段名
         StudentYears(grade, len)
     }
     return years.takeIf { isCurrent() }
@@ -451,21 +452,23 @@ suspend fun cachedTermReportHomeStat(
 }
 
 private fun annualHomeStat(today: LocalDate, hasYear: (Int) -> Boolean): HomeStat? {
+    val s = DataStrings.current
     val year = YearReportSchedule.availableYear(today)
-    if (year >= 2026 && !hasYear(year)) return HomeStat("年度手账", "${year}年")
+    if (year >= 2026 && !hasYear(year)) return HomeStat(s.ktorReportAnnualTitle, s.ktorReportYearLabel(year))
     val left = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
     if (today.year >= 2026 && left in 1..30) {
         return HomeStat(
-            if (left == 1) "明天揭晓" else "${left}天后揭晓",
-            "${today.year}年度手账",
+            if (left == 1) s.ktorReportUnlockTomorrow else s.ktorReportUnlockDays(left),
+            s.ktorReportAnnualYearTitle(today.year),
         )
     }
     return null
 }
 
 private fun semesterHomeStat(term: TermStatus, hasTerm: (String) -> Boolean): HomeStat {
+    val s = DataStrings.current
     val ended = term.ended ?: return term.current?.let { (current, week) ->
-        HomeStat("第 $week/${current.weeks} 周", "学期结束后揭晓")
-    } ?: HomeStat("尚未就绪", "学期结束后生成")
-    return HomeStat(if (hasTerm(ended.code)) "可回顾" else "已就绪", ended.name)
+        HomeStat(s.ktorReportWeekProgress(week, current.weeks), s.ktorReportUnlockAfterTerm)
+    } ?: HomeStat(s.ktorReportNotReady, s.ktorReportGeneratedAfterTerm)
+    return HomeStat(if (hasTerm(ended.code)) s.ktorReportReviewable else s.ktorReportReady, ended.name)
 }

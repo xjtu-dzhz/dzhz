@@ -19,6 +19,7 @@ import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.auth.readAuthenticated
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
 import com.xjtu.toolbox.browser.browserHost
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -293,13 +294,13 @@ internal class KtorDirectory(
 
     suspend fun offCampus(mode: String): Boolean? {
         fun checkOwner() {
-            if (!current(owner)) throw CancellationException("账号已切换")
+            if (!current(owner)) throw CancellationException(DataStrings.current.ktorAccountSwitched)
         }
         checkOwner()
         val verdict = try {
             accounts.withAccount(epoch) { it.directoryOffCampus(mode, isOnline) }
         } catch (_: AccountSwitchedException) {
-            throw CancellationException("账号已切换")
+            throw CancellationException(DataStrings.current.ktorAccountSwitched)
         }
         checkOwner()
         return verdict

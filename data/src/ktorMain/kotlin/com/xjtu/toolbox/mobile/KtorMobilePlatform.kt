@@ -27,6 +27,7 @@ import com.xjtu.toolbox.calendar.SchoolCalendarImage
 import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.MealReportExport
 import com.xjtu.toolbox.community.CommunityActivityKind
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.feedback.FeedbackDeviceInfo
@@ -441,7 +442,7 @@ internal interface KtorMobilePlatform {
 
     fun isOnline(): Boolean?
     fun notify(message: String)
-    fun errorMessage(error: Throwable, fallback: String = "操作失败"): String
+    fun errorMessage(error: Throwable, fallback: String = DataStrings.current.ktorActionFailed): String
     fun isExpiredError(error: Throwable): Boolean
     fun refreshWidgets(target: String = "")
     fun setNetworkChangeListener(listener: (() -> Unit)?): () -> Unit
@@ -479,7 +480,7 @@ internal fun CoroutineScope.platformAction(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        if (platform.isExpiredError(e)) platform.notify("校园登录未完成或已过期")
-        else platform.notify(platform.errorMessage(e, "操作失败，请稍后重试"))
+        if (platform.isExpiredError(e)) platform.notify(DataStrings.current.ktorSessionIncompleteOrExpired)
+        else platform.notify(platform.errorMessage(e, DataStrings.current.ktorActionFailedRetry))
     }
 }
