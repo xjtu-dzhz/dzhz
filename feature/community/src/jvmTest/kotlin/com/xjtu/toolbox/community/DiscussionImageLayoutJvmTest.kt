@@ -138,6 +138,16 @@ class DiscussionImageLayoutJvmTest {
         assertTrue(picture.height > 100f && picture.top >= words.bottom, "图应当完整显示在文字下面：$words $picture")
     }
 
+    @Test
+    fun `表头里并排的截图：能看到，只变一次`() = post("| 说明![截图]($url) | 右边 |\n|---|---|\n| 前 | 后 |") {
+        frames(120)
+        image.complete(SCREENSHOT)
+        val start = headers.size
+        frames(150)
+        assertSettledOnce(from = start)
+        assertTrue(assertNotNull(findDescribed("截图"), "表头里应当有图").boundsInRoot.height > 100f)
+    }
+
     private inner class Page(private val clock: FrameClock, private val scene: ImageComposeScene) {
         /** 每一帧「评论」标题的位置：正文、图片、按钮的高度一变，它就跟着动。 */
         val headers = mutableListOf<Float>()

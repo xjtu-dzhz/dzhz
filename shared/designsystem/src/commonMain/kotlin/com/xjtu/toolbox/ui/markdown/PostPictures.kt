@@ -30,19 +30,27 @@ import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalReferenceLinkHandler
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
+import com.mikepenz.markdown.compose.elements.LocalTableRowIndex
 import com.mikepenz.markdown.compose.elements.MarkdownHeader
 import com.mikepenz.markdown.compose.elements.MarkdownParagraph
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableBasicText
+import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
 import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.model.ImageData
@@ -84,7 +92,7 @@ internal fun declaredPictureSizes(markdown: String): Map<String, DeclaredSize> {
 }
 
 /** 徽章、表情这类和文字排在一行的小图；其余的都按整块画。 */
-private val SMALL_PICTURE = Regex("""\.svg(?:$|[?#])|shields\.io|badge|/emoji/""", RegexOption.IGNORE_CASE)
+private val SMALL_PICTURE = Regex("""shields\.io|badge|/emoji/""", RegexOption.IGNORE_CASE)
 
 internal fun isSmallPicture(url: String, declared: DeclaredSize?): Boolean {
     val side = declared?.height ?: declared?.width
@@ -97,7 +105,7 @@ private const val SMALL_MAX_DP = 24f
 private const val UNKNOWN_SIDE_DP = 200f
 
 /**
- * 留在行内的图：徽章、表情，还有表头里的图。
+ * 留在行内的图：徽章、表情这类小图。
  * 库自己的占位会看外层高度，外层高度又由这张图撑出来，两边互相牵着变；这里只看宽度。
  */
 internal class InlinePictures(private val declared: Map<String, DeclaredSize>) : ImageTransformer {
@@ -119,13 +127,14 @@ internal class InlinePictures(private val declared: Map<String, DeclaredSize>) :
     ): PlaceholderConfig {
         // 留 1 像素：换算时多出一点，整张图就被当成放不下
         val widest = if (containerSize.isUnspecified) Float.MAX_VALUE else (containerSize.width - 1f).coerceAtLeast(1f) / density.density
-        val small = isSmallPicture(link, declared[link])
+        val written = declared[link]
+        val small = isSmallPicture(link, written)
         if (imageSize.isUnspecified || imageSize.width <= 0f || imageSize.height <= 0f) {
             val side = if (small) SMALL_DP else minOf(UNKNOWN_SIDE_DP, widest)
             return PlaceholderConfig(Size(side, side))
         }
-        val tallest = if (small) minOf(SMALL_MAX_DP, declared[link]?.height?.toFloat() ?: SMALL_MAX_DP) else Float.MAX_VALUE
-        val scale = minOf(1f, widest / imageSize.width, tallest / imageSize.height)
+        val tallest = if (small) minOf(SMALL_MAX_DP, written?.height?.toFloat() ?: SMALL_MAX_DP) else Float.MAX_VALUE
+        val scale = minOf(1f, minOf(widest, written?.width?.toFloat() ?: widest) / imageSize.width, tallest / imageSize.height)
         return PlaceholderConfig(Size(imageSize.width * scale, imageSize.height * scale))
     }
 }
@@ -175,6 +184,7 @@ private fun PictureWords(
     inline: ASTNode,
     declared: Map<String, DeclaredSize>,
     style: TextStyle,
+    modifier: Modifier = Modifier,
     plain: @Composable () -> Unit,
 ) {
     val references = LocalReferenceLinkHandler.current
@@ -189,7 +199,7 @@ private fun PictureWords(
     }
     if (pieces == null) return plain()
     val settings = annotatorSettings()
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pieces.forEach { piece ->
             when (piece) {
                 is ParagraphPiece.Picture -> PostImage(piece.image)
@@ -221,27 +231,45 @@ internal fun PictureHeading(
     words: IElementType = MarkdownTokenTypes.ATX_CONTENT,
 ) {
     val inline = remember(model.node, words) { model.node.children.firstOrNull { it.type == words } } ?: model.node
-    PictureWords(model.content, inline, declared, style) { MarkdownHeader(model.content, model.node, style, words) }
+    PictureWords(model.content, inline, declared, style, Modifier.semantics { heading() }) {
+        MarkdownHeader(model.content, model.node, style, words)
+    }
 }
 
 private fun ASTNode.holdsImage(): Boolean = type == MarkdownElementTypes.IMAGE || children.any { it.holdsImage() }
 
-/** 表格。库的格子只排一行，文字后面的图会被挤掉；有截图的行按上面的办法画。 */
+/** 表格。库的格子只排一行，文字后面的图会被挤掉；有图的行按上面的办法画。 */
 @Composable
 internal fun PictureTable(model: MarkdownComponentModel, declared: Map<String, DeclaredSize>) {
     MarkdownTable(
         model.content, model.node, model.typography.table,
+        headerBlock = { content, row, width, style ->
+            if (row.holdsImage()) PictureRow(content, row, declared, width, style.copy(fontWeight = FontWeight.Bold), index = 0)
+            else MarkdownTableHeader(content, row, width, style)
+        },
         rowBlock = { content, row, width, style ->
-            if (!row.holdsImage()) MarkdownTableRow(content, row, width, style)
-            else Row(Modifier.widthIn(min = width), verticalAlignment = Alignment.CenterVertically) {
-                row.children.filter { it.type == GFMTokenTypes.CELL }.forEach { cell ->
-                    Box(Modifier.padding(LocalMarkdownDimens.current.tableCellPadding).weight(1f)) {
-                        PictureWords(content, cell, declared, style) { MarkdownTableBasicText(content, cell, style) }
-                    }
-                }
-            }
+            if (row.holdsImage()) PictureRow(content, row, declared, width, style, index = LocalTableRowIndex.current)
+            else MarkdownTableRow(content, row, width, style)
         },
     )
+}
+
+/** 表格里有图的一行，[index] 是第几行，表头是 0。 */
+@Composable
+private fun PictureRow(content: String, row: ASTNode, declared: Map<String, DeclaredSize>, width: Dp, style: TextStyle, index: Int) {
+    val padding = LocalMarkdownDimens.current.tableCellPadding
+    Row(Modifier.widthIn(min = width), verticalAlignment = Alignment.CenterVertically) {
+        row.children.filter { it.type == GFMTokenTypes.CELL }.forEachIndexed { column, cell ->
+            Box(
+                Modifier.padding(padding).weight(1f).semantics {
+                    if (index == 0) heading()
+                    collectionItemInfo = CollectionItemInfo(rowIndex = index, rowSpan = 1, columnIndex = column, columnSpan = 1)
+                },
+            ) {
+                PictureWords(content, cell, declared, style) { MarkdownTableBasicText(content, cell, style) }
+            }
+        }
+    }
 }
 
 /** 一张图的宽高比，和它自己有多宽；比屏幕宽的不记宽度，排版时占满就行。 */

@@ -57,6 +57,9 @@ class PostPicturesTest {
             pictures.placeholderConfig(url, Density(3f), Size(900f, 60f), ImageWidth.IMAGE_WIDTH, Size(460f, 460f)).size.height
         assertEquals(16f, height(shot), 0.01f)
         assertEquals(24f, height(badge), 0.01f)
+        val narrow = InlinePictures(mapOf(shot to DeclaredSize(16, null)))
+        val size = narrow.placeholderConfig(shot, Density(3f), Size(900f, 60f), ImageWidth.IMAGE_WIDTH, Size(460f, 460f)).size
+        assertEquals(16f, size.width, 0.01f)
     }
 
     @Test
