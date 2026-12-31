@@ -96,11 +96,36 @@ class AccountCookiesTest {
         assertEquals(listOf("TGC"), AccountCookies(store).jar("direct").names())
     }
 
+    @Test
+    fun `这次没写成的，下次接着写`() = runBlocking {
+        val cookies = AccountCookies(store)
+        cookies.jar("direct").addCookie(cas, Cookie("TGC", "1", path = "/"))
+        store.full = true
+        cookies.flush()
+        store.full = false
+        cookies.close()
+        assertEquals(listOf("TGC"), AccountCookies(store).jar("direct").names())
+    }
+
+    @Test
+    fun `没写路径的同名 cookie 按设置它的地址分开存`() = runBlocking {
+        val first = Url("https://login.xjtu.edu.cn/a/login")
+        val second = Url("https://login.xjtu.edu.cn/b/login")
+        AccountCookies(store).run {
+            jar("direct").addCookie(first, Cookie("SESSION", "a"))
+            jar("direct").addCookie(second, Cookie("SESSION", "b"))
+            close()
+        }
+        val jar = AccountCookies(store).jar("direct")
+        assertEquals(listOf("a", "b"), listOf(first, second).map { jar.get(it).single().value })
+    }
+
     private class MemoryStore : KeyValueStore {
         val values = ConcurrentHashMap<String, String>()
         var locked = false
+        var full = false
         override fun getString(key: String): String? = if (locked) error("locked") else values[key]
-        override fun putString(key: String, value: String?) { if (value == null) values.remove(key) else values[key] = value }
+        override fun putString(key: String, value: String?) { check(!full); if (value == null) values.remove(key) else values[key] = value }
         override fun getBoolean(key: String, default: Boolean) = default
         override fun putBoolean(key: String, value: Boolean) {}
         override fun getInt(key: String, default: Int) = default

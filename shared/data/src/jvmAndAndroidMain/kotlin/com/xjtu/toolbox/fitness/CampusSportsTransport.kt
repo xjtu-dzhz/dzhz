@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.fitness
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.CancellationException
@@ -51,16 +53,14 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         val client = site.client
         val tokens = site.localToken.toMap()
         val request = sportsRequest(tokens, path, fields, legacy).toFitnessRequest(write)
+        // 报名与预约请求绝不在登录后自动重试、跟随重定向或重放；查询的认证恢复在上层完成，重新登录后会重建该请求。
+        val sender = if (!write) client else client.newBuilder().retryOnConnectionFailure(false)
+            .followRedirects(false).followSslRedirects(false).build()
+        val call = sender.newCall(site.decorateRequest(request.newBuilder()).build())
+        // 加密请求要一会儿，期间切了账号就不发了
+        currentCoroutineContext().ensureActive()
         val response = try {
-            if (write) {
-                // 报名与预约请求绝不在登录后自动重试、跟随重定向或重放。
-                client.newBuilder().retryOnConnectionFailure(false)
-                    .followRedirects(false).followSslRedirects(false).build()
-                    .newCall(site.decorateRequest(request.newBuilder()).build()).execute()
-            } else {
-                // 认证恢复在上层完成，重新登录后会重建该请求。
-                client.newCall(site.decorateRequest(request.newBuilder()).build()).execute()
-            }
+            call.execute()
         } catch (e: CancellationException) {
             throw e
         } catch (e: java.io.IOException) {

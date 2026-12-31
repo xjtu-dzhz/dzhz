@@ -230,8 +230,9 @@ class SessionManager : MfaDialogSource, AccountVerifier {
     val passwordInvalidatedSite: StateFlow<String> get() = _passwordInvalidatedSite
 
     /** 已经换掉的账号晚到的结果不算。 */
-    internal fun publishPasswordRejection(owner: AccountSession, siteName: String?) = synchronized(accountLock) {
+    internal fun publishPasswordRejection(owner: AccountSession) = synchronized(accountLock) {
         if (owner === session) {
+            val siteName = owner.logins.passwordRejectedBy
             _passwordInvalidatedSite.value = siteName.orEmpty()
             _passwordInvalidated.value = siteName != null
         }

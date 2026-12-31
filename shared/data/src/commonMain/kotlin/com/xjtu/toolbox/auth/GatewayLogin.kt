@@ -31,6 +31,8 @@ internal class GatewayLogin(
     private val account: AccountLogins,
     private val gate: LoginGate,
     private val port: GatewayPort,
+    /** 几条路共用一张网关票据时，登网关要排队：等前一条登完，后面的免密续上就行，不再交一次密码。 */
+    private val ticketGate: LoginGate? = null,
     private val now: () -> Long = ::elapsedRealtimeMs,
 ) {
     /** 0 表示没确认过，或已知失效。进程挂很久后票据会过期，不能一直当它有效。 */
@@ -54,6 +56,11 @@ internal class GatewayLogin(
      */
     suspend fun ensure(foreground: Boolean, userInitiated: Boolean = foreground) = withContext(Dispatchers.IO) {
         if (isFresh()) return@withContext
+        if (ticketGate == null) confirm(foreground, userInitiated)
+        else ticketGate.withLock(foreground) { confirm(foreground, userInitiated) }
+    }
+
+    private suspend fun confirm(foreground: Boolean, userInitiated: Boolean) =
         gate.withLock(foreground) {
             checkSessionGuard()
             if (isFresh()) return@withLock
@@ -65,7 +72,6 @@ internal class GatewayLogin(
             }
             confirmedAt = now()
         }
-    }
 
     private suspend fun login(foreground: Boolean) {
         try {

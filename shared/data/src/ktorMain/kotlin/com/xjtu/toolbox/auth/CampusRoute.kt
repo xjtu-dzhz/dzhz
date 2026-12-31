@@ -12,7 +12,7 @@ import kotlin.concurrent.Volatile
 internal class CampusRoute(session: CampusSession, val client: CasClient) {
     /** 这个客户端上的统一认证登录共用一份 TGC，要一个一个来，前台优先。不同的路互不等待。 */
     val gate = LoginGate()
-    val gateway = GatewayLogin(session.logins, gate, CampusGateway(session, client))
+    val gateway = GatewayLogin(session.logins, gate, CampusGateway(session, client), session.gatewayGate)
     val viaVpn: Boolean get() = client.isolatedOrigins?.throughVpn == true
 }
 
@@ -76,7 +76,8 @@ internal class CampusSite(
 
     /** 发现 [used] 这份凭证失效了。别的请求可能刚登好新的，那份不动。 */
     fun invalidate(used: XJTULogin) {
-        if (credential === used) invalidate()
+        if (credential === used) state.route?.gateway?.expire()
+        state.unbind { credential === used }
     }
 
     /** 失效可能是网关先过期引起的，重登前让它重新确认一次；也可能是换了网，路要重新选。 */

@@ -18,8 +18,8 @@ import kotlinx.io.IOException
  * 也不会把旧账号的失败记到新账号头上。
  */
 internal class AccountLogins(
-    /** 密码被拒的站点名变化时通知宿主；null 表示已解除。 */
-    private val onPasswordRejected: (siteName: String?) -> Unit = {},
+    /** [passwordRejectedBy] 变了，宿主再来读。不直接给值：拒绝和解除先后脚到时，晚到的旧值会盖掉新的。 */
+    private val onRejectionChanged: () -> Unit = {},
     val trace: (level: String, siteKey: String, message: String) -> Unit = { _, _, _ -> },
     now: () -> Long = ::elapsedRealtimeMs,
 ) {
@@ -75,7 +75,7 @@ internal class AccountLogins(
     /** 换了密码，或用户亲手确认过这组密码。 */
     fun liftRejection() {
         val lifted = synchronizedBlock(guard) { (rejectedBy != null).also { rejectedBy = null } }
-        if (lifted) onPasswordRejected(null)
+        if (lifted) onRejectionChanged()
     }
 
     private fun reject(siteKey: String, siteName: String) {
@@ -83,7 +83,7 @@ internal class AccountLogins(
         val first = synchronizedBlock(guard) { (rejectedBy == null).also { if (it) rejectedBy = name } }
         if (!first) return
         trace("ERROR", siteKey, "凭据被判定无效：$name")
-        onPasswordRejected(name)
+        onRejectionChanged()
     }
 }
 

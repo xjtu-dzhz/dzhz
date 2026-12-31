@@ -85,6 +85,8 @@ internal class CampusSession(
     private val networkMode: () -> String = { SettingsStore().networkMode },
 ) {
     internal val logins = AccountLogins()
+    /** 网关票据账号共用，见 [GatewayLogin]。 */
+    internal val gatewayGate = LoginGate()
     internal val lifetime: Job get() = logins.lifetime
     private val guard = Any()
 
@@ -290,10 +292,13 @@ internal class CampusSession(
         if (type == LoginType.VENUE) return openGateway(venueClient, foreground)
         if (type == LoginType.LIBRARY) return openGateway(client, foreground)
         if (!followsCampusNetwork(type.followsNetworkByDefault, allSitesViaWebVpn)) return route(client)
+        val revision = networkChanges.revision()
         val mode = networkMode()
         val onCampus = if (gatewayCodec == null) CampusNetworkCheck.forcedOnCampus(mode) else onCampus(mode)
         if (onCampus != false) return route(client)
-        return openGateway(gatewayClient(type), foreground)
+        val route = openGateway(gatewayClient(type), foreground)
+        // 登网关可能等了很久的验证码，期间换过网就重新选
+        return if (networkChanges.revision() == revision) route else chooseRoute(type, foreground)
     }
 
     private fun gatewayClient(type: LoginType): CasClient {
