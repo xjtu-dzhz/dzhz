@@ -24,6 +24,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.library.hintText
 import kotlin.time.Clock
 import com.xjtu.toolbox.app.l10n.AppStrings
+import kotlin.time.Duration.Companion.minutes
 
 /** 学分展示：保留 .5，整数不带 .0；四舍五入到十分位避免浮点累加截断。 */
 internal fun formatCredits(value: Double): String {
@@ -513,6 +514,8 @@ object HomeStatsRefresher {
         val canLogin = manager?.credentials != null && manager.passwordInvalidated.value.not() &&
             com.xjtu.toolbox.auth.CasGate.blockedReason(manager.credentials) == null
         fun accountChanged() = !roundIsCurrent()
+        if (manager != null && canLogin && isOnline(context)) requeryHomework(context, manager)
+        if (accountChanged()) return
         val sources = sources(manager)
         val stamps = HomeStats.stamps(context, sources.map { it.route }, roundAccount)
         val now = System.currentTimeMillis()
@@ -635,6 +638,26 @@ object HomeStatsRefresher {
             }
         }
     }
+
+    /** 思源那张卡一天才取一次；有没交的作业时先轻查一眼（只一个请求），待交的变了就让那张卡这一轮重取。 */
+    private suspend fun requeryHomework(context: Context, manager: SessionManager) {
+        val account = roundAccount ?: return
+        try {
+            val changed = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) {
+                withContext(com.xjtu.toolbox.auth.SilentReAuth()) {
+                    com.xjtu.toolbox.lms.LmsDueCollector.requeryPending(
+                        account, HOMEWORK_REQUERY, site = { manager.ensureSite(LoginType.LMS.siteKey(), silent = true) },
+                        isCurrent = ::roundIsCurrent,
+                    )
+                }
+            }
+            if (changed) HomeStats.invalidate(context, AppRoute.Lms(), account)
+        } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+            // 途中切了账号，这一轮由调用方停下
+        }
+    }
+
+    private val HOMEWORK_REQUERY = 15.minutes
 
     // Compose 信号是读改写，和页面及网络回调的更新在主线程串行。
     private suspend fun publishStatsChanged() = withContext(Dispatchers.Main.immediate) {

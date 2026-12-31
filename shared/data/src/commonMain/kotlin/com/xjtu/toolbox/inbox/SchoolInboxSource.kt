@@ -13,6 +13,7 @@ internal class SchoolInboxSource(
     private val connect: suspend (account: String?, interactive: Boolean) -> SchoolInboxTransport?,
     private val dispatcher: CoroutineDispatcher,
     private val requeryLibraryBooking: (suspend () -> Unit)? = null,
+    private val requeryHomework: (suspend () -> Unit)? = null,
     private val silent: Boolean = false,
     private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
     private val core: SchoolInboxCore = SchoolInboxCore(),
@@ -31,9 +32,9 @@ internal class SchoolInboxSource(
     override fun isDue(account: String?, now: Long): Boolean = core.isDue(account, now)
 
     override suspend fun afterRefresh(data: InboxData) {
-        // 有座位待办时顺带现查一次，签过到的马上消失
-        if (data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) return
-        requeryLibraryBooking?.invoke()
+        // 有座位待办时顺带现查一次，签过到的马上消失；作业同理，在电脑或学堂网页上交的只有现查才知道
+        if (!data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) requeryLibraryBooking?.invoke()
+        if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke()
     }
 }
 

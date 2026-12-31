@@ -141,6 +141,19 @@ class InboxApiJvmTest {
 
 
     @Test
+    fun `作业待办存在时才重查作业`() {
+        var requeries = 0
+        val source = AppInboxSource(sessionManager = null, requeryHomework = { requeries++ })
+        val homework = InboxItem(id = "lms:4:1", category = InboxCategories.LMS, source = "数学物理方法", title = "作业一")
+        runBlocking {
+            source.afterRefresh(InboxData())
+            assertEquals(0, requeries)
+            source.afterRefresh(InboxData(todos = mapOf(InboxCategories.LMS to listOf(homework))))
+            assertEquals(1, requeries)
+        }
+    }
+
+    @Test
     fun `解析学校消息：按落款当来源，事务中心的推送跳过`() {
         val json = """{"code":0,"data":[
             {"id":"m1","title":"低电通知","appId":"ycz7pmawmfpksprtio309vow","appName":"消息平台","editTime":"2026-09-27 20:00:12",

@@ -169,6 +169,26 @@ object LmsDueCollector {
     internal fun isPast(d: LmsDue, now: Instant) =
         runCatching { Instant.parse(d.deadline) }.getOrNull()?.isAfter(now) == false
 
+    /**
+     * 本机还记着没交的作业或测试时，再问一次学校。在电脑或学堂网页上交的，不问就不知道。
+     *
+     * 离上次查不到 [ttl] 就不查，用户在等时传零。返回待交的有没有变，变了的话由它们算出来的摘要要重取。
+     */
+    suspend fun requeryPending(
+        account: String,
+        ttl: Duration,
+        site: suspend () -> SiteSession,
+        isCurrent: () -> Boolean,
+    ): Boolean {
+        val before = pendingKeys(account)
+        return before.isNotEmpty() && refreshIfStale(account, site, ttl, isCurrent) && pendingKeys(account) != before
+    }
+
+    private fun pendingKeys(account: String): Set<Triple<Int, Int, Boolean>> {
+        val now = Instant.now()
+        return LmsDueStore.load(account).filter { !it.submitted && !isPast(it, now) }.mapTo(HashSet()) { it.key }
+    }
+
     /** 学校待办里的类型串（新站 `LearningActivityEnum`）。 */
     private const val HOMEWORK = "homework"
     private const val EXAM = "exam"

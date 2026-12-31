@@ -176,6 +176,38 @@ class LmsDueStoreJvmTest {
         assertTrue(InboxStore.load(account).todos[InboxCategories.LMS].isNullOrEmpty())
     }
 
+    @Test
+    fun 有没交的作业才重查_待交的变了才算有变化() = withSubmissionStore { _, account ->
+        LmsDueCollector.resetRefreshClock()
+        var asked = 0
+        var submittedElsewhere = false
+        suspend fun requery() = LmsDueCollector.requeryPending(
+            account, kotlin.time.Duration.ZERO,
+            site = {
+                asked++
+                if (submittedElsewhere) LmsDueStore.confirmSubmitted(account, 1, 1)
+                error("学堂登不上")
+            },
+            isCurrent = { true },
+        )
+        runTest {
+            val later = Instant.now().plusSeconds(3600).toString()
+            val earlier = Instant.now().minusSeconds(3600).toString()
+            LmsDueStore.save(listOf(due(activityId = 2, deadline = later, submitted = true), due(activityId = 3, deadline = earlier)), account)
+            assertEquals(false, requery())
+            assertEquals(0, asked, "都交了或已截止就不打扰学堂")
+
+            LmsDueStore.save(listOf(due(activityId = 1, deadline = later)), account)
+            assertEquals(false, requery())
+            submittedElsewhere = true
+            assertEquals(true, requery())
+            assertEquals(2, asked)
+            assertEquals(false, requery())
+            assertEquals(2, asked)
+        }
+        LmsDueCollector.resetRefreshClock()
+    }
+
     private fun withSubmissionStore(test: (java.io.File, String) -> Unit) {
         val priorRoot = keyValueStoreRootOverride
         val root = kotlin.io.path.createTempDirectory("lms-submission").toFile()

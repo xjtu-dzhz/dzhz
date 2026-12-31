@@ -1102,7 +1102,17 @@ private fun DesktopMiscPage(
 // 消息收纳：源自己 ensure 会话，不套 `DesktopSiteGate`；屏没有 VM，进门由外壳拉一轮（`isDue` 判 TTL）。
 @Composable
 private fun DesktopInboxPage(auth: DesktopAuth, back: () -> Unit, onNavigate: (DesktopTarget) -> Unit) {
-    val source = remember { AppInboxSource(auth.sessionManager) }
+    val source = remember {
+        AppInboxSource(auth.sessionManager, requeryHomework = {
+            val owner = AccountContext.activeAccountId.orEmpty()
+            withContext(Dispatchers.IO) {
+                com.xjtu.toolbox.lms.LmsDueCollector.requeryPending(
+                    owner, kotlin.time.Duration.ZERO, site = { auth.sessionManager.ensureSite(DesktopAuth.LMS_SITE_KEY, userInitiated = true) },
+                    isCurrent = { AccountContext.activeAccountId == owner },
+                )
+            }
+        })
+    }
     // 收纳按账号分命名空间（`:app` 传的是登录账号）：桌面端就是登录时写进
     // `AccountContext.activeAccountId` 的那个，与 `InboxStore` 的默认读法是同一个。
     val account = AccountContext.activeAccountId?.takeIf { it.isNotBlank() }

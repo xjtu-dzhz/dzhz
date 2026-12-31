@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 class AppInboxSource(
     sessionManager: SessionManager?,
     requeryLibraryBooking: (suspend () -> Unit)? = null,
+    requeryHomework: (suspend () -> Unit)? = null,
     silent: Boolean = false,
     publishIfCurrent: (() -> Unit) -> Unit = { it() },
 ) : InboxSource by SchoolInboxSource(
@@ -19,6 +20,7 @@ class AppInboxSource(
     },
     dispatcher = Dispatchers.IO,
     requeryLibraryBooking = requeryLibraryBooking,
+    requeryHomework = requeryHomework,
     silent = silent,
     publishIfCurrent = publishIfCurrent,
 )
