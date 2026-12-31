@@ -35,11 +35,8 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class AwaitHomeSettledTest {
@@ -63,9 +60,9 @@ class AwaitHomeSettledTest {
         val arrivals = mutableIntStateOf(0)
         var released = false
         lateinit var openCard: () -> Unit
-        // 超时和动画用同一个虚拟时钟，机器慢不会让等待提前到点
+        // 超时和动画用同一个虚拟时钟，机器慢不会让等待提前到点。
+        // 不换 Dispatchers.Main：导航的生命周期会同步等主线程回应，换成虚拟时钟就互相等死
         val clock = StandardTestDispatcher()
-        Dispatchers.setMain(clock)
         val scene = ImageComposeScene(360, 740, Density(1f), coroutineContext = clock) {
             CompositionLocalProvider(
                 LocalLifecycleOwner provides owner,
@@ -127,7 +124,6 @@ class AwaitHomeSettledTest {
         } finally {
             scene.close()
             owner.viewModelStore.clear()
-            Dispatchers.resetMain()
         }
     }
 }
