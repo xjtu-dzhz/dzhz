@@ -13,6 +13,13 @@ interface CrossPlatformPluginEntry {
 
 interface CrossPlatformPlugin {
     fun pages(): List<CrossPlatformPluginPage>
+
+    /**
+     * Optional per-session page factory. When returning a non-null instance, each session owns
+     * its own page state and lifecycle; returning `null` falls back to [pages].
+     */
+    fun createPage(pageId: String, sessionId: String): CrossPlatformPluginPage? = null
+
     fun tools(): List<CrossPlatformPluginTool> = emptyList()
     fun onReminderElapsed(endsAtMs: Long) {}
 }
@@ -27,6 +34,14 @@ abstract class CrossPlatformPluginPage {
 
     open fun onAction(actionId: String, value: String?) {}
 
+    /**
+     * Action handler carrying the host-assigned monotonic [seq].
+     * Defaults to delegating to [onAction] `(actionId, value)` for existing plugin subclasses.
+     */
+    open fun onAction(actionId: String, value: String?, seq: Long) {
+        onAction(actionId, value)
+    }
+
     open fun onBack(): Boolean = false
 
     open fun onStart() {}
@@ -39,14 +54,54 @@ abstract class CrossPlatformPluginPage {
 
     open fun onDestroy() {}
 
-    private var invalidator: (() -> Unit)? = null
+    private val invalidatorLock = Any()
+    private val invalidators = mutableMapOf<String, (Long?) -> Unit>()
+    private var legacyInvalidator: (() -> Unit)? = null
 
+    /**
+     * Attaches a legacy single invalidator slot (isolated from per-session invalidators).
+     * Prefer [attachInvalidator]`(sessionId, fn)` for multi-session hosts.
+     */
     fun attachInvalidator(fn: (() -> Unit)?) {
-        invalidator = fn
+        synchronizedBlock(invalidatorLock) {
+            legacyInvalidator = fn
+        }
     }
 
-    protected fun invalidate() {
-        invalidator?.invoke()
+    /**
+     * Registers or removes (`fn == null`) a per-session invalidator keyed by [sessionId].
+     * Concurrent sessions never overwrite or clear each other's invalidators.
+     */
+    fun attachInvalidator(sessionId: String, fn: ((seq: Long?) -> Unit)?) {
+        synchronizedBlock(invalidatorLock) {
+            if (fn == null) {
+                invalidators.remove(sessionId)
+            } else {
+                invalidators[sessionId] = fn
+            }
+        }
+    }
+
+    internal fun detachInvalidatorIfSame(sessionId: String, fn: (Long?) -> Unit) {
+        synchronizedBlock(invalidatorLock) {
+            if (invalidators[sessionId] === fn) {
+                invalidators.remove(sessionId)
+            }
+        }
+    }
+
+    /**
+     * Requests a re-render for attached sessions.
+     * Pass the triggering action's [seq] for asynchronous invalidations so hosts can preserve ordering.
+     */
+    protected fun invalidate(seq: Long? = null) {
+        val (sessionCallbacks, legacy) = synchronizedBlock(invalidatorLock) {
+            invalidators.values.toList() to legacyInvalidator
+        }
+        legacy?.invoke()
+        for (callback in sessionCallbacks) {
+            callback(seq)
+        }
     }
 }
 
@@ -206,9 +261,10 @@ class CrossPlatformJsHarness(
     private val context: CrossPlatformPluginContext,
     private val onInvalidate: (sessionId: String, appliedSeq: Long) -> Unit = { _, _ -> },
 ) {
-    private data class SessionEntry(
+    private class SessionEntry(
         val page: CrossPlatformPluginPage,
         var lastSeq: Long = 0L,
+        var invalidator: ((Long?) -> Unit)? = null,
     )
 
     private val lock = Any()
@@ -227,23 +283,44 @@ class CrossPlatformJsHarness(
     }
 
     fun openPage(pageId: String, sessionId: String) {
-        val page = plugin().pages().firstOrNull { it.id() == pageId }
+        val p = plugin()
+        val page = p.createPage(pageId, sessionId)
+            ?: p.pages().firstOrNull { it.id() == pageId }
             ?: throw IllegalArgumentException("unknown_page:$pageId")
         val session = SessionEntry(page)
-        val previous = synchronizedBlock(lock) {
-            check(!closed) { "harness_closed" }
-            sessions.put(sessionId, session)
-        }
-        previous?.page?.apply {
-            attachInvalidator(null)
-            onDestroy()
-        }
-        page.attachInvalidator {
-            val seq = synchronizedBlock(lock) {
+        val callback: (Long?) -> Unit = { requestedSeq ->
+            val seqToEmit = synchronizedBlock(lock) {
                 if (closed || sessions[sessionId] !== session) return@synchronizedBlock null
-                session.lastSeq
-            } ?: return@attachInvalidator
-            onInvalidate(sessionId, seq)
+                when {
+                    requestedSeq == null -> session.lastSeq
+                    requestedSeq < session.lastSeq -> return@synchronizedBlock null
+                    requestedSeq > session.lastSeq -> session.lastSeq
+                    else -> requestedSeq
+                }
+            }
+            if (seqToEmit != null) {
+                onInvalidate(sessionId, seqToEmit)
+            }
+        }
+        session.invalidator = callback
+        val (previous, shouldDestroyPrevious) = synchronizedBlock(lock) {
+            check(!closed) { "harness_closed" }
+            val prev = sessions.put(sessionId, session)
+            val destroyPrev = prev != null && sessions.values.none { it.page === prev.page }
+            prev to destroyPrev
+        }
+        if (previous != null) {
+            previous.invalidator?.let { previous.page.detachInvalidatorIfSame(sessionId, it) }
+            if (shouldDestroyPrevious) {
+                previous.page.onDestroy()
+            }
+        }
+        page.attachInvalidator(sessionId, callback)
+        val stillAttached = synchronizedBlock(lock) {
+            !closed && sessions[sessionId] === session
+        }
+        if (!stillAttached) {
+            page.detachInvalidatorIfSame(sessionId, callback)
         }
     }
 
@@ -261,7 +338,7 @@ class CrossPlatformJsHarness(
             }
         }
         if (shouldDispatch) {
-            page.onAction(actionId, value)
+            page.onAction(actionId, value, seq)
         }
         return page.render()
     }
@@ -270,9 +347,16 @@ class CrossPlatformJsHarness(
 
     fun onLifecycle(sessionId: String, event: String) {
         if (event == "destroy") {
-            val removed = synchronizedBlock(lock) { sessions.remove(sessionId) } ?: return
-            removed.page.attachInvalidator(null)
-            removed.page.onDestroy()
+            val (removed, shouldDestroy) = synchronizedBlock(lock) {
+                val entry = sessions.remove(sessionId) ?: return@synchronizedBlock null to false
+                val noOtherRefs = sessions.values.none { it.page === entry.page }
+                entry to noOtherRefs
+            }
+            if (removed == null) return
+            removed.invalidator?.let { removed.page.detachInvalidatorIfSame(sessionId, it) }
+            if (shouldDestroy) {
+                removed.page.onDestroy()
+            }
             return
         }
         val page = requireSession(sessionId).page
@@ -296,15 +380,21 @@ class CrossPlatformJsHarness(
     }
 
     fun close() {
-        val toDestroy = synchronizedBlock(lock) {
+        val entries = synchronizedBlock(lock) {
             if (closed) return@synchronizedBlock emptyList()
             closed = true
-            sessions.values.map { it.page }.also { sessions.clear() }
+            sessions.entries.map { (id, entry) -> id to entry }.also { sessions.clear() }
         }
-        for (page in toDestroy) {
+        val destroyedPages = mutableListOf<CrossPlatformPluginPage>()
+        for ((sessionId, entry) in entries) {
             runCatching {
-                page.attachInvalidator(null)
-                page.onDestroy()
+                entry.invalidator?.let { entry.page.detachInvalidatorIfSame(sessionId, it) }
+            }
+            if (destroyedPages.none { it === entry.page }) {
+                destroyedPages += entry.page
+                runCatching {
+                    entry.page.onDestroy()
+                }
             }
         }
     }
