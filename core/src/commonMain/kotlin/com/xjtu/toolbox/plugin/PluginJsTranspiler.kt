@@ -46,6 +46,8 @@ object PluginJsTranspiler {
         "new", "instanceof", "else", "do", "yield", "await", "export", "default",
     )
 
+    private val CONTROL_HEAD_KEYWORDS = setOf("if", "while", "for")
+
     private val REGEX_PRECEDING_PUNCT = setOf(
         "(", "[", "{", ",", ";", ":", "?", "=", "==", "===", "!=", "!==",
         "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
@@ -98,22 +100,30 @@ object PluginJsTranspiler {
         val n = source.length
         val tokens = mutableListOf<Token>()
         val templateBraceStack = mutableListOf<Int>()
-        var lastSignificant: Token? = null
+        private var lastSignificant: Token? = null
+        private val controlHeads = ArrayDeque<Boolean>()
+        private var pendingControlHead = false
+        private var closedControlHead = false
         var i = 0
 
         fun emit(kind: TokenKind, start: Int, end: Int) {
             val tok = Token(kind, source.substring(start, end), start, end)
             tokens += tok
-            if (kind != TokenKind.WHITESPACE && kind != TokenKind.COMMENT) {
-                lastSignificant = tok
-            }
+            if (kind == TokenKind.WHITESPACE || kind == TokenKind.COMMENT) return
+            // A statement can start after a control head, but not after a call or grouped expression.
+            closedControlHead = kind == TokenKind.PUNCT && tok.text == ")" &&
+                controlHeads.removeLastOrNull() == true
+            if (kind == TokenKind.PUNCT && tok.text == "(") controlHeads.addLast(pendingControlHead)
+            pendingControlHead = kind == TokenKind.IDENT && tok.text in CONTROL_HEAD_KEYWORDS &&
+                lastSignificant?.text != "." && lastSignificant?.text != "?."
+            lastSignificant = tok
         }
 
         fun canStartRegex(): Boolean {
             val prev = lastSignificant ?: return true
             return when (prev.kind) {
                 TokenKind.IDENT -> prev.text in REGEX_PRECEDING_KEYWORDS
-                TokenKind.PUNCT -> prev.text in REGEX_PRECEDING_PUNCT
+                TokenKind.PUNCT -> closedControlHead || prev.text in REGEX_PRECEDING_PUNCT
                 TokenKind.TEMPLATE_PART -> prev.text.endsWith("\${")
                 else -> false
             }

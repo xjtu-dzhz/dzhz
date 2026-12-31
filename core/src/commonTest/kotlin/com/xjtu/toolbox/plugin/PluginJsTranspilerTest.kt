@@ -129,6 +129,30 @@ class PluginJsTranspilerTest {
     }
 
     @Test
+    fun recognizesRegexBodiesAfterControlHeadsIncludingNestedCallsAndComments() {
+        val source = """
+            if (true) /eval/.test("eval");
+            while /* comment */ (ready(next())) /* body */ /Function/.test(value);
+            for (let n = 0; n < 2; n++) /AsyncFunction/.test(text);
+        """.trimIndent()
+        val out = PluginJsTranspiler.transpile(source)
+        assertTrue(out.contains("""if (true) /eval/.test("eval");"""))
+        assertTrue(out.contains("""{ __dzhz_tick(); /Function/.test(value); }"""))
+        assertTrue(out.contains("""{ __dzhz_tick(); /AsyncFunction/.test(text); }"""))
+    }
+
+    @Test
+    fun preservesDivisionAfterGroupsAndCallsIncludingMethodsNamedLikeControlKeywords() {
+        val source = """
+            const x = (8 + 4) / 3;
+            const y = fn(a) / b / c;
+            const z = obj.if(a) / b;
+            const w = obj?.while(a) / b;
+        """.trimIndent()
+        assertEquals(source, PluginJsTranspiler.transpile(source).trim())
+    }
+
+    @Test
     fun rewritesExportAfterAsiNewline() {
         val source = "const x = 1\nexport function render() { return \"{}\"; }\nconst y = 2 /*\n*/ export const z = y\n"
         val result = PluginJsTranspiler.transpileDetailed(source)

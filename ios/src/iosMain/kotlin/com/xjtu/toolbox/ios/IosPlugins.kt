@@ -127,6 +127,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
@@ -472,6 +474,32 @@ private class IosPluginFiles : PluginFiles {
         fm.contentsOfDirectoryAtPath(root, null)?.filterIsInstance<String>().orEmpty()
 }
 
+/** An enabled installation can start loads. Retiring it permanently invalidates its old load tokens. */
+internal class IosPluginLifecycle {
+    private val lock = Any()
+    private val epochs = mutableMapOf<String, Long>()
+    private val disabled = mutableSetOf<String>()
+
+    fun invalidate(id: String) = synchronizedBlock(lock) {
+        disabled += id
+        epochs[id] = (epochs[id] ?: 0L) + 1L
+    }
+
+    fun enable(id: String) = synchronizedBlock(lock) {
+        disabled -= id
+    }
+
+    fun activeEpoch(id: String): Long? = synchronizedBlock(lock) {
+        if (id in disabled) null else epochs[id] ?: 0L
+    }
+
+    fun registerIfCurrent(id: String, epoch: Long, register: () -> Unit): Boolean = synchronizedBlock(lock) {
+        if (id in disabled || (epochs[id] ?: 0L) != epoch) return@synchronizedBlock false
+        register()
+        true
+    }
+}
+
 /**
  * Full iOS [DocumentPluginHost] backed by `Application Support/xjtu-dzhz/plugins`,
  * [KtorPluginCatalog], [PluginSubscriptionStore], [IosJscPluginJsEngine], and
@@ -490,9 +518,8 @@ internal class IosPluginHost(
     private val avatarCache = mutableMapOf<String, ImageBitmap?>()
     private val handoffLock = Any()
     private val pendingHandoffAcks = mutableMapOf<String, CompletableDeferred<Boolean>>()
-    private val pluginLifecycleLock = Any()
-    private val pluginLifecycleEpochs = mutableMapOf<String, Long>()
-    private val disabledPluginIds = mutableSetOf<String>()
+    private val lifecycle = IosPluginLifecycle()
+    private val lifecycleMutation = Mutex()
 
     @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
     @Volatile private var isDarkThemeNow: Boolean = false
@@ -787,20 +814,29 @@ internal class IosPluginHost(
         commitWithCapabilities(pending, emptyList(), emptyList(), "")
     }
 
+    // Keep archive mutations, runtime retirement and consent publication in the same order.
+    private suspend fun mutateLifecycle(block: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        lifecycleMutation.withLock { block() }
+    }
+
     override suspend fun commitWithCapabilities(
         pending: PluginInstallReview,
         granted: List<String>,
         denied: List<String>,
         updateSource: String,
-    ) = withContext(Dispatchers.IO) {
+    ) = mutateLifecycle {
         val overlaid = pending as? IosOverlaidReview
         val review = overlaid?.raw ?: pending as PluginArchiveStore.Review
         val previous = review.previousRecord
+        val id = review.manifest.id
+        archiveStore.commit(review)
+        // A failed commit must leave the current generation intact. Once the archive is replaced,
+        // reject old loads before retiring it and admit new loads only after consent is persisted.
+        lifecycle.invalidate(id)
         if (previous != null) {
             jsRuntime.retirePlugin(previous.id, uninstall = false)
             capabilityHost.revokePlugin(previous.id, uninstall = false)
         }
-        archiveStore.commit(review)
         val consent = PersistedPluginConsent(
             versionCode = review.manifest.versionCode,
             granted = granted.distinct(),
@@ -808,10 +844,11 @@ internal class IosPluginHost(
             updateSource = updateSource,
         )
         consentStore.putString(
-            review.manifest.id,
+            id,
             AppJson.encodeToString(PersistedPluginConsent.serializer(), consent),
         )
-        avatarCache.keys.filter { it.startsWith("${review.manifest.id}:") }.forEach { avatarCache.remove(it) }
+        if (review.startsEnabled) lifecycle.enable(id)
+        avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
         refresh()
     }
 
@@ -825,17 +862,12 @@ internal class IosPluginHost(
         }
     }
 
-    override suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun setEnabled(id: String, enabled: Boolean) = mutateLifecycle {
         archiveStore.setEnabled(id, enabled)
-        synchronizedBlock(pluginLifecycleLock) {
-            if (!enabled) {
-                disabledPluginIds += id
-                pluginLifecycleEpochs[id] = (pluginLifecycleEpochs[id] ?: 0L) + 1L
-            } else {
-                disabledPluginIds -= id
-            }
-        }
-        if (!enabled) {
+        if (enabled) {
+            lifecycle.enable(id)
+        } else {
+            lifecycle.invalidate(id)
             jsRuntime.retirePlugin(id, uninstall = false)
             capabilityHost.revokePlugin(id, uninstall = false)
         }
@@ -859,11 +891,8 @@ internal class IosPluginHost(
         refresh()
     }
 
-    override suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
-        synchronizedBlock(pluginLifecycleLock) {
-            disabledPluginIds += id
-            pluginLifecycleEpochs[id] = (pluginLifecycleEpochs[id] ?: 0L) + 1L
-        }
+    override suspend fun uninstall(id: String) = mutateLifecycle {
+        lifecycle.invalidate(id)
         jsRuntime.retirePlugin(id, uninstall = true)
         capabilityHost.revokePlugin(id, uninstall = true)
         consentStore.remove(id)
@@ -895,7 +924,7 @@ internal class IosPluginHost(
         if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
 
         jsRuntime.ensurePluginLoaded(record.id, forceReload = forceReload) {
-            val startEpoch = captureAuthorizedLoadEpoch(record.id)
+            val startEpoch = captureAuthorizedLoadEpoch(record)
             val (scriptSource, actualSha) = verifyAndReadJsSource(record)
             try {
                 val generation = jsRuntime.loadPlugin(record, scriptSource, actualSha) { gen ->
@@ -921,7 +950,7 @@ internal class IosPluginHost(
     }
 
     private fun validateJsLoadRequest(record: PluginRecord) {
-        if (!record.enabled || synchronizedBlock(pluginLifecycleLock) { record.id in disabledPluginIds }) {
+        if (!record.enabled || lifecycle.activeEpoch(record.id) == null) {
             throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
         }
         if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
@@ -932,23 +961,18 @@ internal class IosPluginHost(
         }
     }
 
-    private fun captureAuthorizedLoadEpoch(pluginId: String): Long {
-        val startEpoch = synchronizedBlock(pluginLifecycleLock) {
-            if (pluginId in disabledPluginIds) {
-                throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-            }
-            pluginLifecycleEpochs[pluginId] ?: 0L
-        }
-        if (archiveStore.records.value.firstOrNull { it.id == pluginId }?.enabled != true) {
+    private fun captureAuthorizedLoadEpoch(record: PluginRecord): Long {
+        val startEpoch = lifecycle.activeEpoch(record.id)
+            ?: throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        val installed = archiveStore.records.value.firstOrNull { it.id == record.id }
+        if (installed == null || !installed.enabled || applyPersistedConsent(installed) != record) {
             throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
         }
         return startEpoch
     }
 
     private fun isLoadStillAuthorized(pluginId: String, startEpoch: Long): Boolean =
-        synchronizedBlock(pluginLifecycleLock) {
-            (pluginLifecycleEpochs[pluginId] ?: 0L) == startEpoch && pluginId !in disabledPluginIds
-        }
+        lifecycle.activeEpoch(pluginId) == startEpoch
 
     private fun verifyAndReadJsSource(record: PluginRecord): Pair<String, String> {
         val verified = archiveStore.verifyInstalled(record)
@@ -970,9 +994,6 @@ internal class IosPluginHost(
         gen: Long,
         startEpoch: Long,
     ): PluginJsHostBridge {
-        if (!isLoadStillAuthorized(record.id, startEpoch)) {
-            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-        }
         val grant = PluginCapabilityGrant(
             pluginId = record.id,
             versionCode = record.versionCode,
@@ -985,7 +1006,8 @@ internal class IosPluginHost(
             casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
             active = true,
         )
-        capabilityHost.registerPlugin(grant)
+        val registered = lifecycle.registerIfCurrent(record.id, startEpoch) { capabilityHost.registerPlugin(grant) }
+        if (!registered) throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
         return object : PluginJsHostBridge {
             override fun hasCapability(capId: String): Boolean =
                 capabilityHost.hasCapability(record.id, capId)

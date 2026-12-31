@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -39,6 +40,36 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
 class IosPluginSimulatorTest {
+    @Test
+    fun updatingAnArchiveRejectsOldLoadsEvenAfterTheNewConsentIsPublished() {
+        val lifecycle = IosPluginLifecycle()
+        val old = assertNotNull(lifecycle.activeEpoch("demo"))
+        lifecycle.invalidate("demo")
+        assertNull(lifecycle.activeEpoch("demo"))
+        assertFalse(lifecycle.registerIfCurrent("demo", old) { error("unexpected old grant") })
+        lifecycle.enable("demo")
+        val updated = assertNotNull(lifecycle.activeEpoch("demo"))
+        assertTrue(updated > old)
+        assertFalse(lifecycle.registerIfCurrent("demo", old) { error("stale load was authorized") })
+        var registered = false
+        assertTrue(lifecycle.registerIfCurrent("demo", updated) { registered = true })
+        assertTrue(registered)
+    }
+
+    @Test
+    fun reinstallingAnEnabledArchiveClearsOnlyItsOwnUninstallMarker() {
+        val lifecycle = IosPluginLifecycle()
+        val first = assertNotNull(lifecycle.activeEpoch("demo"))
+        lifecycle.invalidate("other")
+        lifecycle.invalidate("demo")
+        assertNull(lifecycle.activeEpoch("demo"))
+        lifecycle.invalidate("demo")
+        lifecycle.enable("demo")
+        assertTrue(assertNotNull(lifecycle.activeEpoch("demo")) > first)
+        assertNull(lifecycle.activeEpoch("other"))
+        assertFalse(lifecycle.registerIfCurrent("demo", first) { error("stale installation") })
+    }
+
     private fun jsRecord(id: String): PluginRecord = PluginRecord(
         id = id,
         versionCode = 1,
