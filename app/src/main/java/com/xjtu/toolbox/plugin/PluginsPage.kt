@@ -1431,6 +1431,13 @@ private fun webUiTargetTitle(target: String): String = when (target) {
 /** 访问范围里的一项；[added] = 这次更新新增的（只在更新确认里标）。 */
 private data class AccessLine(val title: String, val detail: String, val added: Boolean = false)
 
+private fun capabilitySummary(required: List<String>, optional: List<String>, degraded: List<String>): String {
+    val counts = AppStrings.current.pluginsAccessCapsDetail(required = required.size, optional = optional.size)
+    if (degraded.isEmpty()) return counts
+    val missing = CoreStrings.current.pluginInstallDegradedOptional(degraded.joinToString(CommonStrings.current.listSeparator))
+    return "$counts\n$missing"
+}
+
 /** Adapts [PendingPluginInstall] to [PluginInstallReview] without modifying PluginManager. */
 private fun PendingPluginInstall.asReview(): PluginInstallReview = object : PluginInstallReview {
     override val manifest: PluginManifest get() = this@asReview.manifest
@@ -1469,9 +1476,10 @@ private fun accessLines(m: PluginManifest, previous: PluginManifest? = null): Li
         add(
             AccessLine(
                 title = AppStrings.current.pluginsAccessCapsTitle,
-                detail = AppStrings.current.pluginsAccessCapsDetail(
-                    required = m.requiredCapabilities.size,
-                    optional = m.optionalCapabilities.size,
+                detail = capabilitySummary(
+                    required = m.requiredCapabilities,
+                    optional = m.optionalCapabilities,
+                    degraded = PluginMarket.androidHostEnvironment().missingCapabilities(m.type, m.optionalCapabilities),
                 ),
                 added = addedCaps,
             ),
@@ -2017,13 +2025,15 @@ private fun DetailAccessSection(
         if (manifest != null) {
             accessLines(manifest).forEach { PreferenceItem(title = it.title, summary = it.detail) }
         } else {
-            if (market != null && (market.requiredCapabilities.isNotEmpty() || market.optionalCapabilities.isNotEmpty())) {
+            val selected = market?.let {
+                MarketArtifactSelector.select(it, PluginMarket.androidHostEnvironment()) as? ArtifactSelectionResult.Selected
+            }
+            val required = selected?.artifact?.requiredCapabilities ?: market?.requiredCapabilities.orEmpty()
+            val optional = selected?.artifact?.optionalCapabilities ?: market?.optionalCapabilities.orEmpty()
+            if (required.isNotEmpty() || optional.isNotEmpty()) {
                 PreferenceItem(
                     title = AppStrings.current.pluginsAccessCapsTitle,
-                    summary = AppStrings.current.pluginsAccessCapsDetail(
-                        required = market.requiredCapabilities.size,
-                        optional = market.optionalCapabilities.size,
-                    ),
+                    summary = capabilitySummary(required, optional, selected?.degradedOptionalCapabilities.orEmpty()),
                 )
             }
             PreferenceItem(

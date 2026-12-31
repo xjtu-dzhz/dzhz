@@ -13,6 +13,7 @@ data class PluginHostEnvironment(
 ) {
     fun supportedCapabilitiesFor(runtime: String): Set<String> {
         val normalized = MarketIndexParser.normalizeRuntime(runtime)
+        if (normalized == "js-v1" && !jsEnabledByChannel) return emptySet()
         if (supportedRuntimes.none { MarketIndexParser.normalizeRuntime(it) == normalized }) return emptySet()
         if (capabilityRuntimes?.none { MarketIndexParser.normalizeRuntime(it) == normalized } == true) return emptySet()
         return supportedCapabilities

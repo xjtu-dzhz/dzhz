@@ -73,7 +73,10 @@ class MarketArtifactSelectorTest {
         )
         assertEquals("dex", selected.artifact.runtime)
         assertEquals(listOf("cap.custom_schedule_draft"), selected.degradedOptionalCapabilities)
-        assertEquals(emptyList(), env.copy(capabilityRuntimes = setOf("js-v1")).missingCapabilities("js", listOf("core.ui")))
+        val jsHost = env.copy(capabilityRuntimes = setOf("js-v1"))
+        assertEquals(emptyList(), jsHost.missingCapabilities("js", listOf("core.ui")))
+        assertEquals(emptySet(), jsHost.copy(jsEnabledByChannel = false).supportedCapabilitiesFor("js"))
+        assertEquals(emptySet(), jsHost.supportedCapabilitiesFor("web"))
     }
 
     @Test
