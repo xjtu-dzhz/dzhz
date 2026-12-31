@@ -39,16 +39,13 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.network.cancellingCalls
-import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.withFreshSnapshot
 import io.github.dzhz.ui.hapticsAllowed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,12 +75,10 @@ import javax.net.ssl.HttpsURLConnection
  */
 internal object PluginV3AndroidBridge {
     private const val SUBSCRIPTION_STORE_NAME = "plugin_subscriptions"
-    private const val REMINDER_STORE_NAME = "plugin_v3_reminders"
-    private const val HOME_PINS_STORE_NAME = "plugin_home_pins"
     private const val MAX_MEDIA_BLOB_BYTES = 16 * 1024 * 1024
+    private const val SHARE_FILE_TTL_MS = 24L * 60 * 60 * 1000
     private const val MAX_IMAGE_DIMENSION = 4_096
     private const val MAX_IMAGE_PIXELS = 4_096L * 4_096L
-    private const val MAX_HOME_PINS = 50
     private const val UNKNOWN_SSID = "<unknown ssid>"
     private val BODY_REQUIRED_METHODS = setOf("POST", "PUT", "PATCH")
     private val UNSAFE_FILENAME_REGEX = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
@@ -139,7 +134,7 @@ internal object PluginV3AndroidBridge {
         context: Context,
         isDarkTheme: () -> Boolean = { false },
         primaryColor: () -> Int = { 0 },
-        readPackageFile: (pluginId: String, path: String) -> ByteArray? = { _, _ -> null },
+        readPackageFile: ((pluginId: String, path: String) -> ByteArray?)? = null,
         onOpenRoute: ((routeId: String) -> Boolean)? = null,
         onOpenPluginPage: ((pluginId: String, page: String) -> Boolean)? = null,
         onOpenCampusBrowser: ((url: String) -> Boolean)? = null,
@@ -147,10 +142,10 @@ internal object PluginV3AndroidBridge {
         onFocusQuietSet: ((pluginId: String, untilMs: Long?) -> Boolean)? = null,
         schoolToolBridge: (suspend (pluginId: String, toolName: String, argsJson: String) -> String)? = null,
         userProfileProvider: (() -> String)? = null,
-        onScreenUxChanged: (ScreenUxState) -> Unit = {},
+        onScreenUxChanged: ((ScreenUxState) -> Unit)? = null,
     ): PluginSharedCapabilityHost {
         val appContext = context.applicationContext
-        val leases = PluginScreenUxLeases(onScreenUxChanged)
+        val leases = onScreenUxChanged?.let { PluginScreenUxLeases(it) }
         val blobCache = PluginBlobCache()
         val delegates = createDelegates(
             appContext = appContext,
@@ -176,8 +171,8 @@ internal object PluginV3AndroidBridge {
         blobCache: PluginBlobCache = PluginBlobCache(),
         isDarkTheme: () -> Boolean = { false },
         primaryColor: () -> Int = { 0 },
-        readPackageFile: (pluginId: String, path: String) -> ByteArray? = { _, _ -> null },
-        leases: PluginScreenUxLeases = PluginScreenUxLeases(),
+        readPackageFile: ((pluginId: String, path: String) -> ByteArray?)? = null,
+        leases: PluginScreenUxLeases? = null,
         onOpenRoute: ((routeId: String) -> Boolean)? = null,
         onOpenPluginPage: ((pluginId: String, page: String) -> Boolean)? = null,
         onOpenCampusBrowser: ((url: String) -> Boolean)? = null,
@@ -190,11 +185,10 @@ internal object PluginV3AndroidBridge {
         hostVersion = BuildConfig.VERSION_CODE,
         isDarkTheme = isDarkTheme,
         primaryColor = primaryColor,
-        readPackageFile = readPackageFile,
+        readPackageFile = readPackageFile ?: { _, _ -> null },
         httpTransport = { request -> executeOkHttp(request) },
         wifi = AndroidPluginWifiDelegate(appContext),
-        siteRequest = { _, _, _, _, _, _ -> errorJson("session_unavailable") },
-        screenUx = object : PluginScreenUxDelegate {
+        screenUx = if (leases == null) null else object : PluginScreenUxDelegate {
             override fun update(
                 pluginId: String,
                 sessionId: String,
@@ -232,7 +226,10 @@ internal object PluginV3AndroidBridge {
             readPdf(appContext, blobCache, pluginId, blobId, pageIndex)
         },
         clipboardWrite = { text -> writeClipboard(appContext, text) },
-        share = { title, text, _ -> shareText(appContext, title, text) },
+        shareWithPlugin = { pluginId, title, text, blobId ->
+            if (blobId == null) shareText(appContext, title, text)
+            else shareBlob(appContext, blobCache, pluginId, blobId, title, text)
+        },
         externalLink = { url -> openExternalHttps(appContext, url) },
         dialer = { phone -> openDialer(appContext, phone) },
         openRoute = { routeId -> onOpenRoute?.invoke(routeId) ?: defaultOpenRoute(appContext, routeId) },
@@ -242,9 +239,6 @@ internal object PluginV3AndroidBridge {
         openCampusBrowser = { url ->
             onOpenCampusBrowser?.invoke(url) ?: defaultOpenCampusBrowser(appContext, url)
         },
-        homeShortcut = { pluginId, method, argsJson ->
-            handleHomeShortcut(pluginId, method, argsJson)
-        },
         haptic = { style -> triggerHaptic(appContext, style) },
         imageOps = { pluginId, method, argsJson ->
             handleImageOps(blobCache, pluginId, method, argsJson)
@@ -252,10 +246,7 @@ internal object PluginV3AndroidBridge {
         calendarDraft = { title, startMs, endMs, location, notes ->
             openCalendarDraft(appContext, title, startMs, endMs, location, notes)
         },
-        reminderSync = { pluginId, nextJson, completedJson, dismiss ->
-            onReminderSync?.invoke(pluginId, nextJson, completedJson, dismiss)
-                ?: defaultReminderSync(appContext, pluginId, nextJson, completedJson, dismiss)
-        },
+        reminderSync = onReminderSync,
         focusQuietSet = { pluginId, untilMs ->
             onFocusQuietSet?.invoke(pluginId, untilMs)
                 ?: defaultFocusQuietSet(pluginId, untilMs)
@@ -272,13 +263,43 @@ internal object PluginV3AndroidBridge {
         selfTodo = { pluginId, method, rawArgsJson ->
             handleSelfTodo(pluginId, method, rawArgsJson)
         },
-        // Neither destination consumes plugin drafts. Leave delegates absent and reject discovery too.
-        supportedCapabilitiesOverride = PluginCapabilityMatrix.supportedIdsFor(
-            PluginPlatform.ANDROID,
-            BuildConfig.VERSION_CODE,
-        ) - setOf("cap.custom_schedule_draft", "cap.agent_handoff"),
+        supportedCapabilitiesOverride = standaloneCapabilities(
+            packageFiles = readPackageFile != null,
+            screenUx = leases != null,
+            reminders = onReminderSync != null,
+            schoolTools = schoolToolBridge != null || DemoOptions.schedule != null,
+        ),
         networkStatus = { readNetworkStatus(appContext) },
     )
+
+    // Standalone callbacks are independent of the shipped DEX v2 API. Report only usable delegates.
+    private fun standaloneCapabilities(
+        packageFiles: Boolean,
+        screenUx: Boolean,
+        reminders: Boolean,
+        schoolTools: Boolean,
+    ): Set<String> {
+        val ids = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.ANDROID, BuildConfig.VERSION_CODE).toMutableSet()
+        ids.removeAll(
+            setOf(
+                "cap.cas_site", "cap.file_pick", "cap.dialog_sheet", "cap.home_shortcut",
+                "cap.custom_schedule_draft", "cap.agent_handoff", "cap.agent_tool", "cap.qr_scan_pick",
+                "cap.reader_extension", "cap.reader_page_grant", "cap.offline_ocr", "cap.offline_speech",
+                "cap.judge_read", "cap.campus_activity", "cap.community_read", "cap.bulletin_read",
+                "cap.dzpz_read", "cap.iclassface_read", "cap.ebook_shelf", "cap.inbox_read",
+            ),
+        )
+        if (!packageFiles) ids.remove("core.pkg_file")
+        if (!screenUx) ids.remove("cap.screen_ux")
+        if (!reminders) ids.remove("cap.reminder")
+        if (!schoolTools) {
+            ids.remove("cap.school_tool")
+            // Map routing and cached weather have dedicated shared implementations.
+            val tools = PluginCapabilityMatrix.GRANULAR_SCHOOL_TOOL_CAPABILITIES.keys
+            ids.removeAll(tools - setOf("cap.campus_map", "cap.campus_weather"))
+        }
+        return ids
+    }
 
     internal fun validatePublicInetAddresses(
         hostname: String,
@@ -575,6 +596,33 @@ internal object PluginV3AndroidBridge {
         true
     }.getOrDefault(false)
 
+    private suspend fun shareBlob(
+        context: Context,
+        cache: PluginBlobCache,
+        pluginId: String,
+        blobId: String,
+        title: String,
+        text: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val metadata = cache.stat(pluginId, blobId) ?: return@withContext false
+        val bytes = readOwnedBlob(cache, pluginId, blobId) ?: return@withContext false
+        val name = sanitizeFileName(metadata.name)
+        // Each chooser gets an immutable snapshot. Never publish a private share in Downloads.
+        val file = runCatching {
+            val directory = File(context.cacheDir, "exports/plugin-shares").apply { mkdirs() }
+            val cutoff = System.currentTimeMillis() - SHARE_FILE_TTL_MS
+            directory.listFiles()?.forEach { if (it.isFile && it.lastModified() < cutoff) it.delete() }
+            File.createTempFile("share-", ".bin", directory)
+        }.getOrNull() ?: return@withContext false
+        val shared = runCatching {
+            file.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file, name)
+            launchSendChooser(context, uri, title.ifBlank { name }, metadata.mimeType, text)
+        }.getOrDefault(false)
+        if (!shared) file.delete()
+        shared
+    }
+
     private fun openExternalHttps(context: Context, url: String): Boolean {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true)) return false
@@ -657,27 +705,6 @@ internal object PluginV3AndroidBridge {
             true
         }.getOrDefault(false)
     }
-
-    private fun defaultReminderSync(
-        context: Context,
-        pluginId: String,
-        nextJson: String?,
-        completedJson: String?,
-        dismiss: Boolean,
-    ): Boolean = runCatching {
-        val store = keyValueStore(REMINDER_STORE_NAME)
-        if (dismiss) {
-            store.withFreshSnapshot { store.remove(pluginId) }
-            runCatching { PluginTimers(context).cancel(pluginId) }
-        } else {
-            val payload = buildJsonObject {
-                if (nextJson != null) put("next", nextJson)
-                if (completedJson != null) put("completed", completedJson)
-            }.toString()
-            store.withFreshSnapshot { store.putStringDurably(pluginId, payload) }
-        }
-        true
-    }.getOrDefault(false)
 
     private fun defaultFocusQuietSet(pluginId: String, untilMs: Long?): Boolean = runCatching {
         PluginQuietRequests.setFocusUntilMs(pluginId, untilMs)
@@ -932,11 +959,14 @@ internal object PluginV3AndroidBridge {
         uri: Uri,
         title: String,
         mimeType: String,
+        text: String? = null,
     ): Boolean = runCatching {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TITLE, title)
+            if (text != null) putExtra(Intent.EXTRA_TEXT, text)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(send, title).apply {
@@ -1124,82 +1154,12 @@ internal object PluginV3AndroidBridge {
         while (offset < total) {
             val want = minOf(PluginBlobCache.MAX_RANGE_BYTES, total - offset)
             val chunk = blobCache.readRange(pluginId, blobId, offset.toLong(), want) ?: return null
-            if (chunk.isEmpty()) break
+            if (chunk.isEmpty()) return null
             chunk.copyInto(out, destinationOffset = offset)
             offset += chunk.size
         }
         return out
     }
-
-
-    private fun handleHomeShortcut(pluginId: String, method: String, rawArgsJson: String): String {
-        val args = parseJsonObject(rawArgsJson) ?: return errorJson("invalid_arguments")
-        val store = keyValueStore(HOME_PINS_STORE_NAME)
-        val current = readHomePins(store, pluginId)
-        return when (method.trim().lowercase()) {
-            "list", "status", "get" -> homePinsJson(current)
-            "pin", "pinpage", "add", "create" -> pinHomeShortcut(store, pluginId, current, args)
-            "unpin", "remove", "delete" -> unpinHomeShortcut(store, pluginId, current, args)
-            else -> errorJson("unsupported_method")
-        }
-    }
-
-    private fun pinHomeShortcut(
-        store: KeyValueStore,
-        pluginId: String,
-        current: List<String>,
-        args: JsonObject,
-    ): String {
-        val target = resolvePinTarget(pluginId, args)
-        if (!isAllowedPinTarget(target)) return errorJson("route_not_allowed")
-        if (target in current) return homePinsJson(current)
-        if (current.size >= MAX_HOME_PINS) return errorJson("limit_reached")
-        val next = current + target
-        writeHomePins(store, pluginId, next)
-        return homePinsJson(next)
-    }
-
-    private fun unpinHomeShortcut(
-        store: KeyValueStore,
-        pluginId: String,
-        current: List<String>,
-        args: JsonObject,
-    ): String {
-        val target = resolvePinTarget(pluginId, args)
-        val next = current.filterNot { it == target }
-        writeHomePins(store, pluginId, next)
-        return homePinsJson(next)
-    }
-
-    private fun resolvePinTarget(pluginId: String, args: JsonObject): String =
-        args.stringArg("route")?.trim()?.ifEmpty { null }
-            ?: args.stringArg("target")?.trim()?.ifEmpty { null }
-            ?: "plugin:$pluginId"
-
-    private fun isAllowedPinTarget(target: String): Boolean {
-        if (target.isEmpty() || target.any { it.isISOControl() || it == '\\' }) return false
-        if (target.startsWith("plugin:")) {
-            return PLUGIN_ID_PATTERN.matches(target.removePrefix("plugin:"))
-        }
-        val baseId = target.substringBefore('?').substringBefore('/')
-        return baseId in PluginCapabilityMatrix.SAFE_OPENABLE_ROUTE_IDS
-    }
-
-    private fun readHomePins(store: KeyValueStore, pluginId: String): List<String> {
-        val raw = store.withFreshSnapshot { store.getString(pluginId) } ?: return emptyList()
-        val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
-        return arr.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-    }
-
-    private fun writeHomePins(store: KeyValueStore, pluginId: String, pins: List<String>) {
-        val encoded = buildJsonArray { pins.forEach { add(JsonPrimitive(it)) } }.toString()
-        store.withFreshSnapshot { store.putStringDurably(pluginId, encoded) }
-    }
-
-    private fun homePinsJson(pins: List<String>): String = buildJsonObject {
-        put("ok", true)
-        put("pins", buildJsonArray { pins.forEach { add(JsonPrimitive(it)) } })
-    }.toString()
 
 
     private fun parseJsonObject(raw: String): JsonObject? = runCatching {
