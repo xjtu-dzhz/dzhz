@@ -87,7 +87,8 @@ fun CampusMapScreen(
     /** 刚定位到、要移过去看的位置。 */
     var focus by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var cover by remember { mutableFloatStateOf(0f) }
-    SideEffect { state.bottomCover = cover }
+    val bottomCover = cover
+    SideEffect { state.bottomCover = bottomCover }
 
     /** 当前位置在这个校区附近时，可以当起点用。 */
     val herePlace = here?.let { (lat, lon) -> CampusMaps.originAt(lat, lon)?.takeIf { it.map === map }?.place }
@@ -177,7 +178,11 @@ fun CampusMapScreen(
             ) {
                 MapButtons(state, canLocate = locate != null, onLocate = ::findMe, modifier = Modifier.align(Alignment.End))
                 SolidCard(
-                    Modifier.fillMaxWidth().onSizeChanged { cover = it.height.toFloat() },
+                    Modifier.fillMaxWidth().onSizeChanged {
+                        val next = it.height.toFloat()
+                        cover = next
+                        state.bottomCover = next
+                    },
                     padding = PaddingValues(vertical = 14.dp),
                 ) {
                     val going = trip

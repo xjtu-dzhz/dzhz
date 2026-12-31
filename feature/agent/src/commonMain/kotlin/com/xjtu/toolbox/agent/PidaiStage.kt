@@ -848,7 +848,7 @@ private class OrbRest(private val prefs: KeyValueStore = keyValueStore("pidai_or
 
     /** 停靠范围从上到下的比例。 */
     var y: Float
-        get() = prefs.getFloat("y", 0.78f)
+        get() = prefs.getFloat("y", 0.72f)
         set(value) = prefs.putFloat("y", value)
 
     var hinted: Set<String>
@@ -857,7 +857,7 @@ private class OrbRest(private val prefs: KeyValueStore = keyValueStore("pidai_or
 }
 
 /** 扒在边上时比平常的停靠点再往屏幕外藏多少。 */
-private val HANG_OUT = 34.dp
+private val HANG_OUT = 42.dp
 
 /** 松手时按当前速度再飞多久算落点。 */
 private const val THROW_SECONDS = 0.16f

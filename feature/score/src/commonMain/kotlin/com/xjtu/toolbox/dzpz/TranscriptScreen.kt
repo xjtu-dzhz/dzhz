@@ -89,10 +89,28 @@ fun TranscriptScreen(
     val lang = AppLocale.current
 
     // ── UI ──
+    val showStickyApply = !vm.isLoading && vm.errorText == null && vm.formContext != null &&
+        source.canRunWorkflow && vm.workflowState == WorkflowState.IDLE
     PageScaffold(
         title = strings.transcriptTitle,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        bottomBar = if (showStickyApply) ({
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                PillButton(
+                    text = strings.transcriptApplyButton,
+                    onClick = vm::start,
+                    primary = true,
+                    enabled = vm.selectedType != null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }) else null,
     ) { page ->
         when {
             vm.isLoading -> LoadingState(
@@ -223,15 +241,8 @@ private fun WorkflowProgressCard(
         ) {
             when (state) {
                 WorkflowState.IDLE -> {
-                    // 步骤预览
+                    // 步骤预览（主操作按钮固定在底部 bottomBar，避免被屏幕底边裁切）
                     StepsPreview()
-                    Spacer(Modifier.height(16.dp))
-                    PillButton(
-                        text = strings.transcriptApplyButton,
-                        onClick = onStart,
-                        primary = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
                 WorkflowState.RUNNING -> {
                     // 处理中动画

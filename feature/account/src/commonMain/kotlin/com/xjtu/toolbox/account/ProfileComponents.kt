@@ -319,7 +319,7 @@ fun AccountProfileContent(
                 .readableWidth()
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
+                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 24.dp),
             verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
         ) {
             ProfileHeroCard(
