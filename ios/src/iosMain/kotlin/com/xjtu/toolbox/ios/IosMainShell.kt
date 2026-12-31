@@ -97,7 +97,7 @@ internal fun IosMainShell(
     }
 
     expiry.Reopen()
-    IosLinkEffect(router) { pidai.hover = false }
+    IosLinkEffect(router, closePidai = pidai::giveWay)
     IosAccountEffects(workspace)
 
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {

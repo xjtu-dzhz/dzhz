@@ -167,7 +167,7 @@ private fun AppSessionContent(
     LaunchRouteEffect(
         initialRoute, launchOwner, schoolLinkHold, restore.gateReady, router, tabs, onInitialRouteConsumed,
         initialLmsRecipient, loginState.accountId.takeIf { demo == null },
-        closePidai = { pidaiStage.hover = false },
+        closePidai = pidaiStage::giveWay,
     )
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
