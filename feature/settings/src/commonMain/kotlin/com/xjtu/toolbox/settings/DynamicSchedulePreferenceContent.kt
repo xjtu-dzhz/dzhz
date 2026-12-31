@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import io.github.dzhz.ui.lists.ArrowPreference
@@ -83,6 +84,7 @@ fun DynamicSchedulePreferenceContent(
                     SettingsStrings.current.dynamicSchedulePreferenceContentSystemCannotMuteIndividualAcademic
                 },
                 checked = bulletinQuiet.checked,
+                startAction = { SettingsIcon(Icons.Default.NotificationsOff, SettingsColors.Pink) },
                 onCheckedChange = bulletinQuiet.onCheckedChange,
                 enabled = bulletinQuiet.available || bulletinQuiet.checked,
             )
