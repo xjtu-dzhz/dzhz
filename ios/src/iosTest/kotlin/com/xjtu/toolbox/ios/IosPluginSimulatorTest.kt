@@ -22,6 +22,7 @@ import com.xjtu.toolbox.plugin.PluginRepoUrlParser
 import com.xjtu.toolbox.plugin.PluginSharedCapabilityHost
 import com.xjtu.toolbox.plugin.RepoApiProtocol
 import com.xjtu.toolbox.plugin.RepoForge
+import com.xjtu.toolbox.plugin.ScreenUxState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +41,32 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
 class IosPluginSimulatorTest {
+    @Test
+    fun queuedScreenUpdateCannotRestoreReleasedLeaseOrOverwriteNewBrightness() {
+        val queued = ArrayDeque<() -> Unit>()
+        var onMain = false
+        var applied = ScreenUxState()
+        val leases = IosPluginScreenUpdates(
+            postToMain = { block -> if (onMain) block() else queued.addLast(block) },
+            applyState = { applied = it },
+        ).leases
+
+        leases.acquireOrUpdate("demo", "first", keepScreenOn = true, brightness = 0.9f)
+        onMain = true
+        leases.releasePlugin("demo")
+        queued.removeFirst().invoke()
+        assertEquals(ScreenUxState(), applied)
+
+        onMain = false
+        leases.acquireOrUpdate("demo", "second", keepScreenOn = true, brightness = 0.7f)
+        onMain = true
+        leases.releaseSession("demo", "second")
+        leases.acquireOrUpdate("other", "active", brightness = 0.3f)
+        queued.removeFirst().invoke()
+        assertEquals(ScreenUxState(brightness = 0.3f), applied)
+        assertTrue(queued.isEmpty())
+    }
+
     @Test
     fun updatingAnArchiveRejectsOldLoadsEvenAfterTheNewConsentIsPublished() {
         val lifecycle = IosPluginLifecycle()

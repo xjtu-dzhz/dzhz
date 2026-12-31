@@ -307,6 +307,18 @@ private fun runOnMain(block: () -> Unit) {
     if (NSThread.isMainThread) block() else dispatch_async(dispatch_get_main_queue(), block)
 }
 
+/** A lease may be released inline on main before an earlier background update reaches the queue. */
+internal class IosPluginScreenUpdates(
+    postToMain: (() -> Unit) -> Unit,
+    private val applyState: (ScreenUxState) -> Unit,
+) {
+    val leases: PluginScreenUxLeases = PluginScreenUxLeases { postToMain(::applyLatest) }
+
+    private fun applyLatest() {
+        applyState(leases.currentState())
+    }
+}
+
 private fun triggerIosHaptic(style: String): Boolean {
     runOnMain {
         when (style.trim().lowercase()) {
@@ -588,20 +600,20 @@ internal class IosPluginHost(
 
     private var savedScreenBrightness: Double? = null
 
-    val screenUxLeases: PluginScreenUxLeases = PluginScreenUxLeases { state: ScreenUxState ->
-        runOnMain {
-            UIApplication.sharedApplication.idleTimerDisabled = state.keepScreenOn
-            val requested = state.brightness
-            if (requested != null) {
-                if (savedScreenBrightness == null) {
-                    savedScreenBrightness = UIScreen.mainScreen.brightness
-                }
-                UIScreen.mainScreen.brightness = requested.toDouble().coerceIn(0.05, 1.0)
-            } else {
-                savedScreenBrightness?.let { previous ->
-                    UIScreen.mainScreen.brightness = previous
-                    savedScreenBrightness = null
-                }
+    val screenUxLeases = IosPluginScreenUpdates(::runOnMain, ::applyScreenState).leases
+
+    private fun applyScreenState(state: ScreenUxState) {
+        UIApplication.sharedApplication.idleTimerDisabled = state.keepScreenOn
+        val requested = state.brightness
+        if (requested != null) {
+            if (savedScreenBrightness == null) {
+                savedScreenBrightness = UIScreen.mainScreen.brightness
+            }
+            UIScreen.mainScreen.brightness = requested.toDouble().coerceIn(0.05, 1.0)
+        } else {
+            savedScreenBrightness?.let { previous ->
+                UIScreen.mainScreen.brightness = previous
+                savedScreenBrightness = null
             }
         }
     }
