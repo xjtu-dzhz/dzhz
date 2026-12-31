@@ -10,6 +10,7 @@ import { OfflineSpeech } from './OfflineSpeech'
 import { NetworkWatcher } from './NetworkWatcher'
 import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
+import { setStudyXiaoyiEnabled, shareStudyIntent } from '../entryability/StudyIntentExecutor'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { RiveSurfaces, registerRiveSurface, unregisterRiveSurface } from './RiveSurface'
@@ -1890,6 +1891,12 @@ struct Index {
           break
         case 'openSceneSettings':
           if (this.pageVisible) response = await this.scheduleNotice.openSceneSettings(this.context())
+          break
+        case 'studyXiaoyiSync':
+          response = await setStudyXiaoyiEnabled(this.context(), command.value === '1') ? '1' : '0'
+          break
+        case 'studyXiaoyiShare':
+          response = await shareStudyIntent(this.context()) ? '1' : '0'
           break
         case 'scheduleNoticeCancel':
           await this.scheduleNotice.cancel(command.value)

@@ -442,7 +442,7 @@ internal fun KtorAgentContent(
             if (inPanel) agentWelcomePlainHero(heading, facts, now) else PidaiHero(heading, facts, now)
         },
         pokeWhisper = { if (!inPanel) PokeWhisper(it) },
-        appearanceSection = if (workspace.isDemo) null else ({ com.xjtu.toolbox.shell.ShellPidaiSettings() }),
+        appearanceSection = if (workspace.isDemo) null else ({ Column { com.xjtu.toolbox.shell.ShellPidaiSettings(); KtorStudyXiaoyiSection(workspace.platform) } }),
         contentTopPadding = frame.topPadding,
     )
 }
