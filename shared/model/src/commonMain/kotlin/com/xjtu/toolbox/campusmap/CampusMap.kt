@@ -215,17 +215,36 @@ object CampusMaps {
     /** 明确不在任何校内底图范围内的校外教学点（避免误落回本部教学楼）。 */
     private val UNMAPPED_QUERIES = setOf("二院教学楼", "二附院", "二附院教学楼", "第二附属医院")
 
+    /** 拆分了楼翼的建筑（如东一楼东翼/西翼）仍归属同一母楼，便于整栋查询教室。 */
+    private val WING_PARENTS: Map<String, String> = mapOf(
+        "东一楼东翼" to "东一楼",
+        "东一楼西翼" to "东一楼",
+        "西二楼东翼" to "西二楼",
+        "西二楼西翼" to "西二楼",
+    )
+
+    /** 返回该地点所属的母楼名；未拆分楼翼的地点返回自身名称。 */
+    fun parentBuildingOf(place: CampusPlace): String = WING_PARENTS[place.name] ?: place.name
+
     /** 不做逆向子串包含的泛称词。 */
     private val GENERIC_WORDS = setOf("教学楼", "图书馆", "实验楼", "办公楼", "综合楼")
 
     /**
      * 在 [campus]（传入时严格限定在该校区内，不串校区）里找一个地点：
+     * 先按完整地名精确匹配（防止带连字符的正式名被截断），再按去教室号后的楼名执行：
      * 0) 精确名 / 正式别名 / 正式 aliases；1) 待核候选别名；2) 词尾/空格后段匹配；3) 安全子串匹配。
      */
     fun find(query: String, campus: String? = null): Pair<CampusMapData, CampusPlace>? {
-        val q = buildingOf(query)
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return null
+        val maps = resolveCampusForQuery(trimmed, campus).ifEmpty { return null }
+        val withoutCampus = campusOf(trimmed)?.let { trimmed.removePrefix(it).trim() }?.ifBlank { null } ?: trimmed
+        findMatchInCampus(maps, listOf(withoutCampus)) { p, v, target ->
+            p.name == target || v in p.aliases || target in p.aliases
+        }?.let { return it }
+
+        val q = buildingOf(trimmed)
         if (q.isEmpty() || q in UNMAPPED_QUERIES || q.startsWith("二院") || q.startsWith("二附院")) return null
-        val maps = resolveCampusForQuery(query, campus).ifEmpty { return null }
 
         // 「苑」与「院」互兼容查询变体（创新港南区公寓常见异写）
         val variants = buildList {

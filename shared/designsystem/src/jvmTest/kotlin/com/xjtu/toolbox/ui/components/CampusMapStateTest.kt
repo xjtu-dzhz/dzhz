@@ -7,11 +7,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import com.xjtu.toolbox.campusmap.CampusMaps
 import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.Test
@@ -170,5 +173,102 @@ class CampusMapStateTest {
         assertTrue(state.reach.top >= -250f, "reach.top=${state.reach.top}")
         assertTrue(state.reach.right <= state.plane.size.width + 250f, "reach.right=${state.reach.right}")
         assertTrue(state.reach.bottom <= state.plane.size.height + 250f, "reach.bottom=${state.reach.bottom}")
+    }
+
+    @Test
+    fun `show 可缩小至 1 以下完整框住创新港校外公寓到泓德楼的路线`() = runTest {
+        val map = CampusMaps.of("创新港校区")!!
+        val apt = CampusMaps.find("创新港南区公寓（西苑）", "创新港校区")!!.second
+        val hongde = CampusMaps.find("泓德楼", "创新港校区")!!.second
+        val state = CampusMapState(map)
+        state.syncLayout(Size(1080f, 2000f), nextTop = 200f, nextBottom = 460f)
+
+        withContext(ImmediateFrameClock) {
+            state.show(listOf(apt.lat to apt.lon, hongde.lat to hongde.lon))
+        }
+        assertTrue(state.zoom < 1f, "expected zoom < 1f for off-campus route, got ${state.zoom}")
+        for (p in listOf(apt, hongde)) {
+            val pt = state.toScreen(state.plane.at(p))
+            assertTrue(pt.x in 0f..1080f, "${p.name} x=$pt out of viewport")
+            assertTrue(pt.y in 200f..1540f, "${p.name} y=$pt out of uncovered viewport")
+        }
+    }
+
+    @Test
+    fun `宽屏 3440x1440 兴庆视口会降级瓦片缩放级别以覆盖整个视口而非截断`() {
+        val map = CampusMaps.of("兴庆校区")!!
+        val state = CampusMapState(map)
+        state.syncLayout(Size(3440f, 1440f))
+
+        val tiles = computeVisibleTiles(showUnderlay = true, hasLoader = true, state = state, isDark = false, density = 1f)
+        assertTrue(tiles.isNotEmpty())
+        assertTrue(tiles.size <= MAX_VISIBLE_TILES, "tiles=${tiles.size}")
+        val z = tiles.first().z
+        assertTrue(tiles.all { it.z == z })
+
+        val nw = state.plane.latLon(state.toPlane(Offset.Zero))
+        val se = state.plane.latLon(state.toPlane(Offset(3440f, 1440f)))
+        val westLon = tiles.minOf { MapPlane.tileBoundsLatLon(it.z, it.x, it.y).westLon }
+        val eastLon = tiles.maxOf { MapPlane.tileBoundsLatLon(it.z, it.x, it.y).eastLon }
+        val northLat = tiles.maxOf { MapPlane.tileBoundsLatLon(it.z, it.x, it.y).northLat }
+        val southLat = tiles.minOf { MapPlane.tileBoundsLatLon(it.z, it.x, it.y).southLat }
+        assertTrue(westLon <= nw.second && eastLon >= se.second, "longitude not covered: [$westLon, $eastLon] vs [${nw.second}, ${se.second}]")
+        assertTrue(northLat >= nw.first && southLat <= se.first, "latitude not covered: [$southLat, $northLat] vs [${se.first}, ${nw.first}]")
+    }
+
+    @Test
+    fun `TileSingleFlight 最后一个等待者取消时取消底层请求，仍有等待者时继续完成`() = runTest {
+        val singleFlight = TileSingleFlight<String>(this)
+        val gate = CompletableDeferred<Unit>()
+        val cancelledSingle = AtomicBoolean(false)
+
+        val soleJob = launch {
+            singleFlight.load("sole-key") {
+                try {
+                    gate.await()
+                    "done"
+                } catch (e: CancellationException) {
+                    cancelledSingle.set(true)
+                    throw e
+                }
+            }
+        }
+        testScheduler.runCurrent()
+        soleJob.cancel()
+        testScheduler.runCurrent()
+        assertTrue(cancelledSingle.get(), "最后一个等待者取消时应取消底层 producer")
+
+        val sharedGate = CompletableDeferred<Unit>()
+        val cancelledShared = AtomicBoolean(false)
+        val first = async {
+            singleFlight.load("shared-key") {
+                try {
+                    sharedGate.await()
+                    "shared-ok"
+                } catch (e: CancellationException) {
+                    cancelledShared.set(true)
+                    throw e
+                }
+            }
+        }
+        val second = async { singleFlight.load("shared-key") { "unused" } }
+        testScheduler.runCurrent()
+        first.cancel()
+        testScheduler.runCurrent()
+        assertFalse(cancelledShared.get(), "仍有其它等待者时不应取消底层 producer")
+        sharedGate.complete(Unit)
+        assertEquals("shared-ok", second.await())
+    }
+
+    @Test
+    fun `仅在全部可见瓦片均有精确缓存时才视为完整覆盖`() {
+        val t1 = TileCoord(z = 16, x = 10, y = 20, dark = false)
+        val t2 = TileCoord(z = 16, x = 11, y = 20, dark = false)
+        val parent = TileCoord(z = 15, x = 5, y = 10, dark = false)
+
+        assertFalse(hasCompleteTileCoverage(emptyList()) { true })
+        assertFalse(hasCompleteTileCoverage(listOf(t1, t2)) { it == t1.key })
+        assertFalse(hasCompleteTileCoverage(listOf(t1, t2)) { it == t1.key || it == parent.key })
+        assertTrue(hasCompleteTileCoverage(listOf(t1, t2)) { it == t1.key || it == t2.key })
     }
 }

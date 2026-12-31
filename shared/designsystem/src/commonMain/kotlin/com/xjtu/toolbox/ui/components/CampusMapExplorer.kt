@@ -211,6 +211,19 @@ class CampusMapState internal constructor(map: CampusMapData) {
     internal var reach = map.places.fold(Rect(Offset.Zero, plane.size)) { all, place -> all.with(plane.at(place)) }
         private set
 
+    /** 动态缩放下限：默认可缩小到 [MIN_ZOOM]，若当前路线/地点范围超出校区则继续放宽至能完整框住。 */
+    internal val minZoom: Float
+        get() {
+            if (view == Size.Zero) return MIN_ZOOM
+            val base = baseScale
+            if (base <= 0f || !base.isFinite()) return MIN_ZOOM
+            val fitReach = min(
+                view.width * 0.8f / max(reach.width, MIN_SPAN),
+                visibleHeight * 0.72f / max(reach.height, MIN_SPAN),
+            )
+            return (fitReach / base).coerceIn(ABSOLUTE_MIN_ZOOM, MIN_ZOOM)
+        }
+
     internal fun syncLayout(nextView: Size, nextTop: Float = topCover, nextBottom: Float = bottomCover) {
         view = nextView
         topCover = nextTop
@@ -232,7 +245,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
         userMoved = true
         motion?.cancel()
         val fixed = toPlane(at)
-        zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        zoom = (zoom * factor).coerceIn(minZoom, MAX_ZOOM)
         center = bounded(center + fixed - toPlane(at))
     }
 
@@ -261,7 +274,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
     suspend fun zoomBy(factor: Float) {
         if (!factor.isFinite() || factor <= 0f) return
         userMoved = true
-        val nextZoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val nextZoom = (zoom * factor).coerceIn(minZoom, MAX_ZOOM)
         glide(bounded(center, baseScale * nextZoom), nextZoom)
     }
 
@@ -275,7 +288,7 @@ class CampusMapState internal constructor(map: CampusMapData) {
         val base = baseScale
         val room = Size(view.width * 0.8f, visibleHeight * 0.72f)
         val fit = min(room.width / max(box.width, MIN_SPAN), room.height / max(box.height, MIN_SPAN))
-        val next = (fit / base).coerceIn(1f, MAX_ZOOM)
+        val next = (fit / base).coerceIn(minZoom, MAX_ZOOM)
         val targetScale = base * next
         glide(bounded(box.center + centerOffsetFromVisible(targetScale), targetScale), next)
     }
@@ -293,7 +306,8 @@ class CampusMapState internal constructor(map: CampusMapData) {
     }
 
     internal companion object {
-        const val MIN_ZOOM = 0.85f
+        const val ABSOLUTE_MIN_ZOOM = 0.2f
+        const val MIN_ZOOM = 0.35f
         const val MAX_ZOOM = 12f
         const val EDGE_MARGIN_FRACTION = 0.25f
 
@@ -305,37 +319,81 @@ class CampusMapState internal constructor(map: CampusMapData) {
 @Composable
 fun rememberCampusMapState(map: CampusMapData): CampusMapState = remember(map) { CampusMapState(map) }
 
-/** 本地单飞请求协调器：相同键并发请求只发一次，结束后在 finally 中移除。 */
+private class Flight<V>(val deferred: Deferred<V?>, var waiters: Int = 0)
+
+/** 本地单飞请求协调器：相同键并发请求只发一次，最后一个等待者取消时立即取消底层请求。 */
 internal class TileSingleFlight<V>(private val scope: CoroutineScope) {
     private val mutex = Mutex()
-    private val inFlight = HashMap<String, Deferred<V?>>()
+    private val inFlight = HashMap<String, Flight<V>>()
 
     suspend fun load(key: String, producer: suspend () -> V?): V? {
-        lateinit var created: Deferred<V?>
-        val deferred = mutex.withLock {
-            inFlight[key] ?: scope.async(start = CoroutineStart.LAZY) {
-                try {
-                    producer()
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    withContext(NonCancellable) {
-                        mutex.withLock {
-                            if (inFlight[key] === created) inFlight.remove(key)
-                        }
-                    }
+        val flight = acquireFlight(key, producer)
+        flight.deferred.start()
+        return try {
+            flight.deferred.await()
+        } finally {
+            releaseFlight(key, flight)
+        }
+    }
+
+    private suspend fun acquireFlight(key: String, producer: suspend () -> V?): Flight<V> =
+        mutex.withLock {
+            val existing = inFlight[key]
+            if (existing != null && !existing.deferred.isCancelled) {
+                existing.waiters++
+                return@withLock existing
+            }
+            lateinit var created: Flight<V>
+            val deferred = scope.async(start = CoroutineStart.LAZY) {
+                runProducer(key, producer) { created }
+            }
+            created = Flight(deferred, waiters = 1)
+            inFlight[key] = created
+            created
+        }
+
+    private suspend fun runProducer(key: String, producer: suspend () -> V?, self: () -> Flight<V>): V? =
+        try {
+            producer()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (inFlight[key] === self()) inFlight.remove(key)
                 }
-            }.also {
-                created = it
-                inFlight[key] = it
             }
         }
-        deferred.start()
-        return deferred.await()
+
+    private suspend fun releaseFlight(key: String, flight: Flight<V>) {
+        val toCancel = withContext(NonCancellable) {
+            mutex.withLock {
+                flight.waiters--
+                if (flight.waiters <= 0 && inFlight[key] === flight) {
+                    inFlight.remove(key)
+                    flight.deferred
+                } else null
+            }
+        }
+        toCancel?.cancel()
     }
 }
+
+private data class TileRange(val x0: Int, val x1: Int, val y0: Int, val y1: Int) {
+    val count: Long get() = (x1 - x0 + 1L) * (y1 - y0 + 1L)
+}
+
+private fun tileRangeForZoom(west: Double, east: Double, north: Double, south: Double, z: Int): TileRange = TileRange(
+    x0 = MapPlane.slippyTileX(west, z),
+    x1 = MapPlane.slippyTileX(east, z),
+    y0 = MapPlane.slippyTileY(north, z),
+    y1 = MapPlane.slippyTileY(south, z),
+)
+
+internal fun hasCompleteTileCoverage(tiles: List<TileCoord>, hasExactTile: (String) -> Boolean): Boolean =
+    tiles.isNotEmpty() && tiles.all { hasExactTile(it.key) }
 
 internal fun computeVisibleTiles(
     showUnderlay: Boolean,
@@ -346,17 +404,21 @@ internal fun computeVisibleTiles(
 ): List<TileCoord> {
     if (!showUnderlay || !hasLoader || state.view == Size.Zero) return emptyList()
     val plane = state.plane
-    val z = MapPlane.tileZoomFor(plane.midLatRad, state.scale, density)
+    var z = MapPlane.tileZoomFor(plane.midLatRad, state.scale, density)
     val nw = plane.latLon(state.toPlane(Offset.Zero))
     val se = plane.latLon(state.toPlane(Offset(state.view.width, state.view.height)))
-    val x0 = MapPlane.slippyTileX(min(nw.second, se.second), z)
-    val x1 = MapPlane.slippyTileX(max(nw.second, se.second), z)
-    val y0 = MapPlane.slippyTileY(max(nw.first, se.first), z)
-    val y1 = MapPlane.slippyTileY(min(nw.first, se.first), z)
+    val west = min(nw.second, se.second)
+    val east = max(nw.second, se.second)
+    val north = max(nw.first, se.first)
+    val south = min(nw.first, se.first)
+    var range = tileRangeForZoom(west, east, north, south, z)
+    while (z > MIN_FALLBACK_TILE_ZOOM && range.count > MAX_VISIBLE_TILES) {
+        z--
+        range = tileRangeForZoom(west, east, north, south, z)
+    }
     return buildList {
-        for (tx in x0..x1) {
-            for (ty in y0..y1) {
-                if (this.size >= MAX_VISIBLE_TILES) return@buildList
+        for (tx in range.x0..range.x1) {
+            for (ty in range.y0..range.y1) {
                 add(TileCoord(z, tx, ty, isDark))
             }
         }
@@ -513,7 +575,7 @@ private fun DrawScope.drawTiles(
     tiles: List<TileCoord>,
     cache: BitmapLruCache,
 ): Boolean {
-    var drewAny = false
+    var allExact = hasCompleteTileCoverage(tiles) { cache[it] != null }
     for (tile in tiles) {
         val bounds = MapPlane.tileBoundsLatLon(tile.z, tile.x, tile.y)
         val tl = state.toScreen(state.plane.at(bounds.northLat, bounds.westLon))
@@ -532,30 +594,37 @@ private fun DrawScope.drawTiles(
                 dstOffset = IntOffset(dstLeft, dstTop),
                 dstSize = IntSize(dstW, dstH),
             )
-            drewAny = true
             continue
         }
-        // 父级瓦片象限占位，减少缩放时闪烁
-        if (tile.z > 13) {
-            val parent = TileCoord(tile.z - 1, tile.x shr 1, tile.y shr 1, tile.dark)
-            val parentBmp = cache[parent.key]
-            if (parentBmp != null) {
-                val halfW = max(1, parentBmp.width / 2)
-                val halfH = max(1, parentBmp.height / 2)
-                val srcX = if (tile.x % 2 == 0) 0 else halfW
-                val srcY = if (tile.y % 2 == 0) 0 else halfH
-                drawImage(
-                    image = parentBmp,
-                    srcOffset = IntOffset(srcX, srcY),
-                    srcSize = IntSize(halfW, halfH),
-                    dstOffset = IntOffset(dstLeft, dstTop),
-                    dstSize = IntSize(dstW, dstH),
-                )
-                drewAny = true
-            }
-        }
+        allExact = false
+        drawParentTilePlaceholder(tile, cache, dstLeft, dstTop, dstW, dstH)
     }
-    return drewAny
+    return allExact
+}
+
+/** 父级瓦片象限占位，减少缩放时闪烁（不视为当前缩放级的完整覆盖）。 */
+private fun DrawScope.drawParentTilePlaceholder(
+    tile: TileCoord,
+    cache: BitmapLruCache,
+    dstLeft: Int,
+    dstTop: Int,
+    dstW: Int,
+    dstH: Int,
+) {
+    if (tile.z <= MIN_FALLBACK_TILE_ZOOM) return
+    val parent = TileCoord(tile.z - 1, tile.x shr 1, tile.y shr 1, tile.dark)
+    val parentBmp = cache[parent.key] ?: return
+    val halfW = max(1, parentBmp.width / 2)
+    val halfH = max(1, parentBmp.height / 2)
+    val srcX = if (tile.x % 2 == 0) 0 else halfW
+    val srcY = if (tile.y % 2 == 0) 0 else halfH
+    drawImage(
+        image = parentBmp,
+        srcOffset = IntOffset(srcX, srcY),
+        srcSize = IntSize(halfW, halfH),
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(dstW, dstH),
+    )
 }
 
 /** 一个校区画在平面上的底图：边界、主次道路、周边绿地/水体/建筑/路网、未命名建筑轮廓与命名建筑。 */
@@ -938,6 +1007,7 @@ internal fun placeColor(kind: PlaceKind): Color = when (kind) {
 
 internal const val DEFAULT_SHOW_UNDERLAY = false
 internal const val MAX_VISIBLE_TILES = 42
+internal const val MIN_FALLBACK_TILE_ZOOM = 10
 private const val OUTER_ROAD_METERS = 2.8f
 private const val OUTER_MAIN_CASING_METERS = 5.4f
 private const val OUTER_MAIN_INNER_METERS = 3.4f

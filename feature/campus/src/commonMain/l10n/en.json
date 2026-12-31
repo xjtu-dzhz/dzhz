@@ -70,6 +70,8 @@
   "map_underlay_prompt_body": "Campus buildings and a 600–800 m surrounding vector layer are built in for full offline use. Enabling this fetches anonymous WGS-84 raster tiles from CARTO / OpenStreetMap (no campus credentials sent) for extra surrounding detail. You can toggle it anytime in the top-right corner.",
   "map_underlay_prompt_enable": "Enable",
   "map_underlay_prompt_offline": "Keep offline",
+  "map_underlay_save_failed": "Could not save map preference; applied for this session only",
+  "map_underlay_save_retry": "Retry",
   "map_attribution_online": "© OpenStreetMap · © CARTO",
   "map_attribution_offline": "© OpenStreetMap",
   "map_distance_away": "{walk} from you",

@@ -552,6 +552,12 @@ def collect_relation_outer_features(outer_rings, is_water, state):
         append_outer_polygon(oring, state['outer_box'], is_water, state)
 
 
+def emitted_multipolygon(outer_rings, inner_rings):
+    emitted = max(outer_rings, key=len)
+    emitted_inners = [ir for ir in inner_rings if ir and point_in_ring(ir[0], emitted)]
+    return emitted, [emitted], emitted_inners, scanline_interior_point([emitted], emitted_inners)
+
+
 def process_relation(el, tags, bid_str, ways, nodes, state):
     if tags.get('type') != 'multipolygon':
         return None
@@ -567,7 +573,7 @@ def process_relation(el, tags, bid_str, ways, nodes, state):
         collect_relation_outer_features(outer_rings, is_water, state)
     if not is_campus_rel:
         return None
-    return max(outer_rings, key=len), outer_rings, inner_rings, scanline_interior_point(outer_rings, inner_rings)
+    return emitted_multipolygon(outer_rings, inner_rings)
 
 
 def record_outer_road_name(ch, rname, hw, is_outer_main, state):
@@ -673,16 +679,15 @@ def subway_priority(tags):
 
 
 def process_subway_node(c, tags, state):
-    if not in_box(c, state['subway_box']):
-        return
-    sname = tags.get('name:zh') or tags.get('name') or ''
-    if not sname or '?' in sname:
-        return
     prio = subway_priority(tags)
     if prio is None:
-        return
-    norm = normalize_subway_name(sname)
-    state['subway_candidates'].append((prio, norm, norm, c))
+        return False
+    if in_box(c, state['subway_box']):
+        sname = tags.get('name:zh') or tags.get('name') or ''
+        if sname and '?' not in sname:
+            norm = normalize_subway_name(sname)
+            state['subway_candidates'].append((prio, norm, norm, c))
+    return True
 
 
 def resolve_poi_name(tags):
@@ -833,7 +838,8 @@ def process_campus(fname, title, fn_prefix, boundary_spec, osm_dir):
             parsed = process_way(el, tags, bid_str, nodes, state)
         else:
             c = nodes[el.get('id')]
-            process_subway_node(c, tags, state)
+            if process_subway_node(c, tags, state):
+                continue
             parsed = (None, [], [], c)
         if parsed is None:
             continue
@@ -874,6 +880,8 @@ def emit_string_list(lines, fn_name, items):
 
 def emit_field(lines, field_key, items, helper_refs):
     if not items:
+        if field_key == 'paths':
+            lines.append('    paths = emptyList(),')
         return
     if field_key in helper_refs:
         lines.append(f'    {field_key} = {helper_refs[field_key]},')

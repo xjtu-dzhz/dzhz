@@ -6,19 +6,29 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-private class InMemoryKeyValueStore : KeyValueStore {
+private class InMemoryKeyValueStore(private val failWrites: Boolean = false) : KeyValueStore {
     private val map = LinkedHashMap<String, Any?>()
     override fun getString(key: String): String? = map[key] as? String
     override fun putString(key: String, value: String?) {
+        if (failWrites) error("disk full")
         if (value == null) map.remove(key) else map[key] = value
     }
     override fun getBoolean(key: String, default: Boolean): Boolean = map[key] as? Boolean ?: default
-    override fun putBoolean(key: String, value: Boolean) { map[key] = value }
+    override fun putBoolean(key: String, value: Boolean) {
+        if (failWrites) error("disk full")
+        map[key] = value
+    }
     override fun getInt(key: String, default: Int): Int = map[key] as? Int ?: default
-    override fun putInt(key: String, value: Int) { map[key] = value }
+    override fun putInt(key: String, value: Int) {
+        if (failWrites) error("disk full")
+        map[key] = value
+    }
     @Suppress("UNCHECKED_CAST")
     override fun getStringSet(key: String): Set<String>? = map[key] as? Set<String>
-    override fun putStringSet(key: String, value: Set<String>) { map[key] = value }
+    override fun putStringSet(key: String, value: Set<String>) {
+        if (failWrites) error("disk full")
+        map[key] = value
+    }
     override fun remove(key: String) { map.remove(key) }
     override fun contains(key: String): Boolean = key in map
     override fun keys(): Set<String> = map.keys.toSet()
@@ -71,5 +81,20 @@ class CampusMapUnderlayPrefsTest {
             putBoolean(CampusMapUnderlayPrefs.UNDERLAY_PREF_KEY, false)
         }
         assertEquals(UnderlayPrefState(showUnderlay = false, shouldPrompt = false), CampusMapUnderlayPrefs.read(prefsOff))
+    }
+
+    @Test
+    fun `write failure applies session choice and surfaces saveFailed without persisting`() {
+        val prefs = InMemoryKeyValueStore(failWrites = true)
+
+        val enabled = CampusMapUnderlayPrefs.saveChoice(prefs, enabled = true)
+        assertEquals(UnderlayPrefState(showUnderlay = true, shouldPrompt = false, saveFailed = true), enabled)
+        assertFalse(prefs.contains(CampusMapUnderlayPrefs.UNDERLAY_PREF_KEY))
+        assertFalse(prefs.contains(CampusMapUnderlayPrefs.UNDERLAY_PROMPTED_KEY))
+        assertTrue(CampusMapUnderlayPrefs.read(prefs).shouldPrompt)
+
+        val offline = CampusMapUnderlayPrefs.saveChoice(prefs, enabled = false)
+        assertEquals(UnderlayPrefState(showUnderlay = false, shouldPrompt = false, saveFailed = true), offline)
+        assertTrue(CampusMapUnderlayPrefs.read(prefs).shouldPrompt)
     }
 }

@@ -86,6 +86,7 @@ fun CampusMapScreen(
     var underlayState by remember { mutableStateOf(CampusMapUnderlayPrefs.read(prefs)) }
     val showUnderlay = underlayState.showUnderlay
     val showUnderlayPrompt = underlayState.shouldPrompt
+    val underlaySaveFailed = underlayState.saveFailed
     val scope = rememberCoroutineScope()
     val strings = CampusStrings.current
 
@@ -246,6 +247,26 @@ fun CampusMapScreen(
                         onLocate = ::findMe,
                     )
                 }
+                if (underlaySaveFailed) {
+                    SolidCard(
+                        Modifier.fillMaxWidth(),
+                        padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                strings.mapUnderlaySaveFailed,
+                                style = DzhzTheme.type.note,
+                                color = DzhzTheme.colors.muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextLink(strings.mapUnderlaySaveRetry, onClick = { chooseUnderlay(showUnderlay) })
+                        }
+                    }
+                }
                 SolidCard(
                     Modifier.fillMaxWidth().onSizeChanged {
                         val next = it.height.toFloat()
@@ -303,6 +324,7 @@ private data class Trip(val start: CampusPlace?, val end: CampusPlace)
 internal data class UnderlayPrefState(
     val showUnderlay: Boolean,
     val shouldPrompt: Boolean,
+    val saveFailed: Boolean = false,
 )
 
 internal object CampusMapUnderlayPrefs {
@@ -319,11 +341,11 @@ internal object CampusMapUnderlayPrefs {
     }
 
     fun saveChoice(prefs: KeyValueStore, enabled: Boolean): UnderlayPrefState {
-        runCatching {
+        val persisted = runCatching {
             prefs.putBoolean(UNDERLAY_PREF_KEY, enabled)
             prefs.putBoolean(UNDERLAY_PROMPTED_KEY, true)
-        }
-        return UnderlayPrefState(showUnderlay = enabled, shouldPrompt = false)
+        }.isSuccess
+        return UnderlayPrefState(showUnderlay = enabled, shouldPrompt = false, saveFailed = !persisted)
     }
 }
 

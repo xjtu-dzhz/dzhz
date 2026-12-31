@@ -42,6 +42,9 @@ class CampusMapTest {
         assertEquals("药学院教学楼", CampusMaps.find("药学楼", "雁塔校区")?.second?.name)
         assertEquals("高等工程教育博物馆", CampusMaps.find("工程博物馆-创新港")?.second?.name)
         assertEquals("主楼A座", CampusMaps.find("兴庆校区 主楼 A305")?.second?.name)
+        assertEquals("医学院第一附属医院-职工餐厅", CampusMaps.find("医学院第一附属医院-职工餐厅", "雁塔校区")?.second?.name)
+        assertEquals("医学院第一附属医院-职工餐厅", CampusMaps.find("医学院第一附属医院-职工餐厅")?.second?.name)
+        assertEquals("医学院第一附属医院-东一楼", CampusMaps.find("医学院第一附属医院-东一楼", "雁塔校区")?.second?.name)
         assertNull(CampusMaps.find("二院教学楼", "雁塔校区"))
         assertNull(CampusMaps.find("二院教学楼"))
     }
