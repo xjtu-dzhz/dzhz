@@ -1,12 +1,9 @@
 package com.xjtu.toolbox.campus
 
-import com.xjtu.toolbox.auth.requireSuccess
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.auth.read
-import com.xjtu.toolbox.auth.SiteRules
 import com.xjtu.toolbox.auth.channel
-import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.YwtbToken
 import com.xjtu.toolbox.auth.campusIcon
 import com.xjtu.toolbox.auth.casSha256
 import kotlinx.coroutines.CancellationException
@@ -28,11 +25,7 @@ suspend fun IosCampusSession.ywtbRead(
     headers: (subject: String?) -> Map<String, String>,
 ): String {
     require(url.startsWith("https://ywtb.xjtu.edu.cn/"))
-    val site = campus.channel(LoginType.YWTB)
-    // 学号从令牌里取，要先登好
-    if (site.token(SiteRules.YWTB_TOKEN) == null) site.ensureLogin()
-    val subject = site.token(SiteRules.YWTB_TOKEN)?.let(YwtbToken::subject)
-    return site.read(CasRequest(url, headers(subject), json = body)).requireSuccess().text
+    return YwtbApi(campus.channel(LoginType.YWTB)).query(url, body, headers)
 }
 
 /** 把统一认证的登录态补新，几分钟内补过就什么都不做。只在用户看得到的页面里调，可能弹短信验证。 */

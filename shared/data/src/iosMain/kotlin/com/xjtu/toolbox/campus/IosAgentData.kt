@@ -37,7 +37,6 @@ import com.xjtu.toolbox.library.LibraryPlanCache
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.SeatLayout
 import com.xjtu.toolbox.lms.LmsSource
-import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.notification.MergedNotificationPage
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.schedule.MobileScheduleRouter
@@ -108,10 +107,8 @@ class IosAgentVault(private val accountId: String) {
 }
 
 /** 最新通知，最多等 [deadlineMs]；到点没回来的来源记在结果的 skipped 里。 */
-suspend fun iosLatestNotices(sources: List<NotificationSource>, deadlineMs: Long): MergedNotificationPage {
-    val all = iosNotices
-    return if (all is KtorNoticeSource) all.mergedWithin(sources, 1, deadlineMs) else all.merged(sources, 1)
-}
+suspend fun iosLatestNotices(sources: List<NotificationSource>, deadlineMs: Long): MergedNotificationPage =
+    iosNoticeApi.getMergedNotificationsWithSkipped(sources, 1, deadlineMs)
 
 /** 按姓名等条件连取几页教师，凑够 [limit] 位。 */
 suspend fun iosFacultySearch(query: FacultySearchQuery, limit: Int): List<FacultyMember> {

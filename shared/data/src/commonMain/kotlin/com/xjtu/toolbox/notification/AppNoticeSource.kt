@@ -1,10 +1,11 @@
 package com.xjtu.toolbox.notification
 
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** :shared:model 的 [NoticeSource] 在 android / jvm（桌面）两侧的实现。 */
-class AppNoticeSource(private val api: NotificationApi = NotificationApi()) : NoticeSource {
+/** 通知页的取数。 */
+class AppNoticeSource(private val api: NotificationApi) : NoticeSource {
 
     override suspend fun page(source: NotificationSource, page: Int): NotificationPage =
         withContext(Dispatchers.IO) { api.getNotificationPage(source, page) }

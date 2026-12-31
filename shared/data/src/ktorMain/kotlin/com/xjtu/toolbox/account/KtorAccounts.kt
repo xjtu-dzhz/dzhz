@@ -1,8 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.inbox.SchoolInbox
-import com.xjtu.toolbox.auth.fetchProfile
 import com.xjtu.toolbox.auth.verify
 import com.xjtu.toolbox.auth.qrCall
 
@@ -323,7 +323,7 @@ internal class KtorAccounts(
         val owner = committed.value ?: return
         if (epoch != AccountContext.switchEpoch || state.value.unavailable) return
         val info = try {
-            owner.fetchProfile()
+            YwtbApi(owner.channel(LoginType.YWTB, interactive = false)).getUserInfo()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

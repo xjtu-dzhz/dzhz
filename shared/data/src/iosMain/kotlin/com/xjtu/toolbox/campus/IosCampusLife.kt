@@ -31,7 +31,9 @@ import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.LibrarySource
 import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.MyBookingInfo
-import com.xjtu.toolbox.notification.KtorNoticeSource
+import com.xjtu.toolbox.notification.AppNoticeSource
+import com.xjtu.toolbox.notification.KtorNoticePages
+import com.xjtu.toolbox.notification.NotificationApi
 import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
@@ -136,8 +138,8 @@ fun iosYellowPages(cache: ScheduleCacheStore): YellowPageSource = mobileYellowPa
  * 学校各网站的通知。单独一个客户端：[IosPublicHttp] 会给每个请求加上自己的 UA，
  * 和通知请求自带的浏览器 UA 拼成两段，有的站点不认。
  */
-val iosNotices: NoticeSource by lazy {
-    KtorNoticeSource(
+internal val iosNoticeApi: NotificationApi by lazy {
+    NotificationApi(KtorNoticePages(
         HttpClient(IosPublicHttp.client.engine) {
             followRedirects = false
             install(HttpTimeout) {
@@ -145,8 +147,10 @@ val iosNotices: NoticeSource by lazy {
                 requestTimeoutMillis = 20_000
             }
         },
-    )
+    ))
 }
+
+val iosNotices: NoticeSource by lazy { AppNoticeSource(iosNoticeApi) }
 
 /** 教师主页的检索与照片。 */
 object IosFaculty {

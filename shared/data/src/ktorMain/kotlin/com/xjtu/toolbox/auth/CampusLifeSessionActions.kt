@@ -21,8 +21,6 @@ import com.xjtu.toolbox.library.LibraryRequest
 import com.xjtu.toolbox.library.LibraryResponse
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.ss.SsActivityApi
-import com.xjtu.toolbox.ywtb.UserInfo
-import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import io.ktor.http.HttpHeaders
@@ -282,23 +280,6 @@ internal suspend fun CampusSession.verify(includeYwtb: Boolean): AccountVerifica
     ensure(LoginType.JWXT, interactive = true)
     if (includeYwtb) warmUpYwtb { ensure(LoginType.YWTB, interactive = true) }
     AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
-}
-
-/** 经一网通办读取当前账号的身份信息（用于刷新昵称与账号类型）。 */
-internal suspend fun CampusSession.fetchProfile(): UserInfo = inSession {
-    val auth = ensure(LoginType.YWTB, interactive = false) as YwtbLogin
-    val token = auth.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
-    val response = exchangeAtSite(
-        LoginType.YWTB,
-        auth,
-        CasRequest(YwtbProfile.URL, YwtbProfile.headers + (YwtbToken.HEADER to token)),
-        followRedirects = false,
-    )
-    if (response.code in 300..399 || response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
-        invalidateSite(LoginType.YWTB, auth)
-        throw AuthExpiredException()
-    }
-    YwtbProfile.parse(response.code, response.casText())
 }
 
 /** 校内浏览器链接的票据透传，当前仅对活动详情页签发。 */
