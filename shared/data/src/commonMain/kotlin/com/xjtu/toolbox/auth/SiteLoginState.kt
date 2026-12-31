@@ -50,6 +50,8 @@ internal class SiteLoginState<R : Any>(
     private val siteName: String,
     private val account: AccountLogins,
     private val port: SiteLoginPort<R>,
+    /** 登没登上变了，宿主可以更新界面上的状态。 */
+    private val onChanged: () -> Unit = {},
     private val now: () -> Long = ::elapsedRealtimeMs,
 ) {
     /** 站点自己的存续：账号会话关掉时跟着关，插件站点注销时只关自己。 */
@@ -101,6 +103,7 @@ internal class SiteLoginState<R : Any>(
         hasLogin = false
         validatedAt = 0L
         port.clear()
+        onChanged()
     }
 
     /** 会话还开着时执行 [block]；途中切了账号或站点注销了，就取消它并说明原因。 */
@@ -194,7 +197,10 @@ internal class SiteLoginState<R : Any>(
             }
             current
         }
-        if (committed) account.succeeded(siteKey)
+        if (committed) {
+            account.succeeded(siteKey)
+            onChanged()
+        }
         return committed
     }
 
