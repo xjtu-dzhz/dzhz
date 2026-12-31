@@ -29,7 +29,7 @@ import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.library.LibraryPlanCache
 import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.library.LibrarySource
-import com.xjtu.toolbox.library.MobileLibrarySource
+import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.notification.KtorNoticeSource
 import com.xjtu.toolbox.notification.NoticeSource
@@ -68,13 +68,12 @@ fun IosCampusSession.sportsVenues(): VenueSource = AppVenueSource(campus.channel
  * 图书馆座位。[restoreScope] 要比页面活得久：退出页面后还要把临时切走的校区切回来。
  * 每次读到「我的预约」都顺手记进本机的图书馆记录，学期总结要用。
  */
-fun IosCampusSession.librarySeats(restoreScope: CoroutineScope): LibrarySource = MobileLibrarySource(
+fun IosCampusSession.librarySeats(restoreScope: CoroutineScope): LibrarySource = AppLibrarySource(
     service = LibraryService(
         exchange = { request -> call { it.libraryRequest(request) } },
         onMyPage = { html, url, booking -> recordLibraryPage(html, url, booking) },
     ),
     restoreScope = restoreScope,
-    io = Dispatchers.IO,
     images = LibraryPlanCache(cacheRoot = { iosCachesDirectory() }, modifiedMillis = ::modifiedAt),
     current = { isCurrent() },
 )

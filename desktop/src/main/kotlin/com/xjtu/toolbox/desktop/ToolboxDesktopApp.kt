@@ -802,7 +802,7 @@ private fun DesktopCampusPage(
         } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, strings.siteLibrary) { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
-                source = remember(site) { DesktopLibrarySource(site) },
+                source = remember(site) { auth.librarySource },
                 onBack = back,
                 reAuthenticate = { auth.reAuthenticate(DesktopAuth.LIBRARY_SITE_KEY) },
                 showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),

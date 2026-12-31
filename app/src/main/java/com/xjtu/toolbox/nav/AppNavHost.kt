@@ -460,7 +460,7 @@ private class PageEnv(
                 var onScannedSeat by remember { mutableStateOf<((com.xjtu.toolbox.library.LibraryFocus.Target) -> Unit)?>(null) }
                 LibraryScreen(
                     onScan = { onSeat -> onScannedSeat = onSeat },
-                    source = remember(site) { AppLibrarySource(site, libraryContext) },
+                    source = remember(site) { AppLibrarySource(site, libraryContext.cacheDir) },
                     onBack = back,
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
                     initialTimer = remember(libraryContext) { com.xjtu.toolbox.library.LibrarySeatStore.loadTimer(libraryContext) },

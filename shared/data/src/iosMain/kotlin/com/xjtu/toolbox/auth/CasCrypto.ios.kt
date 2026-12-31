@@ -132,6 +132,7 @@ private fun aes(key: ByteArray, iv: ByteArray?, input: ByteArray, decrypt: Boole
     out.copyOf(moved.value.toInt())
 }
 
+@OptIn(BetaInteropApi::class)
 internal actual fun decodeCampusGbk(bytes: ByteArray): String {
     val encoding = CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingGB_18030_2000.convert())
     val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.convert()) }

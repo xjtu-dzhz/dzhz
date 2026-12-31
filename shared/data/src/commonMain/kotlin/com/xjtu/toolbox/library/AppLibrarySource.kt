@@ -1,26 +1,33 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.library
 
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Dispatchers
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 移动端座位操作共用同一服务实例，确保区域元数据与校区切换保持一致。 */
-class MobileLibrarySource(
+/**
+ * 图书馆座位，各端共用。所有操作走同一个 [service]，区域资料与校区切换才对得上。
+ *
+ * @param images 平面图缓存。
+ * @param restoreScope 离开页面后还要把临时切走的校区切回来，要比页面活得久。
+ * @param current 账号还是不是进页面时那个。
+ */
+class AppLibrarySource(
     private val service: LibraryService,
-    private val restoreScope: CoroutineScope,
-    private val io: CoroutineDispatcher,
     private val images: LibraryPlanCache,
-    private val current: () -> Boolean,
+    private val restoreScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val current: () -> Boolean = { true },
 ) : LibrarySource {
     override val canBook = true
     override val hasSeatPlan = true
     override val keepsLog = true
 
-    private suspend fun <T> withSession(block: suspend LibraryService.() -> T): T = withContext(io) {
+    private suspend fun <T> withSession(block: suspend LibraryService.() -> T): T = withContext(Dispatchers.IO) {
         if (!current()) throw AccountSwitchedException("图书馆")
         val result = service.block()
         if (!current()) throw AccountSwitchedException("图书馆")
