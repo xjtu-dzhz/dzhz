@@ -31,7 +31,8 @@ import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.pay.PaymentCodeSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ss.KtorSsActivitySite
-import com.xjtu.toolbox.ss.SsActivitySite
+import com.xjtu.toolbox.ss.SsActivityApi
+import com.xjtu.toolbox.ss.SsActivitySource
 import com.xjtu.toolbox.venue.VenueSource
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
@@ -102,14 +103,15 @@ private fun modifiedAt(path: String): Long {
 }
 
 /** 智慧社区的活动报名。 */
-fun IosCampusSession.activitySite(): SsActivitySite = KtorSsActivitySite(accounts, epoch)
+fun IosCampusSession.activities(): SsActivitySource = SsActivityApi(KtorSsActivitySite(accounts, epoch))
 
 /**
  * 学校消息。[silent] 为 false 时下拉刷新可以弹登录；进页自动拉的那次要传 true。
+ * [online]：设备此刻有没有网，断网时的失败不记。
  * [requeryBooking]：收纳里有座位待办时，刷新后现查一次预约，签过到的马上消失。
  */
-fun IosCampusSession.schoolInbox(silent: Boolean, requeryBooking: (suspend () -> Unit)? = null): InboxSource =
-    accounts.schoolInbox(epoch, accountId, silent, requeryBooking)
+fun IosCampusSession.schoolInbox(silent: Boolean, online: () -> Boolean, requeryBooking: (suspend () -> Unit)? = null): InboxSource =
+    accounts.schoolInbox(epoch, accountId, silent, online, requeryBooking)
 
 /** 空闲教室的三档：公开课表、实时占用、直接查教务。后两档用到时才登录。 */
 fun IosCampusSession.emptyRooms(): EmptyRoomSource =

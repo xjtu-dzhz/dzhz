@@ -252,6 +252,7 @@ class StoreArchiveMirrorTest {
         // 集合比较（不比较顺序）：`allNames()` 的迭代顺序不是契约，逐字名单才是。
         assertEquals(
             setOf(
+                "cas_gate",
                 "data_cache_meta",
                 "github_community",
                 "serve",
@@ -264,13 +265,14 @@ class StoreArchiveMirrorTest {
             ),
             ArchiveRedLines.allNames().toSet(),
         )
-        assertEquals(setOf("_fallback", "agent_config_secure", "cookies_", "sites_"), ArchiveRedLines.allPatterns().toSet())
+        assertEquals(setOf("_fallback", "agent_config_secure", "cookies_", "plugin_sec_", "sites_"), ArchiveRedLines.allPatterns().toSet())
         listOf(
             "xjtu_credentials",
             "xjtu_accounts",
             "xjtu_cookies",
             "cookies_anything",
             "sites_anything",
+            "plugin_sec_demo",
             "agent_config_secure",
             "agent_config_secure_v2",
             "github_community",
