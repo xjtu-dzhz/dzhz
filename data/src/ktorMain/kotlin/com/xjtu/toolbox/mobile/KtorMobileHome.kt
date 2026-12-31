@@ -24,6 +24,7 @@ import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.fitness.hasResults
@@ -60,6 +61,7 @@ import com.xjtu.toolbox.main.HomeTabFrame
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
@@ -448,6 +450,10 @@ internal class KtorHomeHost(
     }
     override fun onProfile() = openProfile()
     override fun onOpenLink(link: String) {
+        if (demo != null && !link.startsWith("app:")) {
+            showBriefMessage(DEMO_UNAVAILABLE)
+            return
+        }
         when {
             link.startsWith("app:") -> appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
             link.startsWith(LibraryLastSeat.LINK_PREFIX) -> {

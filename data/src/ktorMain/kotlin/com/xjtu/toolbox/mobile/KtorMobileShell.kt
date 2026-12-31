@@ -86,6 +86,7 @@ import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.pageStackOf
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
@@ -427,8 +428,36 @@ private fun KtorLaunchIntentEffect(
 private class KtorPidaiStageEnv(
     private val workspace: KtorWorkspace,
     private val source: ProactiveSource,
+    private val noScreenshot: () -> Boolean,
 ) : PidaiStageEnv {
     override fun captureSession(): () -> Boolean = workspace::isCurrent
+    override fun screenshotAllowed(): Boolean =
+        workspace.isLoggedIn && !workspace.isDemo && !noScreenshot()
+    override fun capture(isCurrent: () -> Boolean, done: (String?) -> Unit) {
+        if (!isCurrent() || !screenshotAllowed()) {
+            done(null)
+            return
+        }
+        workspace.scope.launch {
+            val path = try {
+                val uri = workspace.platform.capturePageSnapshot(privacyBlocked = !screenshotAllowed())
+                if (!isCurrent() || uri == null) null else workspace.agent.savePageSnapshot(uri)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+            if (!isCurrent()) {
+                path?.let(::deleteShot)
+                done(null)
+            } else {
+                done(path)
+            }
+        }
+    }
+    override fun deleteShot(path: String) {
+        workspace.agent.host.deleteImageFiles(listOf(path))
+    }
     override fun voiceKey(): String = runCatching {
         workspace.agent.loadConfig().takeIf { it.voiceInputEnabled }?.voiceKey.orEmpty()
     }.getOrDefault("")
@@ -474,7 +503,14 @@ private fun rememberKtorPidaiStage(
     return remember(workspace, voice) {
         PidaiStage(
             voice = voice,
-            env = KtorPidaiStageEnv(workspace, source),
+            env = KtorPidaiStageEnv(
+                workspace = workspace,
+                source = source,
+                noScreenshot = {
+                    val route = top()
+                    route is AppRoute.Accounts || route is AppRoute.PaymentCode || route is AppRoute.Settings
+                },
+            ),
             routeTitle = { pidaiPageTitle(top(), tabTitle) },
             pageKey = { top() ?: tabTitle() },
         )

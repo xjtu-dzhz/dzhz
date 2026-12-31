@@ -134,6 +134,7 @@ internal interface KtorMobileAgentHandle {
     fun voiceAvailable(config: AgentConfig): Boolean
     fun memory(): AgentMemory
     fun imageDataUri(path: String): String?
+    suspend fun savePageSnapshot(dataUri: String): String? = null
     fun receiveSharedText(text: String): Boolean
     suspend fun receiveShared(text: String, images: List<ByteArray>): Boolean
     suspend fun pickImages(room: Int, onPicked: (List<String>) -> Unit)

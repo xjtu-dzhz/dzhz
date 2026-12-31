@@ -245,6 +245,16 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override fun deleteImageFiles(paths: List<String>) = paths.forEach(files::removeImage)
 
     override fun imageDataUri(path: String): String? = files.imageDataUri(path)
+    suspend fun saveSnapshot(bytes: ByteArray): String? {
+        if (!isCurrentAccount() || bytes.isEmpty()) return null
+        val saved = mutableListOf<String>()
+        files.savePhotos(listOf(bytes)) { saved.addAll(it) }
+        if (!isCurrentAccount()) {
+            saved.forEach(files::removeImage)
+            return null
+        }
+        return saved.firstOrNull()
+    }
     fun createSession(): AgentViewModel = AgentViewModel(this)
 
     fun receiveSharedText(text: String): Boolean =

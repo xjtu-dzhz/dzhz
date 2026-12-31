@@ -259,6 +259,12 @@ private class HarmonyAgentHandle(private val agent: PhoneAgent) : KtorMobileAgen
     override fun voiceAvailable(config: AgentConfig): Boolean = agent.voiceAvailable(config)
     override fun memory(): AgentMemory = agent.memory()
     override fun imageDataUri(path: String): String? = agent.imageDataUri(path)
+    override suspend fun savePageSnapshot(dataUri: String): String? {
+        val raw = dataUri.removePrefix("data:image/jpeg;base64,")
+        if (raw == dataUri) return null
+        val bytes = decodeJpegBase64(raw) ?: return null
+        return agent.saveSnapshot(bytes)
+    }
     override fun receiveSharedText(text: String): Boolean = agent.receiveSharedText(text)
     override suspend fun receiveShared(text: String, images: List<ByteArray>): Boolean =
         agent.receiveShared(text, images)
