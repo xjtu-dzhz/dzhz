@@ -48,7 +48,8 @@ import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.schedule.ServedSchedule
-import com.xjtu.toolbox.schedule.courseLinks
+import com.xjtu.toolbox.schedule.CourseLinkCache
+import com.xjtu.toolbox.schedule.CourseLinks
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -89,14 +90,14 @@ suspend fun IosCampusSession.fetchSchedule(
 ): ServedSchedule = MobileScheduleRouter.fetch(source, termCode, campus.alternateSchedules(), userInitiated, this::isCurrent)
 
 /** 课程详情里的思源学堂入口与考勤。都在后台静默取，不为它弹验证码。 */
-fun IosCampusSession.courseLinks(): CourseLinkAccess = campus.courseLinks(
-    accountId = accountId,
-    accountType = accountType,
-    lms = silentLms(),
-    isCurrent = this::isCurrent,
-    canRefreshSilently = this::canRefreshSilently,
-    withIdentityLock = { block -> accounts.withIdentityLock(block) },
-)
+fun IosCampusSession.courseLinks(): CourseLinkAccess {
+    val cache = CourseLinkCache(accountId, ::isCurrent) { publish -> publishIfCurrent(publish) }
+    return CourseLinks(
+        cache = { cache },
+        postgraduate = { accountType == AccountType.POSTGRADUATE },
+        open = { type, _ -> if (canRefreshSilently()) campus.channel(type, interactive = false) else null },
+    )
+}
 
 /**
  * 静默拉一次学堂待办，与本机旧记录合并后存下。[publish] 收合并后的结果，与落盘在同一把锁里，换了账号就不执行。
