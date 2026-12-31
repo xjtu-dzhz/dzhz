@@ -16,6 +16,7 @@ import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CampusCardSource
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.fitness.FitnessSource
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.jwapp.TermScore
@@ -52,12 +53,12 @@ import androidx.compose.runtime.snapshotFlow
 @Composable
 internal fun KtorTermReportPage(context: KtorPageContext) {
     if (context.isDemo) {
-        KtorNoDemoPage("学期手账", context)
+        KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
         return
     }
     val workspace = context.workspace
     val scope = rememberCoroutineScope()
-    val schedule = workspace.ktorSchedule ?: return KtorNoDemoPage("学期手账", context)
+    val schedule = workspace.ktorSchedule ?: return KtorNoDemoPage(DataStrings.current.ktorPageTermReport, context)
     var logo by remember(workspace) { mutableStateOf<String?>(null) }
     var installDate by remember(workspace) { mutableStateOf<LocalDate?>(null) }
     LaunchedEffect(workspace) {

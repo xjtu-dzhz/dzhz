@@ -3,6 +3,7 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.emptyroom.directRoomSource
 import com.xjtu.toolbox.emptyroom.sessionRooms
 import com.xjtu.toolbox.home.HomeStat
@@ -43,7 +44,7 @@ internal class KtorScheduleHost(
     private val onSystemCalendarMutated: () -> Unit = {},
     private val visitExtraCaches: suspend (accountId: String, clear: Boolean, isCurrent: () -> Boolean) -> Long = { _, _, _ -> 0L },
     private val enrollYearOf: (epoch: Long, accountId: String) -> Int? = { _, _ -> null },
-    private val expired: () -> Nothing = { throw IllegalStateException("校园登录已过期") },
+    private val expired: () -> Nothing = { throw IllegalStateException(DataStrings.current.ktorSessionExpired) },
 ) : ScheduleHost, ScheduleSession, ScheduleLogin {
     override val studentId: String = accountId
     override fun enrollYear(): Int? = enrollYearOf(epoch, accountId)
@@ -152,7 +153,7 @@ internal class KtorScheduleHost(
     }
 
     internal suspend fun visitCache(clear: Boolean): Long {
-        if (!isCurrent()) throw CancellationException("账号已切换")
+        if (!isCurrent()) throw CancellationException(DataStrings.current.ktorAccountSwitched)
         val extra = visitExtraCaches(accountId, clear, ::isCurrent)
         return files.visitCachedEntries(clear) + extra
     }

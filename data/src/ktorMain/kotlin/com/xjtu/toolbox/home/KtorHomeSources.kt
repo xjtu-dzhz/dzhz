@@ -6,6 +6,7 @@ import com.xjtu.toolbox.attendance.AttendanceSite
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.readScores
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.degree.AppDegreeSourceCore
 import com.xjtu.toolbox.degree.DegreeJwxtRequest
 import com.xjtu.toolbox.degree.degreeGrades
@@ -63,15 +64,15 @@ internal class KtorHomeSources(
         val current = runCatching { scores.getCurrentTerm() }.getOrNull() ?: ScheduleCache.readCurrentTerm(cache)
         val term = terms.firstOrNull { it.termCode == current } ?: terms.firstOrNull() ?: return null
         return HomeStat(
-            value = "${term.scoreList.size} 门",
+            value = DataStrings.current.ktorHomeCoursesCount(term.scoreList.size),
             detail = term.termName.ifBlank { term.termCode },
         )
     }
 
     suspend fun degree(): HomeStat? {
         val home = degree.fetchHome()
-        val required = home.required?.let { "需 ${it} 学分" }
-        return HomeStat(value = "${home.grades.size} 门", detail = required ?: home.planName.ifBlank { null })
+        val required = home.required?.let { DataStrings.current.ktorHomeDegreeRequired(it) }
+        return HomeStat(value = DataStrings.current.ktorHomeCoursesCount(home.grades.size), detail = required ?: home.planName.ifBlank { null })
     }
 
     suspend fun library(): MyBookingInfo? {
@@ -91,9 +92,9 @@ internal class KtorHomeSources(
         val status = it.statusText.orEmpty()
         val area = it.area.orEmpty()
         HomeStat(
-            value = seat.ifBlank { status.ifBlank { "已预约" } },
+            value = seat.ifBlank { status.ifBlank { DataStrings.current.ktorHomeLibraryReserved } },
             detail = listOf(area, status).filter { s -> s.isNotBlank() }.joinToString(" · ").ifBlank { null },
-            lines = listOf(HomeLine(area.ifBlank { "图书馆预约" }, "app:${AppRoute.Library.id}", status.ifBlank { null })),
+            lines = listOf(HomeLine(area.ifBlank { DataStrings.current.ktorHomeLibraryBooking }, "app:${AppRoute.Library.id}", status.ifBlank { null })),
         )
     }
 }

@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.home.EXAM_KEY
@@ -176,7 +177,7 @@ internal class KtorHomeState(pinned: List<String>?) {
                     val cardSnapshot = workspace.card.homeSnapshot(workspace.accountId)
                     if (cardSnapshot != null) {
                         val balance = cardSnapshot.cardInfo.balance
-                        val stat = HomeStat("¥$balance", "校园卡余额")
+                        val stat = HomeStat("¥$balance", DataStrings.current.ktorHomeCampusCardBalance)
                         out[AppRoute.CampusCard.id] = stat
                         MobileHomeSummaries.push(workspace.cache, AppRoute.CampusCard, stat.value, stat.detail)
                     }
@@ -268,13 +269,13 @@ internal class KtorHomeHost(
     override val glances: List<HomeGlanceItem>
         get() = buildList {
             state.stats[AppRoute.CampusCard.id]?.let { card ->
-                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), "校园卡余额", card.value, card.detail, route = AppRoute.CampusCard))
+                add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), DataStrings.current.ktorHomeCampusCardBalance, card.value, card.detail, route = AppRoute.CampusCard))
             }
             state.stats[EXAM_KEY]?.let { exam ->
                 add(
                     HomeGlanceItem(
                         icon = HomeHero.EXAM_ICON,
-                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: DataStrings.current.ktorHomeNextExam,
                         value = exam.value,
                         caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
                         tone = HomeTone.ACCENT,

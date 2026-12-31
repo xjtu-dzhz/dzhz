@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.schedule.CourseItem
@@ -111,20 +112,21 @@ fun DynamicSchedulePlan.noticeAt(
 ): DynamicScheduleNotice? {
     val item = current ?: return null
     if (nextRefreshAt <= nowMs) return null
-    val kind = if (item.isAgenda) "日程" else "课程"
-    val state = if (ongoing) "正在进行" else "接下来"
+    val s = DataStrings.current
+    val kind = if (item.isAgenda) s.ktorDynKindAgenda else s.ktorDynKindCourse
+    val state = if (ongoing) s.ktorDynStateOngoing else s.ktorDynStateNext
     val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
     val placeAndTime = listOfNotNull(time, item.course.location.takeIf { it.isNotBlank() }).joinToString(" · ")
     val rain = rainHint?.takeIf { !ongoing && rainValidUntil > nowMs && it.isNotBlank() }
     val detail = listOfNotNull(walkHint ?: placeAndTime, rain).joinToString(" · ")
-    val left = "今日剩余 $coursesLeft 项课程 · $agendasLeft 项日程"
+    val left = s.ktorDynRemaining(coursesLeft, agendasLeft)
     val courseCountdown = !item.isAgenda
     val hasNextPhase = courseCountdown && !ongoing
     return DynamicScheduleNotice(
-        title = "$state$kind · ${item.course.courseName}",
+        title = s.ktorDynTitle(state, kind, item.course.courseName),
         detail = detail,
         expandedText = "$detail\n$left",
-        countdownLabel = if (ongoing) "距结束" else "距开始",
+        countdownLabel = if (ongoing) s.ktorDynUntilEnd else s.ktorDynUntilStart,
         targetAt = if (ongoing) item.endAt else item.startAt,
         expiresAt = when {
             rain != null -> minOf(item.startAt, rainValidUntil, nextRefreshAt)
@@ -132,8 +134,8 @@ fun DynamicSchedulePlan.noticeAt(
             else -> nextRefreshAt
         },
         courseCountdown = courseCountdown,
-        countdownPresetTitle = if (hasNextPhase) "课程进行中" else null,
-        countdownPresetContent = if (hasNextPhase) "距结束" else null,
+        countdownPresetTitle = if (hasNextPhase) s.ktorDynCourseOngoing else null,
+        countdownPresetContent = if (hasNextPhase) s.ktorDynUntilEnd else null,
     )
 }
 

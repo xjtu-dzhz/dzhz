@@ -9,6 +9,7 @@ import com.xjtu.toolbox.agent.argStr
 import com.xjtu.toolbox.auth.StaleSessionOperation
 import com.xjtu.toolbox.auth.libraryRequest
 import com.xjtu.toolbox.auth.withSessionGuard
+import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -127,7 +128,7 @@ internal class KtorLibraryHost(
             }
             val preferred = if (requested != null) null else preferredCampus?.trim()?.takeIf { it.isNotEmpty() }
                 ?.let(LibraryAgentQuery::matchCampus)
-            val original = current ?: return@withSessionGuard message(ToolReply.failed("get_library.campus", "无法确定当前校区"))
+            val original = current ?: return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryCampusUnknown))
             val target = requested ?: preferred ?: original
             val away = target != original
 
@@ -141,7 +142,7 @@ internal class KtorLibraryHost(
                 home?.remember(null)
             }
             if (away && !switched) {
-                return@withSessionGuard message(ToolReply.failed("get_library.campus", "无法切换到${target.displayName}查询座位"))
+                return@withSessionGuard message(ToolReply.failed("get_library.campus", DataStrings.current.ktorLibraryCampusSwitchFailed(target.displayName)))
             }
 
             try {
