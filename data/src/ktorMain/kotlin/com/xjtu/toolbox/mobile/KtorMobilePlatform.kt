@@ -46,6 +46,7 @@ import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.library.QuietSeatRefreshTarget
+import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.lms.KtorLmsFileDelegate
 import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.KtorLmsReplayDelegate
@@ -420,6 +421,11 @@ internal interface KtorNotificationsBridge {
         progress: Int? = null,
     ): String = "unsupported"
     suspend fun stopLiveView(id: Int): String = "unsupported"
+    suspend fun syncCampusLiveActivity(
+        snapshot: CampusLiveActivityPolicy.Snapshot,
+        nowEpochMs: Long = kotlin.time.Clock.System.now().toEpochMilliseconds(),
+    ): String = "unsupported"
+    suspend fun clearCampusLiveActivity() {}
 }
 
 internal interface KtorPluginsHandle {

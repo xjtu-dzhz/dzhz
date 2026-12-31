@@ -360,13 +360,30 @@ interface LiveViewPayload {
   clickUri: string
   countdownEndMs?: number | null
   paused?: boolean
+  layoutStyle?: string | null
+  accentColor?: string | null
   progress?: number | null
+  pickupTitle?: string | null
+  pickupContent?: string | null
+  flightFirstTitle?: string | null
+  flightFirstContent?: string | null
+  flightLastTitle?: string | null
+  flightLastContent?: string | null
+  flightAdditionalText?: string | null
   badgeText?: string | null
   aliveSeconds?: number | null
 }
 
 const activeCampusLiveViewIds = new Set<number>()
 const lastCampusLiveViewSeq = new Map<number, number>()
+
+const ALLOWED_LIVE_VIEW_URIS: ReadonlyMap<string, number> = new Map<string, number>([
+  ['xjtu://schedule', 4101],
+  ['xjtu://sports', 4102],
+  ['xjtu://library', 4103],
+  ['xjtu://bus', 4104],
+  ['xjtu://venue', 4106],
+])
 
 function hasLiveViewCapability(): boolean {
   try {
@@ -385,7 +402,8 @@ function buildCampusLiveViewWantAgent(
   context: common.UIAbilityContext,
   clickUri: string,
 ): Promise<WantAgent | undefined> {
-  const allowed = clickUri === 'xjtu://schedule' || clickUri === 'xjtu://sports' ? clickUri : 'xjtu://schedule'
+  const allowed = ALLOWED_LIVE_VIEW_URIS.has(clickUri) ? clickUri : 'xjtu://schedule'
+  const requestCode = ALLOWED_LIVE_VIEW_URIS.get(allowed) ?? 4101
   return wantAgent.getWantAgent({
     wants: [{
       bundleName: context.abilityInfo.bundleName,
@@ -393,16 +411,100 @@ function buildCampusLiveViewWantAgent(
       uri: allowed,
     }],
     actionType: wantAgent.OperationType.START_ABILITY,
-    requestCode: allowed === 'xjtu://sports' ? 4102 : 4101,
+    requestCode,
   }).catch(() => undefined)
+}
+
+function resolveAccentColor(payload: LiveViewPayload, paused: boolean): string {
+  const candidate = payload.accentColor
+  if (typeof candidate === 'string' && /^#[0-9A-Fa-f]{8}$/.test(candidate)) {
+    return candidate.toUpperCase()
+  }
+  if (paused) return '#FF6B7280'
+  return payload.event === 'WORKOUT' ? '#FF16A34A' : '#FFAF342A'
+}
+
+function buildLayoutData(
+  payload: LiveViewPayload,
+  accentColor: string,
+  requestedStyle: string,
+): liveViewManager.LayoutData {
+  if (
+    requestedStyle === 'pickup' &&
+    liveViewManager.LayoutType?.LAYOUT_TYPE_PICKUP !== undefined &&
+    typeof payload.pickupContent === 'string' &&
+    payload.pickupContent.trim().length > 0
+  ) {
+    const pickup: liveViewManager.PickupLayout = {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_PICKUP,
+      content: payload.pickupContent.trim(),
+      underlineColor: accentColor,
+    }
+    if (typeof payload.pickupTitle === 'string' && payload.pickupTitle.trim().length > 0) {
+      pickup.title = payload.pickupTitle.trim()
+    }
+    return pickup
+  }
+
+  if (
+    requestedStyle === 'flight' &&
+    liveViewManager.LayoutType?.LAYOUT_TYPE_FLIGHT !== undefined &&
+    typeof payload.flightFirstContent === 'string' &&
+    payload.flightFirstContent.trim().length > 0 &&
+    typeof payload.flightLastContent === 'string' &&
+    payload.flightLastContent.trim().length > 0
+  ) {
+    const flight: liveViewManager.FlightLayout = {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_FLIGHT,
+      firstContent: payload.flightFirstContent.trim(),
+      lastContent: payload.flightLastContent.trim(),
+      isHorizontalLineDisplayed: true,
+      spaceIcon: 'schedule.svg',
+    }
+    if (typeof payload.flightFirstTitle === 'string' && payload.flightFirstTitle.trim().length > 0) {
+      flight.firstTitle = payload.flightFirstTitle.trim()
+    }
+    if (typeof payload.flightLastTitle === 'string' && payload.flightLastTitle.trim().length > 0) {
+      flight.lastTitle = payload.flightLastTitle.trim()
+    }
+    if (typeof payload.flightAdditionalText === 'string' && payload.flightAdditionalText.trim().length > 0) {
+      flight.additionalText = payload.flightAdditionalText.trim()
+    }
+    return flight
+  }
+
+  if (
+    requestedStyle === 'progress' &&
+    liveViewManager.LayoutType?.LAYOUT_TYPE_PROGRESS !== undefined &&
+    typeof payload.progress === 'number' &&
+    Number.isFinite(payload.progress)
+  ) {
+    const progressLayout: liveViewManager.ProgressLayout = {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_PROGRESS,
+      progress: Math.max(0, Math.min(100, Math.round(payload.progress))),
+      color: accentColor,
+      backgroundColor: '#26808080',
+    }
+    if (liveViewManager.LineType?.LINE_TYPE_THICK_SOLID_LINE !== undefined) {
+      progressLayout.lineType = liveViewManager.LineType.LINE_TYPE_THICK_SOLID_LINE
+    }
+    if (liveViewManager.IndicatorType?.INDICATOR_TYPE_OVERLAY !== undefined) {
+      progressLayout.indicatorType = liveViewManager.IndicatorType.INDICATOR_TYPE_OVERLAY
+      progressLayout.indicatorIcon = 'schedule.svg'
+    }
+    return progressLayout
+  }
+
+  return { layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_DEFAULT }
 }
 
 function makeCampusLiveView(
   payload: LiveViewPayload,
   clickAction?: WantAgent,
+  forceFallbackLayout?: string,
 ): liveViewManager.LiveView {
   const paused = Boolean(payload.paused)
-  const accentColor = paused ? '#FF6B7280' : (payload.event === 'WORKOUT' ? '#FF16A34A' : '#FFAF342A')
+  const accentColor = resolveAccentColor(payload, paused)
   const rawTime = typeof payload.countdownEndMs === 'number' && Number.isFinite(payload.countdownEndMs) && payload.countdownEndMs > 0
     ? payload.countdownEndMs
     : 0
@@ -430,34 +532,28 @@ function makeCampusLiveView(
     { text: parts[0], textColor: accentColor },
     { text: ' · ' + parts.slice(1).join(' · ') },
   ] : [{ text: payload.content }]
-  const badge = (payload.badgeText ?? payload.capsuleText).trim()
-  const extensionData: liveViewManager.ExtensionData | undefined = badge.length > 0 && liveViewManager.ExtensionType ? {
-    type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
-    text: badge,
-  } : undefined
-  const layoutData: liveViewManager.ProgressLayout | liveViewManager.LayoutData =
-    typeof payload.progress === 'number' && Number.isFinite(payload.progress) && liveViewManager.LayoutType ? {
-      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_PROGRESS,
-      progress: Math.max(0, Math.min(100, Math.round(payload.progress))),
-      color: accentColor,
-      backgroundColor: '#26808080',
-    } as liveViewManager.ProgressLayout : {
-      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_DEFAULT,
-    }
-  const derivedAlive = typeof payload.aliveSeconds === 'number' && Number.isFinite(payload.aliveSeconds)
-    ? Math.floor(payload.aliveSeconds)
-    : (remainingMs > 0 ? Math.floor(remainingMs / 1000) : 0)
-  const aliveTime = deviceInfo.sdkApiVersion >= 24 && derivedAlive >= 15 && derivedAlive <= 28800
-    ? derivedAlive
-    : undefined
+  const requestedStyle = forceFallbackLayout ?? payload.layoutStyle ?? (typeof payload.progress === 'number' ? 'progress' : 'default')
   const primary: liveViewManager.PrimaryData = {
     title: payload.title,
     content,
     keepTime: 0,
-    aliveTime,
-    clickAction,
-    extensionData,
-    layoutData: layoutData as liveViewManager.ProgressLayout,
+    layoutData: buildLayoutData(payload, accentColor, requestedStyle),
+  }
+  const derivedAlive = typeof payload.aliveSeconds === 'number' && Number.isFinite(payload.aliveSeconds)
+    ? Math.floor(payload.aliveSeconds)
+    : (remainingMs > 0 ? Math.floor(remainingMs / 1000) : 0)
+  if (deviceInfo.sdkApiVersion >= 24 && derivedAlive >= 15 && derivedAlive <= 28800) {
+    primary.aliveTime = derivedAlive
+  }
+  if (clickAction !== undefined) {
+    primary.clickAction = clickAction
+  }
+  const badge = (payload.badgeText ?? payload.capsuleText).trim()
+  if (badge.length > 0 && liveViewManager.ExtensionType?.EXTENSION_TYPE_CAPSULE_TEXT !== undefined) {
+    primary.extensionData = {
+      type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
+      text: badge,
+    }
   }
   const liveView: liveViewManager.LiveView = {
     id: payload.id,
@@ -477,6 +573,31 @@ function makeCampusLiveView(
     }
   }
   return liveView
+}
+
+async function publishCampusLiveView(view: liveViewManager.LiveView, isActive: boolean): Promise<void> {
+  if (isActive) {
+    try {
+      await liveViewManager.updateLiveView(view)
+    } catch (err) {
+      const code = liveViewErrorCodeOf(err as Object)
+      if (code === 1003500009 || code === 1003500010) {
+        await liveViewManager.startLiveView(view)
+      } else {
+        throw (err as Error)
+      }
+    }
+  } else {
+    try {
+      await liveViewManager.startLiveView(view)
+    } catch (err) {
+      if (liveViewErrorCodeOf(err as Object) === 1003500006) {
+        await liveViewManager.updateLiveView(view)
+      } else {
+        throw (err as Error)
+      }
+    }
+  }
 }
 
 export async function syncCampusLiveView(
@@ -499,28 +620,21 @@ export async function syncCampusLiveView(
     const enabled = await liveViewManager.isLiveViewEnabled()
     if (!enabled) return 'disabled'
     const action: WantAgent | undefined = await buildCampusLiveViewWantAgent(context, payload.clickUri)
+    const isActive = activeCampusLiveViewIds.has(payload.id)
+    const requestedStyle = payload.layoutStyle ?? (typeof payload.progress === 'number' ? 'progress' : 'default')
     const view = makeCampusLiveView(payload, action)
-    if (activeCampusLiveViewIds.has(payload.id)) {
-      try {
-        await liveViewManager.updateLiveView(view)
-      } catch (err) {
-        const code = liveViewErrorCodeOf(err as Object)
-        if (code === 1003500009 || code === 1003500010) {
-          await liveViewManager.startLiveView(view)
-        } else {
-          throw (err as Error)
-        }
-      }
-    } else {
-      try {
-        await liveViewManager.startLiveView(view)
-      } catch (err) {
-        if (liveViewErrorCodeOf(err as Object) === 1003500006) {
-          await liveViewManager.updateLiveView(view)
-        } else {
-          throw (err as Error)
-        }
-      }
+    try {
+      await publishCampusLiveView(view, isActive)
+    } catch (err) {
+      const code = liveViewErrorCodeOf(err as Object)
+      const canFallback = code !== 1003500004 && code !== 1003500005 &&
+        (requestedStyle === 'pickup' || requestedStyle === 'flight')
+      if (!canFallback) throw (err as Error)
+      const fallbackStyle = typeof payload.progress === 'number' && Number.isFinite(payload.progress)
+        ? 'progress'
+        : 'default'
+      const fallbackView = makeCampusLiveView(payload, action, fallbackStyle)
+      await publishCampusLiveView(fallbackView, isActive)
     }
     activeCampusLiveViewIds.add(payload.id)
     lastCampusLiveViewSeq.set(payload.id, payload.sequence)

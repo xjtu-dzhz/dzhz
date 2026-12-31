@@ -85,6 +85,7 @@ import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.home.fitnessHomeStat
+import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.mobile.KtorNoDemoPage
 import com.xjtu.toolbox.mobile.KtorPageBox
 import com.xjtu.toolbox.mobile.KtorPageContext
@@ -1363,6 +1364,7 @@ private fun KtorSportsRunView(
     var darkCover by remember(controller) { mutableStateOf(false) }
     var dragDistancePx by remember(controller) { mutableFloatStateOf(0f) }
     val unlockDragPx = with(LocalDensity.current) { OLED_UNLOCK_DRAG_DP.toPx() }
+    val runStartedAtMs = remember(controller) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
 
     LaunchedEffect(controller, bgBridgeEnabled) {
         controller.bgLocationBridge = bgBridgeEnabled
@@ -1380,10 +1382,34 @@ private fun KtorSportsRunView(
             controller.show()
         }
     }
+    LaunchedEffect(controller, controller.running) {
+        while (workspace.isCurrent()) {
+            val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val elapsedSec = ((nowMs - runStartedAtMs) / 1000L).coerceAtLeast(0L)
+            runCatching {
+                workspace.platform.notifications.syncCampusLiveActivity(
+                    CampusLiveActivityPolicy.Snapshot.SportsRun(
+                        elapsedSeconds = elapsedSec,
+                        distanceText = "跑步计时中",
+                        paused = !controller.running,
+                    ),
+                    nowEpochMs = nowMs,
+                )
+            }
+            kotlinx.coroutines.delay(5_000L)
+        }
+    }
     DisposableEffect(controller) {
         onDispose {
             controller.darkCover = false
             controller.dismissLeave()
+            workspace.scope.launch {
+                runCatching {
+                    workspace.platform.notifications.syncCampusLiveActivity(
+                        CampusLiveActivityPolicy.Snapshot.None,
+                    )
+                }
+            }
         }
     }
 

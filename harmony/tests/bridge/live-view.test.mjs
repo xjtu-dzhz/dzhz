@@ -31,7 +31,14 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
       },
       liveViewManager: {
         CapsuleType: { CAPSULE_TYPE_TEXT: 1, CAPSULE_TYPE_TIMER: 2, CAPSULE_TYPE_PROGRESS: 3 },
-        LayoutType: { LAYOUT_TYPE_DEFAULT: -1, LAYOUT_TYPE_PROGRESS: 3 },
+        LayoutType: {
+          LAYOUT_TYPE_DEFAULT: -1,
+          LAYOUT_TYPE_PROGRESS: 3,
+          LAYOUT_TYPE_PICKUP: 4,
+          LAYOUT_TYPE_FLIGHT: 5,
+        },
+        LineType: { LINE_TYPE_DOTTED_LINE: 0, LINE_TYPE_NORMAL_SOLID_LINE: 1, LINE_TYPE_THICK_SOLID_LINE: 2 },
+        IndicatorType: { INDICATOR_TYPE_UNDISPLAYED: 0, INDICATOR_TYPE_UP: 1, INDICATOR_TYPE_OVERLAY: 2 },
         ExtensionType: { EXTENSION_TYPE_CAPSULE_TEXT: 2 },
         isLiveViewEnabled: async () => true,
         startLiveView: async (view) => {
@@ -77,16 +84,31 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
   assert.equal(views[0].liveViewData.primary.extensionData.type, 2)
   assert.equal(views[0].liveViewData.primary.extensionData.text, '15分')
   assert.equal(views[0].liveViewData.primary.layoutData.layoutType, -1)
+  // API 24 invariant: optional keys are omitted rather than set to undefined.
+  assert.equal(Object.hasOwn(views[0].liveViewData.primary, 'aliveTime'), false)
+  assert.equal(Object.hasOwn(views[0], 'timer'), false)
   // Stale / duplicate sequence ignored.
   assert.equal(await api.syncCampusLiveView(ctx, p1), 'stale')
-  // Next sequence updates existing active liveView with countdown timer + progress bar.
+  // Next sequence updates existing active liveView with countdown timer + Scheme 1 thick ProgressLayout.
   const endMs = Date.now() + 600_000
-  const p2 = JSON.stringify({ ...JSON.parse(p1), sequence: 2, capsuleText: '10分', countdownEndMs: endMs, progress: 42 })
+  const p2 = JSON.stringify({
+    ...JSON.parse(p1),
+    sequence: 2,
+    capsuleText: '距下课10分',
+    badgeText: '距下课10分',
+    layoutStyle: 'progress',
+    accentColor: '#FFAF342A',
+    countdownEndMs: endMs,
+    progress: 42,
+  })
   assert.equal(await api.syncCampusLiveView(ctx, p2), 'ok')
   assert.equal(views[1].liveViewData.capsule.type, 2)
   assert.ok(views[1].timer.time > 0 && views[1].timer.time <= 600_000)
   assert.equal(views[1].liveViewData.primary.layoutData.layoutType, 3)
   assert.equal(views[1].liveViewData.primary.layoutData.progress, 42)
+  assert.equal(views[1].liveViewData.primary.layoutData.lineType, 2)
+  assert.equal(views[1].liveViewData.primary.layoutData.indicatorType, 2)
+  assert.equal(views[1].liveViewData.primary.layoutData.indicatorIcon, 'schedule.svg')
   assert.ok(views[1].liveViewData.primary.aliveTime >= 15 && views[1].liveViewData.primary.aliveTime <= 600)
   // Stop closes active liveView.
   assert.equal(await api.stopCampusLiveView('4101'), 'ok')
@@ -101,6 +123,166 @@ test('ScheduleNotice live view helpers handle start, monotonic update, deduplica
   const p3 = JSON.stringify({ ...JSON.parse(p1), id: 4102, event: 'WORKOUT', sequence: 1, clickUri: 'xjtu://sports', paused: true })
   assert.equal(await api.syncCampusLiveView(ctx, p3), 'no_entitlement')
   assert.equal(views[2].liveViewData.capsule.backgroundColor, '#FF6B7280')
+})
+
+test('ScheduleNotice supports PickupLayout, FlightLayout, all 5 clickUris, and automatic fallback on 401', async () => {
+  const views = []
+  const wantInfos = []
+  let failPickupOnce = true
+  let failFlightOnce = true
+  const api = loadEts(
+    '../../host/entry/src/main/ets/pages/ScheduleNotice.ets',
+    '({ syncCampusLiveView, stopCampusLiveView })',
+    {
+      canIUse: () => true,
+      deviceInfo: { sdkApiVersion: 24 },
+      power: { isActive: () => true },
+      notificationManager: {},
+      wantAgent: {
+        OperationType: { START_ABILITY: 1 },
+        getWantAgent: async (info) => {
+          wantInfos.push(info)
+          return { info }
+        },
+      },
+      liveViewManager: {
+        CapsuleType: { CAPSULE_TYPE_TEXT: 1, CAPSULE_TYPE_TIMER: 2 },
+        LayoutType: {
+          LAYOUT_TYPE_DEFAULT: -1,
+          LAYOUT_TYPE_PROGRESS: 3,
+          LAYOUT_TYPE_PICKUP: 4,
+          LAYOUT_TYPE_FLIGHT: 5,
+        },
+        LineType: { LINE_TYPE_THICK_SOLID_LINE: 2 },
+        IndicatorType: { INDICATOR_TYPE_OVERLAY: 2 },
+        ExtensionType: { EXTENSION_TYPE_CAPSULE_TEXT: 2 },
+        isLiveViewEnabled: async () => true,
+        startLiveView: async (view) => {
+          views.push(view)
+          if (failPickupOnce && view.liveViewData.primary.layoutData.layoutType === 4 && view.id === 4106) {
+            failPickupOnce = false
+            const err = new Error('unsupported pickup')
+            err.code = 401
+            throw err
+          }
+          if (failFlightOnce && view.liveViewData.primary.layoutData.layoutType === 5 && view.id === 4104) {
+            failFlightOnce = false
+            const err = new Error('unsupported flight')
+            err.code = 401
+            throw err
+          }
+          return { resultCode: 0 }
+        },
+        updateLiveView: async (view) => {
+          views.push(view)
+          return { resultCode: 0 }
+        },
+        stopLiveView: async () => ({ resultCode: 0 }),
+      },
+    },
+  )
+
+  const ctx = { abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }
+
+  // 1. PickupLayout (Library check-in) succeeds directly.
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
+    id: 4103,
+    event: 'QUEUE',
+    sequence: 1,
+    title: '图书馆座位签到',
+    content: '12分钟内签到',
+    capsuleText: '12分',
+    badgeText: '12分',
+    clickUri: 'xjtu://library',
+    layoutStyle: 'pickup',
+    accentColor: '#FF2563EB',
+    pickupTitle: '预约座位',
+    pickupContent: '主馆3层 · A108',
+  })), 'ok')
+  assert.equal(views[0].liveViewData.primary.layoutData.layoutType, 4)
+  assert.equal(views[0].liveViewData.primary.layoutData.title, '预约座位')
+  assert.equal(views[0].liveViewData.primary.layoutData.content, '主馆3层 · A108')
+  assert.equal(views[0].liveViewData.primary.layoutData.underlineColor, '#FF2563EB')
+
+  // 2. FlightLayout (Cross-classroom transition) succeeds directly.
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
+    id: 4101,
+    event: 'QUEUE',
+    sequence: 1,
+    title: '下节：操作系统',
+    content: '18分钟后上课 · 步行约 7 分钟',
+    capsuleText: '18分',
+    badgeText: '跨楼换教室',
+    clickUri: 'xjtu://schedule',
+    layoutStyle: 'flight',
+    accentColor: '#FFD97706',
+    flightFirstTitle: '刚结束',
+    flightFirstContent: '教2楼-西403',
+    flightLastTitle: '前往教室',
+    flightLastContent: '主楼C-204',
+    flightAdditionalText: '09:40 下课 · 10:00 上课',
+  })), 'ok')
+  assert.equal(views[1].liveViewData.primary.layoutData.layoutType, 5)
+  assert.equal(views[1].liveViewData.primary.layoutData.firstContent, '教2楼-西403')
+  assert.equal(views[1].liveViewData.primary.layoutData.lastContent, '主楼C-204')
+  assert.equal(views[1].liveViewData.primary.layoutData.additionalText, '09:40 下课 · 10:00 上课')
+  assert.equal(views[1].liveViewData.primary.layoutData.spaceIcon, 'schedule.svg')
+  assert.equal(views[1].liveViewData.capsule.backgroundColor, '#FFD97706')
+
+  // 3. Venue PickupLayout triggers 401 -> automatically falls back to DEFAULT (-1) and succeeds.
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
+    id: 4106,
+    event: 'QUEUE',
+    sequence: 1,
+    title: '羽毛球场预约',
+    content: '20分钟后入场',
+    capsuleText: '20分',
+    clickUri: 'xjtu://venue',
+    layoutStyle: 'pickup',
+    accentColor: '#FF0D9488',
+    pickupTitle: '预约场地',
+    pickupContent: '文体中心 · 5号场',
+  })), 'ok')
+  assert.equal(views[2].liveViewData.primary.layoutData.layoutType, 4)
+  assert.equal(views[3].liveViewData.primary.layoutData.layoutType, -1)
+
+  // 4. ShuttleBus FlightLayout triggers 401 with progress present -> falls back to PROGRESS (3).
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
+    id: 4104,
+    event: 'QUEUE',
+    sequence: 1,
+    title: '校车候车提醒',
+    content: '8分钟后发车',
+    capsuleText: '8分',
+    clickUri: 'xjtu://bus',
+    layoutStyle: 'flight',
+    accentColor: '#FF2563EB',
+    progress: 70,
+    flightFirstTitle: '出发',
+    flightFirstContent: '兴庆校区',
+    flightLastTitle: '到达',
+    flightLastContent: '创新港',
+  })), 'ok')
+  assert.equal(views[4].liveViewData.primary.layoutData.layoutType, 5)
+  assert.equal(views[5].liveViewData.primary.layoutData.layoutType, 3)
+
+  // 5. Unknown clickUri falls back to xjtu://schedule while all allowed routes are preserved.
+  assert.equal(await api.syncCampusLiveView(ctx, JSON.stringify({
+    id: 4105,
+    event: 'QUEUE',
+    sequence: 1,
+    title: '考试',
+    content: '45分钟后开考',
+    capsuleText: '45分',
+    clickUri: 'xjtu://evil-route',
+  })), 'ok')
+  assert.deepEqual(wantInfos.map((w) => w.wants[0].uri), [
+    'xjtu://library',
+    'xjtu://schedule',
+    'xjtu://venue',
+    'xjtu://bus',
+    'xjtu://schedule',
+  ])
 })
 
 test('FormManager checks API >= 18 and calls formProvider.openFormManager safely', () => {

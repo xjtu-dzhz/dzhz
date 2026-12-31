@@ -54,6 +54,7 @@ import com.xjtu.toolbox.jiaocai1.LocalPdfBookStore
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.library.MyBookingInfo
+import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.library.QuietSeatRefreshTarget
 import com.xjtu.toolbox.lms.KtorLmsFileDelegate
 import com.xjtu.toolbox.lms.KtorLmsIdentity
@@ -712,6 +713,13 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             throw cancel
         } catch (_: Exception) {
             "unavailable"
+        }
+        override suspend fun syncCampusLiveActivity(
+            snapshot: CampusLiveActivityPolicy.Snapshot,
+            nowEpochMs: Long,
+        ): String = HarmonyLiveView.sync(snapshot, nowEpochMs)
+        override suspend fun clearCampusLiveActivity() {
+            HarmonyLiveView.clear()
         }
     }
 

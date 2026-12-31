@@ -35,6 +35,18 @@ internal object HarmonyLiveView {
                     put("clickUri", payload.clickUri)
                     payload.countdownEndMs?.let { put("countdownEndMs", it) }
                     put("paused", payload.paused)
+                    put("layoutStyle", payload.layoutStyle)
+                    payload.accentColor?.let { put("accentColor", it) }
+                    payload.progress?.let { put("progress", it) }
+                    payload.pickupTitle?.let { put("pickupTitle", it) }
+                    payload.pickupContent?.let { put("pickupContent", it) }
+                    payload.flightFirstTitle?.let { put("flightFirstTitle", it) }
+                    payload.flightFirstContent?.let { put("flightFirstContent", it) }
+                    payload.flightLastTitle?.let { put("flightLastTitle", it) }
+                    payload.flightLastContent?.let { put("flightLastContent", it) }
+                    payload.flightAdditionalText?.let { put("flightAdditionalText", it) }
+                    payload.badgeText?.let { put("badgeText", it) }
+                    payload.aliveSeconds?.let { put("aliveSeconds", it) }
                 }.toString()
                 runCatching { Host.call("liveViewSync", "", json) }.getOrDefault("unavailable")
             }
@@ -43,7 +55,8 @@ internal object HarmonyLiveView {
 
     suspend fun clear() {
         synchronizedBlock(lock) { sequencer.reset() }
-        runCatching { Host.call("liveViewStop", CampusLiveActivityPolicy.CLASS_LIVE_VIEW_ID.toString()) }
-        runCatching { Host.call("liveViewStop", CampusLiveActivityPolicy.RUN_LIVE_VIEW_ID.toString()) }
+        for (id in CampusLiveActivityPolicy.ALL_LIVE_VIEW_IDS) {
+            runCatching { Host.call("liveViewStop", id.toString()) }
+        }
     }
 }
