@@ -68,9 +68,13 @@ import io.github.dzhz.ui.glass.toPaddingValues
 import io.github.dzhz.ui.theme.DzhzTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.CRC32
 import java.util.zip.Inflater
@@ -170,7 +174,7 @@ private object JvmZipCodec : BoundedZip.Codec {
     }
 }
 
-private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginFiles {
+internal class DesktopPluginFiles(private val rootProvider: () -> File) : PluginFiles {
     fun directory(): File = rootProvider().apply { mkdirs() }
 
     private fun safeFile(key: String): File {
@@ -181,9 +185,20 @@ private class DesktopPluginFiles(private val rootProvider: () -> File) : PluginF
     }
 
     override fun read(key: String, limit: Int): ByteArray? {
-        val file = safeFile(key)
-        if (!file.isFile || file.length() > limit.toLong()) return null
-        return file.readBytes()
+        val path = safeFile(key).toPath()
+        val attributes = try {
+            Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: NoSuchFileException) {
+            return null
+        }
+        // A failed read must stop refresh before it can treat every archive as orphaned.
+        if (!attributes.isRegularFile || attributes.size() > limit) throw IOException("plugin_file_invalid")
+        return Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { input ->
+            val expected = attributes.size().toInt()
+            val bytes = input.readNBytes(expected)
+            if (bytes.size != expected || input.read() != -1) throw IOException("plugin_file_changed")
+            bytes
+        }
     }
 
     override fun replace(key: String, bytes: ByteArray) {
