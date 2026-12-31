@@ -397,9 +397,9 @@ private fun DesktopMainShell(
         Box(if (pidai != null) modifier.feedPidaiTouch(followMouse = true) else modifier) {
         AppShell(
             nav = navState,
-            barAccessory = if (pidai == null) null else ({ form ->
+            barAccessory = if (pidai == null) null else { form ->
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
-            }),
+            },
             barBubble = { if (pidai != null) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
             sideOverlay = { if (pidai != null) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai?.dockAnchor,
@@ -417,39 +417,66 @@ private fun DesktopMainShell(
                     messageClearance.value = insets.messageClearance
                     onDispose { messageClearance.value = 0.dp }
                 }
-                when (val destination = opened.target.toDesktop()) {
-                    is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
-                        auth = auth,
-                        options = options,
-                        demo = demo,
-                        route = destination.route,
-                        bulletins = bulletins,
-                        agentHost = agent,
-                        insets = insets,
-                        onAppearanceChanged = onAppearanceChanged,
-                        onBack = { setTarget(backTarget) },
-                        onNavigate = { navigate(it, backTarget) },
-                    ) }
-                    DesktopTarget.Profile -> DesktopProfileScreen(
-                        auth = auth,
-                        demo = demo?.student,
-                        bottomPadding = insets.bottomBarReserve,
-                        onNavigate = {
-                            navigate(DesktopTarget.App(it), DesktopTarget.Profile)
-                        },
-                        onLogout = {
-                            if (demo == null) auth.logout()
-                            else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
-                        },
-                    )
-                    null -> Unit
-                }
+                DesktopShellPage(
+                    destination = opened.target.toDesktop(),
+                    insets = insets,
+                    auth = auth,
+                    options = options,
+                    demo = demo,
+                    bulletins = bulletins,
+                    agent = agent,
+                    onAppearanceChanged = onAppearanceChanged,
+                    onBack = { setTarget(backTarget) },
+                    onNavigate = { navigate(it, backTarget) },
+                    onProfileNavigate = { navigate(DesktopTarget.App(it), DesktopTarget.Profile) },
+                )
             },
         )
         if (pidai != null) ShellPidaiHost(pidai, navState, demo != null, open = openRoute) { open ->
             DesktopAgentScreen(agent, demo != null, bottomPadding = 0.dp) { (it as? DesktopTarget.App)?.let { to -> open(to.route) } }
         }
         }
+    }
+}
+
+@Composable
+private fun DesktopShellPage(
+    destination: DesktopTarget?,
+    insets: ShellPageInsets,
+    auth: DesktopAuth,
+    options: DemoAccountSettings,
+    demo: DemoScheduleHost?,
+    bulletins: DesktopBulletins,
+    agent: AgentHost,
+    onAppearanceChanged: () -> Unit,
+    onBack: () -> Unit,
+    onNavigate: (DesktopTarget) -> Unit,
+    onProfileNavigate: (AppRoute) -> Unit,
+) {
+    when (destination) {
+        is DesktopTarget.App -> insets.ProvideBottomPadding(destination.route) { DesktopPage(
+            auth = auth,
+            options = options,
+            demo = demo,
+            route = destination.route,
+            bulletins = bulletins,
+            agentHost = agent,
+            insets = insets,
+            onAppearanceChanged = onAppearanceChanged,
+            onBack = onBack,
+            onNavigate = onNavigate,
+        ) }
+        DesktopTarget.Profile -> DesktopProfileScreen(
+            auth = auth,
+            demo = demo?.student,
+            bottomPadding = insets.bottomBarReserve,
+            onNavigate = onProfileNavigate,
+            onLogout = {
+                if (demo == null) auth.logout()
+                else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
+            },
+        )
+        null -> Unit
     }
 }
 

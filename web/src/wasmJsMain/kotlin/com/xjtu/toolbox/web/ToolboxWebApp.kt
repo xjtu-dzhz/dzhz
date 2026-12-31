@@ -320,9 +320,9 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         Box(if (pidai != null) modifier.feedPidaiTouch(followMouse = true) else modifier) {
         AppShell(
             nav = navState,
-            barAccessory = if (pidai == null) null else ({ form ->
+            barAccessory = if (pidai == null) null else { form ->
                 ShellPidaiAccessory(pidai, navState, form, demo != null) { openRoute(AppRoute.Agent) }
-            }),
+            },
             barBubble = { if (pidai != null) ShellPidaiBarBubble(pidai, navState, it, openRoute) },
             sideOverlay = { if (pidai != null) ShellPidaiSideBubble(pidai, navState, it, openRoute) },
             barAnchor = pidai?.dockAnchor,

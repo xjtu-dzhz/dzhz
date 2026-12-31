@@ -317,13 +317,13 @@ private class PageEnv(
             onBack = back,
             onOpen = { router.open(it) },
             account = loginState.accountId.ifEmpty { null },
-            onAskPidai = if (!SettingsStore().agentEnabled) null else ({ item ->
+            onAskPidai = if (!SettingsStore().agentEnabled) null else { item ->
                 com.xjtu.toolbox.agent.AgentPendingPrompt.set(
                     "展开说说「${item.title}」", // l10n-ignore
                     snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}", // l10n-ignore
                 )
                 router.open(AppRoute.Agent)
-            }),
+            },
             onForwardToAgent = router.forwardToPidai(),
             termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
