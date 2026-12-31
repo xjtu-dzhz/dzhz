@@ -178,6 +178,7 @@ data class PluginPlatformDelegates(
     val ywtbPortal: (suspend (method: String, argsJson: String) -> String)? = null,
     val ebookShelf: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val termStats: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
+    val shareWithPlugin: (suspend (pluginId: String, title: String, text: String, blobId: String?) -> Boolean)? = null,
 )
 
 /**
@@ -1038,14 +1039,21 @@ class PluginSharedCapabilityHost(
     }
 
     private suspend fun handleShare(pluginId: String, args: JsonObject): String {
-        val shareFn = delegates.share ?: return err("capability_unsupported")
+        val shareWithPluginFn = delegates.shareWithPlugin
+        val shareFn = delegates.share
+        if (shareWithPluginFn == null && shareFn == null) return err("capability_unsupported")
         val title = args["title"].pluginStringValue.orEmpty()
         val text = args["text"].pluginStringValue.orEmpty()
         val blobId = args["blobId"].pluginStringValue
         if (blobId != null && blobCache.stat(pluginId, blobId) == null) return err("blob_not_found")
+        val shared = if (shareWithPluginFn != null) {
+            shareWithPluginFn(pluginId, title, text, blobId)
+        } else {
+            shareFn?.invoke(title, text, blobId) ?: return err("capability_unsupported")
+        }
         return buildJsonObject {
             put("ok", true)
-            put("shared", shareFn(title, text, blobId))
+            put("shared", shared)
         }.toString()
     }
 
