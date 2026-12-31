@@ -2183,36 +2183,6 @@ class PluginSharedCapabilityHost(
         }
     }
 
-    private fun foldIcsLine(line: String): String {
-        if (line.encodeToByteArray().size <= 75) return line
-        val out = StringBuilder()
-        var currentBytes = 0
-        var i = 0
-        while (i < line.length) {
-            val end = nextCodePointEnd(line, i)
-            val cluster = line.substring(i, end)
-            val clusterBytes = cluster.encodeToByteArray().size
-            val limit = if (out.isEmpty()) 75 else 74
-            if (currentBytes + clusterBytes > limit && currentBytes > 0) {
-                out.append("\r\n ")
-                currentBytes = 0
-            }
-            out.append(cluster)
-            currentBytes += clusterBytes
-            i = end
-        }
-        return out.toString()
-    }
-
-    private fun nextCodePointEnd(text: String, index: Int): Int {
-        val next = index + 1
-        return if (text[index].isHighSurrogate() && next < text.length && text[next].isLowSurrogate()) {
-            next + 1
-        } else {
-            next
-        }
-    }
-
     companion object {
         const val SECURE_STORE_PREFIX: String = "plugin_sec_"
         const val MAX_SECURE_VALUE_BYTES: Int = 64 * 1024
@@ -2298,6 +2268,24 @@ class PluginSharedCapabilityHost(
             val name = "$SECURE_STORE_PREFIX${pluginId.replace('.', '-')}"
             require(name !in HOST_STORE_NAMES) { "Plugin secure store collides with host store" }
             return name
+        }
+    }
+}
+
+/** Fold an iCalendar content line at 75 UTF-8 octets, counting the space on each continuation. */
+fun foldIcsLine(line: String): String {
+    val bytes = line.encodeToByteArray()
+    if (bytes.size <= 75) return line
+    return buildString {
+        var start = 0
+        while (start < bytes.size) {
+            val limit = if (start == 0) 75 else 74
+            var end = start + minOf(limit, bytes.size - start)
+            // A UTF-8 continuation byte (10xxxxxx) cannot start the next physical line.
+            while (end < bytes.size && (bytes[end].toInt() and 0xC0) == 0x80) end--
+            if (start > 0) append("\r\n ")
+            append(bytes.decodeToString(start, end))
+            start = end
         }
     }
 }

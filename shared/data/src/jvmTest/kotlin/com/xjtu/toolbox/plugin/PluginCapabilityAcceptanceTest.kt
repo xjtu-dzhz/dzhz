@@ -1390,6 +1390,18 @@ class PluginCapabilityAcceptanceTest {
         }
     }
 
+    @Test fun calendarFoldingKeepsWholeUtf8CodePointsAtTheFirstAndContinuedLineLimits() {
+        val exact = "SUMMARY:" + "A".repeat(63) + "🎓"
+        val overflow = "SUMMARY:" + "A".repeat(64)
+        assertEquals(exact, foldIcsLine(exact))
+        assertEquals("$overflow\r\n 🎓", foldIcsLine(overflow + "🎓"))
+        val middle = "课".repeat(23) + "A🎓"
+        val folded = foldIcsLine(exact + middle + "👋")
+        assertEquals("$exact\r\n $middle\r\n 👋", folded)
+        assertEquals(listOf(75, 75, 5), folded.split("\r\n").map { it.encodeToByteArray().size })
+        assertEquals(exact + middle + "👋", folded.encodeToByteArray().decodeToString().replace("\r\n ", ""))
+    }
+
     @Test fun secureStorageQuotaCasSiteValidationAndDomainAllowlistBlockIps() = runTest {
         val kvStores = mutableMapOf<String, MapPrefs>()
         val secStores = mutableMapOf<String, MapPrefs>()

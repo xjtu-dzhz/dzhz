@@ -81,6 +81,7 @@ import com.xjtu.toolbox.plugin.PluginSubscriptionStore
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
 import com.xjtu.toolbox.plugin.SUPPORTED_JS_RUNTIME
 import com.xjtu.toolbox.plugin.ScreenUxState
+import com.xjtu.toolbox.plugin.foldIcsLine
 import com.xjtu.toolbox.plugin.inspectPluginPackage
 import com.xjtu.toolbox.plugin.isSafePluginPath
 import com.xjtu.toolbox.plugin.kmpPluginUserProfileError
@@ -1838,23 +1839,6 @@ internal class IosPluginHost(
                 else -> append(ch)
             }
         }
-    }
-
-    private fun foldIcsLine(line: String): String {
-        if (line.encodeToByteArray().size <= 75) return line
-        val out = StringBuilder()
-        var currentBytes = 0
-        for (ch in line) {
-            val chBytes = ch.toString().encodeToByteArray().size
-            val limit = if (out.isEmpty()) 75 else 74
-            if (currentBytes + chBytes > limit && currentBytes > 0) {
-                out.append("\r\n ")
-                currentBytes = 0
-            }
-            out.append(ch)
-            currentBytes += chBytes
-        }
-        return out.toString()
     }
 
     private fun parseJsonArgs(rawArgsJson: String): JsonObject? {
