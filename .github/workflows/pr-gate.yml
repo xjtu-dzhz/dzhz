@@ -1,15 +1,14 @@
 name: PR Gate
 
-# 唯一的 PR 门禁：app / jvm / wasm 三个 job 并行跑，再由名为 gate 的汇总 job 收口。
+# 唯一的 PR 门禁：guard / app / jvm / wasm 四个 job 并行跑，再由名为 gate 的汇总 job 收口。
 #
-#   app  —— :app 编译 + 单测（Robolectric 离屏布局）+ Debug APK
-#   jvm  —— 各模块 jvmTest + :server:test + :desktop:test + :testkit:test
-#   wasm —— :web 的 wasmJs 浏览器测试
+#   guard —— 扫描全仓库源码的规则检查（guard/）和构建插件自己的测试（build-logic/），改了代码就跑
+#   app   —— :app 编译 + 单测（Robolectric 离屏布局）+ Debug APK
+#   jvm   —— 受影响模块的 JVM 测试
+#   wasm  —— :web 的 wasmJs 浏览器测试
 #
-# 三个 job 各自独占一个 4 核 runner（以前全塞在一个 job 里排队，测试只吃一个核）。
-# `changes` 按改动路径决定哪些 job 需要跑：只有 app/ feature/ server/ desktop/ web/
-# 这些叶子目录的改动才降级，core/ shared/ data/ testkit/ plugin/ build-logic/ gradle/
-# 以及任何没见过的顶层目录一律全跑。
+# 四个 job 各自独占一个 4 核 runner（以前全塞在一个 job 里排队，测试只吃一个核）。
+# 除 guard 外，跑哪些由 `changes` 按模块依赖算出来，规则见 .github/scripts/pr_gate_changes.py。
 #
 # ⚠️ PR 的必过检查名固定是 `gate`（ruleset 认的就是这个名字），拆 job 时汇总 job 必须留着，
 #    并且「skipped」只有在 changes 说不用跑时才算通过。
@@ -66,6 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      guard: ${{ steps.filter.outputs.guard }}
       app: ${{ steps.filter.outputs.app }}
       jvm: ${{ steps.filter.outputs.jvm }}
       wasm: ${{ steps.filter.outputs.wasm }}
@@ -75,17 +75,58 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 按改动路径决定要跑哪些 job 与 jvm 任务
+      # 不到一秒，每个 PR 都跑：这些脚本管门禁、发版和机器人，别处没有测试
+      - name: 仓库脚本的测试
+        run: |
+          python3 -m unittest discover -s .github/scripts -p '*test*.py'
+          python3 .github/scripts/release_notes.py --self-test
+
+      - name: 按改动决定要跑哪些 job 和 jvm 任务
         id: filter
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci/full') }}
-        run: |
-          set -euo pipefail
-          python3 .github/scripts/pr_gate_changes.py --self-test
-          python3 .github/scripts/pr_preview_test.py
-          python3 .github/scripts/pr_gate_changes.py
+        run: python3 .github/scripts/pr_gate_changes.py
+
+  guard:
+    name: guard
+    needs: changes
+    if: needs.changes.outputs.guard == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
+          cache-disabled: ${{ inputs.no_cache == true }}
+          gradle-home-cache-excludes: caches/*/transforms
+
+      # 两个都是独立构建，不配置业务模块，所以不用装 Android SDK、不用取子模块
+      - name: 全仓库规则检查
+        run: ./gradlew -p guard test
+
+      - name: 构建插件的测试
+        if: ${{ !cancelled() }}
+        run: ./gradlew -p build-logic test
+
+      - name: 失败时保留测试报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-gate-reports-guard
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
 
   app:
     name: app
@@ -215,16 +256,12 @@ jobs:
           fc-list :lang=zh | grep -q . || { echo "::error::装完 fonts-noto-cjk 仍查不到中文字体"; exit 1; }
 
       # :server:test 是这里的长尾（单 fork ~215s），给它 3 个 fork。
-      # jvm_tasks 由 changes job 按改动模块收窄（仅改单个 feature/* 时只跑对应 :feature:<name>:jvmTest；
-      # 公共层改动、未知路径、ci/full 标签或非 PR 事件时退回全量 jvmTest :server:test :desktop:test :testkit:test）。
       - name: JVM 测试
         env:
           JVM_TASKS: ${{ needs.changes.outputs.jvm_tasks }}
         run: |
-          set -euo pipefail
-          TASKS="${JVM_TASKS:-jvmTest :server:test :desktop:test :testkit:test}"
-          echo "gradle $TASKS"
-          ./gradlew --continue -PtestForks=3 $TASKS
+          echo "gradle $JVM_TASKS"
+          ./gradlew --continue -PtestForks=3 $JVM_TASKS
 
       - name: 失败时保留测试报告
         if: failure()
@@ -285,7 +322,7 @@ jobs:
   # 也别把它改成 matrix —— 名字一变门禁就形同虚设。
   gate:
     name: gate
-    needs: [changes, app, jvm, wasm]
+    needs: [changes, guard, app, jvm, wasm]
     # 推 dev 时被新提交顶掉就跳过，不留误报的红叉；PR 上被取消仍要跑完并判失败：
     # 必过检查显示成 skipped 时 GitHub 算通过，没测完的 PR 会变成可合并。
     if: ${{ github.event_name != 'push' || !cancelled() }}
@@ -295,9 +332,11 @@ jobs:
       - name: 汇总
         env:
           CHANGES: ${{ needs.changes.result }}
+          GUARD: ${{ needs.guard.result }}
           APP: ${{ needs.app.result }}
           JVM: ${{ needs.jvm.result }}
           WASM: ${{ needs.wasm.result }}
+          WANT_GUARD: ${{ needs.changes.outputs.guard }}
           WANT_APP: ${{ needs.changes.outputs.app }}
           WANT_JVM: ${{ needs.changes.outputs.jvm }}
           WANT_WASM: ${{ needs.changes.outputs.wasm }}
@@ -319,6 +358,7 @@ jobs:
               *) echo "::error::$1: $2"; return 1 ;;
             esac
           }
+          check guard "$GUARD" "$WANT_GUARD" || fail=1
           check app  "$APP"  "$WANT_APP"  || fail=1
           check jvm  "$JVM"  "$WANT_JVM"  || fail=1
           check wasm "$WASM" "$WANT_WASM" || fail=1
