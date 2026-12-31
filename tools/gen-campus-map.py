@@ -354,7 +354,7 @@ def near_ring(pt, rings, m):
 def kind_of(name, tags):
     a = tags.get('amenity', '')
     b = tags.get('building', '')
-    l = tags.get('leisure', '')
+    leisure = tags.get('leisure', '')
     s = tags.get('shop', '')
     if a == 'library' or '图书' in name:
         return 'LIBRARY'
@@ -366,13 +366,13 @@ def kind_of(name, tags):
         return 'DORM'
     if re.search(r'门(（.*）)?$', name) and not b:
         return 'GATE'
-    if l in ('pitch', 'sports_centre', 'stadium', 'track') or re.search(r'(操场|体育|球场|田径)', name):
+    if leisure in ('pitch', 'sports_centre', 'stadium', 'track') or re.search(r'(操场|体育|球场|田径)', name):
         return 'SPORT'
     if b in ('university', 'school', 'college', 'yes', 'hospital', 'civic', 'public') or re.search(
         r'(楼|馆|中心|学院|实验室|大厦|坊|部|巨构)', name
     ):
         return 'BUILDING'
-    if l in ('park', 'garden') or tags.get('landuse') in ('meadow', 'grass') or tags.get('tourism'):
+    if leisure in ('park', 'garden') or tags.get('landuse') in ('meadow', 'grass') or tags.get('tourism'):
         return 'LANDMARK'
     return 'OTHER'
 
@@ -450,368 +450,498 @@ def shorten_name(name):
     return {'医院': '校医院', '': name}.get(short, short)
 
 
+def load_campus_boundary(btype, bid, ways, rels, nodes):
+    if btype == 'box':
+        la0, lo0, la1, lo1 = bid
+        return [[(la0, lo0), (la0, lo1), (la1, lo1), (la1, lo0), (la0, lo0)]], ''
+    if btype == 'way':
+        return [way_pts(ways[bid], nodes)], bid
+    rel = rels[bid]
+    segs = [
+        way_pts(ways[m.get('ref')], nodes)
+        for m in rel.findall('member')
+        if m.get('type') == 'way' and m.get('role') in ('outer', '') and m.get('ref') in ways
+    ]
+    return assemble(segs), bid
+
+
+def build_campus_boxes(rings, extra_boxes):
+    # 核心边界 box 严格只由校区本体 rings 决定，保证 zoom = 1f 构图紧凑居中
+    allpts = [p for ring in rings for p in ring]
+    box = (
+        min(p[0] for p in allpts),
+        min(p[1] for p in allpts),
+        max(p[0] for p in allpts),
+        max(p[1] for p in allpts),
+    )
+    ref_box = union_boxes([box] + extra_boxes) if extra_boxes else box
+    return (
+        box,
+        expand_box(ref_box, OUTER_BUFFER_M),
+        expand_box(ref_box, OUTER_LABEL_BUFFER_M),
+        expand_box(ref_box, SUBWAY_BUFFER_M),
+        expand_box(ref_box, OUTER_BLDG_BUFFER_M),
+    )
+
+
+def new_campus_state(rings, extra_boxes):
+    box, outer_box, outer_label_box, subway_box, outer_bldg_box = build_campus_boxes(rings, extra_boxes)
+    return {
+        'rings': rings,
+        'extra_boxes': extra_boxes,
+        'box': box,
+        'outer_box': outer_box,
+        'outer_label_box': outer_label_box,
+        'subway_box': subway_box,
+        'outer_bldg_box': outer_bldg_box,
+        'pois': [],
+        'roads': [],
+        'main_roads': [],
+        'outer_main_roads': [],
+        'outer_minor_candidates': [],  # (length_m, enc)
+        'outer_park_candidates': [],  # (area_m2, enc)
+        'outer_water_candidates': [],  # (area_m2, enc)
+        'outer_bldg_candidates': [],  # (area_m2, enc)
+        'unnamed_buildings': [],
+        'road_name_anchors': [],
+        'seen_road_names': set(),
+        'outer_road_name_candidates': [],  # (priority, name, pt)
+        'subway_candidates': [],  # (priority, norm_name, display_name, pt)
+    }
+
+
+def in_campus_or_extra(pt, state):
+    return inside(pt, state['rings']) or any(in_box(pt, b) for b in state['extra_boxes'])
+
+
+def append_outer_polygon(ring, outer_box, is_water, state):
+    clipped = clip_polygon(ring, outer_box)
+    if len(clipped) < 4:
+        return
+    w_m, h_m = span_m(clipped)
+    min_span = 20.0 if is_water else 32.0
+    if max(w_m, h_m) < min_span:
+        return
+    simp = simplify(clipped, 0.00006)
+    if len(simp) < 4:
+        return
+    target = 'outer_water_candidates' if is_water else 'outer_park_candidates'
+    state[target].append((w_m * h_m, encode(simp)))
+
+
+def collect_relation_rings(el, ways, nodes):
+    outer_segs = [
+        way_pts(ways[m.get('ref')], nodes)
+        for m in el.findall('member')
+        if m.get('type') == 'way' and m.get('role') in ('outer', '') and m.get('ref') in ways
+    ]
+    inner_segs = [
+        way_pts(ways[m.get('ref')], nodes)
+        for m in el.findall('member')
+        if m.get('type') == 'way' and m.get('role') == 'inner' and m.get('ref') in ways
+    ]
+    return assemble(outer_segs), assemble(inner_segs)
+
+
+def collect_relation_outer_features(outer_rings, is_water, state):
+    for oring in outer_rings:
+        if len(oring) < 4 or oring[0] != oring[-1]:
+            continue
+        if in_campus_or_extra(scanline_interior_point([oring], []), state):
+            continue
+        append_outer_polygon(oring, state['outer_box'], is_water, state)
+
+
+def process_relation(el, tags, bid_str, ways, nodes, state):
+    if tags.get('type') != 'multipolygon':
+        return None
+    is_campus_rel = any(k in tags for k in ('building', 'amenity', 'leisure'))
+    is_water = is_water_tags(tags)
+    is_park_or_water = is_water or is_park_tags(tags)
+    if not (is_campus_rel or is_park_or_water):
+        return None
+    outer_rings, inner_rings = collect_relation_rings(el, ways, nodes)
+    if not outer_rings:
+        return None
+    if el.get('id') != bid_str and is_park_or_water:
+        collect_relation_outer_features(outer_rings, is_water, state)
+    if not is_campus_rel:
+        return None
+    return max(outer_rings, key=len), outer_rings, inner_rings, scanline_interior_point(outer_rings, inner_rings)
+
+
+def record_outer_road_name(ch, rname, hw, is_outer_main, state):
+    if not rname or len(ch) < 2:
+        return
+    mid = ch[len(ch) // 2]
+    if not in_box(mid, state['outer_label_box']) or inside(mid, state['rings']):
+        return
+    if is_outer_main:
+        prio = 0 if hw in ('trunk', 'primary', 'secondary') else 1
+    else:
+        prio = 2
+    state['outer_road_name_candidates'].append((prio, rname, mid))
+
+
+def process_outer_road(hw, pts, tags, state):
+    is_outer_main = hw in OUTER_MAIN_ROAD
+    is_outer_minor = hw in OUTER_MINOR_KEEP
+    if not (is_outer_main or is_outer_minor):
+        return
+    min_len, eps = (12.0, 0.00005) if is_outer_main else (25.0, 0.00006)
+    rname = tags.get('name:zh') or tags.get('name') or ''
+    for ch in clip_polyline(pts, state['outer_box']):
+        clen = polyline_len_m(ch)
+        if clen < min_len:
+            continue
+        simp = simplify(ch, eps)
+        if len(simp) < 2:
+            continue
+        enc = encode(simp)
+        if is_outer_main:
+            state['outer_main_roads'].append(enc)
+        else:
+            state['outer_minor_candidates'].append((clen, enc))
+        record_outer_road_name(ch, rname, hw, is_outer_main, state)
+
+
+def record_campus_road_name(pts, rname, state):
+    if not rname or rname in state['seen_road_names'] or len(pts) < 2:
+        return
+    mid = pts[len(pts) // 2]
+    if inside(mid, state['rings']):
+        state['seen_road_names'].add(rname)
+        state['road_name_anchors'].append((rname, mid))
+
+
+def process_way_road(hw, pts, tags, state):
+    inside_count = sum(inside(p, state['rings']) for p in pts)
+    if hw in ROAD and inside_count * 2 >= len(pts):
+        enc = encode(simplify(pts, 0.00003))
+        state['roads'].append(enc)
+        rname = tags.get('name:zh') or tags.get('name') or ''
+        if hw in MAIN_ROAD or re.search(r'(路|道|街)$', rname):
+            state['main_roads'].append(enc)
+        record_campus_road_name(pts, rname, state)
+    elif inside_count * 2 < len(pts):
+        process_outer_road(hw, pts, tags, state)
+
+
+def process_way_outer_features(el_id, bid_str, pts, c, tags, state):
+    if el_id == bid_str or in_campus_or_extra(c, state):
+        return
+    is_park = is_park_tags(tags)
+    is_water = is_water_tags(tags)
+    if is_park or is_water:
+        append_outer_polygon(pts, state['outer_box'], is_water, state)
+    # 校外约 400m 较大建筑轮廓（不含校内及附属区）
+    bldg_val = tags.get('building')
+    if bldg_val and bldg_val != 'no' and in_box(c, state['outer_bldg_box']):
+        w_m, h_m = span_m(pts)
+        if max(w_m, h_m) >= OUTER_BLDG_MIN_SPAN_M:
+            simp = simplify(pts, 0.00003)
+            if len(simp) >= 4:
+                state['outer_bldg_candidates'].append((w_m * h_m, encode(simp)))
+
+
+def process_way(el, tags, bid_str, nodes, state):
+    pts = way_pts(el, nodes)
+    if not pts:
+        return None
+    hw = tags.get('highway')
+    if hw:
+        process_way_road(hw, pts, tags, state)
+        return None
+    is_closed = len(pts) >= 4 and pts[0] == pts[-1]
+    if is_closed:
+        outer_rings = [pts]
+        c = scanline_interior_point(outer_rings, [])
+        process_way_outer_features(el.get('id'), bid_str, pts, c, tags, state)
+    else:
+        outer_rings = []
+        c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+    return pts, outer_rings, [], c
+
+
+def subway_priority(tags):
+    rw = tags.get('railway', '')
+    if rw == 'subway_entrance':
+        return 2
+    if tags.get('station') != 'subway' and tags.get('subway') != 'yes':
+        return None
+    return {'station': 0, 'stop': 1}.get(rw)
+
+
+def process_subway_node(c, tags, state):
+    if not in_box(c, state['subway_box']):
+        return
+    sname = tags.get('name:zh') or tags.get('name') or ''
+    if not sname or '?' in sname:
+        return
+    prio = subway_priority(tags)
+    if prio is None:
+        return
+    norm = normalize_subway_name(sname)
+    state['subway_candidates'].append((prio, norm, norm, c))
+
+
+def resolve_poi_name(tags):
+    name = tags.get('name:zh') or tags.get('name') or tags.get('official_name')
+    if not name and tags.get('building'):
+        return tags.get('building:ref') or tags.get('ref')
+    return name
+
+
+def register_unnamed_building(el_id, bid_str, tags, pts, c, state):
+    # 保留校内及附属教学区暂未命名的建筑轮廓用于底图绘制，不混入 searchable places
+    if tags.get('building') and pts and len(pts) >= 4 and in_campus_or_extra(c, state):
+        if el_id != bid_str:
+            state['unnamed_buildings'].append(encode(simplify(pts, 0.000015)))
+
+
+def is_eligible_poi(el_tag, kind, c, state):
+    if not (in_campus_or_extra(c, state) or (kind == 'GATE' and near_ring(c, state['rings'], 45))):
+        return False
+    if el_tag != 'node':
+        return True
+    if kind == 'OTHER':
+        return False
+    return not (kind == 'SHOP' and not inside(c, state['rings']))
+
+
+def is_skipped_poi(el_id, bid_str, name, tags):
+    return 'highway' in tags or 'public_transport' in tags or bool(SKIP.search(name)) or el_id == bid_str
+
+
+def register_poi(el, tags, bid_str, pts, outer_rings, inner_rings, c, state):
+    name = resolve_poi_name(tags)
+    if not name:
+        register_unnamed_building(el.get('id'), bid_str, tags, pts, c, state)
+        return
+    if is_skipped_poi(el.get('id'), bid_str, name, tags):
+        return
+    kind = kind_of(name, tags)
+    if not is_eligible_poi(el.tag, kind, c, state):
+        return
+    short = shorten_name(name)
+    outline = encode(simplify(pts, 0.00001)) if pts and len(pts) >= 4 and kind != 'GATE' else ''
+    if outer_rings:
+        c = scanline_interior_point(outer_rings, inner_rings)
+    append_or_merge_poi(short, kind, c, outline, state['pois'])
+
+
+def find_duplicate_poi(short, kind, c, pois):
+    for i, p in enumerate(pois):
+        if p[1] == kind and dist_m(p[2], c) < 35 and (p[0] in short or short in p[0]):
+            return i
+    return None
+
+
+def append_or_merge_poi(short, kind, c, outline, pois):
+    dup = find_duplicate_poi(short, kind, c, pois)
+    if dup is None:
+        pois.append((short, kind, c, outline))
+        return
+    prev_name, prev_kind, prev_c, prev_outline = pois[dup]
+    if len(short) < len(prev_name):
+        pois[dup] = (short, kind, c if outline else prev_c, outline or prev_outline)
+    elif not prev_outline and outline:
+        pois[dup] = (prev_name, prev_kind, c, outline)
+
+
+def dedup_ranked(candidates, limit):
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    seen = set()
+    result = []
+    for _, enc in candidates:
+        if enc in seen:
+            continue
+        seen.add(enc)
+        result.append(enc)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def is_outer_road_name_crowded(rname, pt, existing):
+    for prev_n, prev_p in existing:
+        d = dist_m(prev_p, pt)
+        if d < 120 or (prev_n == rname and d < 380):
+            return True
+    return False
+
+
+def dedup_outer_road_names(candidates, seen_road_names):
+    # 周边道路名：优先主干道，排除校内已标注名，空间去重
+    candidates.sort(key=lambda x: x[0])
+    result = []
+    for prio, rname, pt in candidates:
+        if prio == 2 and len(result) >= 12:
+            continue
+        if rname in seen_road_names or is_outer_road_name_crowded(rname, pt, result):
+            continue
+        result.append((rname, pt))
+        if len(result) >= MAX_OUTER_ROAD_NAMES:
+            break
+    return result
+
+
+def dedup_subway_stops(candidates):
+    # 地铁站去重：station > stop > entrance，同名 400m 内只保留最高优先级
+    candidates.sort(key=lambda x: x[0])
+    result = []
+    for _, norm, disp, pt in candidates:
+        if not norm:
+            continue
+        if any(prev_norm == norm and dist_m(prev_p, pt) < 400 for prev_norm, _, prev_p in result):
+            continue
+        result.append((norm, disp, pt))
+    return result
+
+
+def collect_outer_layers(state):
+    return (
+        dedup_ranked(state['outer_minor_candidates'], MAX_OUTER_MINOR),
+        list(dict.fromkeys(state['outer_main_roads'])),
+        dedup_ranked(state['outer_park_candidates'], MAX_OUTER_PARKS),
+        dedup_ranked(state['outer_water_candidates'], MAX_OUTER_WATER),
+        dedup_ranked(state['outer_bldg_candidates'], MAX_OUTER_BUILDINGS),
+        dedup_outer_road_names(state['outer_road_name_candidates'], state['seen_road_names']),
+        dedup_subway_stops(state['subway_candidates']),
+    )
+
+
+def process_campus(fname, title, fn_prefix, boundary_spec, osm_dir):
+    btype, bid = boundary_spec
+    fpath = os.path.join(osm_dir, f'{fname}.osm')
+    if not os.path.exists(fpath):
+        raise FileNotFoundError(f'Missing OSM file: {fpath}')
+    r, nodes, ways, rels = load(fpath)
+    rings, bid_str = load_campus_boundary(btype, bid, ways, rels, nodes)
+    state = new_campus_state(rings, EXTRA_ZONES.get(fname, []))
+
+    seen_el_ids = set()
+    for el in list(r.iter('relation')) + list(r.iter('way')) + list(r.iter('node')):
+        el_key = (el.tag, el.get('id'))
+        if el_key in seen_el_ids:
+            continue
+        seen_el_ids.add(el_key)
+        tags = {x.get('k'): x.get('v') for x in el.findall('tag')}
+        if el.tag == 'relation':
+            parsed = process_relation(el, tags, bid_str, ways, nodes, state)
+        elif el.tag == 'way':
+            parsed = process_way(el, tags, bid_str, nodes, state)
+        else:
+            c = nodes[el.get('id')]
+            process_subway_node(c, tags, state)
+            parsed = (None, [], [], c)
+        if parsed is None:
+            continue
+        pts, outer_rings, inner_rings, c = parsed
+        register_poi(el, tags, bid_str, pts, outer_rings, inner_rings, c, state)
+
+    (
+        outer_paths, outer_main_roads, outer_parks, outer_water,
+        outer_buildings, outer_road_names, subway_stops,
+    ) = collect_outer_layers(state)
+    boundary = [encode(simplify(ring, 0.00002)) for ring in rings]
+    print(
+        f'{title}: {len(state["pois"])} pois, {len(state["roads"])} roads ({len(state["main_roads"])} main), '
+        f'outerMain={len(outer_main_roads)}, outerMinor={len(outer_paths)}, '
+        f'parks={len(outer_parks)}, water={len(outer_water)}, outerBldg={len(outer_buildings)}, '
+        f'unnamed={len(state["unnamed_buildings"])}, roadNames={len(state["road_name_anchors"])}, '
+        f'outerRoadNames={len(outer_road_names)}, subway={len(subway_stops)}',
+        file=sys.stderr,
+    )
+    return (
+        fn_prefix, title, state['box'], boundary, state['pois'], state['roads'], state['main_roads'],
+        outer_paths, outer_main_roads, outer_parks, outer_water, outer_buildings,
+        state['unnamed_buildings'], state['road_name_anchors'], outer_road_names, subway_stops,
+    )
+
+
+def kstr(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$') + '"'
+
+
+def emit_string_list(lines, fn_name, items):
+    lines.append(f'private fun {fn_name}(): List<String> = listOf(')
+    for i in range(0, len(items), 4):
+        lines.append('    ' + ' '.join(kstr(x) + ',' for x in items[i:i + 4]))
+    lines.append(')')
+    lines.append('')
+
+
+def emit_field(lines, field_key, items, helper_refs):
+    if not items:
+        return
+    if field_key in helper_refs:
+        lines.append(f'    {field_key} = {helper_refs[field_key]},')
+        return
+    lines.append(f'    {field_key} = listOf(')
+    for i in range(0, len(items), 4):
+        lines.append('        ' + ' '.join(kstr(x) + ',' for x in items[i:i + 4]))
+    lines.append('    ),')
+
+
+def emit_place_list(lines, field_key, items, name_idx=0, pt_idx=1):
+    if not items:
+        return
+    lines.append(f'    {field_key} = listOf(')
+    for entry in items:
+        name = entry[name_idx]
+        c = entry[pt_idx]
+        lines.append(f'        CampusPlace({kstr(name)}, PlaceKind.OTHER, {c[0]:.5f}, {c[1]:.5f}),')
+    lines.append('    ),')
+
+
+def format_campus_kotlin(lines, item):
+    (
+        fn_prefix, title, box, boundary, pois, roads, main_roads,
+        outer_paths, outer_main_roads, outer_parks, outer_water, outer_buildings,
+        unnamed_buildings, road_names, outer_road_names, subway_stops,
+    ) = item
+    fields = [
+        ('paths', roads),
+        ('mainPaths', main_roads),
+        ('outerPaths', outer_paths),
+        ('outerMainPaths', outer_main_roads),
+        ('outerParks', outer_parks),
+        ('outerWater', outer_water),
+        ('outerBuildings', outer_buildings),
+        ('unnamedBuildings', unnamed_buildings),
+    ]
+    helper_refs = {}
+    for field_key, items in fields:
+        if len(items) > 40:
+            hname = f'{fn_prefix}{field_key[0].upper()}{field_key[1:]}'
+            emit_string_list(lines, hname, items)
+            helper_refs[field_key] = f'{hname}()'
+
+    lines.append(f'private fun {fn_prefix}CampusMap(): CampusMapData = CampusMapData(')
+    lines.append(f'    campus = {kstr(title)},')
+    lines.append(f'    minLat = {box[0]:.5f}, minLon = {box[1]:.5f}, maxLat = {box[2]:.5f}, maxLon = {box[3]:.5f},')
+    lines.append('    boundary = listOf(' + ', '.join(kstr(b) for b in boundary) + '),')
+    lines.append('    places = listOf(')
+    for name, kind, c, outline in pois:
+        lines.append(f'        CampusPlace({kstr(name)}, PlaceKind.{kind}, {c[0]:.5f}, {c[1]:.5f}, {kstr(outline)}),')
+    lines.append('    ),')
+    for field_key, items in fields:
+        emit_field(lines, field_key, items, helper_refs)
+    emit_place_list(lines, 'roadNames', road_names, 0, 1)
+    emit_place_list(lines, 'outerRoadNames', outer_road_names, 0, 1)
+    emit_place_list(lines, 'subwayStops', subway_stops, 1, 2)
+    lines.append(')')
+    lines.append('')
+
+
 def main():
     out_path = sys.argv[1]
     osm_dir = sys.argv[2] if len(sys.argv) > 2 else 'osm'
-
-    out = []
-    for fname, title, fn_prefix, (btype, bid) in CAMPUS:
-        fpath = os.path.join(osm_dir, f'{fname}.osm')
-        if not os.path.exists(fpath):
-            raise FileNotFoundError(f'Missing OSM file: {fpath}')
-        r, nodes, ways, rels = load(fpath)
-        if btype == 'box':
-            la0, lo0, la1, lo1 = bid
-            rings = [[(la0, lo0), (la0, lo1), (la1, lo1), (la1, lo0), (la0, lo0)]]
-            bid_str = ''
-        elif btype == 'way':
-            rings = [way_pts(ways[bid], nodes)]
-            bid_str = bid
-        else:
-            rel = rels[bid]
-            segs = [
-                way_pts(ways[m.get('ref')], nodes)
-                for m in rel.findall('member')
-                if m.get('type') == 'way' and m.get('role') in ('outer', '') and m.get('ref') in ways
-            ]
-            rings = assemble(segs)
-            bid_str = bid
-
-        extra_boxes = EXTRA_ZONES.get(fname, [])
-
-        def in_campus_or_extra(pt):
-            return inside(pt, rings) or any(in_box(pt, b) for b in extra_boxes)
-
-        # 核心边界 box 严格只由校区本体 rings 决定，保证 zoom = 1f 构图紧凑居中
-        allpts = [p for ring in rings for p in ring]
-        box = (
-            min(p[0] for p in allpts),
-            min(p[1] for p in allpts),
-            max(p[0] for p in allpts),
-            max(p[1] for p in allpts),
-        )
-        ref_box = union_boxes([box] + extra_boxes) if extra_boxes else box
-        outer_box = expand_box(ref_box, OUTER_BUFFER_M)
-        outer_label_box = expand_box(ref_box, OUTER_LABEL_BUFFER_M)
-        subway_box = expand_box(ref_box, SUBWAY_BUFFER_M)
-        outer_bldg_box = expand_box(ref_box, OUTER_BLDG_BUFFER_M)
-
-        pois = []
-        roads = []
-        main_roads = []
-        outer_main_roads = []
-        outer_minor_candidates = []  # (length_m, enc)
-        outer_park_candidates = []  # (area_m2, enc)
-        outer_water_candidates = []  # (area_m2, enc)
-        outer_bldg_candidates = []  # (area_m2, enc)
-        unnamed_buildings = []
-        road_name_anchors = []
-        seen_road_names = set()
-        outer_road_name_candidates = []  # (priority, name, pt)
-        subway_candidates = []  # (priority, norm_name, display_name, pt)
-        seen_el_ids = set()
-
-        for el in list(r.iter('relation')) + list(r.iter('way')) + list(r.iter('node')):
-            el_key = (el.tag, el.get('id'))
-            if el_key in seen_el_ids:
-                continue
-            seen_el_ids.add(el_key)
-            tags = {x.get('k'): x.get('v') for x in el.findall('tag')}
-
-            inner_rings = []
-            outer_rings = []
-            if el.tag == 'relation':
-                is_mp = tags.get('type') == 'multipolygon'
-                if not is_mp:
-                    continue
-                is_campus_rel = any(k in tags for k in ('building', 'amenity', 'leisure'))
-                is_park = is_park_tags(tags)
-                is_water = is_water_tags(tags)
-                if not (is_campus_rel or is_park or is_water):
-                    continue
-                outer_segs = [
-                    way_pts(ways[m.get('ref')], nodes)
-                    for m in el.findall('member')
-                    if m.get('type') == 'way' and m.get('role') in ('outer', '') and m.get('ref') in ways
-                ]
-                inner_segs = [
-                    way_pts(ways[m.get('ref')], nodes)
-                    for m in el.findall('member')
-                    if m.get('type') == 'way' and m.get('role') == 'inner' and m.get('ref') in ways
-                ]
-                outer_rings = assemble(outer_segs)
-                inner_rings = assemble(inner_segs)
-                if not outer_rings:
-                    continue
-
-                if el.get('id') != bid_str and (is_park or is_water):
-                    for oring in outer_rings:
-                        if len(oring) < 4 or oring[0] != oring[-1]:
-                            continue
-                        oc = scanline_interior_point([oring], [])
-                        if in_campus_or_extra(oc):
-                            continue
-                        clipped = clip_polygon(oring, outer_box)
-                        if len(clipped) < 4:
-                            continue
-                        w_m, h_m = span_m(clipped)
-                        min_span = 20.0 if is_water else 32.0
-                        if max(w_m, h_m) < min_span:
-                            continue
-                        simp = simplify(clipped, 0.00006)
-                        if len(simp) >= 4:
-                            area = w_m * h_m
-                            if is_water:
-                                outer_water_candidates.append((area, encode(simp)))
-                            else:
-                                outer_park_candidates.append((area, encode(simp)))
-
-                if not is_campus_rel:
-                    continue
-                pts = max(outer_rings, key=len)
-                c = scanline_interior_point(outer_rings, inner_rings)
-            elif el.tag == 'way':
-                pts = way_pts(el, nodes)
-                if not pts:
-                    continue
-                hw = tags.get('highway')
-                if hw:
-                    inside_count = sum(inside(p, rings) for p in pts)
-                    if hw in ROAD and inside_count * 2 >= len(pts):
-                        enc = encode(simplify(pts, 0.00003))
-                        roads.append(enc)
-                        rname = tags.get('name:zh') or tags.get('name') or ''
-                        if hw in MAIN_ROAD or re.search(r'(路|道|街)$', rname):
-                            main_roads.append(enc)
-                        if rname and rname not in seen_road_names and len(pts) >= 2:
-                            mid = pts[len(pts) // 2]
-                            if inside(mid, rings):
-                                seen_road_names.add(rname)
-                                road_name_anchors.append((rname, mid))
-                    elif inside_count * 2 < len(pts):
-                        is_outer_main = hw in OUTER_MAIN_ROAD
-                        is_outer_minor = hw in OUTER_MINOR_KEEP
-                        if is_outer_main or is_outer_minor:
-                            chunks = clip_polyline(pts, outer_box)
-                            rname = tags.get('name:zh') or tags.get('name') or ''
-                            for ch in chunks:
-                                clen = polyline_len_m(ch)
-                                if is_outer_main:
-                                    if clen < 12.0:
-                                        continue
-                                    simp = simplify(ch, 0.00005)
-                                    if len(simp) >= 2:
-                                        outer_main_roads.append(encode(simp))
-                                        if rname and len(ch) >= 2:
-                                            mid = ch[len(ch) // 2]
-                                            if in_box(mid, outer_label_box) and not inside(mid, rings):
-                                                prio = 0 if hw in ('trunk', 'primary', 'secondary') else 1
-                                                outer_road_name_candidates.append((prio, rname, mid))
-                                else:
-                                    if clen < 25.0:
-                                        continue
-                                    simp = simplify(ch, 0.00006)
-                                    if len(simp) >= 2:
-                                        outer_minor_candidates.append((clen, encode(simp)))
-                                        if rname and len(ch) >= 2:
-                                            mid = ch[len(ch) // 2]
-                                            if in_box(mid, outer_label_box) and not inside(mid, rings):
-                                                outer_road_name_candidates.append((2, rname, mid))
-                    continue
-
-                is_closed = len(pts) >= 4 and pts[0] == pts[-1]
-                if is_closed:
-                    outer_rings = [pts]
-                    c = scanline_interior_point(outer_rings, [])
-                else:
-                    c = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
-
-                # 校外公园/绿地/水体
-                if is_closed and el.get('id') != bid_str and not in_campus_or_extra(c):
-                    is_park = is_park_tags(tags)
-                    is_water = is_water_tags(tags)
-                    if is_park or is_water:
-                        clipped = clip_polygon(pts, outer_box)
-                        if len(clipped) >= 4:
-                            w_m, h_m = span_m(clipped)
-                            min_span = 20.0 if is_water else 32.0
-                            if max(w_m, h_m) >= min_span:
-                                simp = simplify(clipped, 0.00006)
-                                if len(simp) >= 4:
-                                    area = w_m * h_m
-                                    if is_water:
-                                        outer_water_candidates.append((area, encode(simp)))
-                                    else:
-                                        outer_park_candidates.append((area, encode(simp)))
-
-                # 校外约 400m 较大建筑轮廓（不含校内及附属区）
-                bldg_val = tags.get('building')
-                if is_closed and bldg_val and bldg_val != 'no' and el.get('id') != bid_str:
-                    if not in_campus_or_extra(c) and in_box(c, outer_bldg_box):
-                        w_m, h_m = span_m(pts)
-                        if max(w_m, h_m) >= OUTER_BLDG_MIN_SPAN_M:
-                            simp = simplify(pts, 0.00003)
-                            if len(simp) >= 4:
-                                outer_bldg_candidates.append((w_m * h_m, encode(simp)))
-            else:
-                pts = None
-                c = nodes[el.get('id')]
-                # 采集周边地铁站 / 地铁出入口
-                if in_box(c, subway_box):
-                    rw = tags.get('railway', '')
-                    st = tags.get('station', '')
-                    sw = tags.get('subway', '')
-                    sname = tags.get('name:zh') or tags.get('name') or ''
-                    if sname and '?' not in sname:
-                        if rw == 'station' and (st == 'subway' or sw == 'yes'):
-                            subway_candidates.append((0, normalize_subway_name(sname), normalize_subway_name(sname), c))
-                        elif rw == 'stop' and (st == 'subway' or sw == 'yes'):
-                            subway_candidates.append((1, normalize_subway_name(sname), normalize_subway_name(sname), c))
-                        elif rw == 'subway_entrance':
-                            subway_candidates.append((2, normalize_subway_name(sname), normalize_subway_name(sname), c))
-
-            name = tags.get('name:zh') or tags.get('name') or tags.get('official_name')
-            if not name and tags.get('building'):
-                name = tags.get('building:ref') or tags.get('ref')
-
-            if not name:
-                # 保留校内及附属教学区暂未命名的建筑轮廓用于底图绘制，不混入 searchable places
-                if tags.get('building') and pts and len(pts) >= 4 and in_campus_or_extra(c):
-                    if el.get('id') != bid_str:
-                        unnamed_buildings.append(encode(simplify(pts, 0.000015)))
-                continue
-
-            if 'highway' in tags or 'public_transport' in tags or SKIP.search(name):
-                continue
-            if el.get('id') == bid_str:
-                continue
-
-            kind = kind_of(name, tags)
-            ok = in_campus_or_extra(c) or (kind == 'GATE' and near_ring(c, rings, 45))
-            if not ok:
-                continue
-            if not inside(c, rings) and kind in ('OTHER', 'SHOP') and el.tag == 'node':
-                continue
-            if kind == 'OTHER' and el.tag == 'node':
-                continue
-
-            short = shorten_name(name)
-            outline = encode(simplify(pts, 0.00001)) if pts and len(pts) >= 4 and kind not in ('GATE',) else ''
-
-            if outer_rings:
-                c = scanline_interior_point(outer_rings, inner_rings)
-
-            dup = next(
-                (
-                    i for i, p in enumerate(pois)
-                    if p[1] == kind and dist_m(p[2], c) < 35 and (p[0] in short or short in p[0])
-                ),
-                None,
-            )
-            if dup is not None:
-                prev_name, prev_kind, prev_c, prev_outline = pois[dup]
-                if len(short) < len(prev_name):
-                    pois[dup] = (short, kind, c if outline else prev_c, outline or prev_outline)
-                elif not prev_outline and outline:
-                    pois[dup] = (prev_name, prev_kind, c, outline)
-                continue
-
-            pois.append((short, kind, c, outline))
-
-        # 去重与限量筛选周边矢量层
-        outer_main_roads = list(dict.fromkeys(outer_main_roads))
-
-        outer_minor_candidates.sort(key=lambda x: x[0], reverse=True)
-        seen_minor = set()
-        outer_paths = []
-        for _, enc in outer_minor_candidates:
-            if enc not in seen_minor:
-                seen_minor.add(enc)
-                outer_paths.append(enc)
-                if len(outer_paths) >= MAX_OUTER_MINOR:
-                    break
-
-        outer_park_candidates.sort(key=lambda x: x[0], reverse=True)
-        seen_parks = set()
-        outer_parks = []
-        for _, enc in outer_park_candidates:
-            if enc not in seen_parks:
-                seen_parks.add(enc)
-                outer_parks.append(enc)
-                if len(outer_parks) >= MAX_OUTER_PARKS:
-                    break
-
-        outer_water_candidates.sort(key=lambda x: x[0], reverse=True)
-        seen_water = set()
-        outer_water = []
-        for _, enc in outer_water_candidates:
-            if enc not in seen_water:
-                seen_water.add(enc)
-                outer_water.append(enc)
-                if len(outer_water) >= MAX_OUTER_WATER:
-                    break
-
-        outer_bldg_candidates.sort(key=lambda x: x[0], reverse=True)
-        seen_bldgs = set()
-        outer_buildings = []
-        for _, enc in outer_bldg_candidates:
-            if enc not in seen_bldgs:
-                seen_bldgs.add(enc)
-                outer_buildings.append(enc)
-                if len(outer_buildings) >= MAX_OUTER_BUILDINGS:
-                    break
-
-        # 周边道路名：优先主干道，排除校内已标注名，空间去重
-        outer_road_name_candidates.sort(key=lambda x: x[0])
-        outer_road_names = []
-        for prio, rname, pt in outer_road_name_candidates:
-            if prio == 2 and len(outer_road_names) >= 12:
-                continue
-            if rname in seen_road_names:
-                continue
-            if any(prev_n == rname and dist_m(prev_p, pt) < 380 for prev_n, prev_p in outer_road_names):
-                continue
-            if any(dist_m(prev_p, pt) < 120 for _, prev_p in outer_road_names):
-                continue
-            outer_road_names.append((rname, pt))
-            if len(outer_road_names) >= MAX_OUTER_ROAD_NAMES:
-                break
-
-        # 地铁站去重：station > stop > entrance，同名 400m 内只保留最高优先级
-        subway_candidates.sort(key=lambda x: x[0])
-        subway_stops = []
-        for prio, norm, disp, pt in subway_candidates:
-            if not norm:
-                continue
-            if any(prev_norm == norm and dist_m(prev_p, pt) < 400 for prev_norm, _, prev_p in subway_stops):
-                continue
-            subway_stops.append((norm, disp, pt))
-
-        boundary = [encode(simplify(ring, 0.00002)) for ring in rings]
-        out.append((
-            fn_prefix, title, box, boundary, pois, roads, main_roads,
-            outer_paths, outer_main_roads, outer_parks, outer_water, outer_buildings,
-            unnamed_buildings, road_name_anchors, outer_road_names, subway_stops,
-        ))
-        print(
-            f'{title}: {len(pois)} pois, {len(roads)} roads ({len(main_roads)} main), '
-            f'outerMain={len(outer_main_roads)}, outerMinor={len(outer_paths)}, '
-            f'parks={len(outer_parks)}, water={len(outer_water)}, outerBldg={len(outer_buildings)}, '
-            f'unnamed={len(unnamed_buildings)}, roadNames={len(road_name_anchors)}, '
-            f'outerRoadNames={len(outer_road_names)}, subway={len(subway_stops)}',
-            file=sys.stderr,
-        )
-
-    def kstr(s):
-        return '"' + s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$') + '"'
-
-    def emit_string_list(lines, fn_name, items):
-        lines.append(f'private fun {fn_name}(): List<String> = listOf(')
-        for i in range(0, len(items), 4):
-            lines.append('    ' + ' '.join(kstr(x) + ',' for x in items[i:i + 4]))
-        lines.append(')')
-        lines.append('')
-
+    out = [
+        process_campus(fname, title, fn_prefix, boundary_spec, osm_dir)
+        for fname, title, fn_prefix, boundary_spec in CAMPUS
+    ]
     lines = [
         'package com.xjtu.toolbox.campusmap',
         '',
@@ -820,79 +950,11 @@ def main():
         'internal val GENERATED_CAMPUS_MAPS: List<CampusMapData> = listOf(',
     ]
     for item in out:
-        fn_prefix = item[0]
-        lines.append(f'    {fn_prefix}CampusMap(),')
+        lines.append(f'    {item[0]}CampusMap(),')
     lines.append(')')
     lines.append('')
-
-    for (
-        fn_prefix, title, box, boundary, pois, roads, main_roads,
-        outer_paths, outer_main_roads, outer_parks, outer_water, outer_buildings,
-        unnamed_buildings, road_names, outer_road_names, subway_stops,
-    ) in out:
-        helper_refs = {}
-        for field_key, items in [
-            ('paths', roads),
-            ('mainPaths', main_roads),
-            ('outerPaths', outer_paths),
-            ('outerMainPaths', outer_main_roads),
-            ('outerParks', outer_parks),
-            ('outerWater', outer_water),
-            ('outerBuildings', outer_buildings),
-            ('unnamedBuildings', unnamed_buildings),
-        ]:
-            if len(items) > 40:
-                hname = f'{fn_prefix}{field_key[0].upper()}{field_key[1:]}'
-                emit_string_list(lines, hname, items)
-                helper_refs[field_key] = f'{hname}()'
-
-        lines.append(f'private fun {fn_prefix}CampusMap(): CampusMapData = CampusMapData(')
-        lines.append(f'    campus = {kstr(title)},')
-        lines.append(f'    minLat = {box[0]:.5f}, minLon = {box[1]:.5f}, maxLat = {box[2]:.5f}, maxLon = {box[3]:.5f},')
-        lines.append('    boundary = listOf(' + ', '.join(kstr(b) for b in boundary) + '),')
-        lines.append('    places = listOf(')
-        for name, kind, c, outline in pois:
-            lines.append(f'        CampusPlace({kstr(name)}, PlaceKind.{kind}, {c[0]:.5f}, {c[1]:.5f}, {kstr(outline)}),')
-        lines.append('    ),')
-
-        def emit_field(field_key, items):
-            if not items:
-                return
-            if field_key in helper_refs:
-                lines.append(f'    {field_key} = {helper_refs[field_key]},')
-            else:
-                lines.append(f'    {field_key} = listOf(')
-                for i in range(0, len(items), 4):
-                    lines.append('        ' + ' '.join(kstr(x) + ',' for x in items[i:i + 4]))
-                lines.append('    ),')
-
-        emit_field('paths', roads)
-        emit_field('mainPaths', main_roads)
-        emit_field('outerPaths', outer_paths)
-        emit_field('outerMainPaths', outer_main_roads)
-        emit_field('outerParks', outer_parks)
-        emit_field('outerWater', outer_water)
-        emit_field('outerBuildings', outer_buildings)
-        emit_field('unnamedBuildings', unnamed_buildings)
-
-        if road_names:
-            lines.append('    roadNames = listOf(')
-            for rname, c in road_names:
-                lines.append(f'        CampusPlace({kstr(rname)}, PlaceKind.OTHER, {c[0]:.5f}, {c[1]:.5f}),')
-            lines.append('    ),')
-        if outer_road_names:
-            lines.append('    outerRoadNames = listOf(')
-            for rname, c in outer_road_names:
-                lines.append(f'        CampusPlace({kstr(rname)}, PlaceKind.OTHER, {c[0]:.5f}, {c[1]:.5f}),')
-            lines.append('    ),')
-        if subway_stops:
-            lines.append('    subwayStops = listOf(')
-            for _, disp, c in subway_stops:
-                lines.append(f'        CampusPlace({kstr(disp)}, PlaceKind.OTHER, {c[0]:.5f}, {c[1]:.5f}),')
-            lines.append('    ),')
-        lines.append(')')
-        lines.append('')
-
+    for item in out:
+        format_campus_kotlin(lines, item)
     io.open(out_path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines).rstrip() + '\n')
 
 

@@ -188,7 +188,10 @@ class CampusMapTest {
         for (i in ring.indices) {
             val (y1, x1) = ring[i]
             val (y2, x2) = ring[j]
-            if ((y1 > lat) != (y2 > lat) && lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1) {
+            val above1 = y1 > lat
+            val above2 = y2 > lat
+            val intersectLon = (x2 - x1) * (lat - y1) / (y2 - y1) + x1
+            if (above1 != above2 && lon < intersectLon) {
                 inside = !inside
             }
             j = i

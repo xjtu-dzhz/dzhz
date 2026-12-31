@@ -225,13 +225,7 @@ object CampusMaps {
     fun find(query: String, campus: String? = null): Pair<CampusMapData, CampusPlace>? {
         val q = buildingOf(query)
         if (q.isEmpty() || q in UNMAPPED_QUERIES || q.startsWith("二院") || q.startsWith("二附院")) return null
-
-        val explicitCampus = campus ?: campusOf(query)
-        val maps = if (explicitCampus != null) {
-            listOfNotNull(of(explicitCampus)).ifEmpty { return null }
-        } else {
-            all
-        }
+        val maps = resolveCampusForQuery(query, campus).ifEmpty { return null }
 
         // 「苑」与「院」互兼容查询变体（创新港南区公寓常见异写）
         val variants = buildList {
@@ -241,35 +235,47 @@ object CampusMaps {
         }.distinct()
 
         // Pass 0: 正式别名 / 精确名 / 地点自带 aliases
-        for (m in maps) {
-            val campusMap = CAMPUS_ALIASES[m.campus]
-            for (v in variants) {
-                val target = campusMap?.get(v) ?: if (m.campus == "曲江校区" && v == "西一楼") "西一楼" else (ALIASES[v] ?: v)
-                val hit = m.places.firstOrNull { p -> p.name == target || v in p.aliases || target in p.aliases }
-                if (hit != null) return m to hit
-            }
-        }
+        findMatchInCampus(maps, variants) { p, v, target ->
+            p.name == target || v in p.aliases || target in p.aliases
+        }?.let { return it }
         // Pass 1: 待核候选项（不并入正式别名）
         for (m in maps) {
             val candTarget = CANDIDATE_ALIASES[m.campus]?.get(q) ?: continue
-            val hit = m.places.firstOrNull { it.name == candTarget }
-            if (hit != null) return m to hit
+            m.places.firstOrNull { it.name == candTarget }?.let { return m to it }
         }
         // Pass 2: 词尾/后段匹配（排除泛称词防误配）
-        for (m in maps) {
-            for (v in variants) {
-                if (v.length < 2 || v in GENERIC_WORDS) continue
-                val target = CAMPUS_ALIASES[m.campus]?.get(v) ?: ALIASES[v] ?: v
-                val hit = m.places.firstOrNull { p -> p.name.endsWith(target) || p.name.substringAfterLast(' ') == target }
-                if (hit != null) return m to hit
-            }
-        }
+        findMatchInCampus(maps, variants, minLength = 2) { p, _, target ->
+            p.name.endsWith(target) || p.name.substringAfterLast(' ') == target
+        }?.let { return it }
         // Pass 3: 安全包含匹配（仅查地点名包含查询词，避免短词误吸）
+        return findMatchInCampus(maps, variants, minLength = 2) { p, _, target ->
+            p.name.contains(target)
+        }
+    }
+
+    private fun resolveCampusForQuery(query: String, campus: String?): List<CampusMapData> {
+        val explicitCampus = campus ?: campusOf(query)
+        return if (explicitCampus != null) listOfNotNull(of(explicitCampus)) else all
+    }
+
+    private fun findAliasTarget(campus: String, variant: String): String {
+        val campusTarget = CAMPUS_ALIASES[campus]?.get(variant)
+        if (campusTarget != null) return campusTarget
+        if (campus == "曲江校区" && variant == "西一楼") return "西一楼"
+        return ALIASES[variant] ?: variant
+    }
+
+    private fun findMatchInCampus(
+        maps: List<CampusMapData>,
+        variants: List<String>,
+        minLength: Int = 1,
+        predicate: (CampusPlace, String, String) -> Boolean,
+    ): Pair<CampusMapData, CampusPlace>? {
         for (m in maps) {
             for (v in variants) {
-                if (v.length < 2 || v in GENERIC_WORDS) continue
-                val target = CAMPUS_ALIASES[m.campus]?.get(v) ?: ALIASES[v] ?: v
-                val hit = m.places.firstOrNull { p -> p.name.contains(target) }
+                if (v.length < minLength || minLength > 1 && v in GENERIC_WORDS) continue
+                val target = findAliasTarget(m.campus, v)
+                val hit = m.places.firstOrNull { predicate(it, v, target) }
                 if (hit != null) return m to hit
             }
         }

@@ -111,7 +111,7 @@ internal class MapPlane(private val map: CampusMapData) {
     fun at(place: CampusPlace) = at(place.lat, place.lon)
 
     fun latLon(p: Offset): Pair<Double, Double> =
-        (map.maxLat - p.y / METERS_PER_DEGREE) to (map.minLon + p.x / metersPerLon)
+        Pair(map.maxLat - p.y / METERS_PER_DEGREE, map.minLon + p.x / metersPerLon)
 
     fun line(points: List<Pair<Double, Double>>, close: Boolean = false) = Path().apply {
         points.forEachIndexed { i, (lat, lon) -> at(lat, lon).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
@@ -246,8 +246,8 @@ class CampusMapState internal constructor(map: CampusMapData) {
         }
         val offset = centerOffsetFromVisible(atScale)
         val focus = candidateCenter - offset
-        val padX = (view.width * EDGE_MARGIN_FRACTION) / atScale
-        val padY = (visibleHeight * EDGE_MARGIN_FRACTION) / atScale
+        val padX = view.width * EDGE_MARGIN_FRACTION / atScale
+        val padY = visibleHeight * EDGE_MARGIN_FRACTION / atScale
         val clampedFocus = Offset(
             focus.x.coerceIn(reach.left - padX, reach.right + padX),
             focus.y.coerceIn(reach.top - padY, reach.bottom + padY),
@@ -542,8 +542,8 @@ private fun DrawScope.drawTiles(
             if (parentBmp != null) {
                 val halfW = max(1, parentBmp.width / 2)
                 val halfH = max(1, parentBmp.height / 2)
-                val srcX = if ((tile.x and 1) == 0) 0 else halfW
-                val srcY = if ((tile.y and 1) == 0) 0 else halfH
+                val srcX = if (tile.x % 2 == 0) 0 else halfW
+                val srcY = if (tile.y % 2 == 0) 0 else halfH
                 drawImage(
                     image = parentBmp,
                     srcOffset = IntOffset(srcX, srcY),
@@ -615,6 +615,8 @@ private class Marks(val selected: CampusPlace?, val kind: PlaceKind?, val start:
         name.endsWith("东翼") || name.endsWith("西翼") || name.contains("待核") // l10n-ignore
 }
 
+private fun mapStroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 private fun DrawScope.drawGround(
     state: CampusMapState,
     ground: Ground,
@@ -626,104 +628,142 @@ private fun DrawScope.drawGround(
 ) {
     val s = state.scale
     val origin = state.toScreen(Offset.Zero)
-    fun line(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
     withTransform({ translate(origin.x, origin.y); scale(s, s, Offset.Zero) }) {
         // 无瓦片时用离线周边底图（绿地、水体、建筑、次级道路与主干道）填充校区外区域
-        if (!underlayDrawn) {
-            if (ground.outerParks.isNotEmpty()) {
-                val parkFill = if (isDark) OuterParkDark else OuterParkLight
-                ground.outerParks.forEach { drawPath(it, parkFill) }
-            }
-            if (ground.outerWater.isNotEmpty()) {
-                val waterFill = if (isDark) OuterWaterDark else OuterWaterLight
-                ground.outerWater.forEach { drawPath(it, waterFill) }
-            }
-            if (ground.outerBuildingShapes.isNotEmpty()) {
-                val obFill = colors.outline.copy(alpha = if (isDark) 0.14f else 0.10f)
-                val obStroke = line(max(0.5.dp.toPx() / s, 0.7f))
-                val obStrokeColor = colors.outline.copy(alpha = if (isDark) 0.22f else 0.15f)
-                ground.outerBuildingShapes.forEach {
-                    drawPath(it, obFill)
-                    drawPath(it, obStrokeColor, style = obStroke)
-                }
-            }
-            if (ground.outerRoads.isNotEmpty()) {
-                val outerStroke = line(max(1.0.dp.toPx() / s, OUTER_ROAD_METERS))
-                ground.outerRoads.forEach { drawPath(it, colors.outline.copy(alpha = if (isDark) 0.26f else 0.20f), style = outerStroke) }
-            }
-            if (ground.outerMainRoads.isNotEmpty()) {
-                val outerCasing = line(max(2.3.dp.toPx() / s, OUTER_MAIN_CASING_METERS))
-                val outerInner = line(max(1.4.dp.toPx() / s, OUTER_MAIN_INNER_METERS))
-                val outerInnerColor = (if (isDark) colors.card else Color.White).copy(alpha = if (isDark) 0.52f else 0.72f)
-                ground.outerMainRoads.forEach { drawPath(it, colors.outline.copy(alpha = if (isDark) 0.42f else 0.34f), style = outerCasing) }
-                ground.outerMainRoads.forEach { drawPath(it, outerInnerColor, style = outerInner) }
-            }
-        }
+        if (!underlayDrawn) drawOuterSurroundings(ground, s, colors, isDark)
+        drawCampusPolygons(ground, s, colors, isDark, underlayDrawn)
+        drawCampusRoads(ground, s, colors, isDark)
+        drawRouteAndMarkers(ground, route, s, marks, colors)
+    }
+}
 
-        // 校界高亮：有在线底图时半透明叠加，离线时实色高亮
-        val boundaryFill = if (underlayDrawn) {
-            colors.card.copy(alpha = if (isDark) 0.56f else 0.68f)
-        } else {
-            colors.card
-        }
-        val boundaryStroke = if (underlayDrawn) {
-            Stroke(max(2.dp.toPx() / s, 3f), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        } else {
-            Stroke(max(1.5.dp.toPx() / s, 2f), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        }
-        val boundaryStrokeColor = if (underlayDrawn) colors.accent.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.36f)
-        ground.boundary.forEach {
-            drawPath(it, boundaryFill)
-            drawPath(it, boundaryStrokeColor, style = boundaryStroke)
-        }
+private fun DrawScope.drawOuterSurroundings(
+    ground: Ground,
+    s: Float,
+    colors: DzhzColors,
+    isDark: Boolean,
+) {
+    val parkFill = if (isDark) OuterParkDark else OuterParkLight
+    ground.outerParks.forEach { drawPath(it, parkFill) }
+    val waterFill = if (isDark) OuterWaterDark else OuterWaterLight
+    ground.outerWater.forEach { drawPath(it, waterFill) }
+    drawOuterBuildings(ground.outerBuildingShapes, s, colors, isDark)
+    drawOuterRoads(ground, s, colors, isDark)
+}
 
-        // 支路/步道
-        val footStroke = line(max(1.1.dp.toPx() / s, FOOT_ROAD_METERS))
-        ground.footRoads.forEach { drawPath(it, colors.outline.copy(alpha = 0.36f), style = footStroke) }
+private fun DrawScope.drawOuterBuildings(
+    shapes: List<Path>,
+    s: Float,
+    colors: DzhzColors,
+    isDark: Boolean,
+) {
+    if (shapes.isEmpty()) return
+    val obFill = colors.outline.copy(alpha = if (isDark) 0.14f else 0.10f)
+    val obStroke = mapStroke(max(0.5.dp.toPx() / s, 0.7f))
+    val obStrokeColor = colors.outline.copy(alpha = if (isDark) 0.22f else 0.15f)
+    shapes.forEach {
+        drawPath(it, obFill)
+        drawPath(it, obStrokeColor, style = obStroke)
+    }
+}
 
-        // 主干道（外描边 + 内填充双层层次）
-        if (ground.mainRoads.isNotEmpty()) {
-            val casing = line(max(2.8.dp.toPx() / s, MAIN_ROAD_CASING_METERS))
-            val inner = line(max(1.8.dp.toPx() / s, MAIN_ROAD_INNER_METERS))
-            val innerColor = (if (isDark) colors.card else Color.White).copy(alpha = 0.90f)
-            ground.mainRoads.forEach { drawPath(it, colors.outline.copy(alpha = 0.58f), style = casing) }
-            ground.mainRoads.forEach { drawPath(it, innerColor, style = inner) }
-        }
+private fun DrawScope.drawOuterRoads(
+    ground: Ground,
+    s: Float,
+    colors: DzhzColors,
+    isDark: Boolean,
+) {
+    val outerStroke = mapStroke(max(1.0.dp.toPx() / s, OUTER_ROAD_METERS))
+    val outerColor = colors.outline.copy(alpha = if (isDark) 0.26f else 0.20f)
+    ground.outerRoads.forEach { drawPath(it, outerColor, style = outerStroke) }
+    if (ground.outerMainRoads.isEmpty()) return
+    val outerCasing = mapStroke(max(2.3.dp.toPx() / s, OUTER_MAIN_CASING_METERS))
+    val outerInner = mapStroke(max(1.4.dp.toPx() / s, OUTER_MAIN_INNER_METERS))
+    val casingColor = colors.outline.copy(alpha = if (isDark) 0.42f else 0.34f)
+    val outerInnerColor = if (isDark) colors.card.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.72f)
+    ground.outerMainRoads.forEach { drawPath(it, casingColor, style = outerCasing) }
+    ground.outerMainRoads.forEach { drawPath(it, outerInnerColor, style = outerInner) }
+}
 
-        // 未命名建筑底图轮廓
-        if (ground.unnamedShapes.isNotEmpty()) {
-            val uFill = colors.outline.copy(alpha = 0.14f)
-            val uStroke = line(max(0.7.dp.toPx() / s, 0.8f))
-            val uStrokeColor = colors.outline.copy(alpha = 0.24f)
-            ground.unnamedShapes.forEach {
-                drawPath(it, uFill)
-                drawPath(it, uStrokeColor, style = uStroke)
-            }
-        }
+private fun DrawScope.drawCampusPolygons(
+    ground: Ground,
+    s: Float,
+    colors: DzhzColors,
+    isDark: Boolean,
+    underlayDrawn: Boolean,
+) {
+    // 校界高亮：有在线底图时半透明叠加，离线时实色高亮
+    val boundaryFill = if (underlayDrawn) {
+        colors.card.copy(alpha = if (isDark) 0.56f else 0.68f)
+    } else {
+        colors.card
+    }
+    val boundaryStroke = mapStroke(
+        if (underlayDrawn) max(2.dp.toPx() / s, 3f) else max(1.5.dp.toPx() / s, 2f),
+    )
+    val boundaryStrokeColor = if (underlayDrawn) colors.accent.copy(alpha = 0.42f) else colors.outline.copy(alpha = 0.36f)
+    ground.boundary.forEach {
+        drawPath(it, boundaryFill)
+        drawPath(it, boundaryStrokeColor, style = boundaryStroke)
+    }
+}
 
-        // 命名建筑轮廓（含边界描边提高对比度）
-        val normalStroke = line(max(0.9.dp.toPx() / s, 1.0f))
-        val selectedStroke = line(max(2.dp.toPx() / s, 2.2f))
-        ground.shapes.forEach { shape ->
-            val isSelected = shape.place === marks.selected
-            val isShown = marks.shows(shape.place)
-            val fill = when {
-                isSelected -> colors.accent.copy(alpha = 0.90f)
-                isShown -> placeColor(shape.place.kind).copy(alpha = 0.68f)
-                else -> placeColor(shape.place.kind).copy(alpha = 0.18f)
-            }
-            drawPath(shape.path, fill)
-            if (isSelected) {
-                drawPath(shape.path, colors.accent, style = selectedStroke)
-            } else if (isShown) {
-                drawPath(shape.path, colors.ink.copy(alpha = 0.22f), style = normalStroke)
-            }
-        }
+private fun DrawScope.drawCampusRoads(
+    ground: Ground,
+    s: Float,
+    colors: DzhzColors,
+    isDark: Boolean,
+) {
+    // 支路/步道
+    val footStroke = mapStroke(max(1.1.dp.toPx() / s, FOOT_ROAD_METERS))
+    ground.footRoads.forEach { drawPath(it, colors.outline.copy(alpha = 0.36f), style = footStroke) }
+    // 主干道（外描边 + 内填充双层层次）
+    if (ground.mainRoads.isEmpty()) return
+    val casing = mapStroke(max(2.8.dp.toPx() / s, MAIN_ROAD_CASING_METERS))
+    val inner = mapStroke(max(1.8.dp.toPx() / s, MAIN_ROAD_INNER_METERS))
+    val innerColor = (if (isDark) colors.card else Color.White).copy(alpha = 0.90f)
+    ground.mainRoads.forEach { drawPath(it, colors.outline.copy(alpha = 0.58f), style = casing) }
+    ground.mainRoads.forEach { drawPath(it, innerColor, style = inner) }
+}
 
-        route?.let {
-            drawPath(it, colors.card, style = line(7.dp.toPx() / s))
-            drawPath(it, colors.accent, style = line(4.5.dp.toPx() / s))
+private fun DrawScope.drawRouteAndMarkers(
+    ground: Ground,
+    route: Path?,
+    s: Float,
+    marks: Marks,
+    colors: DzhzColors,
+) {
+    // 未命名建筑底图轮廓
+    val uFill = colors.outline.copy(alpha = 0.14f)
+    val uStroke = mapStroke(max(0.7.dp.toPx() / s, 0.8f))
+    val uStrokeColor = colors.outline.copy(alpha = 0.24f)
+    ground.unnamedShapes.forEach {
+        drawPath(it, uFill)
+        drawPath(it, uStrokeColor, style = uStroke)
+    }
+
+    // 命名建筑轮廓（含边界描边提高对比度）
+    val normalStroke = mapStroke(max(0.9.dp.toPx() / s, 1.0f))
+    val selectedStroke = mapStroke(max(2.dp.toPx() / s, 2.2f))
+    ground.shapes.forEach { shape ->
+        val isSelected = shape.place === marks.selected
+        val isShown = marks.shows(shape.place)
+        val fill = when {
+            isSelected -> colors.accent.copy(alpha = 0.90f)
+            isShown -> placeColor(shape.place.kind).copy(alpha = 0.68f)
+            else -> placeColor(shape.place.kind).copy(alpha = 0.18f)
         }
+        drawPath(shape.path, fill)
+        if (isSelected) {
+            drawPath(shape.path, colors.accent, style = selectedStroke)
+        } else if (isShown) {
+            drawPath(shape.path, colors.ink.copy(alpha = 0.22f), style = normalStroke)
+        }
+    }
+
+    route?.let {
+        drawPath(it, colors.card, style = mapStroke(7.dp.toPx() / s))
+        drawPath(it, colors.accent, style = mapStroke(4.5.dp.toPx() / s))
     }
 }
 
@@ -775,68 +815,95 @@ private fun DrawScope.drawLabels(
     val screen = Rect(Offset.Zero, size)
     val perMeter = state.scale / density
     val taken = ArrayList<Rect>()
-    ground.map.places
-        .filter { marks.names(it, perMeter, ground.shapeAreas[it] ?: 0f) }
-        .sortedBy { marks.rank(it, ground.shapeAreas[it] ?: 0f) }
-        .forEach { place ->
-            val at = state.toScreen(state.plane.at(place))
-            if (at !in screen) return@forEach
-            val text = layout(place.name)
-            val dotted = place.outline.isEmpty() || place === marks.start || place === marks.end
-            val top = if (dotted) at.y + 8.dp.toPx() else at.y - text.size.height / 2f
-            val box = Rect(Offset(at.x - text.size.width / 2f, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
-            if (place !in marks.pinned && taken.any { it.overlaps(box) }) return@forEach
-            taken += box.inflate(3.dp.toPx())
-            drawText(text, halo, box.topLeft, drawStyle = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
-            drawText(text, topLeft = box.topLeft)
-        }
-
+    drawCampusPlaceLabels(state, ground, marks, halo, perMeter, screen, taken, layout)
     // 中等缩放起绘制校内主干道名称
-    if (marks.kind == null && perMeter >= MID_LABELS && ground.map.roadNames.isNotEmpty()) {
-        ground.map.roadNames.forEach { road ->
-            val at = state.toScreen(state.plane.at(road))
-            if (at !in screen) return@forEach
-            val text = roadLayout(road.name)
-            val box = Rect(Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f), Size(text.size.width.toFloat(), text.size.height.toFloat()))
-            if (taken.any { it.overlaps(box) }) return@forEach
-            taken += box.inflate(2.dp.toPx())
-            drawText(text, halo, box.topLeft, drawStyle = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
-            drawText(text, topLeft = box.topLeft)
-        }
+    if (marks.kind == null && perMeter >= MID_LABELS) {
+        drawOuterLabels(state, ground.map.roadNames, halo, screen, taken, roadLayout)
     }
-
     // 无瓦片时绘制周边地铁站与周边主干道名称（避让校内标注）
     if (!underlayDrawn && marks.kind == null) {
-        if (ground.map.subwayStops.isNotEmpty()) {
-            ground.map.subwayStops.forEach { stop ->
-                val at = state.toScreen(state.plane.at(stop))
-                if (at !in screen) return@forEach
-                val text = subwayLayout(stop.name)
-                val box = Rect(
-                    Offset(at.x - text.size.width / 2f, at.y + 6.dp.toPx()),
-                    Size(text.size.width.toFloat(), text.size.height.toFloat()),
-                )
-                if (taken.any { it.overlaps(box) }) return@forEach
-                taken += box.inflate(2.dp.toPx())
-                drawText(text, halo, box.topLeft, drawStyle = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
-                drawText(text, topLeft = box.topLeft)
-            }
-        }
-        if (ground.map.outerRoadNames.isNotEmpty()) {
-            ground.map.outerRoadNames.forEach { road ->
-                val at = state.toScreen(state.plane.at(road))
-                if (at !in screen) return@forEach
-                val text = roadLayout(road.name)
-                val box = Rect(
-                    Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f),
-                    Size(text.size.width.toFloat(), text.size.height.toFloat()),
-                )
-                if (taken.any { it.overlaps(box) }) return@forEach
-                taken += box.inflate(2.dp.toPx())
-                drawText(text, halo, box.topLeft, drawStyle = Stroke(2.5.dp.toPx(), join = StrokeJoin.Round))
-                drawText(text, topLeft = box.topLeft)
-            }
-        }
+        drawSubwayStopLabels(state, ground.map.subwayStops, halo, screen, taken, subwayLayout)
+        drawOuterLabels(state, ground.map.outerRoadNames, halo, screen, taken, roadLayout)
+    }
+}
+
+private fun DrawScope.drawHaloLabel(text: TextLayoutResult, topLeft: Offset, halo: Color, strokeDp: Float) {
+    drawText(text, halo, topLeft, drawStyle = Stroke(strokeDp.dp.toPx(), join = StrokeJoin.Round))
+    drawText(text, topLeft = topLeft)
+}
+
+private fun DrawScope.placeLabelTop(place: CampusPlace, marks: Marks, y: Float, textHeight: Float): Float {
+    val dotted = place.outline.isEmpty() || place === marks.start || place === marks.end
+    return if (dotted) y + 8.dp.toPx() else y - textHeight / 2f
+}
+
+private fun DrawScope.drawCampusPlaceLabels(
+    state: CampusMapState,
+    ground: Ground,
+    marks: Marks,
+    halo: Color,
+    perMeter: Float,
+    screen: Rect,
+    taken: MutableList<Rect>,
+    layout: (String) -> TextLayoutResult,
+) {
+    val ranked = ground.map.places
+        .map { it to (ground.shapeAreas[it] ?: 0f) }
+        .filter { (place, area) -> marks.names(place, perMeter, area) }
+        .sortedBy { (place, area) -> marks.rank(place, area) }
+    ranked.forEach { (place, _) ->
+        val at = state.toScreen(state.plane.at(place))
+        if (at !in screen) return@forEach
+        val text = layout(place.name)
+        val top = placeLabelTop(place, marks, at.y, text.size.height.toFloat())
+        val box = Rect(Offset(at.x - text.size.width / 2f, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
+        if (place !in marks.pinned && taken.any { it.overlaps(box) }) return@forEach
+        taken += box.inflate(3.dp.toPx())
+        drawHaloLabel(text, box.topLeft, halo, 3f)
+    }
+}
+
+private fun DrawScope.drawSubwayStopLabels(
+    state: CampusMapState,
+    stops: List<CampusPlace>,
+    halo: Color,
+    screen: Rect,
+    taken: MutableList<Rect>,
+    subwayLayout: (String) -> TextLayoutResult,
+) {
+    stops.forEach { stop ->
+        val at = state.toScreen(state.plane.at(stop))
+        if (at !in screen) return@forEach
+        val text = subwayLayout(stop.name)
+        val box = Rect(
+            Offset(at.x - text.size.width / 2f, at.y + 6.dp.toPx()),
+            Size(text.size.width.toFloat(), text.size.height.toFloat()),
+        )
+        if (taken.any { it.overlaps(box) }) return@forEach
+        taken += box.inflate(2.dp.toPx())
+        drawHaloLabel(text, box.topLeft, halo, 2.5f)
+    }
+}
+
+private fun DrawScope.drawOuterLabels(
+    state: CampusMapState,
+    roads: List<CampusPlace>,
+    halo: Color,
+    screen: Rect,
+    taken: MutableList<Rect>,
+    roadLayout: (String) -> TextLayoutResult,
+) {
+    roads.forEach { road ->
+        val at = state.toScreen(state.plane.at(road))
+        if (at !in screen) return@forEach
+        val text = roadLayout(road.name)
+        val box = Rect(
+            Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f),
+            Size(text.size.width.toFloat(), text.size.height.toFloat()),
+        )
+        if (taken.any { it.overlaps(box) }) return@forEach
+        taken += box.inflate(2.dp.toPx())
+        drawHaloLabel(text, box.topLeft, halo, 2.5f)
     }
 }
 
