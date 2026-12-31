@@ -38,6 +38,7 @@ import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.network.HttpClients
+import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
@@ -45,6 +46,7 @@ import io.github.dzhz.ui.hapticsAllowed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -64,6 +66,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -79,6 +82,7 @@ internal object PluginV3AndroidBridge {
     private const val HOME_PINS_STORE_NAME = "plugin_home_pins"
     private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val MAX_SUBSCRIPTION_REDIRECTS = 5
+    private const val SUBSCRIPTION_TIMEOUT_MS = 30_000L
     private const val MAX_MEDIA_BLOB_BYTES = 16 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION = 4_096
     private const val MAX_IMAGE_PIXELS = 4_096L * 4_096L
@@ -337,11 +341,20 @@ internal object PluginV3AndroidBridge {
     private suspend fun fetchHttpsJson(url: String, accept: String): String =
         fetchHttpsJsonWithClient(subscriptionHttpClient, url, accept)
 
+    /** A deadline fails one source with an I/O error. Caller cancellation must abort the whole refresh. */
     internal suspend fun fetchHttpsJsonWithClient(
         client: OkHttpClient,
         initialUrl: String,
         accept: String,
-    ): String = withContext(Dispatchers.IO) {
+        timeoutMs: Long = SUBSCRIPTION_TIMEOUT_MS,
+    ): String = withTimeoutOrNull(timeoutMs) {
+        // HttpClients.base registers each blocking call, including all redirect hops.
+        cancellingCalls {
+            withContext(Dispatchers.IO) { fetchSubscriptionJsonBlocking(client, initialUrl, accept) }
+        }
+    } ?: throw SocketTimeoutException("subscription_timeout")
+
+    private fun fetchSubscriptionJsonBlocking(client: OkHttpClient, initialUrl: String, accept: String): String {
         var currentUrl = PluginRepoUrlParser.requireSafePublicHttpsUrl(initialUrl)
         for (hop in 0..MAX_SUBSCRIPTION_REDIRECTS) {
             val req = Request.Builder()
@@ -354,7 +367,7 @@ internal object PluginV3AndroidBridge {
                 currentUrl = currentUrl,
                 allowRedirect = hop < MAX_SUBSCRIPTION_REDIRECTS,
             )
-            if (body != null) return@withContext body
+            if (body != null) return body
             currentUrl = nextUrl ?: throw IOException("redirect_missing_location")
         }
         throw IOException("too_many_redirects")
