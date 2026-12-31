@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val JS_RUNTIME_PROTOCOL_V1 = "js-v1"
+internal const val JS_RUNTIME_PROTOCOL_V1 = "js-v1"
 
 data class PluginJsLimits(
     val uiTimeoutMs: Long = 200L,

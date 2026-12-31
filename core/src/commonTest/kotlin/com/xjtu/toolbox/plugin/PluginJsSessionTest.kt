@@ -821,4 +821,93 @@ class PluginJsSessionTest {
         assertEquals("cap.campus_map", calls[5].capId)
         assertEquals("route", calls[5].method)
     }
+
+    @Test
+    fun overlappingInvalidateAndActionRendersDiscardStaleEpoch() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val firstInvalidateStarted = CompletableDeferred<Unit>()
+        val releaseFirstInvalidate = CompletableDeferred<Unit>()
+        val actionStarted = CompletableDeferred<Unit>()
+        val releaseAction = CompletableDeferred<Unit>()
+        var renderAttempt = 0
+        lateinit var sandbox: ScriptableSandbox
+
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(
+                meta = meta,
+                bridge = bridge,
+                onRenderHandler = {
+                    when (++renderAttempt) {
+                        1 -> """{"type":"text","text":"init"}"""
+                        2 -> {
+                            firstInvalidateStarted.complete(Unit)
+                            releaseFirstInvalidate.await()
+                            """{"type":"text","text":"stale-invalidate"}"""
+                        }
+                        3 -> """{"type":"text","text":"fresh-invalidate"}"""
+                        else -> """{"type":"text","text":"fresh-after-action"}"""
+                    }
+                },
+                onActionHandler = { _, _, _, _ ->
+                    actionStarted.complete(Unit)
+                    releaseAction.await()
+                    """{"type":"text","text":"stale-action-return"}"""
+                },
+            ).also { sandbox = it }
+        }
+        val runtime = PluginJsRuntime(
+            engine = engine,
+            limits = PluginJsLimits(uiTimeoutMs = 5_000L, invalidateCoalesceMs = 16L),
+            dispatcher = dispatcher,
+        )
+        runtime.loadPlugin(jsRecord("top.dzhz.epoch"), "export {}", "sha-epoch") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val trees = mutableListOf<String>()
+        val session = runtime.openPageSession("top.dzhz.epoch", "main", onTreeJson = { trees += it })
+        session.start()
+        assertEquals(listOf("""{"type":"text","text":"init"}"""), trees)
+
+        // Start overlapping invalidate render #1 (epoch 2, seq 0) and hold it in flight.
+        sandbox.bridge.onInvalidate(session.sessionId, 0L)
+        advanceTimeBy(20L)
+        runCurrent()
+        assertTrue(firstInvalidateStarted.isCompleted)
+
+        // Trigger invalidate render #2 (epoch 3, seq 0) which finishes before #1.
+        sandbox.bridge.onInvalidate(session.sessionId, 0L)
+        advanceTimeBy(20L)
+        runCurrent()
+        assertTrue(trees.last().contains("fresh-invalidate"))
+
+        // Releasing render #1 must NOT overwrite fresh-invalidate even though seq is identical.
+        releaseFirstInvalidate.complete(Unit)
+        runCurrent()
+        assertTrue(trees.last().contains("fresh-invalidate"))
+        assertFalse(trees.any { it.contains("stale-invalidate") })
+
+        // Slow dispatchAction (seq 1, epoch 4) overtaken by invalidate (seq 1, epoch 5).
+        val actionJob = launch { session.dispatchAction("slow", null) }
+        runCurrent()
+        assertTrue(actionStarted.isCompleted)
+        sandbox.bridge.onInvalidate(session.sessionId, 1L)
+        advanceTimeBy(20L)
+        runCurrent()
+        assertTrue(trees.last().contains("fresh-after-action"))
+
+        releaseAction.complete(Unit)
+        actionJob.join()
+        assertTrue(trees.last().contains("fresh-after-action"))
+        assertFalse(trees.any { it.contains("stale-action-return") })
+    }
 }

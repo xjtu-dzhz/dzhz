@@ -26,30 +26,34 @@ class PluginJsPageSession internal constructor(
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
     private var latestAppliedSeq: Long = 0L
+    private var renderEpoch: Long = 0L
+    private var lastAppliedRenderEpoch: Long = 0L
     private var lastPublishedSeq: Long = -1L
+    private var lastPublishedEpoch: Long = -1L
     private var pendingPublishSeq: Long = -1L
+    private var pendingPublishEpoch: Long = -1L
     private var pendingPublishTree: String? = null
     private var publishing = false
     private var pendingInvalidateSeq: Long = -1L
     private var coalesceJob: Job? = null
 
     suspend fun start() {
-        val initialSeq = synchronizedBlock(lock) {
+        val (initialSeq, startEpoch) = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            latestInputSeq
+            latestInputSeq to ++renderEpoch
         } ?: return
         val tree = runtime.runUiOpenAndRender(loaded, pageId, sessionId)
-        applyRender(initialSeq, tree)
+        applyRenderWithEpoch(initialSeq, startEpoch, tree)
     }
 
     suspend fun dispatchAction(actionId: String, value: String?, userGesture: Boolean = true) {
-        val seq = synchronizedBlock(lock) {
+        val (seq, actionEpoch) = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            ++latestInputSeq
+            ++latestInputSeq to ++renderEpoch
         } ?: return
         val updatedTree = runtime.runUiAction(loaded, sessionId, seq, actionId, value, userGesture)
         if (updatedTree != null) {
-            applyRender(seq, updatedTree)
+            applyRenderWithEpoch(seq, actionEpoch, updatedTree)
         }
     }
 
@@ -107,27 +111,44 @@ class PluginJsPageSession internal constructor(
      * Applies a rendered UiNode JSON tree if the session is still open, bound to the active
      * plugin generation, within the tree byte budget, and not older than the latest input/applied seq.
      */
-    fun applyRender(appliedSeq: Long, treeJson: String): Boolean {
+    fun applyRender(appliedSeq: Long, treeJson: String): Boolean =
+        applyRenderWithEpoch(appliedSeq, expectedEpoch = null, treeJson = treeJson)
+
+    private fun applyRenderWithEpoch(
+        appliedSeq: Long,
+        expectedEpoch: Long?,
+        treeJson: String,
+    ): Boolean {
         if (treeJson.encodeToByteArray().size > runtime.limits.maxTreeJsonBytes) return false
-        val accepted = synchronizedBlock(lock) {
-            if (closed) return@synchronizedBlock false
-            if (runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock false
+        val acceptedEpoch = synchronizedBlock(lock) {
+            if (closed) return@synchronizedBlock null
+            if (runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
             val minAcceptedSeq = maxOf(latestAppliedSeq, latestInputSeq)
-            if (appliedSeq < minAcceptedSeq) return@synchronizedBlock false
+            if (appliedSeq < minAcceptedSeq) return@synchronizedBlock null
+            val epoch = expectedEpoch ?: ++renderEpoch
+            if (epoch < lastAppliedRenderEpoch) return@synchronizedBlock null
             latestAppliedSeq = appliedSeq
-            true
-        }
-        if (!accepted) return false
-        return publishTree(appliedSeq, treeJson)
+            lastAppliedRenderEpoch = epoch
+            epoch
+        } ?: return false
+        return publishTree(appliedSeq, acceptedEpoch, treeJson)
     }
 
-    private fun publishTree(appliedSeq: Long, treeJson: String): Boolean {
+    private fun publishTree(appliedSeq: Long, epoch: Long, treeJson: String): Boolean {
         var accepted = false
         val shouldDrain = synchronizedBlock(publishLock) {
             val minPublishSeq = maxOf(lastPublishedSeq, pendingPublishSeq)
-            if (appliedSeq < minPublishSeq) return@synchronizedBlock false
+            val minPublishEpoch = when {
+                lastPublishedSeq > pendingPublishSeq -> lastPublishedEpoch
+                pendingPublishSeq > lastPublishedSeq -> pendingPublishEpoch
+                else -> maxOf(lastPublishedEpoch, pendingPublishEpoch)
+            }
+            val isStale = appliedSeq < minPublishSeq ||
+                (appliedSeq == minPublishSeq && epoch < minPublishEpoch)
+            if (isStale) return@synchronizedBlock false
             accepted = true
             pendingPublishSeq = appliedSeq
+            pendingPublishEpoch = epoch
             pendingPublishTree = treeJson
             if (publishing) return@synchronizedBlock false
             publishing = true
@@ -139,9 +160,6 @@ class PluginJsPageSession internal constructor(
         return accepted
     }
 
-    private var renderEpoch: Long = 0L
-    private var lastAppliedRenderEpoch: Long = 0L
-
     private fun drainPendingPublishes() {
         while (true) {
             val nextTree = synchronizedBlock(publishLock) {
@@ -151,6 +169,7 @@ class PluginJsPageSession internal constructor(
                     null
                 } else {
                     lastPublishedSeq = pendingPublishSeq
+                    lastPublishedEpoch = pendingPublishEpoch
                     pendingPublishTree = null
                     tree
                 }
@@ -196,17 +215,7 @@ class PluginJsPageSession internal constructor(
         val (seqToRender, myEpoch) = takePendingInvalidateSeq() ?: return
         try {
             val tree = runtime.runUiRender(loaded, sessionId)
-            val isLatest = synchronizedBlock(lock) {
-                if (myEpoch < lastAppliedRenderEpoch) {
-                    false
-                } else {
-                    lastAppliedRenderEpoch = myEpoch
-                    true
-                }
-            }
-            if (isLatest) {
-                applyRender(seqToRender, tree)
-            }
+            applyRenderWithEpoch(seqToRender, myEpoch, tree)
         } catch (e: CancellationException) {
             throw e
         } catch (_: PluginJsTimeoutException) {

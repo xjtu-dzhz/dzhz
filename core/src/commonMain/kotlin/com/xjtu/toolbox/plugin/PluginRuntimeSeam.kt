@@ -119,6 +119,7 @@ object PluginReaderExtensionSeam {
             record.id !in brokenIds &&
             type in setOf("dex", "js", "declarative") &&
             (type != "dex" || record.manifest.apiVersion == supportedApi) &&
+            (type != "js" || record.manifest.jsRuntime == JS_RUNTIME_PROTOCOL_V1) &&
             record.manifest.minAppVersionCode <= hostVersion
     }
 
