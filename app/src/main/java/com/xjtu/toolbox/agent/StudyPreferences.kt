@@ -2,19 +2,23 @@ package com.xjtu.toolbox.agent
 
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import com.xjtu.toolbox.app.l10n.AppStrings
 
 private const val TARGETS = "targets"
@@ -44,6 +48,14 @@ internal fun Context.studyAccess(experimental: Boolean): StudyAccess {
     return StudyAccess.READY
 }
 
+/** 各应用近 7 天在前台的分钟数；没有使用情况访问权限时是空的。 */
+private fun Context.recentUsageMinutes(): Map<String, Int> {
+    val now = System.currentTimeMillis()
+    return getSystemService(UsageStatsManager::class.java)
+        ?.queryAndAggregateUsageStats(now - TimeUnit.DAYS.toMillis(7), now).orEmpty()
+        .mapValues { TimeUnit.MILLISECONDS.toMinutes(it.value.totalTimeInForeground).toInt() }
+}
+
 @Composable
 internal fun StudyPreferences() {
     val context = LocalContext.current
@@ -68,15 +80,22 @@ internal fun StudyPreferences() {
             withContext(Dispatchers.IO) {
                 val pm = context.packageManager
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                val usage = context.recentUsageMinutes()
                 val apps = runCatching {
                     pm.queryIntentActivities(intent, 0).mapNotNull {
                         val id = it.activityInfo.packageName
-                        if (id == context.packageName) null else StudyApp(id, it.loadLabel(pm).toString())
+                        if (id == context.packageName) null else StudyApp(id, it.loadLabel(pm).toString(), usage[id] ?: 0)
                     }
                 }.getOrDefault(emptyList())
                 // 卸载后仍可从选择里移除。
                 (apps + selected.map { StudyApp(it, it) }).distinctBy { it.id }
-                    .sortedWith(compareBy({ it.id !in selected }, { it.name }))
+                    .sortedWith(compareBy({ it.id !in selected }, { -it.minutes }, { it.name }))
+            }
+        },
+        loadIcon = { id ->
+            withContext(Dispatchers.IO) {
+                val size = (36 * context.resources.displayMetrics.density).toInt()
+                runCatching { context.packageManager.getApplicationIcon(id).toBitmap(size, size).asImageBitmap() }.getOrNull()
             }
         },
         saveSelection = {
