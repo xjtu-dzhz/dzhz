@@ -14,6 +14,9 @@ import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.app.l10n.AppStrings
 import com.xjtu.toolbox.auth.AppLoginState
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.MfaRequiredException
+import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
 import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
@@ -86,13 +89,14 @@ fun StudentInfoScreen(
             if (demo == null) StudentInfoSource.cachedPublic(appCtx, accountId) else null
         },
         fetchDoc = {
-            if (demo == null) StudentInfoSource.fetch(loginState) else StudentInfoSource.demo(demo)
+            if (demo == null) StudentInfoSource.load(loginState) else StudentInfoSource.demo(demo)
         },
         savePublicDoc = { doc ->
             if (demo == null) StudentInfoSource.savePublic(appCtx, accountId, doc)
         },
         onBack = onBack,
         io = Dispatchers.IO,
+        classifyError = ::classifyStudentInfoError,
         onRequestAuth = requestAuth,
         onAcquirePrivacy = acquirePrivacy,
         onReportSnapshot = { p, publicFields ->
@@ -113,6 +117,12 @@ fun StudentInfoScreen(
             }
         },
     )
+}
+
+private fun classifyStudentInfoError(error: Exception): StudentInfoError = when (error) {
+    is MfaRequiredException, is SafetyVerifyRequiredException -> StudentInfoError.VERIFICATION_REQUIRED
+    is AuthExpiredException -> StudentInfoError.AUTH_EXPIRED
+    else -> StudentInfoError.UNAVAILABLE
 }
 
 private fun HelloProfile.gradeLineForSnapshot(): String = buildList {

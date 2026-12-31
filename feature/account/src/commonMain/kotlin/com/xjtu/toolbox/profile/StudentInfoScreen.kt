@@ -80,6 +80,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
+ * 学工档案取数失败原因分类，用于展示对应提示。
+ */
+enum class StudentInfoError {
+    VERIFICATION_REQUIRED,
+    AUTH_EXPIRED,
+    UNAVAILABLE,
+}
+
+/**
  * 敏感字段展开前的系统锁屏验证结果。
  */
 enum class StudentInfoVerifyResult {
@@ -105,6 +114,7 @@ fun StudentInfoScreen(
     savePublicDoc: (StudentInfoDoc) -> Unit,
     onBack: () -> Unit,
     io: CoroutineDispatcher = Dispatchers.Default,
+    classifyError: (Exception) -> StudentInfoError = { StudentInfoError.UNAVAILABLE },
     onRequestAuth: ((title: String, description: String, onResult: (StudentInfoVerifyResult) -> Unit) -> Unit)? = null,
     onAcquirePrivacy: (() -> () -> Unit)? = null,
     onReportSnapshot: (@Composable (HelloProfile?, List<StudentInfoField>) -> Unit)? = null,
@@ -121,6 +131,7 @@ fun StudentInfoScreen(
         fetchDoc = fetchDoc,
         savePublicDoc = savePublicDoc,
         io = io,
+        classifyError = classifyError,
     )
     // hello 已经展示的值：学工档案里值相同的那条不再重复
     val shown = remember(p) { p?.shownValues().orEmpty() }
@@ -525,6 +536,7 @@ private class StudentInfoState(
     private val fetch: suspend () -> StudentInfoDoc?,
     private val save: (StudentInfoDoc) -> Unit,
     private val io: CoroutineDispatcher,
+    private val classifyError: (Exception) -> StudentInfoError,
     cached: StudentInfoDoc?,
 ) {
     var doc by mutableStateOf(cached)
@@ -543,12 +555,12 @@ private class StudentInfoState(
                     doc = fresh
                     withContext(io) { save(fresh) }
                 } else if (doc == null) {
-                    error = AccountStrings.current.profileStudentInfoUnavailableAuth
+                    error = AccountStrings.current.profileStudentInfoUnavailable
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (doc == null) error = e.message?.take(80) ?: AccountStrings.current.profileFetchFailed
+                if (doc == null) error = studentInfoErrorText(classifyError(e))
             } finally {
                 loading = false
             }
@@ -558,12 +570,19 @@ private class StudentInfoState(
     /** 验证通过：现取一次再展开（每次查看都现取），倒计时从头开始。 */
     fun reveal() {
         scope.launch {
-            val fresh = runCatching { fetch() }.getOrNull()
-            if (fresh != null) {
-                doc = fresh
-                revealToken++
-            } else {
-                error = AccountStrings.current.profileStudentInfoUnavailable
+            error = null
+            try {
+                val fresh = fetch()
+                if (fresh != null) {
+                    doc = fresh
+                    revealToken++
+                } else {
+                    error = AccountStrings.current.profileStudentInfoUnavailable
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = studentInfoErrorText(classifyError(e))
             }
         }
     }
@@ -573,6 +592,12 @@ private class StudentInfoState(
     }
 }
 
+private fun studentInfoErrorText(kind: StudentInfoError): String = when (kind) {
+    StudentInfoError.VERIFICATION_REQUIRED -> AccountStrings.current.profileStudentInfoVerificationRequired
+    StudentInfoError.AUTH_EXPIRED -> AccountStrings.current.profileStudentInfoUnavailableAuth
+    StudentInfoError.UNAVAILABLE -> AccountStrings.current.profileStudentInfoUnavailable
+}
+
 @Composable
 private fun rememberStudentInfo(
     accountId: String,
@@ -580,6 +605,7 @@ private fun rememberStudentInfo(
     fetchDoc: suspend () -> StudentInfoDoc?,
     savePublicDoc: (StudentInfoDoc) -> Unit,
     io: CoroutineDispatcher,
+    classifyError: (Exception) -> StudentInfoError,
 ): StudentInfoState {
     val scope = rememberCoroutineScope()
     val state = remember(accountId, io) {
@@ -588,6 +614,7 @@ private fun rememberStudentInfo(
             fetch = fetchDoc,
             save = savePublicDoc,
             io = io,
+            classifyError = classifyError,
             cached = cachedDoc(),
         )
     }

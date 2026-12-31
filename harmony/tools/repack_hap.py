@@ -47,7 +47,11 @@ def compressible_resource(name):
         return name.endswith((".txt", ".md", "/LICENSE"))
     if name.startswith("resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/"):
         return name.endswith(".ttf")
-    return name in ("resources/rawfile/rive/pidai_cat.riv", "resources/rawfile/rive/pidai_whale.riv")
+    return name in (
+        "resources/rawfile/rive/pidai_cat.riv",
+        "resources/rawfile/rive/pidai_sleepy.riv",
+        "resources/rawfile/rive/pidai_whale.riv",
+    )
 
 
 class SingleBlock:

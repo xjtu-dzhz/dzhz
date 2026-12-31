@@ -12,6 +12,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.agent.bot.cast.Kitten
+import com.xjtu.toolbox.agent.bot.cast.Sleepy
 import com.xjtu.toolbox.agent.bot.cast.Whale
 import io.github.dzhz.ui.platform.decodeImageFull
 import io.github.dzhz.ui.page.LocalPageSettling
@@ -123,5 +124,6 @@ fun installSurfacePidaiRigs(surface: NativeRiveSurface) {
     PidaiRigHost.renderers = mapOf(
         Whale.id to SurfacePidaiRigRenderer("rive/pidai_whale.riv", "rive/pidai_whale.webp", surface),
         Kitten.id to SurfacePidaiRigRenderer("rive/pidai_cat.riv", "rive/pidai_cat.webp", surface),
+        Sleepy.id to SurfacePidaiRigRenderer("rive/pidai_sleepy.riv", "rive/pidai_sleepy.webp", surface),
     )
 }
