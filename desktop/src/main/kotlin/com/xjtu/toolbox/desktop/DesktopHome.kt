@@ -92,6 +92,11 @@ internal fun DesktopHomeScreen(
         state.isLoaded = true
     }
 
+    // 换了版本会清掉课表缓存：登录好了就静默补一次，不等用户进日程页
+    if (demo == null) LaunchedEffect(accountId, auth.loggedIn) {
+        if (auth.loggedIn && !withContext(Dispatchers.IO) { ScheduleCache.isComplete(cache) }) fillDesktopSchedule(auth)
+    }
+
     val inboxVersion = InboxStore.version
     val inbox = if (demo == null) remember(inboxVersion, accountId) {
         HomeCards.inboxSummary(InboxStore.load(accountId), Clock.System.now().toEpochMilliseconds())

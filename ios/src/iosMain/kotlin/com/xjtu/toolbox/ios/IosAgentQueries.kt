@@ -32,7 +32,6 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campus.IosAgentCampus
 import com.xjtu.toolbox.campus.IosCampusSession
 import com.xjtu.toolbox.campus.IosPublicHttp
-import com.xjtu.toolbox.campus.fetchSchedule
 import com.xjtu.toolbox.campus.fitnessScores
 import com.xjtu.toolbox.campus.iosFacultySearch
 import com.xjtu.toolbox.campus.iosLatestNotices
@@ -46,7 +45,6 @@ import com.xjtu.toolbox.library.LibraryService
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.SystemCalendarRules
-import com.xjtu.toolbox.schedule.ensureScheduleCache
 import com.xjtu.toolbox.zyxf.ZyxfAgentQuery
 import com.xjtu.toolbox.zyxf.ZyxfTransfer
 import kotlinx.datetime.LocalDate
@@ -63,13 +61,7 @@ internal class IosAgentSchedule(
     /** 缺哪学期的课表就静默补哪学期；返回给模型看的原因，null 表示已经就绪。 */
     suspend fun load(term: String?): String? {
         campus.loginProblem(LoginType.JWXT)?.let { return ToolReply.noCache(it) }
-        ensureScheduleCache(
-            workspace.cache, timetable, term,
-            studentId = session.accountId,
-            isCurrent = workspace::isCurrent,
-            fetchCourses = { session.fetchSchedule(timetable, it, userInitiated = false).courses },
-            holidays = { workspace.schedule.holidays.peekCached(workspace.cache) },
-        )
+        ensureIosSchedule(workspace, session, timetable = timetable, term = term)
         return null
     }
 

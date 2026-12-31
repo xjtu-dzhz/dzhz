@@ -142,6 +142,8 @@ internal class IosHomeState(pinned: List<String>?) {
         if (remote.isEmpty()) remote = saved
     }
 
+    private var scheduleFilled = false
+
     /** 静默刷新：不弹登录，取不到就留着原来的。 */
     suspend fun refresh(workspace: IosWorkspace, force: Boolean = false) {
         if (workspace.demo != null || refreshing) return
@@ -153,6 +155,9 @@ internal class IosHomeState(pinned: List<String>?) {
         } finally {
             refreshing = false
         }
+        if (scheduleFilled) return
+        scheduleFilled = true // 补的途中再露出来一次，不重复补
+        scheduleFilled = fillIosSchedule(workspace)
     }
 }
 
