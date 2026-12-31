@@ -2,10 +2,15 @@
 plugins {
     id("toolbox.kmp.library")
     id("toolbox.kmp.compose")
+    id("toolbox.kmp.l10n")
 }
 
 kotlin {
     sourceSets {
+        jvmTest.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.navigationevent.compose)
+        }
         commonMain.dependencies {
             api(project(":shared:model"))
             api(project(":shared:navigation"))

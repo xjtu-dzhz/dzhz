@@ -24,12 +24,12 @@ actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyVa
     }
     // 加密失败时保留明文，下次打开再试；不因此打不开存储
     runCatching { store.migratePlaintext() }
-        .onFailure { Log.w("SecureStore", "$name 明文转密文失败", it) }
+        .onFailure { Log.w("SecureStore", "$name 明文转密文失败", it) } // l10n-ignore
     return store
 }
 
 private val sessionStores = setOf("xjtu_cookies", "github_community", "serve", "serve_schedule", "webdav_credentials")
-private val sessionStorePrefixes = listOf("cookies_", "sites_")
+private val sessionStorePrefixes = listOf("cookies_", "sites_", "plugin_sec_")
 
 /** 存会话与同步凭据的存储：cookie、站点快照、GitHub 登录态、serve 访问令牌与 Web 日程密钥、WebDAV 凭据。其余是缓存与设置，不加密。 */
 internal fun isSessionStore(name: String): Boolean =

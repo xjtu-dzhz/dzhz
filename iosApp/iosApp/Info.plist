@@ -4,6 +4,11 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_CN</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>岱宗盒子</string>
 	<key>CFBundleExecutable</key>
@@ -48,7 +53,7 @@
 	<key>NSCalendarsUsageDescription</key>
 	<string>用于在日程中显示系统日历，并将课表写入系统日历。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描电脑登录码、图书馆座位码和联机对战二维码，以及在网页中拍照上传。</string>
+	<string>用于扫描电脑登录码、图书馆座位码和联机对战二维码，以及在网页中拍照上传和进行学校人脸考勤验证。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择图片，以及识别图片中的二维码。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -87,6 +92,9 @@
 	<!-- 高刷新率：Compose 动画在 ProMotion 机型上跑满帧 -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- 仅使用系统 TLS 与校园登录认证，上传 TestFlight 时跳过出口合规重复确认 -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!--
 	  ATS 默认只许 HTTPS。仍是明文 HTTP 的站点按域名逐个放行：教材旧阅读器、图书馆座位、研究生系统、我去云打印；
 	  域名例外不支持 IP，裸 IP 的站点要另行处理。

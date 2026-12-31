@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.ui.skin.AppSkins
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -18,8 +19,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
@@ -130,7 +131,7 @@ object HomeIcons {
         is AppRoute.Lms -> Icons.Default.School
         AppRoute.SchoolCourse -> Icons.AutoMirrored.Filled.ManageSearch
         AppRoute.Attendance -> Icons.AutoMirrored.Filled.FactCheck
-        AppRoute.Iclassface -> Icons.Default.Face
+        AppRoute.Iclassface -> Icons.Default.ReceiptLong
         AppRoute.JwappScore -> Icons.Default.Leaderboard
         AppRoute.Judge -> Icons.Default.RateReview
         AppRoute.SsActivity -> Icons.Default.Celebration
@@ -152,6 +153,7 @@ object HomeIcons {
         AppRoute.Fitness -> Icons.AutoMirrored.Filled.DirectionsRun
         AppRoute.YellowPage -> Icons.Default.ContactPhone
         AppRoute.CampusBus -> Icons.Default.DirectionsBus
+        is AppRoute.CampusMap -> Icons.Default.Map
         AppRoute.DegreeProgress -> Icons.Default.Timeline
         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
         AppServices.XJTU_LINKS -> Icons.Default.TravelExplore

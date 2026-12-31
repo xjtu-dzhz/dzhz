@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    id("toolbox.kmp.l10n")
 }
 
 // 本地开关：`toolbox.ios=false`（用户级 ~/.gradle/gradle.properties 或 -Ptoolbox.ios=false）时不声明任何目标，
@@ -38,6 +39,9 @@ val portableData = listOf(
 )
 val portableSources = tasks.register<Sync>("portableSources") {
     from(rootProject.file("data/src/commonMain/kotlin")) { include(portableData) }
+    // 这些公共源码引用 :data 生成的 DataStrings，iOS 不直接依赖 :data。
+    dependsOn(":data:generateL10n")
+    from(project(":data").layout.buildDirectory.dir("generated/l10n/kotlin"))
     into(layout.buildDirectory.dir("portable"))
 }
 
@@ -75,4 +79,10 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
         }
     }
+}
+
+// CI 或本机通过 -PiosSimulatorDevice=<UDID> 指定已安装的模拟器，避免固定机型名在旧/新 Xcode 镜像上找不到。
+val iosSimulatorDevice = providers.gradleProperty("iosSimulatorDevice")
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    iosSimulatorDevice.orNull?.takeIf { it.isNotBlank() }?.let { device.set(it) }
 }

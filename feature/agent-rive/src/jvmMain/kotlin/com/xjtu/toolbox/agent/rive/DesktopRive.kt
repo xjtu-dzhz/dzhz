@@ -6,7 +6,9 @@ import androidx.compose.ui.unit.IntSize
 import com.xjtu.toolbox.agent.PidaiRigContract
 import com.xjtu.toolbox.agent.PidaiRigHost
 import com.xjtu.toolbox.agent.bot.cast.Kitten
+import com.xjtu.toolbox.agent.bot.cast.Sleepy
 import com.xjtu.toolbox.agent.bot.cast.Whale
+import com.xjtu.toolbox.agent.rive.l10n.AgentRiveStrings
 import io.github.dzhz.ui.platform.decodeImageFull
 import dev.muazkadan.rivecmp.RiveDesktop
 import dev.muazkadan.rivecmp.native.File
@@ -28,7 +30,11 @@ import org.jetbrains.skia.impl.BufferUtil
 
 /** 登记桌面上骨骼角色的画法。运行时和素材等真画到她才加载。 */
 fun installPidaiRive() {
-    PidaiRigHost.renderers = mapOf(Whale.id to desktopRig("pidai_whale"), Kitten.id to desktopRig("pidai_cat"))
+    PidaiRigHost.renderers = mapOf(
+        Whale.id to desktopRig("pidai_whale"),
+        Kitten.id to desktopRig("pidai_cat"),
+        Sleepy.id to desktopRig("pidai_sleepy"),
+    )
 }
 
 private fun desktopRig(name: String): PixelRigRenderer {
@@ -40,7 +46,7 @@ private fun desktopRig(name: String): PixelRigRenderer {
 }
 
 internal fun readRes(path: String): ByteArray =
-    checkNotNull(RigAsset::class.java.classLoader.getResourceAsStream(path)) { "安装包里没有 $path" }.use { it.readBytes() }
+    checkNotNull(RigAsset::class.java.classLoader.getResourceAsStream(path)) { AgentRiveStrings.current.assetMissingInPackage(path) }.use { it.readBytes() }
 
 /** 一份素材：底栏、屏幕边、输入框上那几只共用，读过一次就留到退出。 */
 internal class RigAsset(private val path: String) {
@@ -109,7 +115,7 @@ internal class DesktopRigPlayer(private val file: File) : RigPlayer {
         val next = Bitmap()
         // 两边各带一份 Skia，默认的字节顺序不一定相同，写死
         next.allocPixels(ImageInfo(size.width, size.height, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
-        val pixels = checkNotNull(next.peekPixels()) { "位图没有像素" }
+        val pixels = checkNotNull(next.peekPixels()) { AgentRiveStrings.current.bitmapMissingPixels }
         renderer.setBuffer(
             BufferUtil.getByteBufferFromPointer(pixels.addr, next.rowBytes * next.height),
             next.width, next.height, next.rowBytes, PixelFormat.RGBA_8888,

@@ -1,3 +1,4 @@
+// l10n-ignore-file
 package com.xjtu.toolbox.emptyroom
 
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,7 +29,7 @@ internal class CdnRoomSource(
         if (buildings.isEmpty()) return emptyList()
         return withContext(dispatcher) {
             lock.withLock {
-                val data = cdn.day(date, force) { fetch(it) }
+                val data = cdn.day(date, campus, force) { fetch(it) }
                 cdn.select(data, campus, buildings)
             }
         }

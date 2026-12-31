@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.core.l10n.CoreStrings
+
 internal data class PluginHostReminder(val deadlineMs: Long, val title: String, val text: String)
 
 /** Host-owned capabilities. This does not load code, validate packages or grant web access.
@@ -11,7 +13,11 @@ internal class PluginHostBindings(
     private val remove: (String) -> Unit,
     private val focus: (String, Long?) -> Unit = PluginQuietRequests::setFocusUntilMs,
     private val reminder: (Int, PluginHostReminder?, PluginHostReminder?, Boolean) -> Unit,
+    private val stateLimit: Int = V2_STATE_LIMIT,
 ) {
+    init {
+        require(stateLimit > 0)
+    }
     private val sessions = mutableMapOf<String, Session>()
     val activeIds: Set<String> get() = sessions.keys.toSet()
     val activeSlots: Set<Int> get() = sessions.values.map { it.noticeId }.toSet()
@@ -33,16 +39,16 @@ internal class PluginHostBindings(
         // Retain the original private namespace. Callers cannot supply a path.
         private val stateKey = stateKey(id)
 
-        private fun checkActive() = check(sessions[id] === this) { "插件会话已结束" }
+        private fun checkActive() = check(sessions[id] === this) { CoreStrings.current.pluginSessionEnded }
 
         fun readState(): ByteArray? {
             checkActive()
-            return read(stateKey, STATE_LIMIT)
+            return read(stateKey, stateLimit)
         }
 
         fun writeState(bytes: ByteArray) {
             checkActive()
-            require(bytes.size <= STATE_LIMIT) { "插件状态超出存储限制" }
+            require(bytes.size <= stateLimit) { CoreStrings.current.pluginStateLimitExceeded }
             replace(stateKey, bytes)
         }
 
@@ -80,7 +86,9 @@ internal class PluginHostBindings(
         }
     }
 
-    private companion object {
-        const val STATE_LIMIT = 4096
+    companion object {
+        const val V2_STATE_LIMIT = 4096
+        const val V3_STATE_LIMIT = 1024 * 1024
+        const val STATE_LIMIT = V2_STATE_LIMIT
     }
 }

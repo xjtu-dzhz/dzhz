@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.shared.data.l10n.SharedDataStrings
 import com.xjtu.toolbox.auth.JsSession
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
@@ -15,8 +16,8 @@ class AppEmptyRoomSource(
 ) : EmptyRoomSource {
 
 
-    /** 默认取数：带磁盘缓存。 */
-    private val api = EmptyRoomApi(store)
+    /** 课表数据那一档。 */
+    private val cdn = publicRoomSource(store)
     private val cache = store
 
     /** 实时状态：要智慧教室站点会话；没有会话就是 null。 */
@@ -27,16 +28,16 @@ class AppEmptyRoomSource(
     override val availableSources: List<RoomSource> =
         listOf(RoomSource.LIVE, RoomSource.CDN, RoomSource.DIRECT)
 
-    override fun availableDates(): List<String> = api.getAvailableDates()
+    override fun availableDates(): List<String> = cdn.availableDates()
 
     override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
         // 报哪句取决于没登录还是没凭据
-        val live = liveApi ?: throw RuntimeException("实时状态暂不可用，可以换成课表数据")
-        val manager = sessionManager ?: throw RuntimeException("实时状态暂不可用")
-        if (manager.credentials == null) throw RuntimeException("实时状态要登录校园账号才能看；不登录可以换成课表数据")
+        val live = liveApi ?: throw RuntimeException(SharedDataStrings.current.emptyroomLiveUnavailableFallback)
+        val manager = sessionManager ?: throw RuntimeException(SharedDataStrings.current.emptyroomLiveUnavailable)
+        if (manager.credentials == null) throw RuntimeException(SharedDataStrings.current.emptyroomLiveRequiresLogin)
         return withContext(Dispatchers.IO) {
             manager.ensureSite(JsSession.SITE_KEY, userInitiated = true)
-            live.fetchCampus(campus, if (force) 0L else LiveRoomApi.FRESH_MS)
+            live.fetchCampus(campus, if (force) 0L else LiveRoomQuery.FRESH_MS)
         }
     }
 
@@ -54,20 +55,19 @@ class AppEmptyRoomSource(
         return withContext(Dispatchers.IO) {
             if (direct) {
                 // 入口不先登教务（默认数据源是实时状态），切到直查时才登
-                val manager = sessionManager ?: throw RuntimeException("直查教务暂不可用，可切换到 CDN 缓存")
-                if (manager.credentials == null) throw RuntimeException("直查教务需要先登录，未登录可切换到 CDN 缓存")
+                val manager = sessionManager ?: throw RuntimeException(SharedDataStrings.current.emptyroomDirectUnavailableCdn)
+                if (manager.credentials == null) throw RuntimeException(SharedDataStrings.current.emptyroomDirectRequiresLoginCdn)
                 val client = manager.ensureSite(LoginType.JWXT, userInitiated = true).client
-                val query = EmptyRoomDirectQuery(client, cache)
+                val query = directRooms(client, cache)
                 // 直查是逐楼逐节查的：VM 逐楼调用以便报进度、楼间互不影响，所以这里通常只有一个楼。
                 // [onProgress] 报的是**当前这个楼**的 (已查节数, 总节数)，由调用方折算成全局进度。
                 val merged = mutableListOf<RoomInfo>()
                 buildings.forEach { building ->
-                    merged.addAll(query.queryDay(campus, building, date, force) { period, total -> onProgress(period, total) })
+                    merged.addAll(query.day(campus, building, date, force, onProgress))
                 }
                 merged.sortedBy { it.name }
             } else {
-                if (force) api.refreshDay(date, campus)
-                api.getEmptyRoomsMulti(campus, buildings, date)
+                cdn.rooms(campus, buildings, date, direct = false, force = force, onProgress = onProgress)
             }
         }
     }
@@ -79,12 +79,12 @@ class AppEmptyRoomSource(
         date: String,
         direct: Boolean,
     ): Pair<List<RoomInfo>, Long>? {
+        if (!direct) return cdn.readStaleRooms(campus, buildings, date, direct = false)
         val held = store ?: return null
-        if (!direct) return api.staleRooms(campus, buildings, date)
         val merged = mutableListOf<RoomInfo>()
         var newest = 0L
         for (building in buildings) {
-            val key = EmptyRoomDirectQuery.cacheKey(campus, building, date)
+            val key = DirectRooms.resultKey(campus, building, date)
             held.readRoomListStale(key)?.let { stale ->
                 merged.addAll(stale)
                 newest = maxOf(newest, held.savedAt(key))
@@ -94,8 +94,6 @@ class AppEmptyRoomSource(
         return merged.sortedBy { it.name } to newest
     }
 
-    /** 教室名 → 座位数：`EmptyRoomApi.getRoomSeatCount` 原样包一层（它自己也带一年的座位缓存）。 */
-    override suspend fun seatCount(roomName: String): Int? = withContext(Dispatchers.IO) {
-        api.getRoomSeatCount(roomName)
-    }
+    /** 教室名 → 座位数。 */
+    override suspend fun seatCount(roomName: String): Int? = cdn.seatCount(roomName)
 }

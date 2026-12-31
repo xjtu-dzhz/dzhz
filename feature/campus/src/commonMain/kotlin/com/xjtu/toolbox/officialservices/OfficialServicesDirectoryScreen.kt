@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.officialservices
 
+import io.github.dzhz.ui.feedback.NoticeBar
+import io.github.dzhz.ui.feedback.NoticeTone
 import io.github.dzhz.ui.lists.PageList
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -60,7 +62,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.auth.LocalAuthExpiry
+import com.xjtu.toolbox.campus.l10n.CampusStrings
+import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.l10n.CommonStrings
 import com.xjtu.toolbox.platform.rememberPhoneDialer
 import io.github.dzhz.ui.controls.AppChipTabRow
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -80,7 +85,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private const val ALL = "全部"
+private const val ALL = "全部" // l10n-ignore
 
 typealias OfficialServicesIcon = @Composable (
     url: String,
@@ -107,9 +112,12 @@ fun OfficialServicesDirectoryScreen(
     onWarmUpFailure: (Exception) -> Unit = {},
     parseUrl: (String) -> OfficialServiceUrl? = ::parseOfficialServiceUrl,
     resolveOffCampus: (suspend () -> Boolean?)? = null,
-    topBarActions: (@Composable () -> Unit)? = null,
+    /** 顶栏右侧的按钮。用 `open` 打开目录之外的地址，它同样先等统一认证补新。 */
+    topBarActions: (@Composable (open: (String) -> Unit) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val strings = CampusStrings.current
+    val common = CommonStrings.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
@@ -139,18 +147,26 @@ fun OfficialServicesDirectoryScreen(
     // 补新途中点了服务：等它跑完再开，注进浏览器的才是新的 TGC；连点只开一次
     val loaded = vm.categories
     val clickScope = androidx.compose.runtime.key(scope, session, loaded) { rememberCoroutineScope() }
-    var pendingOpen by remember(clickScope) { mutableStateOf<Job?>(null) }
-    val openUrl: (OfficialServiceEntry, String) -> Unit = { service, url ->
-        if (visible.value && pendingOpen?.isActive != true) pendingOpen = clickScope.launch {
+    // 等的时候目录可能刚好刷新完：入口还在就照样打开，不能让这一下点击没了
+    val openScope = androidx.compose.runtime.key(scope, session) { rememberCoroutineScope() }
+    var pendingOpen by remember(openScope) { mutableStateOf<Job?>(null) }
+    fun openAfterWarmUp(url: String, stillValid: () -> Boolean) {
+        if (visible.value && pendingOpen?.isActive != true) pendingOpen = openScope.launch {
             warmUp?.join()
-            if (visible.value && vm.canOpen(loaded, service)) onOpen(url)
+            if (visible.value && stillValid()) onOpen(url)
         }
+    }
+    val openUrl: (OfficialServiceEntry, String) -> Unit = { service, url ->
+        openAfterWarmUp(url) { vm.current(service)?.let { vm.canOpen(vm.categories, it) } == true }
     }
 
     var query by rememberSaveable(vm, session) { mutableStateOf("") }
     var selected by rememberSaveable(vm, session) { mutableStateOf(ALL) }
-    var zone by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
-    var detail by remember(clickScope) { mutableStateOf<OfficialServiceEntry?>(null) }
+    // 目录刷新后，开着的专区和详情换成新目录里的同一项；新目录里没有了就关掉
+    var zonePick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
+    var detailPick by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
+    val zone = remember(zonePick, loaded) { zonePick?.let(vm::current) }
+    val detail = remember(detailPick, loaded) { detailPick?.let(vm::current) }
     // Keep only the redacted preview across list replacement, never a previous live URL.
     var preview by remember(scope, session) { mutableStateOf<OfficialServiceEntry?>(null) }
     var previewAsZone by remember(scope, session) { mutableStateOf(false) }
@@ -193,7 +209,7 @@ fun OfficialServicesDirectoryScreen(
         if (s.needsRefresh) {
             if (visible.value && preview === s) {
                 openRequest = vm.refreshForOpen(loaded, s)
-                if (openRequest != null) showMessage("正在刷新服务目录")
+                if (openRequest != null) showMessage(strings.officialRefreshingDirectory)
             }
             return
         }
@@ -203,7 +219,7 @@ fun OfficialServicesDirectoryScreen(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            showMessage("WebVPN 网址转换失败")
+            showMessage(strings.officialVpnConvertFailed)
             return
         }
         openUrl(s, url)
@@ -220,7 +236,7 @@ fun OfficialServicesDirectoryScreen(
                     previewAsZone = true
                     preview = s
                 }
-                else -> zone = s
+                else -> zonePick = s
             }
         }
     }
@@ -228,11 +244,11 @@ fun OfficialServicesDirectoryScreen(
     val showDetail: (OfficialServiceEntry) -> Unit = { s ->
         checking?.cancel()
         openRequest = null
-        zone = null
+        zonePick = null
         previewAsZone = false
         preview = null
         if (visible.value && vm.canUse(loaded, s)) {
-            if (s.isOfflineEntry && vm.offlineIndex != null) preview = s else detail = s
+            if (s.isOfflineEntry && vm.offlineIndex != null) preview = s else detailPick = s
         }
     }
     val open: (OfficialServiceEntry) -> Unit = { s ->
@@ -245,8 +261,8 @@ fun OfficialServicesDirectoryScreen(
                 val viaVpn = resolveOffCampus()
                 if (!visible.value || !vm.canOpen(loaded, s)) return@launch
                 if (viaVpn == null) {
-                    zone = null
-                    detail = s
+                    zonePick = null
+                    detailPick = s
                 } else openTarget(s, viaVpn)
             }
         }
@@ -271,10 +287,10 @@ fun OfficialServicesDirectoryScreen(
         openRequest = null
         preview = null
         when {
-            fresh == null || !vm.canUse(loaded, fresh) -> showMessage("服务信息已变化，请从新目录重新选择")
-            previewAsZone -> zone = fresh
+            fresh == null || !vm.canUse(loaded, fresh) -> showMessage(strings.officialChangedNotice)
+            previewAsZone -> zonePick = fresh
             requested -> open(fresh)
-            else -> detail = fresh
+            else -> detailPick = fresh
         }
     }
 
@@ -283,10 +299,10 @@ fun OfficialServicesDirectoryScreen(
     // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
     CompositionLocalProvider(LocalOfficialServicesIcon provides renderIcon) {
         PageScaffold(
-            title = "官方服务",
+            title = strings.officialTitle,
             onBack = onBack,
             scrollBehavior = scrollBehavior,
-            actions = topBarActions?.let { block -> { block() } },
+            actions = topBarActions?.let { block -> { block { url -> openAfterWarmUp(url) { true } } } },
         ) { page ->
             val glassTop = page.top
             // 两个 Overlay 都放在这一层 Box 里
@@ -314,6 +330,8 @@ fun OfficialServicesDirectoryScreen(
                                 selected = selected,
                                 serviceCount = everything.count { !it.isZone },
                                 favorites = favoriteServices,
+                                strings = strings,
+                                allLabel = common.all,
                                 onQueryChange = { query = it },
                                 onSelect = { selected = it },
                                 onOpen = open,
@@ -326,7 +344,7 @@ fun OfficialServicesDirectoryScreen(
                 val shownZone = zone ?: preview?.takeIf { previewAsZone && loaded != null }
                 val shownDetail = detail ?: preview?.takeIf { !previewAsZone && loaded != null }
                 ZoneServicesSheet(shownZone, onDismiss = {
-                    zone = null
+                    zonePick = null
                     if (previewAsZone) preview = null
                 }, onOpen = open, onDetail = showDetail)
                 ServiceInfoSheet(
@@ -335,10 +353,10 @@ fun OfficialServicesDirectoryScreen(
                     favored = { favorites.has(it) },
                     onToggleFavorite = {
                         if (visible.value && !vm.updateFavorite(loaded, it, favorites::toggle))
-                            showMessage("暂时无法保存收藏，请稍后重试")
+                            showMessage(strings.officialFavoriteSaveFailed)
                     },
                     autoVpn = { it.campusOnly && offCampus == true },
-                    onDismiss = { detail = null; preview = null; openRequest = null },
+                    onDismiss = { detailPick = null; preview = null; openRequest = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
                     onOpen = openDirect,
                     onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
@@ -360,6 +378,8 @@ private fun LazyListScope.officialServiceItems(
     serviceCount: Int,
     /** 收藏的服务（#959），排在分类前面；空就不画。 */
     favorites: List<OfficialServiceEntry>,
+    strings: CampusStringsTable,
+    allLabel: String,
     onQueryChange: (String) -> Unit,
     onSelect: (String) -> Unit,
     onOpen: (OfficialServiceEntry) -> Unit,
@@ -369,22 +389,22 @@ private fun LazyListScope.officialServiceItems(
         SearchField(
             query = query,
             onQueryChange = onQueryChange,
-            label = "搜索 $serviceCount 项服务",
+            label = strings.officialSearchLabel(serviceCount),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
     }
     if (query.isNotBlank()) {
         item(key = "results") {
             if (results.isEmpty()) {
-                EmptyState(title = "没有找到相关服务", subtitle = "试试服务名、拼音或主管部门", modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
+                EmptyState(title = strings.officialSearchEmptyTitle, subtitle = strings.officialSearchEmptySubtitle, modifier = Modifier.fillMaxWidth().padding(top = 48.dp))
             } else {
-                SectionCard(title = "搜索结果", count = results.size) { ServiceGrid(results, onOpen, onDetail) }
+                SectionCard(title = strings.officialSearchResults, count = results.size) { ServiceGrid(results, onOpen, onDetail) }
             }
         }
     } else {
         if (favorites.isNotEmpty() && selected == ALL) {
             item(key = "favorites") {
-                SectionCard(title = "我的收藏", count = favorites.size) { ServiceGrid(favorites, onOpen, onDetail) }
+                SectionCard(title = strings.officialFavoritesTitle, count = favorites.size) { ServiceGrid(favorites, onOpen, onDetail) }
             }
         }
         item(key = "chips") {
@@ -392,7 +412,7 @@ private fun LazyListScope.officialServiceItems(
                 options = listOf(ALL) + allCategories.map { it.name },
                 selected = selected,
                 onSelect = onSelect,
-                label = { it },
+                label = { if (it == ALL) allLabel else it },
             )
         }
         itemsIndexed(categories, key = { i, c -> "$i-${c.name}" }) { i, c ->
@@ -403,7 +423,7 @@ private fun LazyListScope.officialServiceItems(
     }
     item(key = "note-login") {
         Text(
-            "服务在内置浏览器里打开，统一认证的登录态有效时免密进入；进入本页时会先确认登录态，必要时重新登录。校内服务在校外自动走 WebVPN。",
+            strings.officialFooterNote,
             style = DzhzTheme.type.note,
             color = DzhzTheme.colors.muted,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -479,13 +499,14 @@ private fun ServiceGrid(services: List<OfficialServiceEntry>, onClick: (Official
 
 @Composable
 private fun ServiceTile(s: OfficialServiceEntry, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val strings = CampusStrings.current
     Box(modifier) {
         AppTile(
             SoftIcons.Link.outline, s.name, onClick,
             Modifier.fillMaxWidth().semantics {
-                this.onClick(if (s.needsRefresh) "服务详情" else "打开", null)
-                this.onLongClick("服务详情", null)
-                if (s.isZone) stateDescription = "${s.children.size} 项"
+                this.onClick(if (s.needsRefresh) strings.officialA11yDetail else strings.officialA11yOpen, null)
+                this.onLongClick(strings.officialA11yDetail, null)
+                if (s.isZone) stateDescription = strings.officialA11yZoneCount(s.children.size)
             },
             onLongClick = onLongClick,
             art = { ServiceIcon(s, 48.dp) },
@@ -514,7 +535,6 @@ private fun ServiceIcon(s: OfficialServiceEntry, size: Dp) {
 }
 
 /** Keep the original order when upgrading older on-device favorites. */
-/** 安卓那边同一个包里已有 `ServiceFavorites`，重名会打不出正式包。 */
 private class DirectoryFavorites(private val index: OfficialServiceIndex?) {
     private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites", retainCorruptCopy = index == null)
     var keys by mutableStateOf(emptyList<String>())
@@ -573,20 +593,6 @@ private val ICON_DARK_FILTER = androidx.compose.ui.graphics.ColorFilter.colorMat
 )
 private val ICON_FALLBACK_DARK = Color(0xFF8DB4FF)
 
-/** 使用次数：一万以下照写，一万起写「x.x万」、百万起写整万、一亿起写「x.x亿」（#955）。 */
-fun formatOfficialServiceUses(n: Int): String {
-    fun oneDecimal(v: Double): String {
-        val r = kotlin.math.round(v * 10) / 10
-        return if (r % 1.0 == 0.0) r.toLong().toString() else r.toString()
-    }
-    return when {
-        n < 10_000 -> n.toString()
-        n < 1_000_000 -> oneDecimal(n / 10_000.0) + "万"
-        n < 100_000_000 -> (n / 10_000).toString() + "万"
-        else -> oneDecimal(n / 100_000_000.0) + "亿"
-    }
-}
-
 @Composable
 private fun ServiceDetail(
     s: OfficialServiceEntry,
@@ -598,6 +604,7 @@ private fun ServiceDetail(
     onOpenAlt: () -> Unit,
 ) {
     val dial = rememberPhoneDialer()
+    val strings = CampusStrings.current
     Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
         Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -606,23 +613,23 @@ private fun ServiceDetail(
                 Column(Modifier.weight(1f)) {
                     if (s.department.isNotBlank()) Text(s.department, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
                     val meta = listOfNotNull(
-                        "校内服务".takeIf { s.campusOnly },
-                        "${s.children.size} 项服务".takeIf { s.isZone },
-                        "${formatOfficialServiceUses(s.clicks)} 次使用".takeIf { s.clicks > 0 },
+                        strings.officialCampusOnly.takeIf { s.campusOnly },
+                        strings.officialZoneServicesCount(s.children.size).takeIf { s.isZone },
+                        strings.officialUsesCount(formatOfficialServiceUses(s.clicks)).takeIf { s.clicks > 0 },
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = DzhzTheme.type.note, color = DzhzTheme.colors.muted)
                 }
                 AppIconButton(onClick = onToggleFavorite) {
                     io.github.dzhz.ui.controls.Icon(
                         if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
-                        contentDescription = if (favored) "取消收藏" else "收藏",
+                        contentDescription = if (favored) strings.officialUnfavoriteDesc else strings.officialFavoriteDesc,
                         tint = if (favored) Color(0xFFF5B400) else DzhzTheme.colors.muted,
                     )
                 }
             }
             issue?.let { issue ->
                 Spacer(Modifier.height(14.dp))
-                Text(issue, style = DzhzTheme.type.small, color = DzhzTheme.colors.danger)
+                NoticeBar(issue, tone = NoticeTone.Danger)
             }
             if (s.description.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
@@ -634,8 +641,8 @@ private fun ServiceDetail(
                 val first = firstDialableTel(s.contact)
                 Spacer(Modifier.height(12.dp))
                 FieldRow(
-                    "联系电话", shown,
-                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = "拨打") { dial(first) } else Modifier,
+                    strings.officialContactPhone, shown,
+                    if (first != null) Modifier.clip(ContinuousRoundedShape(Corners.Block)).clickable(onClickLabel = strings.officialDialAction) { dial(first) } else Modifier,
                     trailing = if (first == null) null else ({
                         Icon(androidx.compose.material.icons.Icons.Filled.Phone, null, Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
                     }),
@@ -644,15 +651,15 @@ private fun ServiceDetail(
         }
         Spacer(Modifier.height(18.dp))
         PillButton(when {
-                    s.needsRefresh -> "刷新并打开"
-                    s.isZone -> "查看专区"
-                    autoVpn -> "经 WebVPN 打开"
-                    else -> "打开"
+                    s.needsRefresh -> strings.officialBtnRefreshOpen
+                    s.isZone -> strings.officialBtnViewZone
+                    autoVpn -> strings.officialBtnOpenVpn
+                    else -> strings.officialA11yOpen
                 }, onClick = onOpen, modifier = Modifier.fillMaxWidth(), primary = true)
         if (!s.isZone && !s.needsRefresh) {
             Spacer(Modifier.height(10.dp))
             // 和上面相反的那条路：校园网判错了也有退路
-            PillButton(if (autoVpn) "直接打开（已连校园网）" else "通过 WebVPN 打开（校外）", onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
+            PillButton(if (autoVpn) strings.officialBtnOpenDirect else strings.officialBtnOpenVpnAlt, onClick = onOpenAlt, modifier = Modifier.fillMaxWidth(), primary = true, tonal = true)
         }
     }
 }
