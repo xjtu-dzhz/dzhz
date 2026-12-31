@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.bus
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.cache.DemoData
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.campus.l10n.CampusStringsTable
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
@@ -75,13 +76,13 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 
 /**
  * 校车查询：今明后三天的时刻表。时间打头，一眼看到下一班和余量；字都放在卡片里，换日期时整表重新入场。
- * [requestReminder] 向系统要通知权限，发不了通知的端不传；[cardPin] 见 [BusCardPin]。
+ * [requestReminder] 向系统要通知权限，发不了通知的端不传，只能加入日程；[cardPin] 见 [BusCardPin]。
  */
 @Composable
 fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatReminderRequest? = null, cardPin: BusCardPin? = null) {
     val account = AccountContext.activeAccountId
-    val remind = remember(account, requestReminder) {
-        if (account.isNullOrBlank() || requestReminder == null) null else BusRemindUi(account, requestReminder)
+    val trips = remember(account, source, requestReminder) {
+        if (account.isNullOrBlank() || source is DemoData) null else BusTripUi(account, requestReminder)
     }
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }
     val listState = rememberLazyStaggeredGridState()
@@ -187,7 +188,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatRemind
                                 items(groups.size, key = { "${vm.date}_${vm.category}_${groups[it].first}" }) { index ->
                                     val (period, runs) = groups[index]
                                     Box(Modifier.enterOnce()) {
-                                        RunGroup(period, runs, nextKey, expanded, vm.date, remind, toggle)
+                                        RunGroup(period, runs, nextKey, expanded, vm.date, trips, toggle)
                                     }
                                 }
                                 if (departed.isNotEmpty()) {
@@ -246,7 +247,7 @@ private fun BusFilters(vm: BusViewModel, today: LocalDate, cardPin: BusCardPin?,
 /** 一个时段一张卡，标题在卡片里，一行一班。 */
 @Composable
 private fun RunGroup(
-    period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+    period: String, runs: List<BusRun>, nextKey: String?, expanded: String?, date: LocalDate, trips: BusTripUi?, onToggle: (String) -> Unit,
 ) {
     val cs = DzhzTheme.colors
     val strings = CampusStrings.current
@@ -263,26 +264,42 @@ private fun RunGroup(
                 Text(localizedPeriod, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = cs.muted, modifier = Modifier.weight(1f))
                 Text(strings.busRunCount(runs.size), style = DzhzTheme.type.note, color = cs.muted)
             }
-            Rows(runs, nextKey, expanded, departed = false, date, remind, onToggle)
+            Rows(runs, nextKey, expanded, departed = false, date, trips, onToggle)
         }
     }
 }
 
 @Composable
 private fun Rows(
-    runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, date: LocalDate, remind: BusRemindUi?, onToggle: (String) -> Unit,
+    runs: List<BusRun>, nextKey: String?, expanded: String?, departed: Boolean, date: LocalDate, trips: BusTripUi?, onToggle: (String) -> Unit,
 ) {
-    val strings = CampusStrings.current
     runs.forEachIndexed { i, run ->
         val key = runKey(run)
         RunRow(run, isNext = key == nextKey, departed = departed, isExpanded = expanded == key, footer = {
-            val on = remind?.stateOf(date, run)
-            if (on != null) TextLink(
-                if (on) strings.busRemindCancel else strings.busRemindAhead(BusReminders.AHEAD_MINUTES),
-                onClick = { remind.set(date, run, !on) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            val state = trips?.stateOf(date, run)
+            if (trips != null && state != null) {
+                TripControls(state, { trips.join(date, run) }, { trips.leave(date, run) }, { trips.setAhead(date, run, it) })
+            }
         }) { onToggle(key) }
+    }
+}
+
+/** 「坐这班车」：加入日程以后可以改提前多久提醒，或者移出。 */
+@Composable
+private fun TripControls(state: BusTripState, onJoin: () -> Unit, onLeave: () -> Unit, onAhead: (Int?) -> Unit) {
+    val strings = CampusStrings.current
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!state.joined) {
+            TextLink(strings.busTripJoin, onClick = onJoin)
+            return@Column
+        }
+        // 已经选着的那一档来不及了也留着，不然看不出原来选的是什么
+        val options = (listOf(0) + state.choices + listOfNotNull(state.aheadMinutes)).distinct().sorted()
+        if (options.size > 1) AppChipTabRow(
+            options, state.aheadMinutes ?: 0, { onAhead(it.takeIf { minutes -> minutes > 0 }) },
+            label = { if (it == 0) strings.busRemindNone else strings.busRemindAhead(it) },
+        )
+        TextLink(strings.busTripLeave, onClick = onLeave)
     }
 }
 
@@ -293,7 +310,7 @@ private fun DepartedGroup(
 ) {
     val strings = CampusStrings.current
     SolidCard(Modifier.fillMaxWidth()) {
-        ExpandRow(strings.busDepartedGroup(runs.size), open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, date, remind = null, onToggle) } }
+        ExpandRow(strings.busDepartedGroup(runs.size), open, onToggleOpen) { Column { Rows(runs, null, expanded, departed = true, date, trips = null, onToggle) } }
     }
 }
 
