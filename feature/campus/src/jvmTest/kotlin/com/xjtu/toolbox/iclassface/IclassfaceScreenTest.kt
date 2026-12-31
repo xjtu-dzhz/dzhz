@@ -20,19 +20,47 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class IclassfaceScreenTest {
     @Test
-    fun datePickerButtonDoesNotOverlapDayStripAndRecordsRenderTimeline() = SwingUtilities.invokeAndWait {
+    fun datePickerButtonDoesNotOverlapDayStripAndRecordsRenderTimeline() {
+        verifyYesterdaySelection(
+            today = LocalDate(2026, 12, 15),
+            expectedYesterday = LocalDate(2026, 12, 14),
+            expectedInitialMonth = "2026-12",
+            expectedYesterdayMonth = "2026-12",
+            crossMonth = false,
+        )
+    }
+
+    @Test
+    fun crossYearFirstOfMonthCanSelectYesterdayInPreviousMonth() {
+        verifyYesterdaySelection(
+            today = LocalDate(2027, 1, 1),
+            expectedYesterday = LocalDate(2026, 12, 31),
+            expectedInitialMonth = "2027-01",
+            expectedYesterdayMonth = "2026-12",
+            crossMonth = true,
+        )
+    }
+
+    private fun verifyYesterdaySelection(
+        today: LocalDate,
+        expectedYesterday: LocalDate,
+        expectedInitialMonth: String,
+        expectedYesterdayMonth: String,
+        crossMonth: Boolean,
+    ) = SwingUtilities.invokeAndWait {
         val fetchedDates = mutableListOf<LocalDate>()
         val source = object : IclassfaceSource {
             override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> {
@@ -55,7 +83,7 @@ class IclassfaceScreenTest {
                 LocalNavigationEventDispatcherOwner provides owner,
             ) {
                 XJTUToolBoxTheme(darkModeOverride = "light") {
-                    IclassfaceScreen(source = source, onBack = {})
+                    IclassfaceScreen(source = source, onBack = {}, today = { today })
                 }
             }
         }
@@ -83,16 +111,37 @@ class IclassfaceScreenTest {
                 "Calendar button $btnRect must not overlap any DayStrip cell",
             )
             val labels = all.flatMap { it.texts() }
+            assertTrue(expectedInitialMonth in labels, "Initial month $expectedInitialMonth missing in $labels")
             assertTrue("2 次" in labels, "StatusHero count tag missing in $labels")
             assertTrue("中3-2306" in labels && "主B-102" in labels, "StationLine locations missing in $labels")
+            assertEquals(listOf(today), fetchedDates, "Initial fetch must request injected today")
+
             assertTrue(assertNotNull(calendarBtn.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
             settle()
             val dialogLabels = nodes().flatMap { it.texts() }
             assertTrue("选择日期" in dialogLabels && "确定" in dialogLabels, "Date picker dialog did not open: $dialogLabels")
-            val yesterday = todayOnCampus().minus(1, DateTimeUnit.DAY)
+
+            val yesterdaySpokenPrefix = "${expectedYesterday.monthNumber}月${expectedYesterday.dayOfMonth}日"
+            if (crossMonth) {
+                assertFalse(
+                    nodes().any { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && it.descs().any { d -> d.startsWith(yesterdaySpokenPrefix) } },
+                    "Previous month day $yesterdaySpokenPrefix should not appear before navigating back",
+                )
+                val prevMonthBtn = assertNotNull(
+                    nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.Role) == Role.Button && it.descs().any { d -> "上个月" == d } },
+                    "Previous month button must be present on first of month",
+                )
+                assertTrue(assertNotNull(prevMonthBtn.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
+                settle()
+            }
+
+            assertEquals(today.minus(1, DateTimeUnit.DAY), expectedYesterday)
             val targetBtn = assertNotNull(
-                nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton && yesterday.dayOfMonth.toString() in it.texts() },
-                "Yesterday cell not found in calendar dialog",
+                nodes().firstOrNull {
+                    it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
+                        it.descs().any { d -> d.startsWith(yesterdaySpokenPrefix) }
+                },
+                "Yesterday cell ($yesterdaySpokenPrefix) not found in calendar dialog",
             )
             assertTrue(assertNotNull(targetBtn.config.getOrNull(SemanticsActions.OnClick)?.action).invoke())
             settle()
@@ -104,7 +153,9 @@ class IclassfaceScreenTest {
             )
             assertTrue(confirmAction.invoke())
             settle()
-            assertTrue(fetchedDates.size >= 2, "Expected date change to trigger fetch, got $fetchedDates")
+            assertEquals(listOf(today, expectedYesterday), fetchedDates, "Expected date change to fetch $expectedYesterday")
+            val updatedLabels = nodes().flatMap { it.texts() }
+            assertTrue(expectedYesterdayMonth in updatedLabels, "Updated month $expectedYesterdayMonth missing in $updatedLabels")
         } finally {
             scene.close()
             owner.viewModelStore.clear()

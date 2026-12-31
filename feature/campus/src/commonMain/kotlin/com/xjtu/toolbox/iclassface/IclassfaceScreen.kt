@@ -79,12 +79,14 @@ fun IclassfaceScreen(
     /** 本端的取数（Android / 桌面 = `:data` 的 `AppIclassfaceSource`；Web 还没有这条链）。 */
     source: IclassfaceSource,
     onBack: () -> Unit,
+    /** 当前日期（校园时区）；默认实时读取，测试可注入固定日期。 */
+    today: () -> LocalDate = ::todayOnCampus,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     val strings = CampusStrings.current
 
-    var selectedDate by remember { mutableStateOf(todayOnCampus()) }
+    var selectedDate by remember { mutableStateOf(today()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var records by remember { mutableStateOf<List<CheckinRecord>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -128,7 +130,8 @@ fun IclassfaceScreen(
     LaunchedEffect(Unit) { load(selectedDate) }
 
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
-    val isToday = selectedDate == todayOnCampus()
+    val todayDate = today()
+    val isToday = selectedDate == todayDate
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     PageScaffold(
@@ -136,19 +139,18 @@ fun IclassfaceScreen(
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
-        val today = todayOnCampus()
         AppDatePickerDialog(
             show = showDatePicker,
             title = strings.iclassfacePickDateTitle,
             date = selectedDate,
-            minDate = today.minus(3, DateTimeUnit.YEAR),
-            maxDate = today,
+            minDate = todayDate.minus(3, DateTimeUnit.YEAR),
+            maxDate = todayDate,
             onDismiss = { showDatePicker = false },
             onConfirm = {
                 showDatePicker = false
                 changeDate(it)
             },
-            today = ::todayOnCampus,
+            today = today,
         )
         DropRefresh(
             refreshing = isRefreshing,
@@ -170,6 +172,7 @@ fun IclassfaceScreen(
                 item(key = "date_switch") {
                     DateSwitchRow(
                         date = selectedDate,
+                        today = todayDate,
                         onDateChange = ::changeDate,
                         onPickDate = { showDatePicker = true },
                     )
@@ -231,11 +234,11 @@ fun IclassfaceScreen(
 @Composable
 private fun DateSwitchRow(
     date: LocalDate,
+    today: LocalDate,
     onDateChange: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
 ) {
     val strings = CampusStrings.current
-    val today = remember { todayOnCampus() }
     val recent = remember(today) { (13 downTo 0).map { today.minus(it, DateTimeUnit.DAY) } }
     val days = if (date in recent) recent else listOf(date) + recent
     val monthLabel = "${date.year}-${date.monthNumber.toString().padStart(2, '0')}"
