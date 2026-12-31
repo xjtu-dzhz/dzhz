@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.update
 
-import io.github.dzhz.ui.controls.TextLinkDefaults
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.controls.ButtonPhase
 import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.theme.strong
@@ -371,7 +369,11 @@ fun AutoUpdateDialog(
             )
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                TextLink(AppStrings.current.updateCancelDownload, { waited = false; UpdateDownloads.cancel() }, Modifier.align(Alignment.CenterHorizontally), color = DzhzTheme.colors.muted, contentPadding = TextLinkDefaults.TouchPadding)
+                PillButton(
+                    text = AppStrings.current.updateCancelDownload,
+                    onClick = { waited = false; UpdateDownloads.cancel() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
