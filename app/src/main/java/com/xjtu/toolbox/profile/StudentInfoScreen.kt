@@ -1,3 +1,5 @@
+@file:JvmName("AndroidStudentInfoScreenKt")
+
 package com.xjtu.toolbox.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult

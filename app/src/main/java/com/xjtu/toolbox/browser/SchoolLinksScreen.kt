@@ -1,3 +1,5 @@
+@file:JvmName("AndroidSchoolLinksScreenKt")
+
 package com.xjtu.toolbox.browser
 
 import android.content.Context
