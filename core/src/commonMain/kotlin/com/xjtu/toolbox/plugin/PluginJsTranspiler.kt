@@ -9,8 +9,8 @@ package com.xjtu.toolbox.plugin
  * - Rewrites top-level ESM `export` declarations (including multiline `export { ... }`) into
  *   `globalThis.__dzhzExports[...]` assignments without touching strings, comments, or nested blocks.
  * - Rejects top-level `import` statements (single-file bundled `js-v1` modules must not import dynamically).
- * - Instruments loop bodies (`for`, `while`, `do` — braced and single-statement) and function entries
- *   (`function`, `=> {`) with `__dzhz_tick();` for cooperative fuel/deadline checks.
+ * - Instruments loop bodies, function and method entries, and both forms of arrow body
+ *   with `__dzhz_tick()` for cooperative fuel/deadline checks.
  * - Guards `catch` clauses so fatal timeout/closed sentinel exceptions cannot be swallowed by plugin code.
  */
 object PluginJsTranspiler {
@@ -40,15 +40,19 @@ object PluginJsTranspiler {
         val text: String,
         val start: Int,
         val end: Int,
+        val openingBrace: BraceKind? = null,
+        val memberName: Boolean = false,
     )
 
     private val REGEX_PRECEDING_KEYWORDS = setOf(
-        "return", "throw", "case", "in", "of", "typeof", "void", "delete",
+        "return", "throw", "case", "in", "typeof", "void", "delete",
         "new", "instanceof", "else", "do", "yield", "await", "export", "default",
     )
 
     private val CONTROL_HEAD_KEYWORDS = setOf("if", "while", "for", "switch", "catch", "with")
-    private val BLOCK_PREFIXES = setOf("else", "do", "try", "finally", "catch")
+    private val DECLARATION_KEYWORDS = setOf("var", "let", "const")
+    private val LINE_RESTRICTED_KEYWORDS = setOf("return", "break", "continue", "yield")
+    private val BLOCK_PREFIXES = setOf("else", "do", "try", "finally", "catch", "export", "default")
     private val INITIALIZER_END = setOf(",", ";", "]", "}")
     private val EXPRESSION_END = setOf(")", "]", "}", "++", "--")
 
@@ -99,9 +103,31 @@ object PluginJsTranspiler {
         }
     }
 
-    private enum class BraceKind { STATEMENT, OBJECT, EXPRESSION_BODY }
+    // Shared by the lexical slash decision, declaration boundaries, and execution-guard insertion.
+    private enum class BraceKind(
+        val closesStatement: Boolean = false,
+        val callable: Boolean = false,
+        val members: Boolean = false,
+    ) {
+        STATEMENT(closesStatement = true),
+        SWITCH(closesStatement = true),
+        OBJECT(members = true),
+        CLASS_DECLARATION(closesStatement = true, members = true),
+        CLASS_EXPRESSION(members = true),
+        FUNCTION_DECLARATION(closesStatement = true, callable = true),
+        FUNCTION_EXPRESSION(callable = true),
+        METHOD(callable = true),
+    }
 
-    private data class ParenContext(val control: Boolean, val functionBody: BraceKind?)
+    private class ParenContext(
+        val depth: Int,
+        val head: String?,
+        val functionBody: BraceKind?,
+        val precedingIndex: Int,
+    ) {
+        val control get() = head != null
+        var inForBinding = head == "for"
+    }
 
     private class Lexer(val source: String) {
         val n = source.length
@@ -111,9 +137,13 @@ object PluginJsTranspiler {
         private val parens = ArrayDeque<ParenContext>()
         private val braces = ArrayDeque<BraceKind>()
         private val pendingClasses = mutableMapOf<Int, BraceKind>()
+        private val caseLabels = mutableMapOf<Int, Int>()
         private var brackets = 0
         private val depth get() = parens.size + braces.size + brackets
-        private var pendingControlHead = false
+        private var pendingControlHead: String? = null
+        private var keywordAllowsRegex = false
+        private var lastKeyword: String? = null
+        private var previousIndex = -1
         private var pendingFunction: BraceKind? = null
         private var closedParen: ParenContext? = null
         private var closedBlock = false
@@ -123,18 +153,21 @@ object PluginJsTranspiler {
         var i = 0
 
         fun emit(kind: TokenKind, start: Int, end: Int, value: String = source.substring(start, end)) {
-            val tok = Token(kind, value, start, end)
-            tokens += tok
             if (kind == TokenKind.WHITESPACE || kind == TokenKind.COMMENT) {
+                tokens += Token(kind, value, start, end)
                 if (value.any(::isLineTerminator)) lineBreak = true
                 return
             }
             if (lineBreak && canEndStatement()) statementStart = true
             lineBreak = false
+            val opening = if (kind == TokenKind.PUNCT && value == "{") classifyBrace() else null
+            val tok = Token(kind, value, start, end, opening)
+            tokens += tok
             val beginsStatement = statementStart
             updateDelimiters(tok)
             updateKeywords(tok, beginsStatement)
             previousStatementStart = beginsStatement
+            previousIndex = tokens.lastIndex
             lastSignificant = tok
         }
 
@@ -142,8 +175,8 @@ object PluginJsTranspiler {
             val prev = lastSignificant ?: return true
             return when (prev.kind) {
                 TokenKind.PUNCT -> prev.text in EXPRESSION_END
-                TokenKind.IDENT -> prev.text == "return" ||
-                    (prev.text !in REGEX_PRECEDING_KEYWORDS && prev.text != "extends")
+                TokenKind.IDENT -> lastKeyword in LINE_RESTRICTED_KEYWORDS ||
+                    (!keywordAllowsRegex && lastKeyword != "extends")
                 TokenKind.TEMPLATE_PART -> prev.text.endsWith("\u0060")
                 else -> true
             }
@@ -151,47 +184,98 @@ object PluginJsTranspiler {
 
         private fun updateDelimiters(tok: Token) {
             val punct = tok.text.takeIf { tok.kind == TokenKind.PUNCT }
-            val opening = if (punct == "{") classifyBrace() else null
+            val opening = tok.openingBrace
             closedParen = if (punct == ")") parens.removeLastOrNull() else null
-            closedBlock = punct == "}" && braces.removeLastOrNull() == BraceKind.STATEMENT
+            closedBlock = punct == "}" && braces.removeLastOrNull()?.closesStatement == true
             when (punct) {
-                "(" -> parens.addLast(ParenContext(pendingControlHead, pendingFunction))
+                "(" -> {
+                    if (lastSignificant?.text == "class") pendingClasses.remove(depth)
+                    parens.addLast(ParenContext(depth + 1, pendingControlHead, pendingFunction, previousIndex))
+                }
                 "[" -> brackets++
                 "]" -> if (brackets > 0) brackets--
-                ";" -> pendingClasses.remove(depth)
+                ";", ":", "," -> pendingClasses.remove(depth)
             }
             if (opening != null) braces.addLast(opening)
-            val label = punct == ":" && previousStatementStart && lastSignificant?.kind == TokenKind.IDENT
-            statementStart = closedBlock || closedParen?.control == true || label || punct == ";" ||
-                opening == BraceKind.STATEMENT || opening == BraceKind.EXPRESSION_BODY
+            statementStart = startsLabelledStatement(punct) || closedBlock || closedParen?.control == true ||
+                punct == ";" || opening?.members == false
+        }
+
+        private fun startsLabelledStatement(punct: String?): Boolean {
+            val ternaries = caseLabels[depth]
+            if (ternaries != null) {
+                if (punct == "?") caseLabels[depth] = ternaries + 1
+                if (punct != ":") return false
+                if (ternaries > 0) {
+                    caseLabels[depth] = ternaries - 1
+                    return false
+                }
+                caseLabels.remove(depth)
+                return true
+            }
+            return punct == ":" && previousStatementStart && lastSignificant?.kind == TokenKind.IDENT
         }
 
         private fun updateKeywords(tok: Token, beginsStatement: Boolean) {
             val prev = lastSignificant?.text
             val keyword = tok.text.takeIf { tok.kind == TokenKind.IDENT && prev != "." && prev != "?." }
-            pendingControlHead = keyword in CONTROL_HEAD_KEYWORDS || (keyword == "await" && prev == "for")
-            if (keyword == "function" || keyword == "class") {
-                val declaration = beginsStatement || (previousStatementStart && prev == "async")
-                val body = if (declaration) BraceKind.STATEMENT else BraceKind.EXPRESSION_BODY
-                if (keyword == "function") pendingFunction = body else pendingClasses[depth] = body
-            } else if (tok.kind != TokenKind.IDENT && tok.text != "*") {
-                pendingFunction = null
+            keywordAllowsRegex = consumeForSeparator(tok, keyword) || keyword in REGEX_PRECEDING_KEYWORDS
+            pendingControlHead = when {
+                keyword == "await" && pendingControlHead == "for" -> "for"
+                keyword in CONTROL_HEAD_KEYWORDS -> keyword
+                else -> null
             }
-            if (keyword in BLOCK_PREFIXES || keyword == "export" || keyword == "default") statementStart = true
+            if (braces.lastOrNull() == BraceKind.SWITCH && (keyword == "case" || keyword == "default")) {
+                caseLabels[depth] = 0
+            }
+            updateDeclaration(tok, keyword, beginsStatement || (previousStatementStart && prev == "async"))
+            if (keyword in BLOCK_PREFIXES) statementStart = true
+            lastKeyword = keyword
+        }
+
+        private fun updateDeclaration(tok: Token, keyword: String?, declaration: Boolean) {
+            when (keyword) {
+                "function" -> pendingFunction = if (declaration) BraceKind.FUNCTION_DECLARATION else BraceKind.FUNCTION_EXPRESSION
+                "class" -> pendingClasses[depth] = if (declaration) BraceKind.CLASS_DECLARATION else BraceKind.CLASS_EXPRESSION
+                else -> if (tok.kind != TokenKind.IDENT && tok.text != "*") pendingFunction = null
+            }
+        }
+
+        private fun consumeForSeparator(tok: Token, keyword: String?): Boolean {
+            val header = parens.lastOrNull() ?: return false
+            if (!header.inForBinding || header.depth != depth) return false
+            if (keyword == "in" || tok.text == ";" || tok.text == "=") header.inForBinding = false
+            if (keyword != "of") return false
+            val prev = lastSignificant ?: return false
+            val bindingEnd = when (prev.kind) {
+                TokenKind.IDENT -> lastKeyword !in DECLARATION_KEYWORDS
+                TokenKind.PUNCT -> prev.text == "]" || prev.text == "}" || prev.text == ")"
+                else -> false
+            }
+            if (bindingEnd) header.inForBinding = false
+            return bindingEnd
         }
 
         private fun classifyBrace(): BraceKind {
             pendingClasses.remove(depth)?.let { return it }
             closedParen?.functionBody?.let { return it }
-            if (lastSignificant?.text == "=>") return BraceKind.EXPRESSION_BODY
-            if (lastSignificant?.text == "default") return BraceKind.OBJECT
+            if (lastSignificant?.text == "=>") return BraceKind.FUNCTION_EXPRESSION
+            if (lastKeyword == "default") return BraceKind.OBJECT
+            if (lastKeyword == "static" && braces.lastOrNull()?.members == true) return BraceKind.STATEMENT
+            val params = closedParen
+            if (params != null && braces.lastOrNull()?.members == true) {
+                val name = tokens.getOrNull(params.precedingIndex)
+                if (name?.kind == TokenKind.IDENT) tokens[params.precedingIndex] = name.copy(memberName = true)
+                return BraceKind.METHOD
+            }
+            if (params?.head == "switch") return BraceKind.SWITCH
             return if (statementStart || closedParen != null) BraceKind.STATEMENT else BraceKind.OBJECT
         }
 
         fun canStartRegex(): Boolean {
             val prev = lastSignificant ?: return true
             return when (prev.kind) {
-                TokenKind.IDENT -> prev.text in REGEX_PRECEDING_KEYWORDS
+                TokenKind.IDENT -> keywordAllowsRegex || (lineBreak && lastKeyword in LINE_RESTRICTED_KEYWORDS)
                 TokenKind.PUNCT -> closedBlock || closedParen?.control == true || prev.text in REGEX_PRECEDING_PUNCT
                 TokenKind.TEMPLATE_PART -> prev.text.endsWith("\${")
                 else -> false
@@ -252,9 +336,17 @@ object PluginJsTranspiler {
 
     private fun handlePunct(state: TranspileState, tok: Token): Boolean {
         when (tok.text) {
-            "{" -> state.braceDepth++
+            "{" -> {
+                state.braceDepth++
+                if (tok.openingBrace?.callable == true) state.addAfter(state.pos, " $TICK_FN();")
+            }
             "}" -> state.braceDepth = (state.braceDepth - 1).coerceAtLeast(0)
-            "=>" -> if (state.isPunct(state.pos + 1, "{")) state.addAfter(state.pos + 1, " $TICK_FN();")
+            "=>" -> if (!state.isPunct(state.pos + 1, "{")) {
+                // Both a concise body and the last arm of ?: are AssignmentExpressions. The JS parser
+                // therefore preserves the exact end (including nested arrows, assignments and ternaries).
+                // void makes dispatch independent of the host function's return value.
+                state.addAfter(state.pos, " void $TICK_FN() ? void 0 :")
+            }
             else -> return false
         }
         state.pos++
@@ -267,14 +359,14 @@ object PluginJsTranspiler {
         if (isBlockedDynamicCode(tok, propAccess, prevPrev, state.tokAt(state.pos + 1))) {
             throw PluginJsFaultException("dynamic_code_disabled")
         }
-        if (propAccess) {
+        if (propAccess || tok.memberName) {
             state.pos++
             return
         }
         if (state.braceDepth == 0 && isAtStatementStart(state) && handleTopLevelKeyword(state, tok)) {
             return
         }
-        handleControlOrFunctionKeyword(state, tok)
+        if (!state.isPunct(state.pos + 1, ":")) handleControlKeyword(state, tok)
         state.pos++
     }
 
@@ -327,7 +419,7 @@ object PluginJsTranspiler {
 
     private fun declarationName(state: TranspileState, start: Int): String? {
         var cur = start
-        if (state.isIdent(cur, "async") && state.isIdent(cur + 1, "function")) cur++
+        if (isAsyncFunction(state, start)) cur++
         when {
             state.isIdent(cur, "function") -> if (state.isPunct(cur + 1, "*")) cur++
             !state.isIdent(cur, "class") || state.isIdent(cur + 1, "extends") -> return null
@@ -335,12 +427,19 @@ object PluginJsTranspiler {
         return state.tokAt(cur + 1)?.takeIf { it.kind == TokenKind.IDENT }?.text
     }
 
+    private fun isAsyncFunction(state: TranspileState, start: Int): Boolean =
+        state.isIdent(start, "async") && state.isIdent(start + 1, "function") &&
+            !hasLineBreakBetween(state.tokens, state.sigIndices[start], state.sigIndices[start + 1])
+
     private fun rewriteDefaultExport(state: TranspileState) {
         val tokIdx = state.sigIndices[state.pos]
         val defaultTokIdx = state.sigIndices[state.pos + 1]
         val name = declarationName(state, state.pos + 2)
         if (name == null) {
             state.replacements[tokIdx] = "$EXPORTS_OBJ.default ="
+            anonymousDeclarationEnd(state, state.pos + 2)?.let { end ->
+                if (!state.isPunct(end + 1, ";")) state.addAfter(end, ";")
+            }
         } else {
             // A named declaration must retain its module binding (and hoisting for functions).
             state.skipIndices += tokIdx
@@ -350,6 +449,24 @@ object PluginJsTranspiler {
             if (state.tokens[ws].kind == TokenKind.WHITESPACE) state.skipIndices += ws
         }
         state.skipIndices += defaultTokIdx
+    }
+
+    private fun anonymousDeclarationEnd(state: TranspileState, start: Int): Int? {
+        val asyncFunction = isAsyncFunction(state, start)
+        if (!asyncFunction && !state.isIdent(start, "function") && !state.isIdent(start, "class")) return null
+        val depth = StatementDepth()
+        for (cur in start until state.sigIndices.size) {
+            val token = state.tokens[state.sigIndices[cur]]
+            if (depth.isAtRoot()) {
+                if (state.isPunct(cur, ";")) break
+                val kind = token.openingBrace
+                if (kind == BraceKind.FUNCTION_DECLARATION || kind == BraceKind.CLASS_DECLARATION) {
+                    return findMatchingDelimiter(state, cur, "{", "}") ?: break
+                }
+            }
+            depth.advance(token)
+        }
+        throw PluginJsFaultException("unsupported_default_declaration")
     }
 
     // Walk binding patterns with an explicit stack. The normal pass still visits all initializer expressions.
@@ -405,9 +522,12 @@ object PluginJsTranspiler {
 
     private fun startsStatementAfterLineBreak(state: TranspileState, cur: Int): Boolean {
         val current = state.tokAt(cur) ?: return false
-        if (current.kind != TokenKind.IDENT || current.text == "in" || current.text == "instanceof") return false
         if (!hasLineBreakBetween(state.tokens, state.sigIndices[cur - 1], state.sigIndices[cur])) return false
         val previous = state.tokAt(cur - 1) ?: return false
+        if (previous.kind == TokenKind.IDENT && previous.text in LINE_RESTRICTED_KEYWORDS &&
+            !state.isPropertyAccess(cur - 1)
+        ) return true
+        if (current.kind != TokenKind.IDENT || current.text == "in" || current.text == "instanceof") return false
         return when (previous.kind) {
             TokenKind.PUNCT -> previous.text in EXPRESSION_END
             TokenKind.IDENT -> previous.text !in REGEX_PRECEDING_KEYWORDS && previous.text != "function"
@@ -470,12 +590,11 @@ object PluginJsTranspiler {
         else -> fallback
     }
 
-    private fun handleControlOrFunctionKeyword(state: TranspileState, tok: Token) {
+    private fun handleControlKeyword(state: TranspileState, tok: Token) {
         when (tok.text) {
             "do" -> handleDoKeyword(state)
             "for" -> handleForKeyword(state)
             "while" -> handleWhileKeyword(state)
-            "function" -> handleFunctionKeyword(state)
             "catch" -> handleCatchKeyword(state)
         }
     }
@@ -503,18 +622,6 @@ object PluginJsTranspiler {
         if (!state.isPunct(headerStart, "(")) return
         findMatchingDelimiter(state, headerStart, "(", ")")?.let { closeP ->
             instrumentLoopBodyAt(state, closeP + 1)
-        }
-    }
-
-    private fun handleFunctionKeyword(state: TranspileState) {
-        var cur = state.pos + 1
-        if (state.isPunct(cur, "*")) cur++
-        if (state.tokAt(cur)?.kind == TokenKind.IDENT) cur++
-        if (!state.isPunct(cur, "(")) return
-        findMatchingDelimiter(state, cur, "(", ")")?.let { closeP ->
-            if (state.isPunct(closeP + 1, "{")) {
-                state.addAfter(closeP + 1, " $TICK_FN();")
-            }
         }
     }
 
@@ -828,7 +935,8 @@ object PluginJsTranspiler {
         val start = lexer.i
         lexer.i += 2
         while (lexer.i + 1 < lexer.n && !(lexer.source[lexer.i] == '*' && lexer.source[lexer.i + 1] == '/')) lexer.i++
-        lexer.i = if (lexer.i + 1 < lexer.n) lexer.i + 2 else lexer.n
+        if (lexer.i + 1 >= lexer.n) throw PluginJsFaultException("unterminated_block_comment")
+        lexer.i += 2
         lexer.emit(TokenKind.COMMENT, start, lexer.i)
     }
 
@@ -836,15 +944,18 @@ object PluginJsTranspiler {
         val start = lexer.i
         lexer.i++
         while (lexer.i < lexer.n) {
-            val c = lexer.source[lexer.i]
-            if (c == '\\' && lexer.i + 1 < lexer.n) {
-                lexer.i += 2
-            } else {
-                lexer.i++
-                if (c == quote) break
+            when (lexer.source[lexer.i++]) {
+                quote -> {
+                    lexer.emit(TokenKind.STRING, start, lexer.i)
+                    return
+                }
+                '\\' -> if (lexer.i < lexer.n) {
+                    if (lexer.source[lexer.i++] == '\r' && lexer.source.getOrNull(lexer.i) == '\n') lexer.i++
+                }
+                '\n', '\r' -> break
             }
         }
-        lexer.emit(TokenKind.STRING, start, lexer.i)
+        throw PluginJsFaultException("unterminated_string_literal")
     }
 
     private fun scanTemplatePart(lexer: Lexer, startIdx: Int) {
@@ -868,8 +979,7 @@ object PluginJsTranspiler {
             }
             cur++
         }
-        lexer.emit(TokenKind.TEMPLATE_PART, startIdx - 1, lexer.n)
-        lexer.i = lexer.n
+        throw PluginJsFaultException("unterminated_template_literal")
     }
 
     private fun scanRegex(lexer: Lexer) {
@@ -877,27 +987,21 @@ object PluginJsTranspiler {
         lexer.i++
         var inCharClass = false
         while (lexer.i < lexer.n) {
-            val c = lexer.source[lexer.i]
-            if (c == '\\' && lexer.i + 1 < lexer.n) {
-                lexer.i += 2
-                continue
+            val ch = lexer.source[lexer.i++]
+            if (isLineTerminator(ch)) break
+            when (ch) {
+                '\\' -> if (lexer.i >= lexer.n || isLineTerminator(lexer.source[lexer.i++])) break
+                '[' -> inCharClass = true
+                ']' -> inCharClass = false
+                '/' -> if (!inCharClass) {
+                    while (lexer.i < lexer.n && lexer.source[lexer.i].isLetter()) lexer.i++
+                    lexer.emit(TokenKind.REGEX, start, lexer.i)
+                    return
+                }
             }
-            if (advanceRegexChar(lexer, c, inCharClass)) break
-            if (c == '[') inCharClass = true
-            else if (c == ']') inCharClass = false
         }
-        while (lexer.i < lexer.n && lexer.source[lexer.i].isLetter()) lexer.i++
-        lexer.emit(TokenKind.REGEX, start, lexer.i)
-    }
-
-    private fun advanceRegexChar(lexer: Lexer, ch: Char, inCharClass: Boolean): Boolean {
-        if (!inCharClass && ch == '/') {
-            lexer.i++
-            return true
-        }
-        if (isLineTerminator(ch)) return true
-        lexer.i++
-        return false
+        // An ambiguous slash must never consume the remainder of a module as unchecked source.
+        throw PluginJsFaultException("unterminated_regex_literal")
     }
 
     private fun scanIdent(lexer: Lexer) {

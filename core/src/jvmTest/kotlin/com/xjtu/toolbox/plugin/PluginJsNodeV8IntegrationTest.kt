@@ -6,6 +6,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -155,6 +156,79 @@ class PluginJsNodeV8IntegrationTest {
         process.waitFor() == 0
     } catch (_: IOException) {
         false
+    }
+
+    @Test
+    fun guardedBundleMatchesNativeModuleResultsAndChecksEachCallable() {
+        if (!isNodeAvailable()) {
+            println("Skipping bundle comparison: node binary not found")
+            return
+        }
+        val source = """
+            let value = 0;
+            export default function () {}
+            (() => { value = 42; })();
+            const of = 12;
+            export const half = of / 2, initial = value;
+            export const choose = flag => flag ? n => n + 1 : n => n - 1;
+            export const store = {
+              update(x) { value = x; },
+              get value() { return value; },
+              set value(x) { value = x; }
+            };
+            export class Counter {
+              constructor(n) { this.n = n; }
+              add(n) { return this.n += n; }
+            }
+            export const series = async values => values.map(x => ({ n: x + 1 }));
+            export function count(items) {
+              let total = 0;
+              for (const item of items) if (item < 0) return
+              total += 1;
+              return total;
+            }
+        """.trimIndent()
+        val script = """
+            const vm = require('node:vm');
+            const assert = require('node:assert/strict');
+            const source = ${JsonPrimitive(source)};
+            const guarded = ${JsonPrimitive(PluginJsTranspiler.moduleScript(source))};
+            let ticks = 0;
+            const context = vm.createContext({
+              __dzhzExports: Object.create(null),
+              __dzhz_tick: () => ++ticks,
+              __dzhz_is_fatal: () => false
+            });
+            async function exercise(mod, check) {
+              const start = ticks;
+              const result = mod.choose(false)(4);
+              mod.store.update(12);
+              mod.store.value = 13;
+              const value = mod.store.value;
+              const counter = new mod.Counter(4);
+              const sum = counter.add(5);
+              const items = await mod.series([1, 2]);
+              if (check) assert.equal(ticks - start, 10);
+              return JSON.stringify([result, mod.initial, mod.half, value, sum, items, mod.count([1, 2])]);
+            }
+            (async () => {
+              const original = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+              new vm.Script(guarded).runInContext(context, { timeout: 1000 });
+              const expected = await exercise(original, false);
+              assert.equal(await exercise(context.__dzhzExports, true), expected);
+              console.log('ok');
+            })().catch(err => { console.error(err); process.exitCode = 1; });
+        """.trimIndent()
+        val process = ProcessBuilder("node", "-").redirectErrorStream(true).start()
+        try {
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(script) }
+            assertTrue(process.waitFor(15, TimeUnit.SECONDS), "Node bundle comparison timed out")
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            assertEquals(0, process.exitValue(), output)
+            assertEquals("ok", output.lineSequence().last { it.isNotBlank() })
+        } finally {
+            process.destroyForcibly()
+        }
     }
 
     private inner class NodeV8SandboxInstance(

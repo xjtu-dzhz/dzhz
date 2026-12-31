@@ -211,6 +211,74 @@ class PluginJsTranspilerTest {
     }
 
     @Test
+    fun treatsOfAsAnOperandExceptAtTheSeparatorOfAForOfHeader() {
+        val source = """
+            const of = 8, half = of / 2;
+            const next = obj.of / 2, end = obj.return / 2;
+            for (let i = of / 2; i > 0; i--) step();
+            for (const x of /\d/.exec(text)) step();
+            for (const of of /"/.exec(text)) step();
+            for (const x of of / 2) step();
+            for (const [x] of /eval/.exec(text)) step();
+            while (ready()) step();
+        """.trimIndent()
+        val code = PluginJsTranspiler.transpile(source)
+        assertEquals(6, code.split("__dzhz_tick();").size - 1, code)
+        assertTrue(code.contains("const of = 8, half = of / 2;"))
+        assertTrue(code.contains("""for (const x of /\d/.exec(text)) { __dzhz_tick(); step(); }"""))
+        assertTrue(code.contains("""for (const of of /"/.exec(text)) { __dzhz_tick(); step(); }"""))
+        assertTrue(code.endsWith("while (ready()) { __dzhz_tick(); step(); }"))
+    }
+
+    @Test
+    fun rejectsUnterminatedLiteralsAndKeepsSlashContextAcrossSwitchCases() {
+        for (source in listOf("const x = /open", "const x = 'open", "/* open")) {
+            assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile(source) }
+        }
+        val source = """switch (x) { case a ? 1 : 2: {} /eval/.test(s); break; default: {} /\d/.test(s); }"""
+        assertEquals(source, PluginJsTranspiler.transpile(source))
+    }
+
+    @Test
+    fun instrumentsConciseArrowsAndEveryMethodBodyIncludingAccessors() {
+        val source = """
+            const fn = n => x => n + x;
+            const obj = { f() {}, get value() {}, set value(v) {}, ["name"]() {} };
+            class Example {
+              constructor() {}
+              static async run() {}
+              *iter() {}
+              get state() {}
+              set state(value) {}
+              #hidden() {}
+            }
+        """.trimIndent()
+        val code = PluginJsTranspiler.transpile(source)
+        assertEquals(12, code.split("__dzhz_tick()").size - 1, code)
+        assertEquals(10, code.split("{ __dzhz_tick();").size - 1, code)
+    }
+
+    @Test
+    fun addsSeparatorsToAnonymousDefaultDeclarationsOnly() {
+        for (decl in listOf("function () {}", "async function* () {}", "class extends base({}) {}")) {
+            val code = PluginJsTranspiler.transpile("export default $decl\n(run)();")
+            assertTrue(code.contains("};\n(run)();"), code)
+        }
+        val expression = PluginJsTranspiler.transpile("export default (function () { return 1; })();")
+        assertTrue(expression.contains("return 1; })();"), expression)
+    }
+
+    @Test
+    fun endsABareReturnBeforeTheNextLineInALoop() {
+        val out = PluginJsTranspiler.transpile("while (ready()) if (bad) return\nfinish();")
+        assertEquals("while (ready()) { __dzhz_tick(); if (bad) return }\nfinish();", out)
+        val oneLine = PluginJsTranspiler.transpile("while (ready()) if (bad) return result;\nfinish();")
+        assertTrue(oneLine.contains("if (bad) return result; }\nfinish();"))
+        val split = PluginJsTranspiler.transpile("while (ready()) if (bad)\nreturn result;\nfinish();")
+        assertTrue(split.contains("if (bad)\nreturn result; }\nfinish();"))
+    }
+
+    @Test
     fun treatsDivisionAfterIdentifiersAndNumbersAsDivisionNotRegex() {
         val source = """
             export function calc(a, b) {
