@@ -55,7 +55,49 @@ class PluginJsTranspilerTest {
         assertTrue(result.code.contains("""globalThis.__dzhzExports["helper"] = helper;"""))
         assertTrue(result.code.contains("""globalThis.__dzhzExports["answer"] = value;"""))
         assertTrue(result.code.contains("""globalThis.__dzhzExports["version"] = version;"""))
-        assertTrue(result.code.contains("""globalThis.__dzhzExports.default = function main()"""))
+        assertTrue(result.code.contains("""globalThis.__dzhzExports["default"] = main;"""))
+    }
+
+    @Test
+    fun preservesNamedDefaultBindingsAndAssignsAnonymousValuesDirectly() {
+        for (decl in listOf("function main() {}", "async function* main() {}", "class main extends Base {}")) {
+            val result = PluginJsTranspiler.transpileDetailed("export default $decl\nexport const alias = main;")
+            assertEquals(listOf("default" to "main", "alias" to "alias"), result.exports)
+            assertTrue(result.code.trimStart().startsWith(decl.substringBefore('{')))
+            assertTrue(result.code.contains("""globalThis.__dzhzExports["default"] = main;"""))
+        }
+        for (expr in listOf("function () {}", "class extends Base {}", "async () => 1", "{ value: 1 }")) {
+            val result = PluginJsTranspiler.transpileDetailed("export default $expr;")
+            assertTrue(result.exports.isEmpty())
+            assertTrue(result.code.startsWith("globalThis.__dzhzExports.default = "))
+        }
+    }
+
+    @Test
+    fun exportsEveryBindingInListsAndDestructuringPatterns() {
+        val source = """
+            export const openPage = (a, b) => {}, render = () => "{}";
+            export let {key: local, x = f(1, 2), [key()]: [head, , ...tail], ...rest} = source,
+                [first, {name: nested = [1, 2]}] = other;
+            export var a, b = choose(1, 2), c = {x: 1, y: 2}
+            const ignored = 0, alsoIgnored = 1;
+        """.trimIndent()
+        val names = listOf("openPage", "render", "local", "x", "head", "tail", "rest", "first", "nested", "a", "b", "c")
+        val result = PluginJsTranspiler.transpileDetailed(source)
+        assertEquals(names.map { it to it }, result.exports)
+        for (name in names) assertTrue(result.code.contains("""globalThis.__dzhzExports["$name"] = $name;"""))
+        assertTrue(result.code.contains("""(a, b) => { __dzhz_tick();"""))
+    }
+
+    @Test
+    fun ignoresCommasInsideTemplateSubstitutionsAndStopsAtTheNextStatement() {
+        val source = """
+            export const text = `value ${'$'}{x, y}`, second = 2
+            export let {a, b,} = pair, [head, ,] = list
+            let local = 1, unused = 2;
+        """.trimIndent()
+        val names = listOf("text", "second", "a", "b", "head")
+        assertEquals(names.map { it to it }, PluginJsTranspiler.transpileDetailed(source).exports)
     }
 
     @Test
@@ -108,8 +150,64 @@ class PluginJsTranspilerTest {
         // Braceless while wrapped cleanly.
         assertTrue(out.contains("while (cond()) { __dzhz_tick(); singleStmt(); }"))
         // Both named and optional catch blocks guarded against swallowing fatal errors.
-        assertTrue(out.contains("if (globalThis.__dzhz_is_fatal && globalThis.__dzhz_is_fatal(err)) throw err;"))
-        assertTrue(out.contains("catch (__dzhz_err) { if (globalThis.__dzhz_is_fatal && globalThis.__dzhz_is_fatal(__dzhz_err)) throw __dzhz_err;"))
+        assertTrue(out.contains("if (__dzhz_is_fatal(err)) throw err;"))
+        assertTrue(out.contains("catch (__dzhz_err) { if (__dzhz_is_fatal(__dzhz_err)) throw __dzhz_err;"))
+    }
+
+    @Test
+    fun visitsConditionsOfBothBracedAndSingleStatementDoLoops() {
+        for (body in listOf("{ step(); }", "step();")) {
+            val out = PluginJsTranspiler.transpile(
+                "do $body while ((() => { while (ready()) step(); return more(); })()); done();",
+            )
+            assertTrue(out.contains("do { __dzhz_tick(); step(); } while ((() => { __dzhz_tick();"))
+            assertTrue(out.contains("while (ready()) { __dzhz_tick(); step(); } return more(); })()); done();"))
+            val err = assertFailsWith<PluginJsFaultException> {
+                PluginJsTranspiler.transpile("do $body while (eval);")
+            }
+            assertEquals("dynamic_code_disabled", err.reason)
+        }
+    }
+
+    @Test
+    fun rejectsReservedHostGuardIdentifiersRegardlessOfSpelling() {
+        val names = listOf("__dzhz_tick", "__dzhz_is_fatal", """\u005f_dzhz_tick""", """__dzhz_is_fat\u{61}l""")
+        for (name in names) {
+            for (source in listOf("let $name;", "function f($name) {}", "const {x: $name} = value;")) {
+                val err = assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile(source) }
+                assertEquals("reserved_runtime_identifier", err.reason)
+            }
+        }
+        val safe = """/* __dzhz_tick */ const note = "__dzhz_is_fatal"; const rx = /__dzhz_tick/;"""
+        assertEquals(safe, PluginJsTranspiler.transpile(safe))
+        assertFailsWith<PluginJsFaultException> {
+            PluginJsTranspiler.transpile("// note\u2028let __dzhz_tick;")
+        }
+    }
+
+    @Test
+    fun normalizesEscapedIdentifiersForValidationAndPreservesSourceSpelling() {
+        val source = """export const r\u{65}nder = 1, open\u0050age = 2;"""
+        val result = PluginJsTranspiler.transpileDetailed(source)
+        assertEquals(listOf("render" to "render", "openPage" to "openPage"), result.exports)
+        assertTrue(result.code.contains(source.removePrefix("export ")))
+        assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile("""const \u{110000} = 1;""") }
+    }
+
+    @Test
+    fun checksFatalErrorsBeforeDestructuringAndRestoresModuleStrictMode() {
+        val code = PluginJsTranspiler.moduleScript("try { step(); } catch ({message}) { record(message); }")
+        assertTrue(code.startsWith("\"use strict\";\n"))
+        assertTrue(code.contains("if (__dzhz_is_fatal(__dzhz_err)) throw __dzhz_err;"))
+        assertTrue(code.contains("try { throw __dzhz_err; } catch ({message}) { record(message); } }"))
+    }
+
+    @Test
+    fun keepsSwitchAndLabelledStatementsSeparateFromFollowingStatements() {
+        for (body in listOf("switch (get()) { case 1: break; }", "label: { step(); }", "a: b: if (ready()) { step(); }")) {
+            val out = PluginJsTranspiler.transpile("while (more()) $body done();")
+            assertEquals("while (more()) { __dzhz_tick(); $body } done();", out)
+        }
     }
 
     @Test

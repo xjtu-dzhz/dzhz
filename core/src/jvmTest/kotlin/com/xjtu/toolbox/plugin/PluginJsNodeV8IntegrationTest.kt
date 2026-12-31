@@ -42,26 +42,14 @@ class PluginJsNodeV8IntegrationTest {
           process.stdout.write(JSON.stringify(obj) + "\n");
         }
 
-        function transpileModule(source) {
-          const exported = [];
-          let out = source.replace(/^\s*export\s+(async\s+)?function\s+([A-Za-z0-9_${'$'}]+)/gm, (_, asyncKw, name) => {
-            exported.push(name);
-            return (asyncKw || "") + "function " + name;
-          });
-          out = out.replace(/^\s*export\s+const\s+([A-Za-z0-9_${'$'}]+)\s*=/gm, (_, name) => {
-            exported.push(name);
-            return "const " + name + " =";
-          });
-          if (exported.length > 0) {
-            out += "\n" + exported.map((n) => "globalThis.__dzhzExports." + n + " = " + n + ";").join("\n");
-          }
-          return out;
-        }
+        // The Kotlin transpiler under test supplies a strict script. vm.Script enforces the actual timeout.
 
         function createSandbox() {
           const exportsObj = Object.create(null);
           const sandbox = {
             __dzhzExports: exportsObj,
+            __dzhz_tick: () => {},
+            __dzhz_is_fatal: () => false,
             __host_meta: Object.freeze(initMeta),
             __host_has_capability: (cap) => Boolean(initCaps[cap]),
             __host_invoke: (cap, method, argsJson) => new Promise((resolve, reject) => {
@@ -107,8 +95,7 @@ class PluginJsNodeV8IntegrationTest {
               createSandbox();
               writeMsg({ id: msg.id, ok: true, result: null, memoryBytes: mem() });
             } else if (msg.cmd === "eval") {
-              const wrapped = transpileModule(String(msg.source));
-              await Promise.resolve(runSyncWithTimeout(wrapped, String(msg.entryName || "plugin.mjs")));
+              await Promise.resolve(runSyncWithTimeout(String(msg.source), String(msg.entryName || "plugin.mjs")));
               writeMsg({ id: msg.id, ok: true, result: null, memoryBytes: mem() });
             } else if (msg.cmd === "openPage") {
               await Promise.resolve(invokeExport("openPage", [msg.pageId, msg.sessionId]));
@@ -284,7 +271,7 @@ class PluginJsNodeV8IntegrationTest {
                 buildJsonObject {
                     put("id", nextCmdId++)
                     put("cmd", "eval")
-                    put("source", source)
+                    put("source", PluginJsTranspiler.moduleScript(source))
                     put("entryName", entryName)
                 },
             )
@@ -430,9 +417,10 @@ class PluginJsNodeV8IntegrationTest {
             let timerState = "idle";
             let lastSeq = 0;
 
-            export function openPage(pageId, sessionId) {}
+            const initial = initialState();
+            export default function initialState() { return {openPage: () => {}}; }
 
-            export function render(sessionId) {
+            export const { openPage } = initial, render = (sessionId) => {
               const hasProcess = typeof process !== "undefined";
               const hasFetch = typeof fetch !== "undefined";
               const hasRequire = typeof require !== "undefined";
@@ -445,7 +433,7 @@ class PluginJsNodeV8IntegrationTest {
                 isolated: !hasProcess && !hasFetch && !hasRequire && !hasWindow,
                 pluginId: __host_meta.pluginId
               });
-            }
+            };
 
             export async function onAction(sessionId, seq, actionId, value) {
               lastSeq = seq;

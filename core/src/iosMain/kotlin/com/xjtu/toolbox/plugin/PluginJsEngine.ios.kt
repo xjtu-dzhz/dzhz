@@ -597,7 +597,7 @@ private class IosJscSandboxInstance(
         cachedBytecode: ByteArray?,
     ): ByteArray? {
         if (closed) throw PluginJsFaultException("plugin_closed")
-        val transpiled = PluginJsTranspiler.transpile(source)
+        val transpiled = PluginJsTranspiler.moduleScript(source)
         val sourceBytes = source.encodeToByteArray().size.toLong() + transpiled.encodeToByteArray().size.toLong()
         trackAllocatedBytes(sourceBytes)
         val deferred = CompletableDeferred<Unit>()
