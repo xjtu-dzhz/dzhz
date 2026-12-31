@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,8 +28,14 @@ class SiteLoginStateTest {
         var onLogin: suspend () -> Unit = {}
 
         override suspend fun prepare(foreground: Boolean, userInitiated: Boolean) = route.also(state::bind)
-        override suspend fun restore(route: String) = saved[route]?.let { token = it } != null
-        override suspend fun probe(route: String): Boolean? { probes++; return valid }
+        var onRestore: () -> Unit = {}
+        override suspend fun restore(route: String): (() -> Unit)? {
+            val found = saved[route] ?: return null
+            onRestore()
+            return { token = found }
+        }
+        var onProbe: () -> Unit = {}
+        override suspend fun probe(route: String): Boolean? { probes++; onProbe(); return valid }
         override suspend fun login(route: String, silent: Boolean) {
             logins += route
             token = "$route-${logins.size}"
@@ -42,7 +49,11 @@ class SiteLoginStateTest {
     private fun site(account: AccountLogins, port: Port, key: String = "jwxt") =
         SiteLoginState(key, "教务", account, port) { clock }.also { port.state = it }
 
-    private fun account(rejections: MutableList<String?> = mutableListOf()) = AccountLogins({ rejections += it }) { clock }
+    private fun account(rejections: MutableList<String?> = mutableListOf()): AccountLogins {
+        lateinit var logins: AccountLogins
+        logins = AccountLogins({ rejections += logins.passwordRejectedBy }) { clock }
+        return logins
+    }
 
     @Test
     fun `存着的凭证先探活再用，刚确认过的不重复探`() = runTest {
@@ -101,6 +112,34 @@ class SiteLoginStateTest {
         assertEquals(listOf("直连", "网关"), port.logins)
         assertEquals("网关-2", port.token)
         assertEquals(setOf("网关"), port.saved.keys)
+    }
+
+    @Test
+    fun `读旧凭证途中换了路，旧路的令牌不带过来`() = runTest {
+        val port = Port().apply { saved["直连"] = "旧令牌" }
+        val state = site(account(), port)
+        port.onRestore = {
+            port.onRestore = {}
+            port.route = "网关"
+            state.bind("网关")
+            assertNull(port.token)
+        }
+        state.ensure()
+        assertEquals("网关-1", port.token)
+    }
+
+    @Test
+    fun `探活途中换出去又换回来，凭证已清，要重新取`() = runTest {
+        val port = Port().apply { saved["直连"] = "旧令牌" }
+        val state = site(account(), port)
+        port.onProbe = {
+            port.onProbe = {}
+            state.bind("网关")
+            state.bind("直连")
+        }
+        state.ensure()
+        assertTrue(state.hasLogin)
+        assertEquals("旧令牌", port.token)
     }
 
     /** iOS 切网时还不知道新路是哪条，只说旧的不能用了。 */
@@ -206,6 +245,22 @@ class SiteLoginStateTest {
         clock += 121_000L
         gateway.ensure(foreground = true)
         assertEquals(2, port.resumes)
+    }
+
+    /** iOS 各站点各有各的路，网关票据共用。 */
+    @Test
+    fun `两条路同时要登网关，只交一次密码`() = runTest {
+        var ticket = false
+        var logins = 0
+        class Shared : GatewayPort {
+            override fun hasTicket() = ticket
+            override suspend fun resume(): Boolean { yield(); return ticket }
+            override suspend fun login(foreground: Boolean) { logins++; yield(); ticket = true }
+        }
+        val account = account()
+        val ticketGate = LoginGate()
+        List(2) { async { GatewayLogin(account, LoginGate(), Shared(), ticketGate) { clock }.ensure(foreground = true) } }.awaitAll()
+        assertEquals(1, logins)
     }
 
     @Test
