@@ -41,6 +41,9 @@ class PhonePackageTest(unittest.TestCase):
                             verify_artwork(hap, info, True)
 
     def test_full_lto_heap_is_scoped_to_arm64_release_link(self):
+        bash = shutil.which('bash')
+        if bash is None:
+            self.skipTest('bash is not available in this environment')
         # Stop at the link invocation without launching Gradle or touching real artifacts.
         with tempfile.TemporaryDirectory() as stage:
             tools = Path(stage) / 'tools'
@@ -65,7 +68,7 @@ class PhonePackageTest(unittest.TestCase):
                     env.pop('DZHZ_FULL_LTO', None)
                     if lto is not None:
                         env['DZHZ_FULL_LTO'] = lto
-                    run = subprocess.run(['bash', script, abi], env=env, capture_output=True, text=True)
+                    run = subprocess.run([bash, script, abi], env=env, capture_output=True, text=True)
                     self.assertEqual(run.returncode, 42, run.stderr)
                     args = run.stdout.splitlines()
                     flags = [arg for arg in args if arg.startswith('-Pkotlin.native.jvmArgs=')]
