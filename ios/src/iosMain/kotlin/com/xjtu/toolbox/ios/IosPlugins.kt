@@ -95,7 +95,6 @@ import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.plugin.IosJscPluginJsEngine
-import io.github.dzhz.ui.platform.decodeImageFull
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.ktor.client.HttpClient
@@ -607,7 +606,7 @@ internal class IosPluginHost(
     private val catalogCacheStore = keyValueStore(IOS_PLUGIN_CATALOG_STORE)
     private val consentStore = keyValueStore(IOS_PLUGIN_CONSENT_STORE)
     private val homePinsStore = keyValueStore(IOS_PLUGIN_HOME_PINS_STORE)
-    private val avatarCache = mutableMapOf<String, ImageBitmap?>()
+    private val avatarCache = IosPluginAvatarCache()
     private val lifecycle = IosPluginLifecycle()
     private val handoffs = IosPluginAgentHandoffs(workspace.accountId, lifecycle, ::activeAccount)
     private val scheduleDrafts = IosPluginScheduleDrafts(workspace.accountId, lifecycle, ::activeAccount)
@@ -847,13 +846,7 @@ internal class IosPluginHost(
     override fun avatar(record: PluginRecord, path: String): ImageBitmap? {
         if (path.isBlank() || !isSafePluginPath(path)) return null
         val key = "${record.id}:${record.versionCode}:$path"
-        if (key in avatarCache) return avatarCache[key]
-        val decoded = runCatching {
-            val bytes = readPackageFile(record.id, path) ?: return@runCatching null
-            decodeImageFull(bytes)
-        }.getOrNull()
-        avatarCache[key] = decoded
-        return decoded
+        return avatarCache.getOrLoad(key) { limit -> readZipEntryBytes(archiveStore.bytes(record), path, limit) }
     }
 
     override suspend fun installedSize(record: PluginRecord): Long? = withContext(Dispatchers.IO) {
@@ -940,7 +933,7 @@ internal class IosPluginHost(
             runCatching { consentStore.remove(id) } // Legacy unversioned entry.
         }
         if (review.startsEnabled) lifecycle.enable(id)
-        avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
+        avatarCache.invalidate(id)
         refresh()
     }
 
@@ -998,7 +991,7 @@ internal class IosPluginHost(
         scheduleDrafts.clear(id)
         subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
         archiveStore.update(id) { null }
-        avatarCache.keys.filter { it.startsWith("$id:") }.forEach { avatarCache.remove(it) }
+        avatarCache.invalidate(id)
         refresh()
     }
 
