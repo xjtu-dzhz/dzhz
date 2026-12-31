@@ -314,7 +314,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         AppRoute.SchoolCourse -> KtorSchoolCoursePage(context)
         AppRoute.Judge -> KtorJudgePage(context)
         AppRoute.Attendance -> KtorAttendancePage(context)
-        AppRoute.FaceCheckIn -> KtorUnsupportedScreen(route, context.back)
+        AppRoute.FaceCheckIn -> KtorFaceCheckInPage(context)
         AppRoute.Iclassface -> KtorIclassfacePage(context)
         AppRoute.SchoolCalendar -> KtorSchoolCalendarPage(context)
         AppRoute.Fitness -> KtorFitnessPage(context)
@@ -724,6 +724,9 @@ private fun KtorAttendancePage(context: KtorPageContext) {
             },
             onBack = context.back,
             onOpenIclassface = openCheckins,
+            onOpenFaceCheckIn = com.xjtu.toolbox.attendance.faceCheckInLauncher(workspace.accountType) {
+                context.open(AppRoute.FaceCheckIn)
+            },
             replayLinks = workspace.schedule.courseLinks,
             onNavigate = context.open,
         )

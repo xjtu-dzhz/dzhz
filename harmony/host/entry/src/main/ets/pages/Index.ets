@@ -87,6 +87,9 @@ interface BrowserArea {
   locationLimit?: number
   origins?: string[]
   allowSubdomains?: boolean
+  faceCheckInOrigin?: string
+  faceVisible?: boolean
+  loginHosts?: string[]
   desktop: boolean
   dark: boolean
   userAgent?: string
@@ -164,6 +167,22 @@ function browserArea(body: string): BrowserArea {
     area.pageScriptOrigin !== area.locationOrigin || area.origins?.length !== 1 ||
     area.origins[0] !== area.pageScriptOrigin || area.allowSubdomains !== false ||
     !httpsSubdomain(area.pageScriptOrigin + '/', area.domain))) throw new Error('网页扩展来源无效')
+  if (area.faceCheckInOrigin !== undefined) {
+    if (typeof area.faceCheckInOrigin !== 'string' ||
+      !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.faceCheckInOrigin) ||
+      !area.staticLink || area.isolated !== true || area.allowSubdomains !== false ||
+      area.locationOrigin !== undefined || area.pageScriptOrigin !== undefined ||
+      area.downloadOrigin !== undefined || area.followLinks === true ||
+      !Array.isArray(area.origins) || !area.origins.includes(area.faceCheckInOrigin) ||
+      !Array.isArray(area.loginHosts) || area.loginHosts.length === 0 ||
+      !area.loginHosts.every((h: string) => typeof h === 'string' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) ||
+      !area.origins.every((o: string) => o === area.faceCheckInOrigin || area.loginHosts!.some((h: string) => o === 'https://' + h))) {
+      throw new Error('网页人脸核验配置无效')
+    }
+  }
+  if (area.faceVisible !== undefined && (typeof area.faceVisible !== 'boolean' || !area.faceCheckInOrigin)) {
+    throw new Error('网页人脸核验状态无效')
+  }
   return area
 }
 
@@ -196,6 +215,7 @@ interface HostSubscription {
 
 const HOST_BATCH_SIZE = 16
 const HOST_BATCH_MS = 8
+const FACE_VIDEO_CAPTURE_RESOURCE = 'TYPE_VIDEO_CAPTURE'
 let lastHostToken = 0
 
 // The trusted Compose host supplies the domain. Only a strict HTTPS subdomain
@@ -552,6 +572,8 @@ struct Index {
   }
 
   private locationGeneration: number = 0
+  private facePermissionGeneration: number = 0
+  private faceCameraActive: boolean = false
   // A posted Back belongs to one visible document. Never put its URL into the outgoing queue.
   private guardRevision: number = 0
   private guardDocument: string = ''
@@ -667,6 +689,186 @@ struct Index {
     return native.webLocation(command.id, url.replace(/\?[^#]*/g, ''), 'eligible', this.pageVisible)
   }
 
+  private facePathParts(url: string, origins: string[]): [string, string] | null {
+    if (typeof url !== 'string' || url.length === 0 || url.length > 8192) return null
+    if (/[\s\\\x00-\x1f]/.test(url)) return null
+    const match = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(\/[^?#]*)?(?:[?#].*)?$/i.exec(url)
+    if (!match) return null
+    const host = match[1].toLowerCase()
+    if (!matchesOrigin('https://' + host + '/', origins, false)) return null
+    const path = match[2] ?? '/'
+    if (path.includes('%') || path.includes('\\')) return null
+    const segments = path.split('/')
+    if (segments.some((s: string) => s === '.' || s === '..')) return null
+    return [host, path]
+  }
+
+  private isFaceNavigationAllowed(url: string, area: BrowserArea): boolean {
+    const faceOrigin = area.faceCheckInOrigin
+    const origins = area.origins
+    if (!faceOrigin || !origins) return false
+    const parts = this.facePathParts(url, origins)
+    if (!parts) return false
+    const host = parts[0]
+    const path = parts[1]
+    if ('https://' + host === faceOrigin) {
+      return path === '/student-h5' || path === '/studenth5' ||
+        path.startsWith('/studenth5/') || path.startsWith('/sa/auth/cas/')
+    }
+    return area.loginHosts?.includes(host) === true
+  }
+
+  private isFaceLoginPage(url: string, area: BrowserArea): boolean {
+    const faceOrigin = area.faceCheckInOrigin
+    const origins = area.origins
+    if (!faceOrigin || !origins) return false
+    const parts = this.facePathParts(url, origins)
+    if (!parts) return false
+    const host = parts[0]
+    const path = parts[1]
+    if (area.loginHosts?.includes(host) === true) return true
+    return 'https://' + host === faceOrigin &&
+      (path.startsWith('/sa/auth/cas/') || path.startsWith('/studenth5/login'))
+  }
+
+  private isFaceStudentPage(url: string, area: BrowserArea): boolean {
+    const faceOrigin = area.faceCheckInOrigin
+    if (!faceOrigin) return false
+    const parts = this.facePathParts(url, [faceOrigin])
+    if (!parts) return false
+    return parts[1].startsWith('/studenth5/student/')
+  }
+
+  private isExactFaceOrigin(rawOrigin: string, faceOrigin: string): boolean {
+    if (typeof rawOrigin !== 'string' || /[\s\\\x00-\x1f?#]/.test(rawOrigin)) return false
+    const match = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?\/?$/i.exec(rawOrigin)
+    if (!match) return false
+    return 'https://' + match[1].toLowerCase() === faceOrigin
+  }
+
+  private stopFaceCamera(): void {
+    this.facePermissionGeneration++
+    if (!this.faceCameraActive) return
+    this.faceCameraActive = false
+    try {
+      this.web.runJavaScript(
+        "(function(){try{document.querySelectorAll('video').forEach(function(v){var s=v.srcObject;" +
+        "if(s&&s.getTracks){s.getTracks().forEach(function(t){t.stop()});}v.srcObject=null;});}catch(_){}})()"
+      ).catch(() => {})
+    } catch (_) {}
+    try {
+      const controller = this.web as ESObject
+      if (typeof controller['stopCamera'] === 'function') controller['stopCamera']()
+    } catch (_) {}
+    try {
+      const controller = this.web as ESObject
+      if (typeof controller['pauseAllMedia'] === 'function') controller['pauseAllMedia']()
+    } catch (_) {}
+  }
+
+  private async requestWebPermission(command: Command, event: OnPermissionRequestEvent): Promise<void> {
+    const req = event?.request
+    if (!req) return
+    const deny = (): void => { try { req.deny() } catch (_) {} }
+    const area = this.browser
+    const faceOrigin = area?.faceCheckInOrigin
+    if (!faceOrigin || command.op !== 'web' || this.webRequests[0]?.id !== command.id ||
+      !this.controllerReady || !this.pageVisible || area.hidden || area.faceVisible !== true ||
+      this.pendingDocument !== '' || !this.hasLanded || this.completedAuthority === '') {
+      deny()
+      return
+    }
+    let resources: string[] = []
+    try { resources = req.getAccessibleResource() } catch (_) { deny(); return }
+    if (!Array.isArray(resources) || resources.length !== 1 || resources[0] !== FACE_VIDEO_CAPTURE_RESOURCE) {
+      deny()
+      return
+    }
+    let reqOrigin = ''
+    try { reqOrigin = req.getOrigin() } catch (_) { deny(); return }
+    if (!this.isExactFaceOrigin(reqOrigin, faceOrigin)) {
+      deny()
+      return
+    }
+    let pageUrl = ''
+    try { pageUrl = this.web.getUrl() } catch (_) { deny(); return }
+    if (this.isFaceLoginPage(pageUrl, area) || !this.isFaceStudentPage(pageUrl, area)) {
+      deny()
+      return
+    }
+    const generation = this.facePermissionGeneration
+    const view = this.web
+    const valid = (): boolean => {
+      if (this.facePermissionGeneration !== generation || this.web !== view ||
+        !this.controllerReady || !this.pageVisible ||
+        this.webRequests[0]?.id !== command.id ||
+        this.browser?.faceCheckInOrigin !== faceOrigin ||
+        this.browser?.hidden || this.browser?.faceVisible !== true ||
+        this.pendingDocument !== '' || !this.hasLanded || this.completedAuthority === '') return false
+      try {
+        const currentUrl = view.getUrl()
+        return !this.isFaceLoginPage(currentUrl, this.browser) && this.isFaceStudentPage(currentUrl, this.browser)
+      } catch (_) { return false }
+    }
+    let allow = false
+    try {
+      const access = abilityAccessCtrl.createAtManager()
+      const context = this.context()
+      const cameraPerm: Permissions = 'ohos.permission.CAMERA'
+      const token = context.applicationInfo.accessTokenId
+      const granted = (): boolean =>
+        access.checkAccessTokenSync(token, cameraPerm) === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+      if (!granted() && this.pageVisible && valid()) {
+        await access.requestPermissionsFromUser(context, [cameraPerm])
+      }
+      allow = granted() && valid()
+    } catch (_) {
+      allow = false
+    }
+    if (allow) {
+      this.faceCameraActive = true
+      try { req.grant([FACE_VIDEO_CAPTURE_RESOURCE]) } catch (_) { this.stopFaceCamera() }
+    } else {
+      deny()
+    }
+  }
+
+  private async evaluateFaceScript(command: Command): Promise<string> {
+    const current = this.webRequests[0]
+    const area = this.browser
+    const faceOrigin = area?.faceCheckInOrigin
+    const script = command.body
+    if (!faceOrigin || current?.op !== 'web' || current.id !== Number(command.value) ||
+      !this.controllerReady || !this.pageVisible || area.hidden || area.faceVisible !== true ||
+      this.pendingDocument !== '' || !this.hasLanded || this.completedAuthority === '' ||
+      typeof script !== 'string' || script.length === 0 || script.length > 65536) {
+      return ''
+    }
+    const generation = this.facePermissionGeneration
+    const view = this.web
+    const allowedNow = (): boolean => {
+      if (this.facePermissionGeneration !== generation || this.web !== view ||
+        !this.controllerReady || !this.pageVisible ||
+        this.webRequests[0]?.id !== current.id ||
+        this.browser?.faceCheckInOrigin !== faceOrigin ||
+        this.browser?.hidden || this.browser?.faceVisible !== true ||
+        this.pendingDocument !== '' || !this.hasLanded || this.completedAuthority === '') return false
+      try {
+        const currentUrl = view.getUrl()
+        return !this.isFaceLoginPage(currentUrl, this.browser) && this.isFaceStudentPage(currentUrl, this.browser)
+      } catch (_) { return false }
+    }
+    if (!allowedNow()) return ''
+    try {
+      const raw = await view.runJavaScript(script)
+      if (!allowedNow() || typeof raw !== 'string' || raw.length > 256) return ''
+      const parsed: ESObject = JSON.parse(raw)
+      return typeof parsed === 'string' ? parsed : ''
+    } catch (_) {
+      return ''
+    }
+  }
+
   private async requestWebLocation(command: Command, event: OnGeolocationShowEvent): Promise<void> {
     if (this.webRequests[0]?.id !== command.id) {
       try { event.geolocation.invoke(event.origin, false, false) } catch (_) {}
@@ -746,13 +948,17 @@ struct Index {
     const browser = this.browser
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
-    if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.pageScriptOrigin !== browser.pageScriptOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
+    if (next.backHook !== browser.backHook || next.leaveGuard !== browser.leaveGuard || next.followLinks !== browser.followLinks || next.locationOrigin !== browser.locationOrigin || next.pageScriptOrigin !== browser.pageScriptOrigin || next.faceCheckInOrigin !== browser.faceCheckInOrigin || next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
       next.userAgent !== browser.userAgent ||
       next.isolated !== browser.isolated || next.staticLink !== browser.staticLink || next.downloadOrigin !== browser.downloadOrigin ||
       next.allowSubdomains !== browser.allowSubdomains ||
       JSON.stringify(next.origins) !== JSON.stringify(browser.origins) ||
+      JSON.stringify(next.loginHosts) !== JSON.stringify(browser.loginHosts) ||
       JSON.stringify(next.cookieHosts) !== JSON.stringify(browser.cookieHosts) ||
       JSON.stringify(next.origin) !== JSON.stringify(browser.origin)) return
+    if (next.hidden || (browser.faceCheckInOrigin && next.faceVisible === false)) {
+      this.stopFaceCamera()
+    }
     if (next.hidden) {
       this.gestureSource = ''
       this.locationGeneration++
@@ -863,6 +1069,7 @@ struct Index {
   private allowsNavigation(request: Command, url: string, currentArea?: BrowserArea): boolean {
     if (!currentArea && this.webRequests[0]?.id !== request.id) return false
     const policy = currentArea ?? this.browser
+    if (policy?.faceCheckInOrigin !== undefined) return this.isFaceNavigationAllowed(url, policy)
     if (policy?.origins !== undefined) return matchesOrigin(url, policy.origins, policy.allowSubdomains === true)
     if (!policy) return false
     if (policy.downloadOrigin !== undefined) {
@@ -1236,7 +1443,7 @@ struct Index {
 
   private bindSession(command: Command, area: BrowserArea): void {
     this.clearSession()
-    if (area.locationOrigin) {
+    if (area.locationOrigin || area.faceCheckInOrigin) {
       this.sessionInUse = true
       this.clearSession()
       this.sessionInUse = true
@@ -1316,6 +1523,7 @@ struct Index {
       return
     }
     this.cancelOverlayAnim()
+    this.stopFaceCamera()
     this.bgGeo.stop()
     this.webLease.close()
     this.guardDocument = ''
@@ -1602,6 +1810,16 @@ struct Index {
           if (this.currentGuard(command)) {
             this.bindGuard(this.webRequests[0], this.guardDocument)
             this.historyOrClose()
+          }
+          return
+        }
+        case 'webFaceScript':
+          response = await this.evaluateFaceScript(command)
+          break
+        case 'webFaceStop': {
+          const current = this.webRequests[0]
+          if (current?.op === 'web' && current.id === Number(command.value) && this.browser?.faceCheckInOrigin) {
+            this.stopFaceCamera()
           }
           return
         }
@@ -1921,6 +2139,9 @@ struct Index {
             .onGeolocationHide(() => {
               if (this.webRequests[0]?.id === command.id) this.locationGeneration++
             })
+            .onPermissionRequest((event) => {
+              if (event) this.requestWebPermission(command, event)
+            })
             .onWindowExit(() => this.windowExit(command))
             .onShowFileSelector((event) => {
               this.selectWebFiles(command, event)
@@ -1982,6 +2203,14 @@ struct Index {
               return true
             })
             .onRefreshAccessedHistory((event) => {
+              if (this.browser?.faceCheckInOrigin && this.webRequests[0]?.id === command.id) {
+                if (!event || !this.isFaceStudentPage(event.url, this.browser)) this.stopFaceCamera()
+                if (event && !this.isFaceNavigationAllowed(event.url, this.browser)) {
+                  this.browserEvent(command, 13, 'blocked')
+                } else if (event) {
+                  this.browserEvent(command, 19, event.url)
+                }
+              }
               if (this.browser?.observation && this.webRequests[0]?.id === command.id &&
                 (!event || !this.eligibleLocation(command, event.url))) this.webLease.invalidate()
               if (event) this.scopedHistory(command, event.url)
@@ -1994,6 +2223,7 @@ struct Index {
             })
             .onPageBegin((event) => {
               if (this.webRequests[0]?.id === command.id) {
+                if (this.browser?.faceCheckInOrigin) this.stopFaceCamera()
                 this.locationGeneration++
                 this.locationAccepted = false
                 this.bgGeo.stop()
@@ -2036,6 +2266,7 @@ struct Index {
     this.speech.cancel()
     if (!this.pageVisible) return
     this.locationGeneration++
+    this.stopFaceCamera()
     this.guardRevision++
     this.lastHiddenAt = Date.now()
     this.waitingForHide.clear()
@@ -2093,6 +2324,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.gestureSource = ''
+    this.stopFaceCamera()
     this.bgGeo.stop()
     this.webLease.close()
     this.corners.stop()
