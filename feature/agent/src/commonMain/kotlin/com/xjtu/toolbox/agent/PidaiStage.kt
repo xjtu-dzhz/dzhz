@@ -83,8 +83,11 @@ interface PidaiStageEnv {
 
     fun deleteShot(path: String) = Unit
 
-    /** 按住说话用的 Key；空 = 语音用不了。 */
+    /** 按住说话用的 Key；空 = 语音用不了（除非端上支持离线识别）。 */
     fun voiceKey(): String = ""
+
+    /** 端上离线语音识别此刻是否可用（如鸿蒙端 CoreSpeechKit 已开启且允许语音）。 */
+    fun offlineVoiceAvailable(): Boolean = false
 
     /** 戳它一下回的那句话，给出去就算说过了；null 不说。 */
     fun pokeLine(): String? = null
@@ -275,9 +278,9 @@ class PidaiStage(
         val isCurrent = env.captureSession()
         if (!isCurrent()) return
         val key = env.voiceKey()
-        // 语音用不了（关了，或主模型不是 DeepSeek 又没另填 DeepSeek Key）：按久了也只是想打开小岱，
+        // 语音用不了（关了，或主模型不是 DeepSeek 又没另填 DeepSeek Key 且无可用离线识别）：按久了也只是想打开小岱，
         // 照点按处理，不拦下来提示配 Key——那样看着像「打开小岱却要配 Key」
-        if (voice == null || key.isBlank()) {
+        if (voice == null || (key.isBlank() && !env.offlineVoiceAvailable())) {
             open()
             return
         }

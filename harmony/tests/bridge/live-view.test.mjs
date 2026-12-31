@@ -313,8 +313,13 @@ test('FormManager checks API >= 18 and calls formProvider.openFormManager safely
   assert.equal(high.openLauncherFormManager({ abilityInfo: { bundleName: 'com.xjtu.toolbox.hm' } }), true)
   assert.deepEqual(JSON.parse(JSON.stringify(opened)), {
     bundleName: 'com.xjtu.toolbox.hm',
-    abilityName: 'EntryAbility',
+    abilityName: 'SmartExtension',
     moduleName: 'entry',
+    parameters: {
+      'ohos.extra.param.key.form_dimension': 3,
+      'ohos.extra.param.key.form_name': 'SmartCard',
+      'ohos.extra.param.key.module_name': 'entry',
+    },
   })
 })
 

@@ -371,7 +371,12 @@ private class KtorPidaiStageEnv(
     private val source: ProactiveSource,
 ) : PidaiStageEnv {
     override fun captureSession(): () -> Boolean = workspace::isCurrent
-    override fun voiceKey(): String = runCatching { workspace.agent.loadConfig().voiceKey }.getOrDefault("")
+    override fun voiceKey(): String = runCatching {
+        workspace.agent.loadConfig().takeIf { it.voiceInputEnabled }?.voiceKey.orEmpty()
+    }.getOrDefault("")
+    override fun offlineVoiceAvailable(): Boolean = runCatching {
+        workspace.agent.voiceAvailable(workspace.agent.loadConfig())
+    }.getOrDefault(false)
     override fun pokeLine(): String? = ProactiveRules.pickOnTap(source)?.also(ProactiveRules::markTapped)?.text
 }
 

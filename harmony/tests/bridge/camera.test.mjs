@@ -175,3 +175,43 @@ test('a camera error during open reaches the retry UI and releases the input', a
   await rejected
   assert.deepEqual(f.log, ['open','close','receiver'])
 })
+
+test('prefers fast 640x480 YUV preview profile over 1080p and 4K', async () => {
+  const chosen = []
+  const preview = { on: () => {}, getPreviewRotation: () => 0, release: async () => {} }
+  const input = { on: () => {}, open: async () => {}, close: async () => {} }
+  const session = {
+    on: () => {}, beginConfig: () => {}, addInput: () => {}, addOutput: () => {},
+    commitConfig: async () => {}, start: async () => {}, stop: async () => {}, release: async () => {},
+  }
+  const manager = {
+    getSupportedCameras: () => [{ cameraPosition: 1 }],
+    getSupportedOutputCapability: () => ({
+      previewProfiles: [
+        { format: 2, size: { width: 4096, height: 2160 } },
+        { format: 2, size: { width: 1920, height: 1080 } },
+        { format: 2, size: { width: 640, height: 480 } },
+        { format: 2, size: { width: 1280, height: 720 } },
+      ],
+    }),
+    createCameraInput: () => input,
+    createPreviewOutput: (profile) => { chosen.push([profile.size.width, profile.size.height]); return preview },
+    createSession: () => session,
+  }
+  const receiver = {
+    getReceivingSurfaceId: async () => 'preview',
+    on: () => {}, off: () => {}, readLatestImage: async () => null, release: async () => {},
+  }
+  const Preview = runInNewContext(code, {
+    image: { ImageFormat: { JPEG: 1 }, ComponentType: { JPEG: 1 }, PixelMapFormat: { NV21: 8, BGRA_8888: 4 }, createImageReceiver: () => receiver },
+    camera: { CameraPosition: { CAMERA_POSITION_BACK: 1 }, SceneMode: { NORMAL_PHOTO: 1 }, CameraFormat: { CAMERA_FORMAT_YUV_420_SP: 2 }, getCameraManager: () => manager },
+    abilityAccessCtrl: { createAtManager: () => ({ checkAccessTokenSync: () => 0 }), GrantStatus: { PERMISSION_GRANTED: 0 } },
+    display: { getDefaultDisplaySync: () => ({ rotation: 0 }) },
+  })
+  const host = new Preview()
+  const task = host.start(context, 7, () => {})
+  await flush()
+  host.cancel(7)
+  await task
+  assert.deepEqual(chosen, [[640, 480]])
+})

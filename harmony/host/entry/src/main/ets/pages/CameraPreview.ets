@@ -15,30 +15,43 @@ function granted(context: common.UIAbilityContext): boolean {
   }
 }
 
+const PREFERRED_PREVIEW_AREA = 640 * 480
+const MAX_FAST_PREVIEW_AREA = 960 * 720
+const MAX_PREVIEW_AREA = 1920 * 1080
+
 function previewProfile(profiles: camera.Profile[]): camera.Profile {
   const supported = profiles.filter((profile: camera.Profile) =>
     profile.format === camera.CameraFormat.CAMERA_FORMAT_YUV_420_SP &&
     profile.size.width > 0 && profile.size.height > 0 &&
     profile.size.width % 2 === 0 && profile.size.height % 2 === 0 &&
-    profile.size.width * profile.size.height <= 1920 * 1080)
+    profile.size.width * profile.size.height <= MAX_PREVIEW_AREA)
   if (!supported.length) throw new Error('No compatible camera preview')
-  const distance = (profile: camera.Profile): number => Math.abs(profile.size.width * profile.size.height - 1920 * 1080)
-  return supported.sort((a: camera.Profile, b: camera.Profile) => distance(a) - distance(b))[0]
+  const fast = supported.filter((profile: camera.Profile) =>
+    profile.size.width * profile.size.height <= MAX_FAST_PREVIEW_AREA)
+  const pool = fast.length ? fast : supported
+  const distance = (profile: camera.Profile): number =>
+    Math.abs(profile.size.width * profile.size.height - PREFERRED_PREVIEW_AREA)
+  return pool.sort((a: camera.Profile, b: camera.Profile) => distance(a) - distance(b))[0]
 }
 
 // CameraKit supplies NV21 to the receiver's JPEG component for this YUV preview profile.
-// Remove row padding before handing the data to ImageKit.
-function packedPreview(component: image.Component, width: number, height: number): ArrayBuffer {
+// Remove row padding before handing the data to ImageKit, reusing the staging buffer across frames.
+function packedPreview(
+  component: image.Component,
+  width: number,
+  height: number,
+  reusable?: Uint8Array,
+): { buffer: ArrayBuffer; packed?: Uint8Array } {
   const stride = component.rowStride
   const rows = height * 3 / 2
   const source = new Uint8Array(component.byteBuffer)
   if (stride < width || source.length < stride * (rows - 1) + width) throw new Error('Incomplete preview')
-  if (stride === width && source.length === width * rows) return component.byteBuffer
-  const packed = new Uint8Array(width * rows)
+  if (stride === width && source.length === width * rows) return { buffer: component.byteBuffer, packed: reusable }
+  const packed = reusable && reusable.length === width * rows ? reusable : new Uint8Array(width * rows)
   for (let row = 0; row < rows; row++) {
     packed.set(source.subarray(row * stride, row * stride + width), row * width)
   }
-  return packed.buffer
+  return { buffer: packed.buffer, packed }
 }
 
 class PreviewRun {
@@ -47,6 +60,8 @@ class PreviewRun {
   private failed: boolean = false
   private finish?: () => void
   private converting?: Promise<void>
+  private packed?: Uint8Array
+  private pixels?: ArrayBuffer
   private done: Promise<void> = new Promise<void>((resolve) => { this.finish = resolve })
 
   constructor(id: number) { this.id = id }
@@ -67,10 +82,12 @@ class PreviewRun {
       if (this.closed) return
       const width = frame.size.width
       const height = frame.size.height
-      if (width <= 0 || height <= 0 || width % 2 || height % 2 || width * height > 1920 * 1080) {
+      if (width <= 0 || height <= 0 || width % 2 || height % 2 || width * height > MAX_PREVIEW_AREA) {
         throw new Error('Invalid image dimensions')
       }
-      const map = await image.createPixelMap(packedPreview(component, width, height), {
+      const staged = packedPreview(component, width, height, this.packed)
+      this.packed = staged.packed
+      const map = await image.createPixelMap(staged.buffer, {
         size: { width: width, height: height }, srcPixelFormat: image.PixelMapFormat.NV21,
         pixelFormat: image.PixelMapFormat.BGRA_8888, editable: true
       })
@@ -79,7 +96,9 @@ class PreviewRun {
         const angle = output.getPreviewRotation(display.getDefaultDisplaySync().rotation * 90)
         if (angle !== 0) await map.rotate(angle)
         if (this.closed) return
-        const pixels = new ArrayBuffer(width * height * 4)
+        const size = width * height * 4
+        if (!this.pixels || this.pixels.byteLength !== size) this.pixels = new ArrayBuffer(size)
+        const pixels = this.pixels
         await map.readPixelsToBuffer(pixels)
         const swapped = angle === 90 || angle === 270
         if (!this.closed) deliver(swapped ? height : width, swapped ? width : height, pixels)

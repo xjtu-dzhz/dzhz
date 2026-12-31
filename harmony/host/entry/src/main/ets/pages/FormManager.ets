@@ -15,8 +15,13 @@ export function openLauncherFormManager(context: common.UIAbilityContext): boole
   try {
     formProvider.openFormManager({
       bundleName: context.abilityInfo.bundleName,
-      abilityName: 'EntryAbility',
+      abilityName: 'SmartExtension',
       moduleName: 'entry',
+      parameters: {
+        'ohos.extra.param.key.form_dimension': 3,
+        'ohos.extra.param.key.form_name': 'SmartCard',
+        'ohos.extra.param.key.module_name': 'entry',
+      },
     })
     return true
   } catch (_) {
