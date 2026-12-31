@@ -4,6 +4,7 @@ import android.content.Context
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.error.AuthenticationCancelled
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.library.AppLibrarySession
 import com.xjtu.toolbox.library.LibraryApi
@@ -19,6 +20,8 @@ fun appInboxLibraryBooking(context: Context, sessionManager: SessionManager?): s
     runCatching {
         LibraryApi(AppLibrarySession(manager.ensureSite(LoginType.LIBRARY, userInitiated = true))).fetchMyBooking().getOrThrow()
     }.onSuccess { LibraryStatus.publish(context, it) }
+        // 查不到就留着上次的；用户取消了登录验证要让调用方知道，后面的不再登
+        .onFailure { if (it is AuthenticationCancelled) throw it }
 }
 
 /** 待办页下拉时现查一次还没交的作业。有新作业或改了截止的，首页「思源」那张卡下一轮也重取。 */

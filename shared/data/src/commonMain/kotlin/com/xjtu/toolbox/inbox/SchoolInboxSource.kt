@@ -2,6 +2,7 @@ package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.SilentReAuth
+import com.xjtu.toolbox.error.AuthenticationCancelled
 import com.xjtu.toolbox.error.SiteAuthenticationDeferred
 import com.xjtu.toolbox.library.MyBookingInfo
 import kotlinx.coroutines.CancellationException
@@ -64,8 +65,13 @@ internal class SchoolInboxSource(
 
     override suspend fun afterRefresh(data: InboxData) {
         // 有座位待办时顺带现查一次，签过到的马上消失；作业同理，在电脑或学堂网页上交的只有现查才知道
-        if (!data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) requeryLibraryBooking?.invoke()
-        if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke()
+        try {
+            if (!data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) requeryLibraryBooking?.invoke()
+            if (!data.todos[InboxCategories.LMS].isNullOrEmpty()) requeryHomework?.invoke()
+        } catch (e: Exception) {
+            // 用户取消了登录验证：剩下的不再查，否则又弹一次
+            if (e !is AuthenticationCancelled) throw e
+        }
     }
 }
 
