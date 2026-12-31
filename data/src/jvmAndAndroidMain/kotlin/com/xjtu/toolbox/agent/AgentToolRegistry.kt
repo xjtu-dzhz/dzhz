@@ -83,7 +83,7 @@ class AgentToolRegistry(
     )
     private val rooms: RoomAgentQueries = demo?.let { demoAgentRooms(it, memory) } ?: campus.rooms(
         store = env.emptyRoomStore,
-        sourcePref = keyValueStore("empty_room").getString("empty_room_source"),
+        sourcePref = { keyValueStore("empty_room").getString("empty_room_source") },
         here = env::locate,
         preferredCampus = memory::preferredCampus,
         profileCampus = env::profileCampus,
@@ -407,16 +407,28 @@ class AgentToolRegistry(
 
     private class Attachment(val document: AgentDocumentCache.Document?, val reply: String = "")
 
-    /** 找到思源某个活动里的附件并取回内容。 */
+    /** 找到思源某个活动里的附件并取回内容。按问法记住：翻页、读完再存时不用重新登录和定位。 */
     private suspend fun attachment(args: JsonObject): Attachment {
-        val site = if (demo == null) campus.site(LoginType.LMS) else null
-        val source = demo?.lms ?: site?.session?.let { AppLmsSource(it) } ?: return Attachment(null, site?.problem.orEmpty())
-        val hit = lms(source).findAttachment(args.lmsRef(), args.argStr("file"))
-        val upload = hit.upload ?: return Attachment(null, hit.reply)
-        val document = documents.getOrLoad("lms:${upload.id}:${upload.name}") {
+        val ref = args.lmsRef()
+        val file = args.argStr("file")
+        var problem = ToolReply.failed("get_lms_activity.file", "download")
+        val key = listOf("lms", ref.courseId, ref.course, ref.activityId, ref.activity, file).joinToString("\n") { it?.toString().orEmpty().trim() }
+        val document = documents.getOrLoad(key) {
+            val site = if (demo == null) campus.site(LoginType.LMS) else null
+            val source = demo?.lms ?: site?.session?.let { AppLmsSource(it) }
+            if (source == null) {
+                problem = site?.problem.orEmpty()
+                return@getOrLoad null
+            }
+            val hit = lms(source).findAttachment(ref, file)
+            val upload = hit.upload
+            if (upload == null) {
+                problem = hit.reply
+                return@getOrLoad null
+            }
             source.uploadBytes(upload)?.let { AgentDocumentCache.Document(upload.name, it) }
         }
-        return Attachment(document, ToolReply.failed("get_lms_activity.file", "download"))
+        return Attachment(document, problem)
     }
 
     /** 学辅资料或思源附件存进「下载」，并记进下载管理。 */

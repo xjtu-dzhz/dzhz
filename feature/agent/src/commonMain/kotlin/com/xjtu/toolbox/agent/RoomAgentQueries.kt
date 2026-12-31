@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.emptyroom.*
+import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.util.minuteOfDayText
@@ -20,7 +21,7 @@ class RoomAgentQueries(
     private val here: suspend () -> Pair<Double, Double>? = { null },
     private val preferredCampus: () -> String? = { null },
     private val profileCampus: () -> String? = { null },
-    private val sourcePref: String? = null,
+    private val sourcePref: () -> String? = { null },
     private val mySeatLine: () -> String = { "" },
 ) {
     companion object {
@@ -95,7 +96,7 @@ class RoomAgentQueries(
             ?: places.filter { wanted.startsWith(key(it.second)) }.maxByOrNull { it.second.length }
             ?: return RoomHit(reply = ToolReply.notFound("building", exact))
         val rooms = try {
-            timetable(roomCampus, setOf(building), now.date.toString(), sourcePref == "direct").rooms
+            timetable(roomCampus, setOf(building), now.date.toString(), sourcePref() == "direct").rooms
         } catch (e: Exception) {
             e.rethrowIfTurnEnds()
             return RoomHit(reply = ToolReply.failed("get_empty_rooms", "课表查询失败：${agentFailureReason(e)}"))
@@ -270,7 +271,7 @@ class RoomAgentQueries(
                 val wantsStatus = view in setOf("status", "both")
                 val liveScope = if (building.isNullOrBlank() && walk.isEmpty()) null else queried
                 val live = when {
-                    view != "slots" && canQueryLive && (wantsStatus || asksNow && (sourcePref == null || sourcePref == "live")) ->
+                    view != "slots" && canQueryLive && (wantsStatus || asksNow && (sourcePref() ?: "live") == "live") ->
                         liveStep(view, targetCampus, liveScope, walk)
                     wantsStatus -> LiveStep(note = "basis: timetable; live: unavailable（该日期或校区没有实时状态）")
                     else -> LiveStep()
@@ -279,7 +280,7 @@ class RoomAgentQueries(
                 val liveSnapshot = live.snapshot
 
                 val timetable = try {
-                    this@RoomAgentQueries.timetable(targetCampus, queried.toSet(), dateStr, sourcePref == "direct")
+                    this@RoomAgentQueries.timetable(targetCampus, queried.toSet(), dateStr, sourcePref() == "direct")
                 } catch (_: NoDataException) {
                     // A missing timetable is distinct from a failed request or a fully booked building.
                     RoomTimetable(emptyList(), direct = false)
@@ -345,7 +346,8 @@ class RoomAgentQueries(
             val snap = try {
                 liveSnapshot(campus)
             } catch (e: Exception) {
-                e.rethrowIfTurnEnds()
+                // 课表不用登录，实时平台登录失效时照样能答
+                if (e !is SessionExpiredFailure) e.rethrowIfTurnEnds()
                 return LiveStep(note = "basis: timetable; live: unavailable（${agentFailureReason(e).take(60)}）")
             } ?: return LiveStep(note = "basis: timetable; live: unavailable（${liveUnavailable()}）")
             val reply = liveRoomsReply(snap, campus, buildings, walk)

@@ -13,7 +13,7 @@ import kotlin.test.assertNull
 class GradesAgentQueryTest {
     private val host = DemoScheduleHost()
     private val cache = host.cache(null)
-    private val rows: List<ReportedGrade> = host.student.gradeReport()
+    private val rows = listOf(ReportedGrade("高等数学", 4.0, "90", 4.0, "2025-2026-1"))
     private val term = rows.first().term
     private suspend fun offline(term: String?) = GradesAgentQuery.query(term, cache) { error("private") }
 

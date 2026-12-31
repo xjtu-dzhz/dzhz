@@ -98,6 +98,7 @@ class CardAgentQueryTest {
         source.flowFailure = IllegalStateException("private-url")
         val result = read()
         assertContains(result.text, "transactions_3d")
+        assertFalse("network" in result.text, "不是网络问题，不能说成网络问题")
         assertFalse("private-url" in result.text)
         assertFalse(assertIs<CardWidget>(result.widget).transactionsLoaded)
     }

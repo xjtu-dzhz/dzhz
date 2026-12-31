@@ -33,18 +33,24 @@ object CardAgentQuery {
                 coroutineScope {
                     val flow = days?.let { count ->
                         async {
-                            optionalRead {
-                                source.allTransactions(today.minus(count, DateTimeUnit.DAY), today, maxPages = 80, allowIncomplete = false)
+                            try {
+                                Result.success(source.allTransactions(today.minus(count, DateTimeUnit.DAY), today, maxPages = 80, allowIncomplete = false))
+                            } catch (e: Exception) {
+                                e.rethrowIfTurnEnds()
+                                Result.failure(e)
                             }
                         }
                     }
-                    agentCardWidget(source.card(), flow?.await(), days)
+                    val info = source.card()
+                    val rows = flow?.await()
+                    val card = agentCardWidget(info, rows?.getOrNull(), days)
                         .copy(rangeLabel = days?.let { AgentStrings.current.widgetCardRecentDays(it) }.orEmpty())
+                    card to rows?.exceptionOrNull()?.let(::agentFailureReason)
                 }
             },
             onFailure = { ScheduleAgentResult(cache.previousAgentReply(CACHE, scope, "get_card_info", it)) },
-        ) { card ->
-            val text = agentCardText(card, days, detail)
+        ) { (card, flowProblem) ->
+            val text = agentCardText(card, days, detail, flowProblem)
             cache.saveAgentReply(CACHE, scope, text)
             ScheduleAgentResult(text, card)
         }

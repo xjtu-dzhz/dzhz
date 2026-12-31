@@ -53,12 +53,18 @@ fun demoAgentQueries(
         schoolCourses = { args -> SchoolCourseAgentQuery.search(args, open = { demo.student.schoolCourses }) },
         attendance = { limit -> AttendanceAgentQuery.query(demo.student.attendance, cache, limit) },
         library = { args ->
-            LibraryAgentQuery(
+            val query = LibraryAgentQuery(
                 floorAreas = { floor -> library.areas(floor) },
                 areaStats = { library.areaStats() },
                 fallbackAreas = emptyMap(),
                 seats = { library.seats(it) },
-            ).readOnly(args, library.campus(), library.myBooking())
+            )
+            val current = library.campus()
+            // 演示数据各校区都有，不用先切校区
+            val other = args.argStr("campus")?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let(LibraryAgentQuery::matchCampus)?.takeIf { it != current }
+            if (other != null) query.inCampus(other, args.argStr("area"), null)
+            else query.readOnly(args, current, library.myBooking())
         },
         card = { days, detail -> CardAgentQuery.query(demo.student.campusCard, cache, days, detail) },
         materials = materials,

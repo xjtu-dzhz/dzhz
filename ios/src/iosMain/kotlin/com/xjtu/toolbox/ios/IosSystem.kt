@@ -64,12 +64,14 @@ internal object IosSystem {
         val term = IosWidgets.loadTerm(workspace)
         val allowed = IosNotify.refreshStatus()
         val planned = if (demo || !allowed) IosScheduledNotices() else IosReminderPlan.build(workspace.accountId, term, workspace.cache)
-        val widget = IosWidgets.schedule(term)
+        // 升级会清掉课表缓存。没补回来之前（没网、教务要短信验证），排好的课程考试提醒和小组件都照旧
+        val waiting = !demo && term == null
+        val widget = if (waiting && IosWidgets.hasSchedule()) null else IosWidgets.schedule(term, demo)
         val card = if (demo) null else IosWidgets.card(workspace.accountId)
         val previous = IosNotify.plannedIds()
         workspace.publishIfCurrent {
             if (demo != inDemo()) return@publishIfCurrent
-            IosNotify.replacePlan(previous, planned)
+            IosNotify.replacePlan(previous, planned, keep = if (waiting && allowed) IosReminderPlan.scheduleKinds() else emptyList())
             IosWidgets.publish(widget, card)
         }
     }

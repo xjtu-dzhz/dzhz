@@ -150,12 +150,13 @@ internal object IosNotify {
         }
     }
 
-    /** 整份换掉排好的提醒：[planned] 里没有的撤掉，其余重排。过了点的、超出系统上限的不排。 */
-    fun replacePlan(previous: Set<String>, planned: IosScheduledNotices) {
+    /** 整份换掉排好的提醒：[planned] 里没有的撤掉，其余重排；[keep] 开头的不撤。过了点的、超出系统上限的不排。 */
+    fun replacePlan(previous: Set<String>, planned: IosScheduledNotices, keep: List<String> = emptyList()) {
+        val kept = previous.filter { id -> keep.any { id.startsWith(PLAN_PREFIX + it) } }.toSet()
         val soonest = Clock.System.now().toEpochMilliseconds() + 1_000L
         val eligible = planned.notices.filter { (it.at ?: 0L) > soonest }
             .sortedBy { it.at }
-            .take(MAX_PLANNED)
+            .take((MAX_PLANNED - kept.size).coerceAtLeast(0))
         val rain = planned.reservationRain
         val recipient = if (rain != null) eligible.indexOfFirst {
             it.thread == "class" && (it.at ?: Long.MAX_VALUE) < rain.validUntil.toEpochMilliseconds()
@@ -166,7 +167,7 @@ internal object IosNotify {
         }
         // 马上要响的不重排，原来排着的那条也别撤
         val imminent = planned.notices.filter { (it.at ?: 0L) in (soonest - 1_000L)..soonest }.map { PLAN_PREFIX + it.id }
-        val gone = previous - next.map { it.id }.toSet() - imminent.toSet()
+        val gone = previous - next.map { it.id }.toSet() - imminent.toSet() - kept
         if (gone.isNotEmpty()) center.removePendingNotificationRequestsWithIdentifiers(gone.toList())
         next.forEach { add(it) }
     }

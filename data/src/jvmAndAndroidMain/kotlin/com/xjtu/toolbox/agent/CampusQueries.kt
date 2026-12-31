@@ -88,7 +88,7 @@ class CampusQueries(
     /** 空教室：某天的课表先走 CDN，拿不到直连教务（[sourcePref] 选了直查就直接直连）；此刻的状态要登智慧教室。 */
     fun rooms(
         store: EmptyRoomStore? = null,
-        sourcePref: String? = null,
+        sourcePref: () -> String? = { null },
         here: suspend () -> Pair<Double, Double>? = { null },
         preferredCampus: () -> String? = { null },
         profileCampus: () -> String? = { null },

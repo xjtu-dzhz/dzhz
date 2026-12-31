@@ -32,7 +32,8 @@ fun agentCardWidget(info: CardInfo, rows: List<Transaction>?, days: Int?): CardW
 
 private fun money(value: Double) = formatHalfUp(value, 2)
 
-fun agentCardText(card: CardWidget, days: Int?, detail: Boolean): String = buildString {
+/** [flowProblem]：流水没取到的原因。 */
+fun agentCardText(card: CardWidget, days: Int?, detail: Boolean, flowProblem: String? = null): String = buildString {
     val info = card.info
     append("校园卡余额：¥${money(info.balance)}")
     if (info.pendingAmount > 0) append("，待入账¥${money(info.pendingAmount)}")
@@ -40,7 +41,7 @@ fun agentCardText(card: CardWidget, days: Int?, detail: Boolean): String = build
     if (info.frozenFlag) append("（已冻结）")
     if (days == null) return@buildString
     if (!card.transactionsLoaded) {
-        append("\n" + ToolReply.failed("transactions_${days}d", null))
+        append("\n" + ToolReply.failed("transactions_${days}d", flowProblem))
         return@buildString
     }
     val txs = card.transactions
