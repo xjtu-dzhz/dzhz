@@ -76,6 +76,7 @@ internal fun PluginsSubscriptionsTab(
     modifier: Modifier = Modifier,
     glassTop: Dp,
     scrollBehavior: GlassTopBarScrollBehavior?,
+    installedRecords: List<PluginRecord> = emptyList(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -160,12 +161,18 @@ internal fun PluginsSubscriptionsTab(
             } else {
                 items(subscriptions, key = { it.id }) { sub ->
                     val cachedEntry = sub.cachedEntry
-                    val pinned = cachedEntry != null &&
-                        (bindings[cachedEntry.id] as? PluginUpdateSource.RepoSubscription)?.subscriptionId == sub.id
+                    val match = resolveSubscriptionInstallMatch(
+                        subscription = sub,
+                        installed = installedVersionCodes,
+                        bindings = bindings,
+                        installedRecords = installedRecords,
+                    )
+                    val targetPluginId = match?.pluginId ?: cachedEntry?.id
+                    val pinned = match?.isPinnedHere == true
                     SubscriptionCard(
                         subscription = sub,
                         pinned = pinned,
-                        installedVersionCode = cachedEntry?.let { installedVersionCodes[it.id] },
+                        installedVersionCode = match?.versionCode,
                         refreshing = refreshingAll || refreshingId == sub.id,
                         onToggleBeta = { enabled ->
                             scope.launchSubscriptionMutation(
@@ -186,14 +193,15 @@ internal fun PluginsSubscriptionsTab(
                             )
                         },
                         onRebind = {
-                            if (cachedEntry != null) {
+                            if (targetPluginId != null) {
                                 scope.launchSubscriptionMutation(
                                     store = store,
                                     action = {
                                         it.bindPluginSource(
-                                            cachedEntry.id,
+                                            targetPluginId,
                                             PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
                                         )
+                                        PluginPendingRebinds.clear(sub.id)
                                     },
                                     onReload = { reloadLocal() },
                                     onComplete = {
@@ -254,7 +262,10 @@ internal fun PluginsSubscriptionsTab(
                 unsubscribeTarget = null
                 scope.launchSubscriptionMutation(
                     store = store,
-                    action = { it.unsubscribe(target.id) },
+                    action = {
+                        it.unsubscribe(target.id)
+                        PluginPendingRebinds.clear(target.id)
+                    },
                     onReload = { reloadLocal() },
                     onComplete = {
                         showBriefMessage(AppStrings.current.pluginsSubUnsubscribedToast)

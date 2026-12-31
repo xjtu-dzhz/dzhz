@@ -177,6 +177,54 @@ class JsPluginAgentToolsTest {
     }
 
     @Test
+    fun resolveSubscriptionInstallMatchHandlesPlaceholderPendingRebindAndProjectUrl() {
+        val sub = PluginRepoSubscription(
+            id = "github.com:alice/my-plugin",
+            target = RepoSubscriptionTarget(
+                forge = RepoForge.GITHUB,
+                host = "github.com",
+                projectPath = "alice/my-plugin",
+                canonicalUrl = "https://github.com/alice/my-plugin",
+            ),
+            cachedEntry = MarketEntry(
+                id = "repo.github_com.alice.my-plugin",
+                name = "my-plugin",
+                summary = "",
+                isWeb = false,
+                version = "1.0.0",
+                author = "alice",
+                versionCode = 3,
+                rawType = "js",
+            ),
+            usesPlaceholderId = true,
+        )
+        val realRecord = jsRecord("top.dzhz.alice.real").let {
+            it.copy(
+                versionCode = 3,
+                manifest = it.manifest.copy(
+                    versionCode = 3,
+                    projectUrl = "https://github.com/alice/my-plugin.git",
+                ),
+            )
+        }
+        val installed = mapOf("top.dzhz.alice.real" to 3)
+
+        // Matches by normalized projectUrl even when in-memory pending rebinds are empty.
+        PluginPendingRebinds.clear(sub.id)
+        val byProject = resolveSubscriptionInstallMatch(sub, installed, emptyMap(), listOf(realRecord))
+        assertEquals(SubscriptionInstallMatch("top.dzhz.alice.real", 3, isPinnedHere = false), byProject)
+
+        // Matches by recorded pending rebind even without projectUrl metadata.
+        PluginPendingRebinds.record(sub.id, "top.dzhz.alice.real")
+        try {
+            val byPending = resolveSubscriptionInstallMatch(sub, installed, emptyMap(), emptyList())
+            assertEquals(SubscriptionInstallMatch("top.dzhz.alice.real", 3, isPinnedHere = false), byPending)
+        } finally {
+            PluginPendingRebinds.clear(sub.id)
+        }
+    }
+
+    @Test
     fun jsAgentToolsLazyLoadsUnloadedPluginViaEnsureLoaded() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val runtime = PluginJsRuntime(

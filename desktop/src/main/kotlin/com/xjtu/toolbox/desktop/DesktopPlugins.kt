@@ -462,6 +462,9 @@ internal class DesktopPluginHost(
         inspectMarketForEnv(entry)
 
     override suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview =
+        inspectMarketForEnv(entry, usesPlaceholderId = false)
+
+    override suspend fun inspectMarketForEnv(entry: MarketEntry, usesPlaceholderId: Boolean): PluginInstallReview =
         withContext(Dispatchers.IO) {
             when (val selection = MarketArtifactSelector.select(entry, hostEnvironment)) {
                 is ArtifactSelectionResult.Incompatible -> {
@@ -484,7 +487,7 @@ internal class DesktopPluginHost(
                         optionalCapabilities = artifact.optionalCapabilities,
                     )
                     val bytes = DesktopPluginBackend.catalogClient.download(effectiveEntry)
-                    overlayReview(DesktopPluginBackend.store.prepare(bytes, effectiveEntry))
+                    overlayReview(DesktopPluginBackend.store.prepare(bytes, effectiveEntry, usesPlaceholderId))
                 }
             }
         }

@@ -22,11 +22,17 @@ class PluginJsPageSession internal constructor(
     private val onTreeJson: (String) -> Unit,
     private val onFault: (String) -> Unit = {},
 ) {
+    private enum class LifecyclePhase {
+        STARTING,
+        REPLAYING,
+        RUNNING,
+    }
+
     private val lock = Any()
     private val publishLock = Any()
     private val lifecycleMutex = Mutex()
     private var closed = false
-    private var started = false
+    private var lifecyclePhase = LifecyclePhase.STARTING
     private val pendingLifecycleEvents = mutableListOf<String>()
     private var faultNotified = false
     private var latestInputSeq: Long = 0L
@@ -52,11 +58,16 @@ class PluginJsPageSession internal constructor(
         val pending = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) {
                 pendingLifecycleEvents.clear()
-                return@synchronizedBlock emptyList()
+                return@synchronizedBlock null
             }
-            started = true
-            pendingLifecycleEvents.toList().also { pendingLifecycleEvents.clear() }
-        }
+            if (pendingLifecycleEvents.isEmpty()) {
+                lifecyclePhase = LifecyclePhase.RUNNING
+                emptyList()
+            } else {
+                lifecyclePhase = LifecyclePhase.REPLAYING
+                pendingLifecycleEvents.toList().also { pendingLifecycleEvents.clear() }
+            }
+        } ?: return
         if (pending.isNotEmpty()) {
             replayLifecycleEvents(pending)
         }
@@ -76,6 +87,9 @@ class PluginJsPageSession internal constructor(
                 batch = synchronizedBlock(lock) {
                     if (closed || runtime.activeGeneration(pluginId) != generation) {
                         pendingLifecycleEvents.clear()
+                        emptyList()
+                    } else if (pendingLifecycleEvents.isEmpty()) {
+                        lifecyclePhase = LifecyclePhase.RUNNING
                         emptyList()
                     } else {
                         pendingLifecycleEvents.toList().also { pendingLifecycleEvents.clear() }
@@ -122,7 +136,7 @@ class PluginJsPageSession internal constructor(
         }
         val shouldDispatchNow = synchronizedBlock(lock) {
             if (closed || runtime.activeGeneration(pluginId) != generation) return@synchronizedBlock null
-            if (!started) {
+            if (lifecyclePhase != LifecyclePhase.RUNNING) {
                 if (pendingLifecycleEvents.size >= MAX_PENDING_LIFECYCLE_EVENTS) {
                     pendingLifecycleEvents.removeAt(0)
                 }

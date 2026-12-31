@@ -54,7 +54,7 @@ class PluginArchiveStorePrepareTest {
     )
 
     @Test
-    fun prepareAllowsProvisionalRepoPlaceholderIdToMatchVerifiedManifestId() = runTest {
+    fun prepareAllowsProvisionalRepoPlaceholderIdWhenExplicitlyFlagged() = runTest {
         val store = storeFor(sampleManifest())
         val placeholderSource = MarketEntry(
             id = "repo.github_com.alice.real-plugin",
@@ -66,8 +66,26 @@ class PluginArchiveStorePrepareTest {
             versionCode = 10,
             rawType = "js",
         )
-        val review = store.prepare(byteArrayOf(1, 2, 3), source = placeholderSource)
+        val review = store.prepare(byteArrayOf(1, 2, 3), source = placeholderSource, usesPlaceholderId = true)
         assertEquals("top.dzhz.plugin.real", review.manifest.id)
+    }
+
+    @Test
+    fun prepareRejectsPlaceholderShapedRealIdWhenFlagIsFalse() = runTest {
+        val store = storeFor(sampleManifest())
+        val realLookingSource = MarketEntry(
+            id = "repo.github_com.alice.tool",
+            name = "tool",
+            summary = "",
+            isWeb = false,
+            version = "1.0.0",
+            author = "alice",
+            versionCode = 10,
+            rawType = "js",
+        )
+        assertFailsWith<IllegalArgumentException> {
+            store.prepare(byteArrayOf(1, 2, 3), source = realLookingSource, usesPlaceholderId = false)
+        }
     }
 
     @Test

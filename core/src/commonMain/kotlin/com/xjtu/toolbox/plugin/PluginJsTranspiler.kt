@@ -61,6 +61,31 @@ object PluginJsTranspiler {
         "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "?.",
     )
 
+    private val BLOCKED_DYNAMIC_CODE_IDENTS = setOf(
+        "eval", "Function", "AsyncFunction", "GeneratorFunction", "AsyncGeneratorFunction",
+    )
+
+    private fun hasLineBreakBetween(tokens: List<Token>, prevIdx: Int, curIdx: Int): Boolean {
+        for (k in (prevIdx + 1) until curIdx) {
+            val t = tokens[k]
+            if (t.kind != TokenKind.WHITESPACE && t.kind != TokenKind.COMMENT) continue
+            if ('\n' in t.text || '\r' in t.text) return true
+        }
+        return false
+    }
+
+    private fun isBlockedDynamicCode(
+        tok: Token,
+        propAccess: Boolean,
+        prevPrev: Token?,
+        next: Token?,
+    ): Boolean {
+        if (tok.text !in BLOCKED_DYNAMIC_CODE_IDENTS) return false
+        if (next != null && next.kind == TokenKind.PUNCT && next.text == ":") return false
+        if (!propAccess) return true
+        return prevPrev?.kind == TokenKind.IDENT && prevPrev.text == "globalThis"
+    }
+
     fun transpile(source: String): String = transpileDetailed(source).code
 
     fun transpileDetailed(source: String): TranspileResult {
@@ -260,9 +285,19 @@ object PluginJsTranspiler {
                 }
             }
 
+            if (tok.kind == TokenKind.IDENT) {
+                val propAccess = isPropertyAccess(pos)
+                val prevPrev = if (pos > 1) tokens[sigIndices[pos - 2]] else null
+                if (isBlockedDynamicCode(tok, propAccess, prevPrev, tokAt(pos + 1))) {
+                    throw PluginJsFaultException("dynamic_code_disabled")
+                }
+            }
+
             if (tok.kind == TokenKind.IDENT && !isPropertyAccess(pos)) {
-                val prev = prevSigTok(pos)
-                val atStatementStart = prev == null || (prev.kind == TokenKind.PUNCT && (prev.text == ";" || prev.text == "}"))
+                val prevIdx = if (pos > 0) sigIndices[pos - 1] else null
+                val atStatementStart = prevIdx == null ||
+                    tokens[prevIdx].let { it.kind == TokenKind.PUNCT && (it.text == ";" || it.text == "}") } ||
+                    hasLineBreakBetween(tokens, prevIdx, tokIdx)
 
                 // Top-level ESM import -> fail explicitly during transpile.
                 if (braceDepth == 0 && atStatementStart && tok.text == "import") {

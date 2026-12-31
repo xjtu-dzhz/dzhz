@@ -801,6 +801,38 @@ private class IosJscSandboxInstance(
                 enumerable: false,
                 configurable: false
               });
+              const origFnProto = Function.prototype;
+              const origAsyncFnProto = Object.getPrototypeOf(async function() {});
+              const origGenFnProto = Object.getPrototypeOf(function*() {});
+              const origAsyncGenFnProto = Object.getPrototypeOf(async function*() {});
+              function blockDynamicCode() {
+                throw new Error("dynamic_code_disabled");
+              }
+              function lockCtor(proto) {
+                if (!proto) return;
+                Object.defineProperty(proto, "constructor", {
+                  value: blockDynamicCode,
+                  writable: false,
+                  enumerable: false,
+                  configurable: false
+                });
+              }
+              Object.defineProperty(globalThis, "eval", {
+                value: blockDynamicCode,
+                writable: false,
+                enumerable: false,
+                configurable: false
+              });
+              Object.defineProperty(globalThis, "Function", {
+                value: blockDynamicCode,
+                writable: false,
+                enumerable: false,
+                configurable: false
+              });
+              lockCtor(origFnProto);
+              lockCtor(origAsyncFnProto);
+              lockCtor(origGenFnProto);
+              lockCtor(origAsyncGenFnProto);
               function resolveInvoke(reqId, ok, payload) {
                 const entry = pending.get(reqId);
                 if (!entry) return;

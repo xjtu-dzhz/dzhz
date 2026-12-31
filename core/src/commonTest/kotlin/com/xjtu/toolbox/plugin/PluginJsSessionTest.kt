@@ -977,6 +977,80 @@ class PluginJsSessionTest {
     }
 
     @Test
+    fun lifecycleEventsDuringReplayPreserveFifoOrder() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val openGate = CompletableDeferred<Unit>()
+        val replayStarted = CompletableDeferred<Unit>()
+        val replayGate = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = object : PluginJsSandboxInstance {
+                override suspend fun evaluateModule(source: String, entryName: String, cachedBytecode: ByteArray?) = null
+                override suspend fun openPage(pageId: String, sessionId: String) {
+                    events += "openPage"
+                    openGate.await()
+                }
+                override suspend fun render(sessionId: String): String {
+                    events += "render"
+                    return """{"type":"text","text":"ok"}"""
+                }
+                override suspend fun onAction(sessionId: String, seq: Long, actionId: String, value: String?, userGesture: Boolean) = null
+                override suspend fun onBack(sessionId: String) = false
+                override suspend fun onLifecycle(sessionId: String, event: String) {
+                    events += "lifecycle:$event"
+                    if (event == "start") {
+                        replayStarted.complete(Unit)
+                        replayGate.await()
+                    }
+                }
+                override suspend fun executeTool(name: String, argsJson: String) = "{}"
+                override suspend fun onReminderElapsed(endsAtMs: Long) = Unit
+                override fun memoryUsageBytes() = 1024L
+                override fun close() = Unit
+            }
+        }
+        val runtime = PluginJsRuntime(engine = engine, limits = PluginJsLimits(uiTimeoutMs = 2_000L), dispatcher = dispatcher)
+        runtime.loadPlugin(jsRecord("top.dzhz.replay-order"), "export {}", "sha1") {
+            object : PluginJsHostBridge {
+                override fun hasCapability(capId: String) = false
+                override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+            }
+        }
+        val session = runtime.openPageSession("top.dzhz.replay-order", "main", onTreeJson = {})
+
+        session.onLifecycle("start")
+        val startJob = launch { session.start() }
+        runCurrent()
+        openGate.complete(Unit)
+        runCurrent()
+        assertTrue(replayStarted.isCompleted)
+
+        // Fire concurrent events during the REPLAYING handoff window.
+        val pauseJob = launch { session.onLifecycle("pause") }
+        val resumeJob = launch { session.onLifecycle("resume") }
+        runCurrent()
+        // Neither event may overtake the in-flight replayed "start" event.
+        assertEquals(listOf("openPage", "render", "lifecycle:start"), events)
+
+        replayGate.complete(Unit)
+        startJob.join()
+        pauseJob.join()
+        resumeJob.join()
+        session.onLifecycle("stop")
+        assertEquals(
+            listOf("openPage", "render", "lifecycle:start", "lifecycle:pause", "lifecycle:resume", "lifecycle:stop"),
+            events,
+        )
+    }
+
+    @Test
     fun ensurePluginLoadedCoalescesConcurrentCallersSingleFlight() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val loadGate = CompletableDeferred<Unit>()

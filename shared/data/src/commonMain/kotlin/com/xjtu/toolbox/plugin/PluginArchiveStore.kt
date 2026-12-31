@@ -99,11 +99,15 @@ class PluginArchiveStore(
         override val manifest get() = signed.runtime
     }
 
-    suspend fun prepare(bytes: ByteArray, source: MarketEntry? = null): Review {
+    suspend fun prepare(
+        bytes: ByteArray,
+        source: MarketEntry? = null,
+        usesPlaceholderId: Boolean = false,
+    ): Review {
         val signed = inspect(bytes)
         val manifest = signed.runtime
         if (source != null) {
-            val idMatches = source.id == manifest.id || PluginRepoAdapters.isProvisionalRepoPlaceholderId(source.id)
+            val idMatches = source.id == manifest.id || usesPlaceholderId
             require(
                 idMatches && source.type == manifest.type &&
                     (source.versionCode == 0 || source.versionCode == manifest.versionCode),

@@ -93,6 +93,7 @@ fun MobilePluginSubscriptionsTab(
     modifier: Modifier = Modifier,
     glassTop: Dp = 0.dp,
     scrollBehavior: GlassTopBarScrollBehavior? = null,
+    installedRecords: List<PluginRecord> = host.records,
 ) {
     val strings = CoreStrings.current
     val scope = rememberCoroutineScope()
@@ -192,16 +193,24 @@ fun MobilePluginSubscriptionsTab(
             } else {
                 items(subscriptions, key = { it.id }) { sub ->
                     val cached = sub.cachedEntry
-                    val binding = cached?.let { host.sourceBinding(it.id) }
-                    val isPinnedHere = binding is PluginUpdateSource.RepoSubscription && binding.subscriptionId == sub.id
-                    val installedCode = cached?.let { installed[it.id] }
+                    val match = resolveSubscriptionInstallMatch(
+                        subscription = sub,
+                        installed = installed,
+                        bindings = store.sourceBindings(),
+                        installedRecords = installedRecords,
+                    )
+                    val targetPluginId = match?.pluginId ?: cached?.id
+                    val isPinnedHere = match?.isPinnedHere == true
+                    val installedCode = match?.versionCode
+                    val needsRebind = match != null && !isPinnedHere
                     SubscriptionCard(
                         subscription = sub,
                         installedVersionCode = installedCode,
                         isPinnedHere = isPinnedHere,
+                        needsRebind = needsRebind,
                         isRefreshing = refreshingIds[sub.id] == true,
                         formatDate = host::formatDate,
-                        onOpenDetail = { cached?.let { onOpenDetail(it.id) } },
+                        onOpenDetail = { targetPluginId?.let(onOpenDetail) },
                         onRefresh = { refreshSingle(sub.id) },
                         onToggleBeta = { enabled ->
                             try {
@@ -219,12 +228,13 @@ fun MobilePluginSubscriptionsTab(
                             }
                         },
                         onRebind = {
-                            if (cached != null) {
+                            if (targetPluginId != null) {
                                 try {
                                     store.bindPluginSource(
-                                        cached.id,
+                                        targetPluginId,
                                         PluginUpdateSource.RepoSubscription(sub.id, sub.target.canonicalUrl),
                                     )
+                                    PluginPendingRebinds.clear(sub.id)
                                     subscriptions = store.subscriptions()
                                     showBriefMessage(strings.pluginSubReboundToast)
                                 } catch (e: Exception) {
@@ -272,6 +282,7 @@ fun MobilePluginSubscriptionsTab(
         onConfirm = { sub ->
             val label = sub.cachedEntry?.name ?: sub.target.projectPath
             store.unsubscribe(sub.id)
+            PluginPendingRebinds.clear(sub.id)
             subscriptions = store.subscriptions()
             pendingUnsub = null
             showBriefMessage(strings.pluginSubUnsubToast(label))
@@ -469,6 +480,7 @@ private fun SubscriptionCard(
     subscription: PluginRepoSubscription,
     installedVersionCode: Int?,
     isPinnedHere: Boolean,
+    needsRebind: Boolean,
     isRefreshing: Boolean,
     formatDate: (Long) -> String,
     onOpenDetail: () -> Unit,
@@ -542,6 +554,7 @@ private fun SubscriptionCard(
                 installedVersionCode = installedVersionCode,
                 hasUpdate = hasUpdate,
                 isPinnedHere = isPinnedHere,
+                needsRebind = needsRebind,
                 onInstall = onInstall,
                 onRebind = onRebind,
                 onRequestUpdate = onRequestUpdate,
@@ -675,6 +688,7 @@ private fun SubscriptionCardFooter(
     installedVersionCode: Int?,
     hasUpdate: Boolean,
     isPinnedHere: Boolean,
+    needsRebind: Boolean,
     onInstall: () -> Unit,
     onRebind: () -> Unit,
     onRequestUpdate: () -> Unit,
@@ -695,14 +709,14 @@ private fun SubscriptionCardFooter(
                 primary = true,
             )
 
-            hasUpdate -> PillButton(
+            hasUpdate && !needsRebind -> PillButton(
                 text = strings.pluginUpdateTo(cached.version.ifBlank { cached.versionCode.toString() }),
                 onClick = onRequestUpdate,
                 small = true,
                 primary = true,
             )
 
-            !isPinnedHere -> {
+            !isPinnedHere || needsRebind -> {
                 Tag(
                     text = strings.pluginSubUpToDate,
                     color = SemanticColors.current.success.foreground,

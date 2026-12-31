@@ -243,6 +243,7 @@ internal fun PluginsPage(
                 demo = demo,
                 installedVersionCodes = records.associate { it.id to it.versionCode },
                 installedVersionNames = records.associate { it.id to it.versionName.ifBlank { "${it.versionCode}" } },
+                installedRecords = records,
                 onInstallEntry = { entry, installedVersion, source ->
                     when {
                         demo -> showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
@@ -315,12 +316,21 @@ private fun InstallHost(flow: InstallFlow?, manager: PluginManager, onClose: () 
             PluginWork.launch {
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
-                        commitPluginInstallAndBindSource(
+                        val outcome = commitPluginInstallAndBindSource(
                             commit = { manager.commit(ready) },
                             bindSource = flow.source?.let { source ->
                                 { PluginV3AndroidBridge.subscriptionStore(context).bindPluginSource(ready.manifest.id, source) }
                             },
                         )
+                        val repoSrc = flow.source as? PluginUpdateSource.RepoSubscription
+                        if (repoSrc != null) {
+                            if (outcome.sourceBindWarning == null) {
+                                PluginPendingRebinds.clear(repoSrc.subscriptionId)
+                            } else {
+                                PluginPendingRebinds.record(repoSrc.subscriptionId, ready.manifest.id)
+                            }
+                        }
+                        outcome
                     }
                 }
                 manager.refresh()
@@ -1226,19 +1236,10 @@ internal fun PluginDetailScreen(
     var resolvedUpdateSource by remember(pluginId) { mutableStateOf<PluginUpdateSource?>(null) }
     var market by remember(pluginId) {
         mutableStateOf(
-            if (demo) {
-                demoMarket().firstOrNull { it.id == pluginId }
-            } else {
-                val bound = subscriptionStore?.sourceBindings()?.get(pluginId)
-                if (live != null && bound is PluginUpdateSource.RepoSubscription) {
-                    null
-                } else {
-                    PluginMarket.cached()?.entries?.firstOrNull { it.id == pluginId }
-                }
-            },
+            if (demo) demoMarket().firstOrNull { it.id == pluginId } else null,
         )
     }
-    var marketLoaded by remember(pluginId) { mutableStateOf(demo || market != null) }
+    var marketLoaded by remember(pluginId) { mutableStateOf(demo) }
     if (!demo) LaunchedEffect(pluginId, loaded, live?.versionCode, live?.signerSha256) {
         if (!loaded) return@LaunchedEffect
         val boundSource = if (live != null) {
@@ -1328,6 +1329,7 @@ internal fun PluginDetailScreen(
         broken = record != null && record.id in broken,
         installedSize = record?.let { rememberInstalledSize(it, demo) },
         uninstalling = uninstalling,
+        installReady = loaded && marketLoaded,
         onBack = onBack,
         onOpenPage = { pageId ->
             val r = record ?: return@DetailPage
@@ -1347,6 +1349,7 @@ internal fun PluginDetailScreen(
         },
         onOpenTools = { record?.let { PluginLauncher.openTools?.invoke(it.id) } },
         onInstall = { entry ->
+            if (!loaded || !marketLoaded) return@DetailPage
             when {
                 demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
                 entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
@@ -1545,6 +1548,7 @@ internal fun DetailPage(
     broken: Boolean,
     installedSize: Long?,
     uninstalling: Boolean,
+    installReady: Boolean = true,
     onBack: () -> Unit,
     onOpenPage: (String) -> Unit,
     onToggleEnabled: suspend (Boolean) -> Unit,
@@ -1609,6 +1613,7 @@ internal fun DetailPage(
                     record = record,
                     offer = meta.offer,
                     uninstalling = uninstalling,
+                    installReady = installReady,
                     onInstall = onInstall,
                 )
             }
@@ -1827,21 +1832,46 @@ private fun DetailHeaderCard(
     }
 }
 
+internal data class DetailInstallActionState(
+    val enabled: Boolean,
+    val resolving: Boolean,
+)
+
+internal fun resolveDetailInstallAction(
+    installedLoaded: Boolean,
+    sourceResolved: Boolean,
+    uninstalling: Boolean,
+    hostTooOld: Boolean,
+): DetailInstallActionState {
+    val resolving = !installedLoaded || !sourceResolved
+    return DetailInstallActionState(
+        enabled = !resolving && !uninstalling && !hostTooOld,
+        resolving = resolving,
+    )
+}
+
 @Composable
 private fun DetailInstallSection(
     record: PluginRecord?,
     offer: MarketEntry,
     uninstalling: Boolean,
+    installReady: Boolean,
     onInstall: (MarketEntry) -> Unit,
 ) {
     val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
+    val actionState = resolveDetailInstallAction(
+        installedLoaded = installReady,
+        sourceResolved = installReady,
+        uninstalling = uninstalling,
+        hostTooOld = tooOld,
+    )
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         PillButton(
             if (record == null) AppStrings.current.pluginsActionInstall else AppStrings.current.pluginsUpdateTo(offer.version),
             { onInstall(offer) },
             Modifier.fillMaxWidth(),
             primary = true,
-            enabled = !uninstalling && !tooOld,
+            enabled = actionState.enabled,
         )
         Text(
             if (tooOld) AppStrings.current.pluginsUpdateAppFirst else AppStrings.current.pluginsVerifyBeforeInstall + if (offer.size > 0) "，${formatByteSize(offer.size)}" else "",

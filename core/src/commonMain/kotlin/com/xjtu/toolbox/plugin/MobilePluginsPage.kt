@@ -264,8 +264,9 @@ fun MobilePluginsPage(
         }
         val installedVersion = host.records.firstOrNull { it.id == entry.id }
             ?.let { it.versionName.ifBlank { it.versionCode.toString() } }
+        val usesPlaceholder = isPlaceholderSubscriptionSource(host, source)
         installFlow = MobileInstallFlow(entry = entry, source = source, installedVersion = installedVersion).also { flow ->
-            flow.prepare(scope, strings.pluginInstallFailed) { host.inspectMarketForEnv(entry) }
+            flow.prepare(scope, strings.pluginInstallFailed) { host.inspectMarketForEnv(entry, usesPlaceholder) }
         }
     }
 
@@ -1261,8 +1262,9 @@ fun MobilePluginDetailScreen(
                             source = candidateSource,
                             installedVersion = record?.let { it.versionName.ifBlank { it.versionCode.toString() } },
                         ).also { flow ->
+                            val usesPlaceholder = isPlaceholderSubscriptionSource(host, candidateSource)
                             flow.prepare(scope, strings.pluginInstallFailed) {
-                                host.inspectMarketForEnv(targetOffer)
+                                host.inspectMarketForEnv(targetOffer, usesPlaceholder)
                             }
                         }
                     }
@@ -2207,7 +2209,7 @@ private fun CapabilityStatusRow(
     )
 }
 
-/** Read-only view of a plugin's declared agent tools for hosts without per-tool mutation APIs. */
+/** Plugin agent tools screen; supports interactive toggles when [MobilePluginHost.supportsToolToggles] is true. */
 @Composable
 fun MobilePluginToolsScreen(
     host: MobilePluginHost,
@@ -2215,13 +2217,31 @@ fun MobilePluginToolsScreen(
     onBack: () -> Unit,
 ) {
     val strings = CoreStrings.current
+    val scope = rememberCoroutineScope()
     val scrollBehavior = rememberGlassTopAppBarScrollBehavior()
     val scrollState = rememberReportedScrollState(scrollBehavior)
     var loaded by remember(host, pluginId) { mutableStateOf(host.records.isNotEmpty()) }
+    var saving by remember(host, pluginId) { mutableStateOf(false) }
 
     LaunchedEffect(host, pluginId) {
         runCatching { host.refresh() }
         loaded = true
+    }
+
+    fun mutateToolSetting(block: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showFailure(e.message ?: strings.pluginToggleSaveFailed)
+            } finally {
+                saving = false
+            }
+        }
     }
 
     val record = host.records.firstOrNull { it.id == pluginId }
@@ -2244,78 +2264,132 @@ fun MobilePluginToolsScreen(
                 }
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .reportScrollToTopBar(scrollState, scrollBehavior)
-                    .verticalScroll(scrollState)
-                    .padding(top = page.top + 6.dp, bottom = 24.dp),
-            ) {
-                SmallTitle(strings.pluginToolsStatusTitle)
-                SettingsCard {
-                    PreferenceItem(
-                        title = strings.pluginAllowAgentTitle,
-                        summary = strings.pluginToolsSummary(record.enabledToolCount(), record.manifest.tools.size),
-                        trailing = {
-                            Tag(
-                                text = if (record.toolsEnabled) {
-                                    strings.pluginToolsItemEnabled
-                                } else {
-                                    strings.pluginToolsItemDisabled
-                                },
-                                color = if (record.toolsEnabled) {
-                                    SemanticColors.current.success.foreground
-                                } else {
-                                    DzhzTheme.colors.muted
-                                },
-                            )
-                        },
-                    )
-                }
+            MobilePluginToolsBody(
+                record = record,
+                editable = host.supportsToolToggles,
+                saving = saving,
+                scrollState = scrollState,
+                scrollBehavior = scrollBehavior,
+                topPadding = page.top,
+                onToggleAll = { enabled ->
+                    mutateToolSetting { host.setToolsEnabled(record.id, enabled) }
+                },
+                onToggleTool = { toolName, enabled ->
+                    mutateToolSetting { host.setToolEnabled(record.id, toolName, enabled) }
+                },
+            )
+        }
+    }
+}
 
-                SmallTitle(strings.pluginToolsListTitle)
-                SettingsCard {
-                    if (record.manifest.tools.isEmpty()) {
-                        PreferenceItem(title = strings.pluginToolsEmpty)
-                    } else {
-                        record.manifest.tools.forEach { tool ->
-                            val enabled = record.toolsEnabled && tool.name !in record.disabledTools
-                            val description = (tool.definition["description"] as? JsonPrimitive)
-                                ?.contentOrNull
-                                ?.takeIf { it.isNotBlank() }
-                            PreferenceItem(
-                                title = tool.name,
-                                summary = description,
-                                trailing = {
-                                    Tag(
-                                        text = if (enabled) {
-                                            strings.pluginToolsItemEnabled
-                                        } else {
-                                            strings.pluginToolsItemDisabled
-                                        },
-                                        color = if (enabled) {
-                                            SemanticColors.current.success.foreground
-                                        } else {
-                                            DzhzTheme.colors.muted
-                                        },
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = strings.pluginToolsReadonlyNote,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted,
-                    modifier = Modifier.padding(
-                        horizontal = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal,
-                        vertical = 6.dp,
-                    ),
+@Composable
+private fun MobilePluginToolsBody(
+    record: PluginRecord,
+    editable: Boolean,
+    saving: Boolean,
+    scrollState: androidx.compose.foundation.ScrollState,
+    scrollBehavior: GlassTopBarScrollBehavior,
+    topPadding: Dp,
+    onToggleAll: (Boolean) -> Unit,
+    onToggleTool: (String, Boolean) -> Unit,
+) {
+    val strings = CoreStrings.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .reportScrollToTopBar(scrollState, scrollBehavior)
+            .verticalScroll(scrollState)
+            .padding(top = topPadding + 6.dp, bottom = 24.dp),
+    ) {
+        SmallTitle(strings.pluginToolsStatusTitle)
+        SettingsCard {
+            if (editable) {
+                SwitchPreference(
+                    title = strings.pluginAllowAgentTitle,
+                    summary = strings.pluginToolsSummary(record.enabledToolCount(), record.manifest.tools.size),
+                    checked = record.toolsEnabled,
+                    enabled = !saving,
+                    loading = saving,
+                    onCheckedChange = onToggleAll,
+                )
+            } else {
+                PreferenceItem(
+                    title = strings.pluginAllowAgentTitle,
+                    summary = strings.pluginToolsSummary(record.enabledToolCount(), record.manifest.tools.size),
+                    trailing = {
+                        ToolEnabledTag(record.toolsEnabled)
+                    },
                 )
             }
         }
+
+        SmallTitle(strings.pluginToolsListTitle)
+        SettingsCard {
+            if (record.manifest.tools.isEmpty()) {
+                PreferenceItem(title = strings.pluginToolsEmpty)
+            } else {
+                record.manifest.tools.forEach { tool ->
+                    MobilePluginToolRow(
+                        record = record,
+                        tool = tool,
+                        editable = editable,
+                        saving = saving,
+                        onToggleTool = onToggleTool,
+                    )
+                }
+            }
+        }
+        if (!editable) {
+            Text(
+                text = strings.pluginToolsReadonlyNote,
+                style = DzhzTheme.type.note,
+                color = DzhzTheme.colors.muted,
+                modifier = Modifier.padding(
+                    horizontal = PreferenceSpec.cardHorizontalMargin + PreferenceSpec.rowPaddingHorizontal,
+                    vertical = 6.dp,
+                ),
+            )
+        }
     }
+}
+
+@Composable
+private fun MobilePluginToolRow(
+    record: PluginRecord,
+    tool: PluginToolManifest,
+    editable: Boolean,
+    saving: Boolean,
+    onToggleTool: (String, Boolean) -> Unit,
+) {
+    val itemEnabled = tool.name !in record.disabledTools
+    val effectiveEnabled = record.toolsEnabled && itemEnabled
+    val description = (tool.definition["description"] as? JsonPrimitive)
+        ?.contentOrNull
+        ?.takeIf { it.isNotBlank() }
+    if (editable) {
+        SwitchPreference(
+            title = tool.name,
+            summary = description,
+            checked = itemEnabled,
+            enabled = record.toolsEnabled && !saving,
+            onCheckedChange = { checked -> onToggleTool(tool.name, checked) },
+        )
+    } else {
+        PreferenceItem(
+            title = tool.name,
+            summary = description,
+            trailing = { ToolEnabledTag(effectiveEnabled) },
+        )
+    }
+}
+
+@Composable
+private fun ToolEnabledTag(enabled: Boolean) {
+    val strings = CoreStrings.current
+    Tag(
+        text = if (enabled) strings.pluginToolsItemEnabled else strings.pluginToolsItemDisabled,
+        color = if (enabled) SemanticColors.current.success.foreground else DzhzTheme.colors.muted,
+    )
 }
 
 private class MobileInstallFlow(
@@ -2724,6 +2798,16 @@ private fun computeInstallCapabilityDecisions(
     return granted to denied
 }
 
+private fun isPlaceholderSubscriptionSource(
+    host: MobilePluginHost,
+    source: PluginUpdateSource?,
+): Boolean {
+    val repoSource = source as? PluginUpdateSource.RepoSubscription ?: return false
+    return host.subscriptionStore?.subscriptions()
+        ?.firstOrNull { it.id == repoSource.subscriptionId }
+        ?.usesPlaceholderId == true
+}
+
 private fun commitInstallFlow(
     flow: MobileInstallFlow,
     pending: PluginInstallReview,
@@ -2751,6 +2835,13 @@ private fun commitInstallFlow(
                     }
                 },
             )
+            if (committedSource is PluginUpdateSource.RepoSubscription) {
+                if (outcome.sourceBindWarning == null) {
+                    PluginPendingRebinds.clear(committedSource.subscriptionId)
+                } else {
+                    PluginPendingRebinds.record(committedSource.subscriptionId, pending.manifest.id)
+                }
+            }
             runCatching { host.refresh() }
             Result.success(outcome)
         } catch (e: CancellationException) {

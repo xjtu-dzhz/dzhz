@@ -26,6 +26,13 @@ interface MobilePluginHost {
     fun cancel(pending: PluginInstallReview)
     suspend fun refresh()
     suspend fun setEnabled(id: String, enabled: Boolean)
+    val supportsToolToggles: Boolean get() = false
+    suspend fun setToolsEnabled(id: String, enabled: Boolean) {
+        throw UnsupportedOperationException("tool_toggles_unsupported")
+    }
+    suspend fun setToolEnabled(id: String, tool: String, enabled: Boolean) {
+        throw UnsupportedOperationException("tool_toggles_unsupported")
+    }
     suspend fun setVpnEnabled(id: String, enabled: Boolean)
     suspend fun uninstall(id: String)
     fun unsupportedReason(entry: MarketEntry): String? = null
@@ -35,6 +42,8 @@ interface MobilePluginHost {
     fun supportedCapabilityIds(): Set<String> = emptySet()
     fun sourceBinding(pluginId: String): PluginUpdateSource? = subscriptionStore?.sourceBindings()?.get(pluginId)
     suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview = inspectMarket(entry)
+    suspend fun inspectMarketForEnv(entry: MarketEntry, usesPlaceholderId: Boolean): PluginInstallReview =
+        inspectMarketForEnv(entry)
     suspend fun commitWithCapabilities(
         pending: PluginInstallReview,
         granted: List<String>,

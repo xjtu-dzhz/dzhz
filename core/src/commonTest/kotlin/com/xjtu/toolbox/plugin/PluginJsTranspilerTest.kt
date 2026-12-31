@@ -127,4 +127,39 @@ class PluginJsTranspilerTest {
         assertTrue(result.code.contains("const x = a / b;"))
         assertTrue(result.code.contains("const y = 100 / 5 / 2;"))
     }
+
+    @Test
+    fun rewritesExportAfterAsiNewline() {
+        val source = "const x = 1\nexport function render() { return \"{}\"; }\nconst y = 2 /*\n*/ export const z = y\n"
+        val result = PluginJsTranspiler.transpileDetailed(source)
+        assertEquals(listOf("render" to "render", "z" to "z"), result.exports)
+        assertTrue(result.code.contains("""globalThis.__dzhzExports["render"] = render;"""))
+        assertTrue(result.code.contains("""globalThis.__dzhzExports["z"] = z;"""))
+    }
+
+    @Test
+    fun rejectsEvalAndFunctionDynamicCodeExecution() {
+        val cases = listOf(
+            """export function run() { return eval("while (true) {}"); }""",
+            """export function run() { return globalThis.eval("1+1"); }""",
+            """export function run() { return new Function("while (true) {}")(); }""",
+            """export function run() { return Function("return 1")(); }""",
+            """export function run() { return globalThis.Function("return 1")(); }""",
+        )
+        for (src in cases) {
+            val err = assertFailsWith<PluginJsFaultException> {
+                PluginJsTranspiler.transpile(src)
+            }
+            assertEquals("dynamic_code_disabled", err.reason)
+        }
+
+        // Property access on regular objects, object keys, and strings remain allowed.
+        val safe = """
+            const meta = { eval: true, Function: "label" };
+            const note = "eval('x') new Function('y')";
+            export function run(obj) { return obj.eval + meta.eval + note.length; }
+        """.trimIndent()
+        val result = PluginJsTranspiler.transpileDetailed(safe)
+        assertEquals(listOf("run" to "run"), result.exports)
+    }
 }

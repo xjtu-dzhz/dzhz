@@ -28,6 +28,7 @@ import com.xjtu.toolbox.platform.BoundedZip
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootPath
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.plugin.ArtifactSelectionResult
 import com.xjtu.toolbox.plugin.DefaultPluginFeedbackDelegate
 import com.xjtu.toolbox.plugin.DistributionChannel
@@ -116,6 +117,7 @@ import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -126,6 +128,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.Buffer
@@ -201,6 +204,7 @@ private const val MAX_PDF_TEXT_CHARS = 64_000
 private const val MAX_IMAGE_DIMENSION = 4_096
 private const val MAX_HANDOFF_PROMPT_CHARS = 4_000
 private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
+private const val HANDOFF_ACK_TIMEOUT_MS = 3_000L
 private const val MAX_SCHEDULE_DRAFT_BYTES = 16_384
 private const val MAX_DRAFT_TITLE_CHARS = 120
 private const val MAX_HOME_PINS_PER_PLUGIN = 16
@@ -469,6 +473,8 @@ internal class IosPluginHost(
     private val homePinsStore = keyValueStore(IOS_PLUGIN_HOME_PINS_STORE)
     private val scheduleDraftsStore = keyValueStore(IOS_PLUGIN_SCHEDULE_DRAFTS_STORE)
     private val avatarCache = mutableMapOf<String, ImageBitmap?>()
+    private val handoffLock = Any()
+    private val pendingHandoffAcks = mutableMapOf<String, CompletableDeferred<Boolean>>()
 
     @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
     @Volatile private var isDarkThemeNow: Boolean = false
@@ -732,6 +738,9 @@ internal class IosPluginHost(
         inspectMarketForEnv(entry)
 
     override suspend fun inspectMarketForEnv(entry: MarketEntry): PluginInstallReview =
+        inspectMarketForEnv(entry, usesPlaceholderId = false)
+
+    override suspend fun inspectMarketForEnv(entry: MarketEntry, usesPlaceholderId: Boolean): PluginInstallReview =
         withContext(Dispatchers.IO) {
             val selected = when (val result = MarketArtifactSelector.select(entry, hostEnvironment)) {
                 is ArtifactSelectionResult.Selected -> result
@@ -751,7 +760,7 @@ internal class IosPluginHost(
             val bytes = catalog.download(downloadEntry)
             val normalizedType = if (artifact.runtime == SUPPORTED_JS_RUNTIME) "js" else artifact.runtime
             val sourceEntry = downloadEntry.copy(rawType = normalizedType)
-            overlayReview(archiveStore.prepare(bytes, source = sourceEntry))
+            overlayReview(archiveStore.prepare(bytes, source = sourceEntry, usesPlaceholderId = usesPlaceholderId))
         }
 
     override suspend fun commit(pending: PluginInstallReview) {
@@ -802,6 +811,18 @@ internal class IosPluginHost(
             jsRuntime.retirePlugin(id, uninstall = false)
             capabilityHost.revokePlugin(id, uninstall = false)
         }
+        refresh()
+    }
+
+    override val supportsToolToggles: Boolean get() = true
+
+    override suspend fun setToolsEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        archiveStore.setToolsEnabled(id, enabled)
+        refresh()
+    }
+
+    override suspend fun setToolEnabled(id: String, tool: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        archiveStore.setToolEnabled(id, tool, enabled)
         refresh()
     }
 
@@ -913,6 +934,10 @@ internal class IosPluginHost(
     }
 
     fun dispose() {
+        val acks = synchronizedBlock(handoffLock) {
+            pendingHandoffAcks.values.toList().also { pendingHandoffAcks.clear() }
+        }
+        acks.forEach { it.complete(false) }
         for (record in archiveStore.records.value) {
             jsRuntime.retirePlugin(record.id, uninstall = false)
             capabilityHost.revokePlugin(record.id, uninstall = false)
@@ -1020,8 +1045,8 @@ internal class IosPluginHost(
     private suspend fun sharePluginContent(title: String, text: String, blobId: String?): Boolean {
         val items = mutableListOf<Any>()
         if (text.isNotBlank()) items += text
-        if (blobId != null && items.isEmpty() && title.isNotBlank()) {
-            // Blob shares are scoped per-plugin; without a caller pluginId we share text content only.
+        if (items.isEmpty() && title.isNotBlank()) {
+            // Fall back to title when no body text is provided.
             items += title
         }
         if (items.isEmpty()) return false
@@ -1351,21 +1376,35 @@ internal class IosPluginHost(
         return rendered?.let { UIImagePNGRepresentation(it) }?.toByteArray()
     }
 
+    private fun completeHandoffAck(handoffId: String?, accepted: Boolean) {
+        if (handoffId.isNullOrBlank()) return
+        val deferred = synchronizedBlock(handoffLock) { pendingHandoffAcks.remove(handoffId) }
+        deferred?.complete(accepted)
+    }
+
     private suspend fun handoffToAgent(pluginId: String, prompt: String, contextJson: String): Boolean {
         if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
         val boundedPrompt = prompt.trim().take(MAX_HANDOFF_PROMPT_CHARS)
         if (boundedPrompt.isEmpty()) return false
         val boundedContext = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS)
+        val handoffId = NSUUID().UUIDString
+        val ack = CompletableDeferred<Boolean>()
         val payload = buildJsonObject {
+            put("handoffId", handoffId)
             put("pluginId", pluginId)
             put("prompt", boundedPrompt)
             put("context", boundedContext)
             put("createdAtMs", Clock.System.now().toEpochMilliseconds())
         }.toString()
-        agentHandoffsStore.putString(pluginId, payload)
-        IosPluginSignals.bumpAgentHandoff()
-        runOnMain { openRouteCallback(AppRoute.Agent) }
-        return true
+        synchronizedBlock(handoffLock) { pendingHandoffAcks[handoffId] = ack }
+        return try {
+            agentHandoffsStore.putString(pluginId, payload)
+            IosPluginSignals.bumpAgentHandoff()
+            runOnMain { openRouteCallback(AppRoute.Agent) }
+            withTimeoutOrNull(HANDOFF_ACK_TIMEOUT_MS) { ack.await() } ?: false
+        } finally {
+            synchronizedBlock(handoffLock) { pendingHandoffAcks.remove(handoffId) }
+        }
     }
 
     /** Consumes the newest persisted plugin agent handoff and clears it from storage. */
@@ -1383,8 +1422,12 @@ internal class IosPluginHost(
         }
         val latest = entries.maxByOrNull { it.second } ?: return false
         agentHandoffsStore.remove(latest.first)
+        val handoffId = latest.third.strArg("handoffId")
         val prompt = latest.third.strArg("prompt")?.trim().orEmpty()
-        if (prompt.isEmpty()) return false
+        if (prompt.isEmpty()) {
+            completeHandoffAck(handoffId, false)
+            return false
+        }
         val context = latest.third.strArg("context")?.takeIf { it.isNotBlank() }
         val pluginId = latest.third.strArg("pluginId")?.takeIf { it.isNotBlank() }
         AgentPendingPrompt.set(
@@ -1393,6 +1436,7 @@ internal class IosPluginHost(
             draftOnly = true,
             label = pluginId,
         )
+        completeHandoffAck(handoffId, true)
         return true
     }
 
@@ -1440,7 +1484,7 @@ internal class IosPluginHost(
     fun syncHomePinsFromSettings(pinnedRouteIds: List<String>) {
         val activeSet = pinnedRouteIds.toSet()
         for (pluginId in homePinsStore.keys()) {
-            val existing = readHomePins(pluginId)
+            val existing = readStoredHomePins(pluginId)
             val filtered = existing.filter { target ->
                 val routeId = canonicalShortcutRouteId(pluginId, target)
                 routeId in activeSet || target in activeSet
@@ -1457,17 +1501,34 @@ internal class IosPluginHost(
         IosPluginSignals.bumpHomePins()
     }
 
-    private fun canonicalShortcutRouteId(pluginId: String, target: String): String =
-        if (target == "$IOS_PLUGIN_NOTICE_PREFIX$pluginId") {
-            AppRoute.Plugin(pluginId).id
-        } else {
-            appRouteOf(target)?.id ?: target
-        }
+    private fun defaultPluginRouteId(pluginId: String): String {
+        val record = archiveStore.records.value.firstOrNull { it.id == pluginId }
+            ?: return AppRoute.Plugin(pluginId).id
+        if (record.manifest.isWeb) return AppRoute.PluginWeb(pluginId).id
+        val pageId = (record.manifest.pages.firstOrNull { it.shortcut }
+            ?: record.manifest.pages.firstOrNull())?.id.orEmpty()
+        return AppRoute.Plugin(pluginId, pageId).id
+    }
 
-    private fun readHomePins(pluginId: String): List<String> {
+    private fun canonicalShortcutRouteId(pluginId: String, target: String): String {
+        if (target == "$IOS_PLUGIN_NOTICE_PREFIX$pluginId") {
+            return defaultPluginRouteId(pluginId)
+        }
+        val parsed = appRouteOf(target)
+        if (parsed is AppRoute.Plugin && parsed.page.isEmpty()) {
+            return defaultPluginRouteId(parsed.pluginId)
+        }
+        return parsed?.id ?: target
+    }
+
+    private fun readStoredHomePins(pluginId: String): List<String> {
         val raw = homePinsStore.getString(pluginId) ?: return emptyList()
         val array = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
-        val stored = array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter { it.isNotBlank() }
+        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.filter { it.isNotBlank() }
+    }
+
+    private fun readHomePins(pluginId: String): List<String> {
+        val stored = readStoredHomePins(pluginId)
         val settingsPins = iosSettings.pinnedQuickRoutes?.toSet() ?: return stored
         return stored.filter { target ->
             val routeId = canonicalShortcutRouteId(pluginId, target)
