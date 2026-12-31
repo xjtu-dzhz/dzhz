@@ -608,20 +608,65 @@ internal class IosPluginLifecycle {
     }
 }
 
-internal suspend fun PluginArchiveStore.uninstallIosPlugin(
-    id: String,
-    lifecycle: IosPluginLifecycle,
-    refreshHost: suspend () -> Unit,
-    cleanup: () -> Unit,
+/** Serialized by the host lifecycle mutex. A marker never authorizes deleting an installed plugin. */
+internal class IosPluginUninstalls(
+    private val archive: PluginArchiveStore,
+    private val lifecycle: IosPluginLifecycle,
+    private val keys: () -> Set<String>,
+    private val writeDurably: (String, String?) -> Unit,
+    private val cleanup: (String) -> Unit,
 ) {
-    // Until the registry write succeeds, the installation, its grants and data must remain usable.
-    update(id) { null }
-    lifecycle.invalidate(id)
-    try {
-        cleanup()
-    } finally {
-        refreshHost()
+    // Neither a plugin ID nor a versioned consent key can begin with a colon.
+    private val prefix = ":uninstall:"
+
+    suspend fun uninstall(id: String, refreshHost: suspend () -> Unit) {
+        require(PLUGIN_ID_PATTERN.matches(id))
+        archive.refresh()
+        val installed = archive.records.value.firstOrNull { it.id == id }
+        if (installed != null) {
+            // Journal first. An interrupted registry write leaves the installed record authoritative.
+            writeDurably(prefix + id, installed.versionCode.toString())
+            archive.update(id) { null }
+        } else if (prefix + id !in keys()) return
+        val failure = runCatching { finish(id) }.exceptionOrNull()
+        try {
+            refreshHost()
+        } catch (error: Throwable) {
+            if (failure == null) throw error
+            failure.addSuppressed(error)
+        }
+        failure?.let { throw it }
     }
+
+    suspend fun refreshAndRetry(id: String? = null) {
+        // A new host starts with an empty snapshot even if the registry cannot be read.
+        archive.refresh()
+        val pending = keys().filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+            .filter { (id == null || id == it) && PLUGIN_ID_PATTERN.matches(it) }
+        if (pending.isEmpty()) return
+        val installed = archive.records.value.mapTo(mutableSetOf()) { it.id }
+        val retries = pending.filterNot { it in installed }.map { key -> { finish(key) } }
+        runIosCleanupSteps(*retries.toTypedArray())
+    }
+
+    private fun finish(id: String) {
+        lifecycle.invalidate(id)
+        cleanup(id)
+        writeDurably(prefix + id, null)
+    }
+}
+
+internal fun runIosCleanupSteps(vararg steps: () -> Unit) {
+    var failure: Throwable? = null
+    for (step in steps) {
+        try {
+            step()
+        } catch (error: Throwable) {
+            val first = failure
+            if (first == null) failure = error else first.addSuppressed(error)
+        }
+    }
+    failure?.let { throw it }
 }
 
 /**
@@ -682,6 +727,9 @@ internal class IosPluginHost(
     )
 
     override val hostVersion: Int = iosEffectiveHostVersion
+    private val uninstalls = IosPluginUninstalls(
+        archiveStore, lifecycle, consentStore::keys, consentStore::putStringDurably, ::cleanupUninstalledPlugin,
+    )
     override val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
@@ -952,6 +1000,7 @@ internal class IosPluginHost(
         val review = overlaid?.raw ?: pending as PluginArchiveStore.Review
         val previous = review.previousRecord
         val id = review.manifest.id
+        if (previous == null) uninstalls.refreshAndRetry(id)
         val accepted = hostEnvironment.iosGrants(review.manifest, granted)
         review.commitWithIosConsent(
             archiveStore.records.value, accepted, denied, updateSource, consentStore::putStringDurably,
@@ -1014,21 +1063,26 @@ internal class IosPluginHost(
     }
 
     override suspend fun uninstall(id: String) = mutateLifecycle {
-        archiveStore.uninstallIosPlugin(id, lifecycle, ::refresh) {
-            jsRuntime.retirePlugin(id, uninstall = true)
-            capabilityHost.revokePlugin(id, uninstall = true)
-            consentStore.keys().filter { it == id || it.startsWith("$id:") }.forEach(consentStore::remove)
-            handoffs.clear(id)
-            homePinsStore.remove(id)
-            scheduleDrafts.clear(id)
-            subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
-            avatarCache.invalidate(id)
-        }
+        uninstalls.uninstall(id, ::refresh)
     }
+
+    private fun cleanupUninstalledPlugin(id: String) = runIosCleanupSteps(
+        { jsRuntime.retirePlugin(id, uninstall = true) },
+        { capabilityHost.revokePlugin(id, uninstall = true) },
+        {
+            consentStore.keys().filter { it == id || it.startsWith("$id:") }
+                .forEach { consentStore.putStringDurably(it, null) }
+        },
+        { handoffs.clear(id) },
+        { homePinsStore.putStringDurably(id, null) },
+        { scheduleDrafts.clear(id) },
+        { subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market) },
+        { avatarCache.invalidate(id) },
+    )
 
     fun primeRecordsAsync() {
         work.launch {
-            runCatching { archiveStore.refresh() }
+            runCatching { mutateLifecycle { uninstalls.refreshAndRetry() } }
             val overlaid = archiveStore.records.value.map(::applyPersistedConsent)
             withContext(Dispatchers.Main) {
                 records = overlaid
