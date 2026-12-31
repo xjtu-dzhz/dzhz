@@ -41,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,7 +82,9 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 @Composable
 fun BusScreen(source: BusSource, onBack: () -> Unit, requestReminder: SeatReminderRequest? = null, cardPin: BusCardPin? = null) {
     val account = AccountContext.activeAccountId
-    val trips = remember(account, source, requestReminder) {
+    // 要坐的车有增减就换一份，展开的那班随之重读
+    val tripsRevision by BusTrips.revision.collectAsState()
+    val trips = remember(account, source, requestReminder, tripsRevision) {
         if (account.isNullOrBlank() || source is DemoData) null else BusTripUi(account, requestReminder)
     }
     val vm: BusViewModel = viewModel { BusViewModel(source, pages = com.xjtu.toolbox.cache.savedPages(source)) }

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.bus
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.campus.l10n.CampusStrings
@@ -21,11 +20,8 @@ internal class BusTripState(val joined: Boolean, val aheadMinutes: Int?, val cho
  */
 @Stable
 internal class BusTripUi(private val account: String, private val request: SeatReminderRequest?) {
-    private var revision by mutableIntStateOf(0)
-
     /** 已经发车、或发车时间认不出来的是 null，不给入口。 */
     fun stateOf(date: LocalDate, run: BusRun): BusTripState? {
-        revision
         val now = Clock.System.now()
         val departs = BusTrip(date, run).departure?.takeIf { it > now } ?: return null
         val trip = BusTrips.find(account, BusTrip.idOf(date, run))
@@ -33,37 +29,37 @@ internal class BusTripUi(private val account: String, private val request: SeatR
         return BusTripState(trip != null, trip?.aheadMinutes, inTime)
     }
 
-    /** 加入日程，提醒照上次选的；来不及那么早的，用还来得及的里面最早的。 */
+    /**
+     * 加入日程，提醒照上次选的；来不及那么早的，用还来得及的里面最早的。
+     * 先存进日程再要通知权限：等授权时页面可能重建或离开，结果不一定回得来。
+     */
     fun join(date: LocalDate, run: BusRun) {
         val choices = stateOf(date, run)?.choices ?: return
-        val ahead = BusTrips.preferredAhead(account)?.let { wanted -> choices.lastOrNull { it <= wanted } }
-        schedule(BusTrip(date, run, ahead)) { showBriefMessage(CampusStrings.current.busTripAdded) }
+        val trip = BusTrip(date, run)
+        BusTrips.put(account, trip)
+        val wanted = BusTrips.preferredAhead(account)
+        val ahead = wanted?.let { choices.lastOrNull { minutes -> minutes <= it } }
+        when {
+            request == null || wanted == null -> showBriefMessage(CampusStrings.current.busTripAdded)
+            ahead == null -> showBriefMessage(CampusStrings.current.busRemindTooLate)
+            else -> remind(trip, ahead) { showBriefMessage(CampusStrings.current.busTripAdded) }
+        }
     }
 
     fun setAhead(date: LocalDate, run: BusRun, minutes: Int?) {
         BusTrips.preferAhead(account, minutes)
-        schedule(BusTrip(date, run, minutes)) {}
+        val trip = BusTrip(date, run)
+        if (minutes == null) BusTrips.put(account, trip) else remind(trip, minutes) {}
     }
 
-    fun leave(date: LocalDate, run: BusRun) {
-        BusTrips.remove(account, BusTrip.idOf(date, run))
-        revision++
-    }
+    fun leave(date: LocalDate, run: BusRun) = BusTrips.remove(account, BusTrip.idOf(date, run))
 
-    /** 要提醒的先要通知权限。没给或弹窗开着时过了点，照样进日程，只是不提醒。 */
-    private fun schedule(trip: BusTrip, onDone: () -> Unit) {
-        fun save(saved: BusTrip) {
-            BusTrips.put(account, saved)
-            revision++
-        }
-        val ahead = trip.aheadMinutes
-        if (ahead == null || request == null) {
-            save(trip.copy(aheadMinutes = null))
-            return onDone()
-        }
-        request { granted ->
-            val inTime = trip.departure?.let { it - ahead.minutes > Clock.System.now() } == true
-            save(if (granted && inTime) trip else trip.copy(aheadMinutes = null))
+    /** 给日程里的 [trip] 排提醒。没给权限或等授权时过了点，留在日程里，只是不提醒；已经移出的不再放回去。 */
+    private fun remind(trip: BusTrip, minutes: Int, onDone: () -> Unit) {
+        request?.invoke answered@{ granted ->
+            if (BusTrips.find(account, trip.id) == null) return@answered
+            val inTime = trip.departure?.let { it - minutes.minutes > Clock.System.now() } == true
+            BusTrips.put(account, trip.copy(aheadMinutes = minutes.takeIf { granted && inTime }))
             when {
                 !granted -> showBriefMessage(CampusStrings.current.busRemindNoPermission)
                 !inTime -> showBriefMessage(CampusStrings.current.busRemindTooLate)
