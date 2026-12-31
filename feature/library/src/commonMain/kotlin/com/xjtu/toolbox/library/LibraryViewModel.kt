@@ -191,9 +191,32 @@ internal class LibraryViewModel(
             .onFailure { myBookingFailed = true }
     }
 
-    /** 「还没有预约」下面的上次座位推荐（#461）；有预约或还不知道时为 null。 */
-    /** 推荐里点的座位，等它的区域加载出来后由页面选中 / 滚到，然后清掉。 */
-    var pendingPick by mutableStateOf<LibraryFocus.Target?>(null)
+    private var pendingPick by mutableStateOf<LibraryFocus.Target?>(null)
+    private var listReadyArea by mutableStateOf<String?>(null)
+    private var planPickReady by mutableStateOf(false)
+
+    /** 只有当前视图已取到目标区域的数据，页面才可以消费定位。 */
+    val confirmedPick: LibraryFocus.Target? get() =
+        pendingPick?.takeIf { target -> target.seatId?.let { containsPickSeat(target.areaCode, it) } == true }
+
+    private fun containsPickSeat(areaCode: String, seatId: String): Boolean? {
+        if (areaCode != selectedAreaCode) return null
+        return if (viewMode == VIEW_PLAN) {
+            planLayout?.takeIf { planPickReady && planAreaCode == areaCode }?.seats?.any { it.seatId == seatId }
+        } else {
+            seats.takeIf { listReadyArea == areaCode }?.any { it.seatId == seatId }
+        }
+    }
+
+    private fun checkPendingPick() {
+        val pick = pendingPick ?: return
+        val seatId = pick.seatId ?: return
+        if (containsPickSeat(pick.areaCode, seatId) == false) pickNotFound(seatId)
+    }
+
+    fun consumePick(target: LibraryFocus.Target) {
+        if (pendingPick === target) pendingPick = null
+    }
 
     /** 在自助机等别处约的座位也记成上次预约：区域名在本层对得上码才记。 */
     private fun rememberBookedSeat(booking: MyBookingInfo?) {
@@ -207,9 +230,16 @@ internal class LibraryViewModel(
     fun pickSeat(areaCode: String, seatId: String, floorHint: String? = null) {
         val target = LibraryFocus.Target(campus.id, areaCode, seatId, pick = true)
         pendingPick = target
+        val knownFloor = loadedFloorCode?.takeIf { areaCode in floorAreas }
         when {
-            areaCode == selectedAreaCode -> Unit
-            areaCode in floorAreas -> selectArea(areaCode)
+            // 楼层切换在途时，旧区域列表还在，不能把它当成新楼层的数据。
+            knownFloor != null && (selectedFloorCode != knownFloor || floorJob?.isActive == true) ->
+                loadFloor(knownFloor, preferArea = areaCode)
+            areaCode == selectedAreaCode -> checkPendingPick()
+            areaCode in floorAreas -> {
+                selectArea(areaCode)
+                checkPendingPick()
+            }
             else -> viewModelScope.launch {
                 val floor = floorHint ?: LibraryQrArea.byCode(areaCode)?.floorCode ?: try {
                     source.warmCampusAreas(campus)
@@ -230,7 +260,7 @@ internal class LibraryViewModel(
         }
     }
 
-    fun pickNotFound(seatId: String) {
+    private fun pickNotFound(seatId: String) {
         pendingPick = null
         bookingResult = BookResult(false, LibraryStrings.current.seatAreaNotFound(seatId))
     }
@@ -294,6 +324,7 @@ internal class LibraryViewModel(
     /** 拉楼层区域的那一轮：换校区、换楼层、刷新都开新一轮并取消旧的，旧结果不落地。 */
     private var floorJob: Job? = null
     private var floorEpoch = 0
+    private var loadedFloorCode: String? = null
 
     init { bootstrap() }
 
@@ -458,6 +489,7 @@ internal class LibraryViewModel(
 
     fun selectArea(code: String) {
         if (code == selectedAreaCode) return
+        pendingPick?.takeIf { it.areaCode != code }?.let(::consumePick)
         selectedAreaCode = code
         if (code.isNotEmpty()) {
             prefs.putString(KEY_LAST_AREA + account, LibraryLastView.encode(campus, code))
@@ -517,21 +549,35 @@ internal class LibraryViewModel(
         savedFavorites = LibraryFavorites.linkLegacy(seat, selectedAreaCode, currentFavoriteLocation(), demo)
     }
 
-    /** 只读当前校区，按区域合并请求。失败或未查到座号时由 UI 显示未知。 */
-    suspend fun readFavoriteAvailability(visible: List<FavoriteSeat>, onGroup: (Map<String, Boolean>) -> Unit) {
+    fun favoriteAvailabilityCandidates(seats: List<FavoriteSeat>): List<FavoriteSeat> =
+        seats.filter { it.areaCode != null && favoriteLocation(it)?.campusId == campus.id }
+
+    /** 每个区域仅查一次；回报整个区域的查询结果，包括取不到状态的座位。 */
+    suspend fun readFavoriteAvailability(
+        seats: List<FavoriteSeat>,
+        onGroup: (keys: List<String>, availability: Map<String, Boolean>) -> Unit,
+    ) {
         val target = campus
-        val byArea = visible.filter { favoriteLocation(it)?.campusId == target.id }.groupBy { it.areaCode }
-        for ((area, entries) in byArea) {
-            if (area == null || campus != target) continue
+        for ((area, entries) in favoriteAvailabilityCandidates(seats).groupBy { it.areaCode }) {
+            if (area == null || campus != target || campusSwitching) return
             val result = try {
-                source.seats(area) as? SeatResult.Success
+                source.seats(area)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is SessionExpiredFailure) {
+                    authExpired()
+                    return
+                }
                 null
-            } ?: continue
-            val states = result.seats.associate { it.seatId to it.available }
-            if (campus == target) onGroup(entries.mapNotNull { seat ->
+            }
+            if (campus != target || campusSwitching) return
+            if (result is SeatResult.AuthError) {
+                authExpired()
+                return
+            }
+            val states = (result as? SeatResult.Success)?.seats.orEmpty().associate { it.seatId to it.available }
+            onGroup(entries.map { it.key }, entries.mapNotNull { seat ->
                 states[seat.seatId]?.let { seat.key to it }
             }.toMap())
         }
@@ -549,6 +595,7 @@ internal class LibraryViewModel(
         lastLoadedAreaCode = areaCode
         val generation = ++seatGeneration
         if (!quiet) {
+            listReadyArea = null
             isLoading = true
             errorText = null
         }
@@ -580,11 +627,8 @@ internal class LibraryViewModel(
                 errorText = null
                 statusVersion++
                 listLanded++
-                val pick = pendingPick
-                val seatId = pick?.seatId
-                if (seatId != null && pick.areaCode == selectedAreaCode && seats.none { it.seatId == seatId }) {
-                    pickNotFound(seatId)
-                }
+                listReadyArea = selectedAreaCode
+                if (viewMode == VIEW_LIST) checkPendingPick()
             }
             is SeatResult.AuthError -> if (!quiet) { seats = emptyList(); errorText = UiText.raw(result.message) }
             is SeatResult.Error -> if (!quiet) { seats = emptyList(); errorText = UiText.raw(result.message) }
@@ -611,6 +655,7 @@ internal class LibraryViewModel(
             planStatusFresh = false
         }
         planAreaCode = areaCode
+        planPickReady = false
         planLoading = true
         planErrorText = null
         // 平面图模式下页面优先画 errorMessage：切校区、拉楼层留下的那条不清掉，平面图加载成了也出不了错误页
@@ -652,6 +697,8 @@ internal class LibraryViewModel(
                     planLayoutCache[areaCode] = layout
                     planLayout = layout
                     planStatusFresh = true
+                    planPickReady = true
+                    if (viewMode == VIEW_PLAN) checkPendingPick()
                     statusVersion++
                     planLanded++
                     areaStatsMap = source.areaStats()
@@ -769,6 +816,11 @@ internal class LibraryViewModel(
 
     /** 拉一层的区域列表并选中第一个可用区域；换校区、换楼层都走这里。 */
     fun loadFloor(floorCode: String, preferArea: String? = null, remember: Boolean = true) {
+        pendingPick?.takeIf { it.areaCode != preferArea }?.let(::consumePick)
+        if (pendingPick != null) {
+            listReadyArea = null
+            planPickReady = false
+        }
         selectedFloorCode = floorCode
         if (remember) prefs.putString(KEY_LAST_FLOOR + account, LibraryLastView.encode(campus, floorCode))
         isLoading = true
@@ -796,6 +848,7 @@ internal class LibraryViewModel(
                     }
                 }
                 if (stale()) return@launch
+                loadedFloorCode = floorCode
                 floorAreas = result
                 pendingPick?.takeIf { it.areaCode == preferArea && preferArea !in result }?.seatId?.let(::pickNotFound)
                 errorText = if (result.isEmpty()) UiText.dynamic { LibraryStrings.of(it).noAreasOnFloor } else null
@@ -846,6 +899,9 @@ internal class LibraryViewModel(
                 seats = emptyList()
                 areaStatsMap = emptyMap()
                 lastLoadedAreaCode = null
+                listReadyArea = null
+                loadedFloorCode = null
+                planPickReady = false
                 planLayout = null; planImages = null; planAreaCode = null; planStatusFresh = false
                 warmCampus()
                 if (onSwitched == null) loadFloor(target.floorCodes.first()) else onSwitched()

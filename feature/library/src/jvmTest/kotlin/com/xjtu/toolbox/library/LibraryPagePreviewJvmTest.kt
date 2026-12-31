@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -28,6 +31,7 @@ import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -115,8 +119,17 @@ class LibraryPagePreviewJvmTest {
                     Offset(652f, 52f) to File(out, "favorites-page.png"),
                     Offset(235f, 232f) to File(out, "favorites-located.png"),
                 ),
+                verify = { scene ->
+                    val words = scene.semanticsOwners.flatMap { it.rootSemanticsNode.visibleTexts() }
+                    assertTrue(words.any { it.contains("三楼") && it.contains("东区") }, "定位后显示三楼东区，实际文本：$words")
+                    assertTrue("预约 A02" in words, "定位后出现 A02 的预约按钮，实际文本：$words")
+                },
             ) { LibraryScreen(source = source, onBack = {}, demo = true) }
             assertNull(source.bookingInfo(), "点收藏快捷位只能定位座位")
+            shot(
+                File(out, "favorites-entry-dark.png"), true,
+                followUpShots = listOf(Offset(652f, 52f) to File(out, "favorites-page-dark.png")),
+            ) { LibraryScreen(source = source, onBack = {}, demo = true) }
         } finally {
             prefs.clear()
         }
@@ -128,6 +141,7 @@ class LibraryPagePreviewJvmTest {
         width: Int = 824,
         height: Int = 1830,
         followUpShots: List<Pair<Offset, File>> = emptyList(),
+        verify: ((ImageComposeScene) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
@@ -162,11 +176,16 @@ class LibraryPagePreviewJvmTest {
                 }
                 capture(output)
             }
+            if (verify != null) SwingUtilities.invokeAndWait { verify(scene) }
         } finally {
             SwingUtilities.invokeAndWait { scene.close() }
         }
         owner.viewModelStore.clear()
     }
+
+    private fun SemanticsNode.visibleTexts(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            children.flatMap { it.visibleTexts() }
 
     private class SnapshotSource(private val dump: JsonObject) : LibrarySource {
         override val canBook = true

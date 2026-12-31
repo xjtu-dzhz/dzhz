@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.ElectricalServices
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
@@ -643,7 +644,7 @@ fun SeatPlanPanel(
     val canDraw = layout != null && (scene != null || images != null) && error == null
     val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(selectedArea, canDraw) { if (canDraw) appear.animateTo(1f, androidx.compose.animation.core.tween(260)) }
-    // 推荐要的舒适度不随热力开关：没开热力也能点「推荐」
+    // 插座快选使用舒适度排序，不依赖热力图开关。
     val comfort = remember(layout) { layout?.seats?.let(SeatComfort::of).orEmpty() }
     // 上面的图例、下面的卡各盖住一截：两头量出来一起交给地图，取景和拖动边界都让开
     // 尺寸回调在布局阶段，直接交给地图（不经组合：组合里读不到这两次测量）
@@ -658,7 +659,7 @@ fun SeatPlanPanel(
     // 看学校原图时没有图例，顶上不用再让
     val legendShown = scene != null && layout != null && images != null && error == null
     LaunchedEffect(legendShown) { if (!legendShown) applyInsets(top = 0) }
-    // 推荐、扫码点过来的座位：按画出来的位置（重绘后）选中并聚焦
+    // 收藏等入口定位的座位：按画出来的位置（重绘后）选中并聚焦
     val focusId = ui.focusRequest.value
     LaunchedEffect(focusId, seats) {
         val id = focusId ?: return@LaunchedEffect
@@ -740,10 +741,19 @@ fun SeatPlanPanel(
                         )
                     }
                 }
-                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+                // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上放找插座、热力和刷新
                 val upToDate = rememberUpToDate(statusChanges)
+                val socketSeat = scene?.takeIf { statusFresh }?.let { redrawn ->
+                    seats.asSequence().filter { it.available && it.seatId != mySeatId && redrawn.hasSocket(it) }
+                        .maxByOrNull { comfort[it.seatId]?.score ?: 0f }
+                }
                 FloatingTools(
                     listOfNotNull(
+                        socketSeat?.let { seat ->
+                            FloatingTool(Icons.Default.ElectricalServices, strings.findSocketSeat) {
+                                ui.focusRequest.value = seat.seatId
+                            }
+                        },
                         FloatingTool(Icons.Default.Whatshot, strings.heatmapToolDesc, on = heatOn, tint = HEAT_GOOD) { heatOn = !heatOn },
                         onRefresh?.let { FloatingTool(if (upToDate) Icons.Default.Check else Icons.Default.Refresh, strings.refreshSeatsDesc, busy = loading && layout != null, onClick = it) },
                     ),

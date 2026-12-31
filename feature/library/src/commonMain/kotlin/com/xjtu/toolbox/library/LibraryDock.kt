@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.lists.SectionDivider
 import io.github.dzhz.ui.controls.AppIconButton
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -60,7 +58,6 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.page.ownsHorizontalDrag
 import com.xjtu.toolbox.library.l10n.LibraryStrings
 import com.xjtu.toolbox.library.l10n.LibraryStringsTable
 import com.xjtu.toolbox.ui.l10n.CommonStrings
@@ -142,9 +139,6 @@ internal object LibraryDockRules {
 
 /** 卡里那一行已选座位。 */
 internal class DockSeat(val seatId: String, val detail: String, val available: Boolean, val favorite: Boolean)
-
-/** 卡里「推荐」后面的一个胶囊：点了选中一个座位。 */
-/** 推荐胶囊：[free] 决定颜色——空座主色、有人灰色（胶囊颜色就是状态，不另加圆点）。 */
 
 /**
  * 页面底部那一张卡加一颗主按钮，平面图和列表两种模式共用。
@@ -252,7 +246,7 @@ private fun dockLabelOf(a: DockAction): String = when (a) {
     DockAction.None -> "none"
 }
 
-/** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
+/** 我的预约：座号 · 区域 · 状态，待签或暂离期间显示倒计时或上次查到的时间。 */
 @Composable
 private fun BookingRow(
     booking: MyBookingInfo,

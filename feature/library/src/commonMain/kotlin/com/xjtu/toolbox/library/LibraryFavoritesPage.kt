@@ -1,13 +1,14 @@
 package com.xjtu.toolbox.library
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PushPin
@@ -17,11 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,12 +32,14 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.fields.TextField
-import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
+import io.github.dzhz.ui.glass.LocalTabRoot
 import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.tabContentBottomPadding
-import io.github.dzhz.ui.input.LocalInputProfile
-import io.github.dzhz.ui.input.detectReorderDragGestures
+import io.github.dzhz.ui.glass.tabContentPadding
+import io.github.dzhz.ui.feedback.EmptyState
+import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.lists.ReorderRows
+import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
@@ -112,10 +110,11 @@ internal fun LibraryFavoritesPage(
     vm: LibraryViewModel,
     onBack: () -> Unit,
     onPick: (FavoriteSeat) -> Unit,
+    open: Boolean,
 ) {
     val strings = LibraryStrings.current
     val common = CommonStrings.current
-    val visible = LocalPageVisible.current.value
+    val visible = open && LocalPageVisible.current.value
     val saved = vm.savedFavorites
     val categories = saved.arrangement.categories
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -130,13 +129,30 @@ internal fun LibraryFavoritesPage(
     val shown = remember(saved, active) {
         saved.seats.filter { active == null || saved.category(it).orEmpty() == active }
     }
-    var availability by remember(shown, refresh, vm.campus, visible) { mutableStateOf(emptyMap<String, Boolean>()) }
-    LaunchedEffect(shown, refresh, vm.campus, visible, vm.campusSwitching) {
-        if (visible && !vm.campusSwitching) vm.readFavoriteAvailability(shown) { availability = availability + it }
+    var availability by remember(vm, vm.campus) { mutableStateOf(emptyMap<String, Boolean>()) }
+    var checking by remember(vm, vm.campus) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(vm, refresh, vm.campus, visible, vm.campusSwitching) {
+        if (!visible || vm.campusSwitching) return@LaunchedEffect
+        val candidates = vm.favoriteAvailabilityCandidates(vm.savedFavorites.seats)
+        checking = candidates.mapTo(mutableSetOf()) { it.key }
+        try {
+            vm.readFavoriteAvailability(candidates) { keys, states ->
+                availability = (availability - keys.toSet()) + states
+                checking = checking - keys.toSet()
+            }
+        } finally {
+            checking = emptySet()
+        }
     }
 
+    val tabRoot = LocalTabRoot.current
+    val insets = if (tabRoot) WindowInsets(0, 0, 0, 0) else {
+        WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    }
+    val bottomInset = if (tabRoot) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     PageScaffold(
         title = strings.favoriteSeatsTitle,
+        contentWindowInsets = insets,
         onBack = onBack,
         actions = {
             GlassToolbarActionButton(onClick = { refresh++ }) {
@@ -147,24 +163,27 @@ internal fun LibraryFavoritesPage(
             }
         },
     ) { page ->
-        Column(Modifier.fillMaxSize().padding(top = page.top).tabContentBottomPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().padding(top = page.top)) {
             LibraryShortcutRow(vm, { shortlist = saved.shortcuts.map { it.key } }, onPick)
             AppChipTabRow(
                 options = (listOf(null) + categories + "").map(::FavoriteFilter),
                 selected = FavoriteFilter(active),
                 onSelect = { filter = it.name },
                 label = { when (val name = it.name) { null -> common.all; "" -> strings.uncategorizedSeats; else -> name } },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp + bottomInset)),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (shown.isEmpty()) item {
-                    Text(
-                        if (saved.keys.isEmpty()) strings.noFavoriteSeats else strings.noSeatsInCategory,
-                        Modifier.padding(vertical = 20.dp), color = DzhzTheme.colors.muted,
-                    )
+                    if (saved.keys.isEmpty()) {
+                        EmptyState(strings.noFavoriteSeats, subtitle = strings.favoriteSeatsEmptyHint, modifier = Modifier.fillParentMaxSize())
+                    } else {
+                        EmptyState(strings.noSeatsInCategory, modifier = Modifier.fillParentMaxSize()) {
+                            TextLink(strings.showAllFavoriteSeats, onClick = { filter = null })
+                        }
+                    }
                 }
                 items(shown, key = { it.key }) { seat ->
                     val legacy = seat.areaCode == null
@@ -184,7 +203,7 @@ internal fun LibraryFavoritesPage(
                                     when (available) {
                                         true -> strings.listSeatFree
                                         false -> strings.listSeatUnavailable
-                                        null -> strings.favoriteStatusUnknown
+                                        null -> if (seat.key in checking) strings.favoriteStatusLoading else strings.favoriteStatusUnknown
                                     },
                                     style = DzhzTheme.type.note,
                                     color = if (available == true) DzhzTheme.colors.accent else DzhzTheme.colors.muted,
@@ -223,7 +242,7 @@ internal fun LibraryFavoritesPage(
     )
     FavoriteCategoryDialog(editCategory.takeIf { visible }, categories, onDismiss = { editCategory = null }) { old, name ->
         vm.updateFavorites { it.arrangement.saveCategory(old, name) }
-        filter = name
+        if (old == null || filter == old) filter = name
         editCategory = null
     }
     RoundDialog(deleteCategory.takeIf { visible }, { deleteCategory = null },
@@ -254,7 +273,7 @@ internal fun LibraryFavoritesPage(
     ShortcutEditor(
         draft = shortlist.takeIf { visible },
         vm = vm,
-        onDraft = { shortlist = it },
+        onDraft = { update -> shortlist = shortlist?.let(update) },
         onDismiss = { shortlist = null },
         onDone = { draft ->
             vm.updateFavorites { current ->
@@ -275,15 +294,18 @@ private fun FavoriteSeatMenu(
 ) {
     val strings = LibraryStrings.current
     var expanded by remember { mutableStateOf(false) }
-    GlassIconMenu(expanded, { expanded = it }, icon = {
-        Icon(Icons.Default.MoreHoriz, strings.favoriteSeatActions)
-    }) {
-        if (onLink != null) option(strings.linkLegacySeat, onClick = onLink)
-        if (categories.isNotEmpty()) submenu(strings.moveFavoriteSeat, summary = selected ?: strings.uncategorizedSeats) {
-            option(strings.uncategorizedSeats, selected = selected == null) { onCategory(null) }
-            categories.forEach { name -> option(name, selected = name == selected) { onCategory(name) } }
+    Box {
+        AppIconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreHoriz, strings.favoriteSeatActions)
         }
-        option(strings.unfavoriteSeatDesc, onClick = onRemove)
+        AppDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (onLink != null) option(strings.linkLegacySeat, onClick = onLink)
+            if (categories.isNotEmpty()) submenu(strings.moveFavoriteSeat, summary = selected ?: strings.uncategorizedSeats) {
+                option(strings.uncategorizedSeats, selected = selected == null) { onCategory(null) }
+                categories.forEach { name -> option(name, selected = name == selected) { onCategory(name) } }
+            }
+            option(strings.unfavoriteSeatDesc, onClick = onRemove)
+        }
     }
 }
 
@@ -344,117 +366,60 @@ private fun FavoriteCategoryDialog(
 private fun ShortcutEditor(
     draft: List<String>?,
     vm: LibraryViewModel,
-    onDraft: (List<String>) -> Unit,
+    onDraft: ((List<String>) -> List<String>) -> Unit,
     onDismiss: () -> Unit,
     onDone: (List<String>) -> Unit,
 ) {
     val strings = LibraryStrings.current
     val visible = LocalPageVisible.current.value
-    var adding by remember(draft != null) { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val close = { if (adding) adding = false else onDismiss() }
     BackHandler(enabled = visible && draft != null && adding) { adding = false }
     RoundSheet(
-        show = draft != null,
+        item = draft,
         onDismissRequest = close,
-        title = if (adding) strings.addFavoriteShortcut else strings.editShortcutSeats,
+        title = { if (adding) strings.addFavoriteShortcut else strings.editShortcutSeats },
         halfFirst = false,
-    ) {
-        val order = draft.orEmpty()
-        val availableSeats = if (adding) {
-            vm.savedFavorites.seats.filter { it.areaCode != null && it.key !in order }
-        } else order.map(::FavoriteSeat)
+        onClosed = { adding = false },
+    ) { order ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(availableSeats, key = { it.key }) { seat ->
-                    val note = vm.favoriteNote(seat, strings)
-                    if (adding) {
-                        ListRow(strings.favoriteSeatNumber(seat.seatId), note = note, leading = { Icon(Icons.Default.Add, null) },
-                            onClick = { onDraft(order + seat.key); adding = false })
-                    } else {
-                        val index = order.indexOf(seat.key)
-                        ShortcutSortRow(
-                            seat, note,
-                            canMoveUp = index > 0,
-                            canMoveDown = index < order.lastIndex,
-                            onMove = { delta ->
-                                val next = (index + delta).coerceIn(0, order.lastIndex)
-                                if (next != index) onDraft(order.toMutableList().apply { add(next, removeAt(index)) })
-                            },
-                            onRemove = { onDraft(order - seat.key) },
+            if (adding) {
+                val available = vm.savedFavorites.seats.filter { it.areaCode != null && it.key !in order }
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(available, key = { it.key }) { seat ->
+                        ListRow(
+                            strings.favoriteSeatNumber(seat.seatId), note = vm.favoriteNote(seat, strings),
+                            leading = { Icon(Icons.Default.Add, null) }, onClick = { onDraft { it + seat.key }; adding = false },
                         )
                     }
+                    if (available.isEmpty()) item {
+                        EmptyState(strings.noSeatsForShortcut, compact = true)
+                    }
                 }
-                if (adding && availableSeats.isEmpty()) item {
-                    Text(strings.noSeatsForShortcut, Modifier.padding(16.dp), color = DzhzTheme.colors.muted)
-                }
-                if (!adding) item {
+                TextLink(CommonStrings.current.cancel, { adding = false }, Modifier.align(Alignment.CenterHorizontally))
+            } else {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    ReorderRows(
+                        items = order.map(::FavoriteSeat),
+                        key = { it.key },
+                        onMove = { from, to -> onDraft { it.toMutableList().apply { add(to, removeAt(from)) } } },
+                        rowHeight = 68.dp,
+                    ) { seat ->
+                        ListRow(
+                            strings.favoriteSeatNumber(seat.seatId), modifier = Modifier.weight(1f),
+                            note = vm.favoriteNote(seat, strings), titleLines = 1, noteLines = 1,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            trailing = { AppIconButton({ onDraft { it - seat.key } }) {
+                                Icon(Icons.Default.RemoveCircleOutline, strings.removeFavoriteShortcut)
+                            } },
+                        )
+                    }
                     ListRow(strings.addFavoriteShortcut, leading = { Icon(Icons.Default.Add, null) }, onClick = { adding = true })
                 }
+                PillButton(strings.finishShortcutEditing, { onDone(order) }, Modifier.fillMaxWidth(), primary = true)
             }
-            if (!adding) PillButton(strings.finishShortcutEditing, { onDone(order) }, Modifier.fillMaxWidth(), primary = true)
-            else TextLink(CommonStrings.current.cancel, { adding = false }, Modifier.align(Alignment.CenterHorizontally))
         }
     }
-}
-
-@Composable
-private fun ShortcutSortRow(
-    seat: FavoriteSeat,
-    note: String,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMove: (Int) -> Unit,
-    onRemove: () -> Unit,
-) {
-    val strings = LibraryStrings.current
-    val pointer = LocalInputProfile.current.isPointer
-    var height by remember { mutableIntStateOf(0) }
-    val move by rememberUpdatedState(onMove)
-    val moveUp by rememberUpdatedState(canMoveUp)
-    val moveDown by rememberUpdatedState(canMoveDown)
-    ListRow(
-        strings.favoriteSeatNumber(seat.seatId),
-        modifier = Modifier.onSizeChanged { height = it.height },
-        note = note,
-        leading = {
-            Box(
-                Modifier.size(44.dp).semantics {
-                    customActions = buildList {
-                        if (canMoveUp) add(CustomAccessibilityAction(strings.moveShortcutUp) { onMove(-1); true })
-                        if (canMoveDown) add(CustomAccessibilityAction(strings.moveShortcutDown) { onMove(1); true })
-                    }
-                }.pointerInput(pointer, seat.key) {
-                    var distance = 0f
-                    detectReorderDragGestures(
-                        pointer = pointer,
-                        onDragStart = { distance = 0f },
-                        onDragEnd = { distance = 0f },
-                        onDragCancel = { distance = 0f },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            if (height > 0) {
-                                distance += amount.y
-                                val step = height * 0.65f
-                                if (distance >= step && moveDown) {
-                                    move(1)
-                                    distance -= step
-                                } else if (distance <= -step && moveUp) {
-                                    move(-1)
-                                    distance += step
-                                } else if ((distance > 0 && !moveDown) || (distance < 0 && !moveUp)) {
-                                    distance = 0f
-                                }
-                            }
-                        },
-                    )
-                },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Default.DragHandle, strings.reorderShortcuts) }
-        },
-        trailing = {
-            AppIconButton(onRemove) { Icon(Icons.Default.RemoveCircleOutline, strings.removeFavoriteShortcut) }
-        },
-    )
 }
 
 @Composable

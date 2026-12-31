@@ -29,6 +29,9 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.feedback.overScrollVertical
 
 import io.github.dzhz.ui.platform.BackHandler
+import io.github.dzhz.ui.page.PageLevelContent
+import io.github.dzhz.ui.page.rememberPageLevel
+import io.github.dzhz.ui.page.underPageLevel
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -139,7 +142,7 @@ fun LibraryScreen(
     }
 
     val pageVisible = io.github.dzhz.ui.page.LocalPageVisible.current.value
-    BackHandler(enabled = pageVisible && s.favoritesOpen) { s.favoritesOpen = false }
+    val favoritesLevel = rememberPageLevel(s.favoritesOpen)
     FavoriteCampusDialog(
         seat = s.favoriteToSwitch.takeIf { pageVisible },
         vm = vm,
@@ -150,35 +153,32 @@ fun LibraryScreen(
             vm.pickFavorite(seat)
         },
     )
-    if (s.favoritesOpen) {
-        LibraryFavoritesPage(
-            vm = vm,
-            onBack = { s.favoritesOpen = false },
-            onPick = s::openFavorite,
-        )
-        return
-    }
-
     // ══════ UI ══════
     // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤
-    PageScaffold(
-        title = strings.screenTitle(s.campus.localizedName(strings)),
-        onBack = onBack,
-        actions = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LibraryToolbarActions(s, onScan)
-            }
-        },
-    ) { page ->
-        LibraryPageContent(
-            s = s,
-            topPadding = page.top,
-            onFirstUseHintRead = onFirstUseHintRead,
-            reAuthenticate = reAuthenticate,
-        )
+    Box(Modifier.fillMaxSize()) {
+        PageScaffold(
+            title = strings.screenTitle(s.campus.localizedName(strings)),
+            modifier = Modifier.underPageLevel(favoritesLevel),
+            onBack = onBack,
+            actions = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LibraryToolbarActions(s, onScan)
+                }
+            },
+        ) { page ->
+            LibraryPageContent(
+                s = s,
+                topPadding = page.top,
+                onFirstUseHintRead = onFirstUseHintRead,
+                reAuthenticate = reAuthenticate,
+            )
+        }
+        PageLevelContent(favoritesLevel, onBack = { s.favoritesOpen = false }) {
+            LibraryFavoritesPage(vm, onBack = { s.favoritesOpen = false }, onPick = s::openFavorite, open = s.favoritesOpen)
+        }
     }
 }
 
@@ -379,19 +379,13 @@ private class LibraryPageState(
         }
     }
 
-    /** 推荐里点的座位：同一区域直接选中（平面图聚焦、列表滚到），别的区域交给 ViewModel 切过去。 */
-    fun suggest(areaCode: String, seatId: String) {
-        if (areaCode == vm.selectedAreaCode) vm.pendingPick = LibraryFocus.Target(campus.id, areaCode, seatId, pick = true)
-        else vm.pickSeat(areaCode, seatId)
-    }
-
     /** 「我的图书馆」里点了常坐的座位：记录里只有区域名，对得上区域码就过去选中它（不预约）。 */
     fun goToSeat(areaName: String, seatId: String) {
         val strings = LibraryStrings.current
         val known = LibraryQrArea.entries.firstOrNull { it.areaLabel == areaName }
         val code = vm.floorAreas.entries.firstOrNull { it.value == areaName }?.key ?: known?.takeIf { it.campus == campus }?.code
         when {
-            code != null -> suggest(code, seatId)
+            code != null -> vm.pickSeat(code, seatId)
             known != null -> showBriefMessage(strings.seatInOtherCampus(known.campus.localizedName(strings)))
             else -> showBriefMessage(strings.areaNotFound(areaName))
         }
@@ -723,22 +717,15 @@ private fun DockedContent(s: LibraryPageState, aside: Boolean, content: @Composa
 @Composable
 private fun dockInsets(): Modifier = Modifier.tabContentBottomPadding().navigationBarsPadding()
 
-/** 平面图模式的内容区：地图铺满，推荐 / 扫码点过来的座位在这里选中并聚焦。 */
+/** 平面图模式的内容区：地图铺满，从其他入口定位的座位在这里选中并聚焦。 */
 @Composable
 private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
-    val pick = vm.pendingPick
-    LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout, vm.planStatusFresh) {
+    val pick = vm.confirmedPick
+    LaunchedEffect(pick) {
         val seatId = pick?.seatId ?: return@LaunchedEffect
-        if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-        val seats = vm.planLayout?.seats ?: return@LaunchedEffect
-        if (seats.none { it.seatId == seatId }) {
-            if (vm.planStatusFresh) vm.pickNotFound(seatId)
-            return@LaunchedEffect
-        }
-        // 交给平面图按画出来的位置聚焦（重绘图压过排布，不能拿学校原始坐标）
         s.seatPlanUi.focusRequest.value = seatId
-        vm.pendingPick = null
+        vm.consumePick(pick)
     }
     SeatPlanPanel(
         layout = vm.planLayout,
@@ -762,7 +749,7 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     )
 }
 
-/** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 收藏 / 全部」），点空座选中，底部同一张卡。 */
+/** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 全部」），点空座选中，底部同一张卡。 */
 @Composable
 private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     val strings = LibraryStrings.current
@@ -810,7 +797,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
                     vm.seats.isEmpty() -> fullSpan("empty") {
                         EmptyState(title = strings.emptySeats)
                     }
-                    // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
+                    // 切「可用 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
                     else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
                         Box(Modifier.animateItem()) {
                         SeatCell(
@@ -839,7 +826,7 @@ private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     }
 }
 
-/** 推荐 / 扫码点过来的座位：区域加载出来后在列表里选中并滚到，预约仍要用户自己按。 */
+/** 从其他入口定位的座位：区域加载出来后在列表里选中并滚到，预约仍要用户自己按。 */
 @Composable
 private fun LibraryListPickEffect(
     s: LibraryPageState,
@@ -848,22 +835,20 @@ private fun LibraryListPickEffect(
 ) {
     val vm = s.vm
     val seats = vm.seats
-    val pick = vm.pendingPick
-    LaunchedEffect(pick, vm.selectedAreaCode, seats, vm.statusVersion) {
+    val pick = vm.confirmedPick
+    LaunchedEffect(pick, seats) {
         val seatId = pick?.seatId ?: return@LaunchedEffect
-        if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-        if (seats.none { it.seatId == seatId }) return@LaunchedEffect
         val favorites = vm.favorites
         val list = if (s.visibleSeats.any { it.seatId == seatId }) s.visibleSeats
         else { s.seatScope = SCOPE_ALL; seats.sortedByDescending { it.seatId in favorites } }
         s.selectedSeat = seatId
         gridState.animateScrollToItem(header + list.indexOfFirst { it.seatId == seatId })
-        if (vm.pendingPick === pick) vm.pendingPick = null
+        vm.consumePick(pick)
     }
 }
 
 /**
- * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位或推荐、主按钮。
+ * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位、主按钮。
  * [plan] 是平面图给的上下文（座位、设施、舒适度、选中并聚焦）；列表模式为 null。
  */
 @Composable
@@ -919,6 +904,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     )
 }
 
+/** 区域选择面板显示各层开放区域和余量，在面板里浏览楼层时不切换预约页。 */
 @Composable
 private fun LibraryAreaSheet(s: LibraryPageState, pageVisible: Boolean) {
     val strings = LibraryStrings.current
