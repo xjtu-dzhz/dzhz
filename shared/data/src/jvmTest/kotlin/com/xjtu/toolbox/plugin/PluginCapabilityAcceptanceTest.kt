@@ -9,6 +9,8 @@ import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -110,6 +112,7 @@ class PluginCapabilityAcceptanceTest {
         bundledGuideOverride: (suspend (String, String) -> String)? = null,
         ywtbPortalOverride: (suspend (String, String) -> String)? = null,
         termStatsOverride: (suspend (String, String, String) -> String)? = null,
+        siteRequestOverride: (suspend (String, String, String, String, String, String?) -> String)? = null,
     ): PluginSharedCapabilityHost {
         val blobCache = PluginBlobCache(maxBytesPerPlugin = 32L * 1024 * 1024)
         val delegates = if (omitOptionalDelegates) {
@@ -127,6 +130,7 @@ class PluginCapabilityAcceptanceTest {
                 bundledGuideOverride = bundledGuideOverride,
                 ywtbPortalOverride = ywtbPortalOverride,
                 termStatsOverride = termStatsOverride,
+                siteRequestOverride = siteRequestOverride,
             )
         }
         return PluginSharedCapabilityHost(delegates, blobCache)
@@ -144,6 +148,7 @@ class PluginCapabilityAcceptanceTest {
         bundledGuideOverride: (suspend (String, String) -> String)?,
         ywtbPortalOverride: (suspend (String, String) -> String)?,
         termStatsOverride: (suspend (String, String, String) -> String)?,
+        siteRequestOverride: (suspend (String, String, String, String, String, String?) -> String)?,
     ): PluginPlatformDelegates = PluginPlatformDelegates(
         platform = platform,
         hostVersion = 100,
@@ -156,7 +161,7 @@ class PluginCapabilityAcceptanceTest {
             override suspend fun requestWifiBound(request: PluginHttpRequest): PluginHttpResponse =
                 PluginHttpResponse(status = 200, bodyBytes = "wifi-ok".encodeToByteArray(), mimeType = "text/plain")
         },
-        siteRequest = { _, siteId, _, _, _, _ -> """{"ok":true,"siteId":"$siteId"}""" },
+        siteRequest = siteRequestOverride ?: { _, siteId, _, _, _, _ -> """{"ok":true,"siteId":"$siteId"}""" },
         feedback = baseFeedbackDelegate(),
         screenUx = object : PluginScreenUxDelegate {
             override fun update(
@@ -1327,6 +1332,86 @@ class PluginCapabilityAcceptanceTest {
             val ics = parse(host.invoke(gen2, "cap.calendar_draft", "buildIcs", icsArgs)).getValue("ics").jsonPrimitive.content
             assertValidIcsFolding(ics, title)
         }
+    }
+
+    @Test fun secureStorageQuotaCasSiteValidationAndDomainAllowlistBlockIps() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val secStores = mutableMapOf<String, MapPrefs>()
+        var capturedSiteMethod = ""
+        var capturedSiteHeaders = ""
+        val host = createHost(
+            kvStores = kvStores,
+            secStores = secStores,
+            siteRequestOverride = { _, _, method, _, headersJson, _ ->
+                capturedSiteMethod = method
+                capturedSiteHeaders = headersJson
+                """{"ok":true,"status":200}"""
+            },
+        )
+        host.registerPlugin(allCapabilitiesGrant(casSiteIds = setOf("ehall")))
+        val call = PluginCapabilityCall("plugin.test", 1, 1L)
+
+        // 1. Secure storage total byte quota (256 KiB): 4 * 60 KiB fits, 5th write exceeding 256 KiB fails cleanly.
+        val chunk = "x".repeat(60 * 1024)
+        for (i in 1..4) {
+            val res = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k$i","value":"$chunk"}"""))
+            assertTrue(res.getValue("ok").jsonPrimitive.boolean)
+        }
+        val overflow = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k5","value":"$chunk"}"""))
+        assertEquals("quota_exceeded", overflow.getValue("error").jsonPrimitive.content)
+        assertEquals(JsonNull, parse(host.invoke(call, "cap.secure_storage", "read", """{"key":"k5"}""")).getValue("value"))
+        // Overwriting an existing key subtracts its previous size and succeeds.
+        val overwrite = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k1","value":"$chunk"}"""))
+        assertTrue(overwrite.getValue("ok").jsonPrimitive.boolean)
+        // Sidecar #written_at keys do not count toward quota.
+        secStores.getValue("plugin_sec_plugin-test").data["k1#written_at"] = "999999"
+        val overwrite2 = parse(host.invoke(call, "cap.secure_storage", "write", """{"key":"k2","value":"$chunk"}"""))
+        assertTrue(overwrite2.getValue("ok").jsonPrimitive.boolean)
+
+        // 2. cas_site validates HTTP method, bodyless methods, forbidden headers, and CRLF injection.
+        val badMethod = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"TRACE","url":"https://ehall.xjtu.edu.cn/"}"""))
+        assertEquals("bad_method", badMethod.getValue("error").jsonPrimitive.content)
+        val bodyOnGet = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"GET","url":"https://ehall.xjtu.edu.cn/","body":"x"}"""))
+        assertEquals("bad_request", bodyOnGet.getValue("error").jsonPrimitive.content)
+        for (h in listOf("Cookie", "Authorization", "Host", "Origin", "Referer", "Content-Length", "Transfer-Encoding")) {
+            val res = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":{"$h":"v"}}"""))
+            assertEquals("bad_headers", res.getValue("error").jsonPrimitive.content, "Expected cas_site to block $h")
+        }
+        val crlfHeader = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":{"X-Custom":"a\r\nX-Evil: 1"}}"""))
+        assertEquals("bad_headers", crlfHeader.getValue("error").jsonPrimitive.content)
+        val nonObjHeaders = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","url":"https://ehall.xjtu.edu.cn/","headers":["bad"]}"""))
+        assertEquals("bad_headers", nonObjHeaders.getValue("error").jsonPrimitive.content)
+        val validCas = parse(host.invoke(call, "cap.cas_site", "request", """{"siteId":"ehall","method":"post","url":"https://ehall.xjtu.edu.cn/api","headers":{"X-App":"1"},"body":"{}"}"""))
+        assertTrue(validCas.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("POST", capturedSiteMethod)
+        assertTrue("X-App" in capturedSiteHeaders)
+
+        // 3. Domain allowlists reject raw IPv4, non-canonical numeric/hex/octal IPs, IPv6, and localhost.
+        val blockedDomains = listOf(
+            "127.0.0.1",
+            "8.8.8.8",
+            "10.0.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "127.0.0.0x1",
+            "0177.0.0.1",
+            "0x7f.0.0.1",
+            "127.1",
+            "2130706433",
+            "[::1]",
+            "::1",
+            "*.127.0.0.1",
+            "localhost",
+            "foo.local",
+            "foo.internal",
+        )
+        for (bad in blockedDomains) {
+            assertNotNull(PluginHttpCapability.validateHttpDomains(setOf(bad)), "Should reject domain: $bad")
+            assertFalse(PluginHttpCapability.isHostAllowed(bad, setOf(bad)), "isHostAllowed should reject: $bad")
+        }
+        assertNull(PluginHttpCapability.validateHttpDomains(setOf("api.example.com", "*.xjtu.edu.cn", "f1.de")))
+        assertTrue(PluginHttpCapability.isHostAllowed("sub.xjtu.edu.cn", setOf("*.xjtu.edu.cn")))
+        assertTrue(PluginHttpCapability.isHostAllowed("f1.de", setOf("f1.de")))
     }
 
     private fun assertValidIcsFolding(ics: String, expectedTitle: String) {

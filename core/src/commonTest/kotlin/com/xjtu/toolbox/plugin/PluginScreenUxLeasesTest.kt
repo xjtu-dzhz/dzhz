@@ -58,6 +58,47 @@ class PluginScreenUxLeasesTest {
         assertEquals(ScreenUxState(keepScreenOn = false, brightness = 0.6f, sensitiveContent = false), after)
     }
 
+    @Test fun updatingOtherPropertyDoesNotClobberAnotherPluginsBrightnessLease() {
+        val leases = PluginScreenUxLeases()
+        leases.acquireOrUpdate("plugin.alpha", "p1", brightness = 0.25f)
+        leases.acquireOrUpdate("plugin.beta", "p2", brightness = 0.85f)
+
+        // plugin.alpha updates keepScreenOn only; plugin.beta's newer brightness lease must stay active.
+        val afterKeepOn = leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.85f, sensitiveContent = false), afterKeepOn)
+
+        // plugin.alpha updates sensitiveContent only; plugin.beta's brightness lease must still win.
+        val afterSensitive = leases.acquireOrUpdate("plugin.alpha", "p1", sensitiveContent = true)
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.85f, sensitiveContent = true), afterSensitive)
+
+        // Releasing plugin.beta falls back cleanly to plugin.alpha's brightness.
+        val afterBetaRelease = leases.releaseSession("plugin.beta", "p2")
+        assertEquals(ScreenUxState(keepScreenOn = true, brightness = 0.25f, sensitiveContent = true), afterBetaRelease)
+    }
+
+    @Test fun onStateChangedCallbackCanReenterLeasesSafely() {
+        val observed = mutableListOf<ScreenUxState>()
+        lateinit var leases: PluginScreenUxLeases
+        var reentered = false
+        leases = PluginScreenUxLeases(
+            onStateChanged = { state ->
+                observed += state
+                if (!reentered && state.keepScreenOn) {
+                    reentered = true
+                    // Reading currentState and releasing inside callback runs cleanly outside the lock.
+                    assertEquals(state, leases.currentState())
+                    leases.releaseSession("plugin.alpha", "p1")
+                }
+            },
+        )
+        leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
+        assertEquals(ScreenUxState(), leases.currentState())
+        assertEquals(
+            listOf(ScreenUxState(keepScreenOn = true), ScreenUxState()),
+            observed,
+        )
+    }
+
     @Test fun hostBindingsSupportsConfigurableV3StateLimit() {
         val files = mutableMapOf<String, ByteArray>()
         val bindings = PluginHostBindings(

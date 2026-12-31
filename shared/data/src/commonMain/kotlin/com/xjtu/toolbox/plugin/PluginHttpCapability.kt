@@ -36,19 +36,44 @@ object PluginHttpCapability {
     private const val MAX_DNS_HOST_LENGTH: Int = 253
 
     val ALLOWED_METHODS: Set<String> = setOf("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
-    private val BODYLESS_METHODS: Set<String> = setOf("GET", "HEAD")
+    internal val BODYLESS_METHODS: Set<String> = setOf("GET", "HEAD")
     val FORBIDDEN_HEADERS: Set<String> = setOf(
         "cookie",
         "host",
         "content-length",
         "transfer-encoding",
     )
+    internal val CAS_SITE_FORBIDDEN_HEADERS: Set<String> = FORBIDDEN_HEADERS + setOf(
+        "authorization",
+        "origin",
+        "referer",
+    )
 
+    private val BLOCKED_HOST_SUFFIXES = listOf(".localhost", ".local", ".internal", ".arpa")
     private val RANGE_PATTERN = Regex("^bytes=(\\d*)-(\\d*)$")
     private val SCHEME_PATTERN = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
 
     /** Parsed minimal HTTPS URL metadata (pure Kotlin, no `java.net.*`). */
     internal data class ParsedHttpsUrl(val host: String, val normalizedUrl: String)
+
+    private fun isHexLiteral(label: String): Boolean =
+        label.length > 2 &&
+            label.startsWith("0x") &&
+            label.substring(2).all { it in '0'..'9' || it in 'a'..'f' }
+
+    private fun isNumericOrHexLiteral(label: String): Boolean =
+        label.all { it in '0'..'9' } || isHexLiteral(label)
+
+    /** Returns true only for non-numeric, non-reserved DNS hostnames (rejects raw IPv4, hex/octal/shorthand IP, IPv6, localhost). */
+    internal fun isAllowedDomainHostname(rawHost: String): Boolean {
+        val host = rawHost.trim().lowercase()
+        if (host.isEmpty() || host.length > MAX_DNS_HOST_LENGTH) return false
+        if (!DOMAIN_PATTERN.matches(host)) return false
+        if (host == "localhost" || BLOCKED_HOST_SUFFIXES.any(host::endsWith)) return false
+        val labels = host.split('.')
+        if (labels.last().first() in '0'..'9' || labels.all(::isNumericOrHexLiteral)) return false
+        return true
+    }
 
     /** Validates every allowlist pattern in [domains]; returns an error reason or `null` if valid. */
     fun validateHttpDomains(domains: Set<String>): String? {
@@ -56,7 +81,7 @@ object PluginHttpCapability {
             val pattern = raw.trim().lowercase()
             if (pattern.isEmpty()) return "empty_domain"
             val hostPart = if (pattern.startsWith("*.")) pattern.removePrefix("*.") else pattern
-            if (hostPart.length > MAX_DNS_HOST_LENGTH || !DOMAIN_PATTERN.matches(hostPart)) {
+            if (!isAllowedDomainHostname(hostPart)) {
                 return "invalid_domain:$raw"
             }
         }
@@ -66,19 +91,18 @@ object PluginHttpCapability {
     /** Returns true if [host] matches an exact domain or `*.example.com` entry in [allowedDomains]. */
     fun isHostAllowed(host: String, allowedDomains: Set<String>): Boolean {
         val h = host.trim().lowercase()
-        if (h.length > MAX_DNS_HOST_LENGTH || !DOMAIN_PATTERN.matches(h)) return false
+        if (!isAllowedDomainHostname(h)) return false
         for (raw in allowedDomains) {
             val pattern = raw.trim().lowercase()
             if (pattern.startsWith("*.")) {
                 val suffix = pattern.removePrefix("*.")
-                if (suffix.length <= MAX_DNS_HOST_LENGTH &&
-                    DOMAIN_PATTERN.matches(suffix) &&
+                if (isAllowedDomainHostname(suffix) &&
                     h.endsWith(".$suffix") &&
                     h.length > suffix.length + 1
                 ) {
                     return true
                 }
-            } else if (pattern.length <= MAX_DNS_HOST_LENGTH && DOMAIN_PATTERN.matches(pattern) && h == pattern) {
+            } else if (isAllowedDomainHostname(pattern) && h == pattern) {
                 return true
             }
         }
@@ -113,7 +137,7 @@ object PluginHttpCapability {
             authority.lowercase()
         }
         if (host.isEmpty() || host.length > MAX_DNS_HOST_LENGTH) return null
-        return host.takeIf { DOMAIN_PATTERN.matches(it) }
+        return host.takeIf(::isAllowedDomainHostname)
     }
 
     private fun isValidPortSuffix(authority: String, colon: Int): Boolean {
@@ -262,23 +286,33 @@ object PluginHttpCapability {
     private fun headerValueIgnoreCase(headers: Map<String, String>, name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
-    private fun validateHeaders(headers: Map<String, String>): Map<String, String>? {
+    internal fun validateRequestHeaders(
+        headers: Map<String, String>,
+        forbiddenHeaders: Set<String> = FORBIDDEN_HEADERS,
+    ): Map<String, String>? {
         if (headers.size > MAX_HEADER_COUNT) return null
         val out = LinkedHashMap<String, String>(headers.size)
         for ((rawName, rawValue) in headers) {
             val name = rawName.trim()
-            if (!isValidHeaderEntry(name, rawValue)) return null
+            if (!isValidHeaderEntry(name, rawValue, forbiddenHeaders)) return null
             out[name] = rawValue
         }
         return out
     }
 
-    private fun isValidHeaderEntry(name: String, rawValue: String): Boolean {
+    private fun validateHeaders(headers: Map<String, String>): Map<String, String>? =
+        validateRequestHeaders(headers, FORBIDDEN_HEADERS)
+
+    private fun isValidHeaderEntry(
+        name: String,
+        rawValue: String,
+        forbiddenHeaders: Set<String>,
+    ): Boolean {
         if (name.isEmpty()) return false
         if (name.any { it.isISOControl() || it.isWhitespace() || it == ':' }) return false
         if (rawValue.any { it == '\r' || it == '\n' || it == '\u0000' }) return false
         val lower = name.lowercase()
-        if (lower in FORBIDDEN_HEADERS || lower.startsWith("proxy-")) return false
+        if (lower in forbiddenHeaders || lower.startsWith("proxy-")) return false
         return lower != "range" || isValidRangeHeader(rawValue.trim())
     }
 
