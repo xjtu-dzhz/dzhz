@@ -31,7 +31,7 @@ import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
-/** 课程、时段和流水由公共考勤界面展示，只有用户进入核验时才创建隔离的 ArkWeb 会话。 */
+/** 课程、时段和流水由公共考勤界面展示，只有用户进入核验时才创建隔离的内嵌浏览器会话。 */
 @Composable
 internal fun KtorFaceCheckInPage(context: KtorPageContext) {
     if (context.isDemo || context.workspace.accountType != AccountType.UNDERGRADUATE) {

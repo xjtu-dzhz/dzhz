@@ -32,6 +32,25 @@ export default class LauncherExtension extends FormExtensionAbility {
       } catch (_) {}
       return
     }
+    if (this.formName === 'TodoCard') {
+      try {
+        const ref = (JSON.parse(message) as Record<string, Object>)['toggleTodo']
+        if (typeof ref !== 'string' || !/^[0-9a-f]{64}$/.test(ref)) return
+        const data = launcherData(this.context.filesDir, 'TodoCard:toggle:' + ref, undefined, formId, undefined, this.context)
+        formProvider.updateForm(formId, data).catch(() => {})
+        updateForms(this.context.filesDir, 'TodoCard', this.context, formId).catch(() => {})
+      } catch (_) {}
+      return
+    }
+    if (this.formName === 'BalanceCard') {
+      try {
+        const refresh = (JSON.parse(message) as Record<string, Object>)['refresh']
+        if (refresh !== '1') return
+        const data = launcherData(this.context.filesDir, 'BalanceCard:refresh', undefined, formId, undefined, this.context)
+        formProvider.updateForm(formId, data).catch(() => {})
+      } catch (_) {}
+      return
+    }
     if (this.formName !== 'ScheduleCard') return
     try {
       const step = (JSON.parse(message) as Record<string, Object>)['step']

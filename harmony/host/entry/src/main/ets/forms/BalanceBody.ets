@@ -20,7 +20,12 @@ export struct BalanceBody {
       Row() {
         Text($r('app.string.balance_form_name')).fontSize(15).fontWeight(FontWeight.Medium)
         Blank()
-        Text(this.updated).fontSize(11).fontColor($r('sys.color.font_secondary'))
+        Text(this.updated + ' ↻')
+          .fontSize(11)
+          .fontColor($r('sys.color.font_secondary'))
+          .onClick(() => postCardAction(this, {
+            action: 'message', params: { refresh: '1' }
+          }))
       }.width('100%')
       Text(this.balance).fontSize(26).fontWeight(FontWeight.Bold).maxLines(1)
       Row({ space: 5 }) {

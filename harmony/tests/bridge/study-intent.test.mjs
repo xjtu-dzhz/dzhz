@@ -22,7 +22,7 @@ const script = stripTypeScriptTypes(
     .replace(/^import .*\n/gm, '')
     .replace(/^export default class /gm, 'class ')
     .replace(/^export /gm, '') +
-  '\n({ StudyIntentExecutor, triggerStudyNudge, setStudyXiaoyiEnabled, getStudyXiaoyiEnabled, shareStudyIntent, STUDY_NUDGE_NOTIFICATION_ID, STUDY_COOLDOWN_MS, STUDY_AUTO_DISMISS_MS, STUDY_INTENT_NAME })',
+  '\n({ StudyIntentExecutor, bindStudyContext, triggerStudyNudge, setStudyXiaoyiEnabled, getStudyXiaoyiEnabled, shareStudyIntent, STUDY_NUDGE_NOTIFICATION_ID, STUDY_COOLDOWN_MS, STUDY_AUTO_DISMISS_MS, STUDY_INTENT_NAME })',
 )
 
 function setup({
@@ -31,7 +31,9 @@ function setup({
   now = 1_800_000_000_000,
   shareError = undefined,
   cancelError = undefined,
+  bindContext = true,
 } = {}) {
+  const options = { bindContext }
   const storeData = new Map()
   if (initialEnabled) storeData.set('enabled', true)
   let currentNow = now
@@ -98,6 +100,8 @@ function setup({
     },
   })
 
+  const bind = options?.bindContext !== false
+  if (bind) mod.bindStudyContext(context)
   return {
     ...mod,
     context,

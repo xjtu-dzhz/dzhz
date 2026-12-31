@@ -4,6 +4,7 @@ interface TodoRow {
   accent: string
   due: string
   ref: string
+  toggleable?: boolean
 }
 
 @Component
@@ -17,6 +18,13 @@ export struct TodoBody {
       action: 'router',
       abilityName: 'EntryAbility',
       params: { dzhzTodo: ref }
+    })
+  }
+
+  toggle(ref: string): void {
+    postCardAction(this, {
+      action: 'message',
+      params: { toggleTodo: ref }
     })
   }
 
@@ -36,7 +44,15 @@ export struct TodoBody {
         Column() {
           ForEach(this.rows.slice(0, this.capacity), (item: TodoRow) => {
             Row({ space: 6 }) {
-              Text(item.source).fontSize(12).maxLines(1).width(58).fontColor(item.accent)
+              if (item.toggleable) {
+                Text('○')
+                  .fontSize(13)
+                  .fontColor(item.accent)
+                  .width(20)
+                  .textAlign(TextAlign.Center)
+                  .onClick(() => this.toggle(item.ref))
+              }
+              Text(item.source).fontSize(12).maxLines(1).width(item.toggleable ? 50 : 58).fontColor(item.accent)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               Text(item.title).fontSize(14).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)

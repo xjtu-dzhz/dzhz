@@ -180,7 +180,7 @@ private class KtorSettingsHost(
 
     override fun onAppearanceChanged() = workspace.refreshAppearance()
     override val onOpenUrl: (String) -> Unit = { url -> workspace.scope.launch { platform.openExternalBrowser(url) } }
-    override val sponsorSource: String = "${platform.appVersion}_harmony"
+    override val sponsorSource: String = "${platform.appVersion}_${platform.platformTag}"
 }
 
 @Composable
@@ -193,9 +193,13 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
     var supported by remember(shortcuts) { mutableStateOf<Boolean?>(null) }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var formManagerSupported by remember(workspace.platform) { mutableStateOf(false) }
 
     LaunchedEffect(shortcuts) {
         supported = runCatching { shortcuts.isSupported() }.getOrDefault(false)
+    }
+    LaunchedEffect(workspace.platform) {
+        formManagerSupported = runCatching { workspace.platform.supportsFormManager() }.getOrDefault(false)
     }
 
     ArrowPreference(
@@ -206,6 +210,20 @@ private fun KtorLauncherShortcutPreference(workspace: KtorWorkspace) {
         enabled = supported != false,
         onClick = { show = true },
     )
+    if (formManagerSupported) {
+        ArrowPreference(
+            title = s.ktorSettingsAddCardTitle,
+            summary = s.ktorSettingsAddCardSummary,
+            startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Green) },
+            onClick = {
+                scope.launch {
+                    if (!runCatching { workspace.platform.openFormManager() }.getOrDefault(false)) {
+                        showBriefMessage(s.ktorSettingsAddCardFailed)
+                    }
+                }
+            },
+        )
+    }
 
     RoundSheet(
         show = show,

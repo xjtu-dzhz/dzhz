@@ -1,10 +1,10 @@
 package com.xjtu.toolbox.agent
 
 /**
- * Pure policy for HarmonyOS Xiaoyi (`Intents Kit` / `InsightIntent`) study nudges.
+ * Pure policy for external scene-triggered study nudges (e.g., system assistant automation).
  *
  * Privacy invariant: this policy never accepts, stores, or logs third-party app
- * identifiers. Cooldown is global across all Xiaoyi scene triggers.
+ * identifiers. Cooldown is global across all external scene triggers.
  */
 class StudyXiaoyiPolicy(
     private var enabled: Boolean = false,

@@ -11,6 +11,8 @@ import { NetworkWatcher } from './NetworkWatcher'
 import { capturePageSnapshot } from './PageSnapshot'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { setStudyXiaoyiEnabled, shareStudyIntent } from '../entryability/StudyIntentExecutor'
+import { canOpenLauncherFormManager, openLauncherFormManager } from './FormManager'
+import { stopCampusLiveView, syncCampusLiveView } from './ScheduleNotice'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { RiveSurfaces, registerRiveSurface, unregisterRiveSurface } from './RiveSurface'
@@ -780,12 +782,10 @@ struct Index {
       ).catch(() => {})
     } catch (_) {}
     try {
-      const controller = this.web as ESObject
-      if (typeof controller['stopCamera'] === 'function') controller['stopCamera']()
+      this.web.stopCamera()
     } catch (_) {}
     try {
-      const controller = this.web as ESObject
-      if (typeof controller['pauseAllMedia'] === 'function') controller['pauseAllMedia']()
+      this.web.pauseAllMedia()
     } catch (_) {}
   }
 
@@ -1992,6 +1992,18 @@ struct Index {
           break
         case 'studyXiaoyiShare':
           response = await shareStudyIntent(this.context()) ? '1' : '0'
+          break
+        case 'canOpenFormManager':
+          response = canOpenLauncherFormManager() ? '1' : '0'
+          break
+        case 'openFormManager':
+          response = this.pageVisible && openLauncherFormManager(this.context()) ? '1' : '0'
+          break
+        case 'liveViewSync':
+          response = await syncCampusLiveView(this.context(), command.body ?? '')
+          break
+        case 'liveViewStop':
+          response = await stopCampusLiveView(command.value)
           break
         case 'scheduleNoticeCancel':
           await this.scheduleNotice.cancel(command.value)

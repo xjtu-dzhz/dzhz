@@ -30,6 +30,11 @@ const STUDY_LINES: string[] = [
 ]
 
 let cancelTimer: number | undefined = undefined
+let appBaseContext: common.BaseContext | undefined = undefined
+
+export function bindStudyContext(context: common.BaseContext): void {
+  appBaseContext = context
+}
 
 function clearPendingCancel(): void {
   if (cancelTimer !== undefined) {
@@ -57,6 +62,7 @@ function scheduleAutoDismiss(): void {
 }
 
 export async function getStudyXiaoyiEnabled(context: common.BaseContext): Promise<boolean> {
+  bindStudyContext(context)
   try {
     const store = await preferences.getPreferences(context, { name: PREFS_NAME })
     return await store.get(KEY_ENABLED, false) === true
@@ -66,6 +72,7 @@ export async function getStudyXiaoyiEnabled(context: common.BaseContext): Promis
 }
 
 export async function shareStudyIntent(context: common.BaseContext): Promise<boolean> {
+  bindStudyContext(context)
   try {
     const payload: hmsInsightIntent.InsightIntent = {
       intentName: STUDY_INTENT_NAME,
@@ -86,6 +93,7 @@ export async function shareStudyIntent(context: common.BaseContext): Promise<boo
 }
 
 export async function setStudyXiaoyiEnabled(context: common.BaseContext, enabled: boolean): Promise<boolean> {
+  bindStudyContext(context)
   try {
     const store = await preferences.getPreferences(context, { name: PREFS_NAME })
     await store.put(KEY_ENABLED, enabled)
@@ -189,7 +197,10 @@ export default class StudyIntentExecutor extends InsightIntentExecutor {
     if (name !== STUDY_INTENT_NAME) {
       return { code: -1, result: { shown: false, reason: 'unsupported_intent' } }
     }
-    return triggerStudyNudge(this.context)
+    if (!appBaseContext) {
+      return { code: 0, result: { shown: false, reason: 'disabled' } }
+    }
+    return triggerStudyNudge(appBaseContext)
   }
 
   async onExecuteInUIAbilityForegroundMode(
@@ -200,7 +211,10 @@ export default class StudyIntentExecutor extends InsightIntentExecutor {
     if (name !== STUDY_INTENT_NAME) {
       return { code: -1, result: { shown: false, reason: 'unsupported_intent' } }
     }
+    if (!appBaseContext) {
+      return { code: 0, result: { shown: false, reason: 'disabled' } }
+    }
     // Never load or redirect UI pages; post a non-intrusive reminder only.
-    return triggerStudyNudge(this.context)
+    return triggerStudyNudge(appBaseContext)
   }
 }

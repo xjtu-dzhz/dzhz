@@ -493,9 +493,13 @@ internal interface KtorMobilePlatform {
     fun createUpdates(current: () -> Boolean): MobileUpdates
     fun sportsBgLocationBridgeEnabled(): Boolean
     fun setSportsBgLocationBridgeEnabled(enabled: Boolean)
-    fun studyXiaoyiSupported(): Boolean = false
-    fun studyXiaoyiEnabled(): Boolean = false
-    suspend fun setStudyXiaoyiEnabled(enabled: Boolean): Boolean = false
+    val platformTag: String get() = "ktor"
+    fun schoolLinksPlatformNote(): String? = null
+    fun externalStudySceneSpec(): ExternalStudySceneSpec? = null
+    fun externalStudySceneEnabled(): Boolean = false
+    suspend fun setExternalStudySceneEnabled(enabled: Boolean): Boolean = false
+    suspend fun supportsFormManager(): Boolean = false
+    suspend fun openFormManager(): Boolean = false
 }
 
 internal fun CoroutineScope.platformAction(

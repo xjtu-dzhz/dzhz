@@ -4,6 +4,7 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.nav.*
@@ -65,9 +66,22 @@ private fun todos(owner: String?, inbox: InboxData, now: Long) = buildJsonObject
                 put("accent", "#" + TodoCard.accent(item) { colors.colorOf(it).toArgb() }
                     .toUInt().toString(16).padStart(8, '0'))
                 put("ref", reference(owner, item))
+                put("toggleable", !owner.isNullOrBlank() && owner != DEMO_ACCOUNT_ID && item.category == InboxCategories.SELF)
             }
         }
     }
+}
+
+private fun toggleSelfTodo(owner: String?, ref: String, now: Long) {
+    if (owner.isNullOrBlank() || owner == DEMO_ACCOUNT_ID) return
+    val inbox = InboxStore.readForWidget(owner)
+    val match = InboxRules.todos(inbox, now)
+        .take(10)
+        .firstOrNull { it.category == InboxCategories.SELF && reference(owner, it) == ref }
+        ?: return
+    val open = SelfTodoStore.open(owner)
+    val target = open.firstOrNull { SelfTodoRules.toInboxItem(it, now).id == match.id } ?: return
+    SelfTodoStore.complete(target.id, owner)
 }
 
 internal fun pendingForLauncher(owner: String?, now: Long) = InboxRules.todos(InboxStore.readForWidget(owner), now)
@@ -93,10 +107,17 @@ private fun snapshot(name: String, calendar: FormCalendar): JsonObject {
     val store = AccountStore()
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
-    val data = when (name) {
-        "ScheduleCard", "ScheduleCard:prev", "ScheduleCard:next", "TwoDayCard" -> scheduleForm(name, owner, now, calendar)
-        "TodoCard" -> todos(owner, InboxStore.readForWidget(owner), now)
-        "BalanceCard" -> balance(owner?.let { com.xjtu.toolbox.widget.BalanceCardStore(it).current() } ?: BalanceCard())
+    val data = when {
+        name == "ScheduleCard" || name == "ScheduleCard:prev" || name == "ScheduleCard:next" || name == "TwoDayCard" ->
+            scheduleForm(name, owner, now, calendar)
+        name == "TodoCard" -> todos(owner, InboxStore.readForWidget(owner), now)
+        name.startsWith("TodoCard:toggle:") -> {
+            val ref = name.removePrefix("TodoCard:toggle:")
+            if (ref.matches(Regex("[0-9a-f]{64}"))) toggleSelfTodo(owner, ref, now)
+            todos(owner, InboxStore.readForWidget(owner), now)
+        }
+        name == "BalanceCard" || name == "BalanceCard:refresh" ->
+            balance(owner?.let { com.xjtu.toolbox.widget.BalanceCardStore(it).current() } ?: BalanceCard())
         else -> error("Unknown form")
     }
     check(owner == store.activeAccountId())

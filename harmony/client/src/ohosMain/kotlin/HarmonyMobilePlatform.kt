@@ -79,7 +79,10 @@ import com.xjtu.toolbox.mobile.KtorGameSurfaceHandle
 import com.xjtu.toolbox.mobile.KtorLaunchIntent
 import com.xjtu.toolbox.mobile.KtorMediaBridge
 import com.xjtu.toolbox.mobile.KtorMobileAgentHandle
+import com.xjtu.toolbox.mobile.ExternalStudySceneSpec
 import com.xjtu.toolbox.mobile.KtorMobilePlatform
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.ResolvedLanguage
 import com.xjtu.toolbox.mobile.KtorNoticeDeliveryHandle
 import com.xjtu.toolbox.mobile.KtorNotificationsBridge
 import com.xjtu.toolbox.mobile.KtorPluginsHandle
@@ -723,8 +726,48 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun sportsBgLocationBridgeEnabled(): Boolean = SportsRunPreferences.bgLocationBridgeEnabled()
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) =
         SportsRunPreferences.setBgLocationBridgeEnabled(enabled)
-    override fun studyXiaoyiSupported(): Boolean = true
-    override fun studyXiaoyiEnabled(): Boolean = HarmonyStudyTrigger.enabled()
-    override suspend fun setStudyXiaoyiEnabled(enabled: Boolean): Boolean =
+    override val platformTag: String = "harmony"
+    override fun schoolLinksPlatformNote(): String =
+        if (AppLocale.current == ResolvedLanguage.EN) {
+            "HarmonyOS uses App Linking for default link handling; reading domain verification status and auto-detecting the clipboard are not supported yet. Paste a campus link to open it in the built-in browser."
+        } else {
+            "HarmonyOS 使用 App Linking 管理默认打开链接，暂不支持应用内读取域名授权状态或自动识别剪贴板；可直接粘贴校园链接在内置浏览器中打开。"
+        }
+    override fun externalStudySceneSpec(): ExternalStudySceneSpec =
+        if (AppLocale.current == ResolvedLanguage.EN) {
+            ExternalStudySceneSpec(
+                title = "Study Nudge (Xiaoyi Scene)",
+                toggleTitle = "Enable Xiaoyi study nudges",
+                toggleSummary = "Posts a gentle reminder that auto-dismisses after 5s, at most once every 5 minutes across apps",
+                syncFailed = "Failed to sync Xiaoyi study nudge state. Please try again.",
+                guideTitle = "Setup Guide",
+                guideSteps = listOf(
+                    "1. Open Xiaoyi Scene (or Smart Life) and create a new automation rule.",
+                    "2. Set the trigger to \"Open app\" and select the distracting apps you want nudges for.",
+                    "3. Set the action to \"Daizong Box\" -> \"Study Nudge\", then save and enable.",
+                ),
+                privacyNote = "Requires no Usage Access, Accessibility, or Overlay permissions, and never logs or uploads third-party app info. Triggers stay in the background without stealing focus and auto-dismiss after 5 seconds.",
+            )
+        } else {
+            ExternalStudySceneSpec(
+                title = "小岱督学（小艺场景触发）",
+                toggleTitle = "启用小艺督学提醒",
+                toggleSummary = "由小艺场景触发时弹出 5 秒自动撤回的轻提醒，跨应用 5 分钟内最多一次",
+                syncFailed = "同步小艺督学状态失败，请稍后重试",
+                guideTitle = "配置步骤",
+                guideSteps = listOf(
+                    "1. 打开系统「小艺场景」或「智慧生活」，新建自动化场景。",
+                    "2. 触发条件选择「打开指定应用」，勾选需要提醒你的娱乐或社交应用。",
+                    "3. 执行动作选择「岱宗盒子」→「小岱督学提醒」，保存并启用场景。",
+                ),
+                privacyNote = "无需使用情况访问、无障碍或悬浮窗权限，不记录也不上传任何第三方应用信息；触发后不会抢占当前应用前台，提醒将在 5 秒后自动撤回。",
+            )
+        }
+    override fun externalStudySceneEnabled(): Boolean = HarmonyStudyTrigger.enabled()
+    override suspend fun setExternalStudySceneEnabled(enabled: Boolean): Boolean =
         HarmonyStudyTrigger.setEnabled(enabled)
+    override suspend fun supportsFormManager(): Boolean =
+        runCatching { Host.call("canOpenFormManager", "") == "1" }.getOrDefault(false)
+    override suspend fun openFormManager(): Boolean =
+        runCatching { Host.call("openFormManager", "") == "1" }.getOrDefault(false)
 }

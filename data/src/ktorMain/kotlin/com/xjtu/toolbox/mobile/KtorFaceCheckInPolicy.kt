@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.mobile
 
 /**
- * Pure origin, navigation, camera-permission, and JS-injection policy for HarmonyOS FaceCheckIn.
+ * Pure origin, navigation, camera-permission, and JS-injection policy for isolated FaceCheckIn WebViews.
  *
  * Security invariants:
  * - Only HTTPS URLs on default port (implicit or explicit `:443`) with no userinfo, backslashes,

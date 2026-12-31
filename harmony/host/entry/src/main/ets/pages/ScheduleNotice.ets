@@ -347,3 +347,168 @@ export class ScheduleNotice {
     }
   }
 }
+
+interface LiveViewPayload {
+  id: number
+  event: string
+  sequence: number
+  title: string
+  content: string
+  capsuleText: string
+  clickUri: string
+  countdownEndMs?: number | null
+  paused?: boolean
+}
+
+const activeCampusLiveViewIds = new Set<number>()
+const lastCampusLiveViewSeq = new Map<number, number>()
+
+function hasLiveViewCapability(): boolean {
+  try {
+    return canIUse('SystemCapability.LiveView.LiveViewService')
+  } catch (_) {
+    return false
+  }
+}
+
+function liveViewErrorCodeOf(err: Object): number {
+  const rec = err as Record<string, Object>
+  return typeof rec?.['code'] === 'number' ? rec['code'] as number : -1
+}
+
+function buildCampusLiveViewWantAgent(
+  context: common.UIAbilityContext,
+  clickUri: string,
+): Promise<wantAgent.WantAgent | undefined> {
+  const allowed = clickUri === 'xjtu://schedule' || clickUri === 'xjtu://sports' ? clickUri : 'xjtu://schedule'
+  return wantAgent.getWantAgent({
+    wants: [{
+      bundleName: context.abilityInfo.bundleName,
+      abilityName: 'EntryAbility',
+      uri: allowed,
+    }],
+    actionType: wantAgent.OperationType.START_ABILITY,
+    requestCode: allowed === 'xjtu://sports' ? 4102 : 4101,
+  }).catch(() => undefined)
+}
+
+function makeCampusLiveView(
+  payload: LiveViewPayload,
+  clickAction?: wantAgent.WantAgent,
+): liveViewManager.LiveView {
+  const capsule: liveViewManager.TextCapsule = {
+    type: liveViewManager.CapsuleType.CAPSULE_TYPE_TEXT,
+    status: payload.paused ? 2 : 1,
+    title: payload.capsuleText,
+    content: payload.title,
+    backgroundColor: '#FF2F6BFF',
+  }
+  const primary: liveViewManager.PrimaryData = {
+    title: payload.title,
+    content: [{ text: payload.content, textColor: '#FF1F2329' }],
+    keepTime: 0,
+    clickAction,
+  }
+  const liveView: liveViewManager.LiveView = {
+    id: payload.id,
+    event: payload.event === 'WORKOUT' ? 'WORKOUT' : 'QUEUE',
+    sequence: payload.sequence,
+    isMute: true,
+    liveViewData: {
+      primary,
+      capsule,
+    },
+  }
+  if (typeof payload.countdownEndMs === 'number' && payload.countdownEndMs > 0) {
+    liveView.timer = {
+      time: payload.countdownEndMs,
+      isCountdown: true,
+      isPaused: Boolean(payload.paused),
+    }
+  }
+  return liveView
+}
+
+export async function syncCampusLiveView(
+  context: common.UIAbilityContext,
+  payloadJson: string,
+): Promise<string> {
+  if (!hasLiveViewCapability()) return 'unsupported'
+  let payload: LiveViewPayload
+  try {
+    payload = JSON.parse(payloadJson) as LiveViewPayload
+  } catch (_) {
+    return 'invalid'
+  }
+  if (typeof payload.id !== 'number' || typeof payload.sequence !== 'number' || payload.sequence <= 0) {
+    return 'invalid'
+  }
+  const prev = lastCampusLiveViewSeq.get(payload.id) ?? 0
+  if (payload.sequence <= prev) return 'stale'
+  try {
+    const enabled = await liveViewManager.isLiveViewEnabled()
+    if (!enabled) return 'disabled'
+    const action = await buildCampusLiveViewWantAgent(context, payload.clickUri)
+    const view = makeCampusLiveView(payload, action)
+    if (activeCampusLiveViewIds.has(payload.id)) {
+      try {
+        await liveViewManager.updateLiveView(view)
+      } catch (err) {
+        const code = liveViewErrorCodeOf(err as Object)
+        if (code === 1003500009 || code === 1003500010) {
+          await liveViewManager.startLiveView(view)
+        } else {
+          throw err
+        }
+      }
+    } else {
+      try {
+        await liveViewManager.startLiveView(view)
+      } catch (err) {
+        if (liveViewErrorCodeOf(err as Object) === 1003500006) {
+          await liveViewManager.updateLiveView(view)
+        } else {
+          throw err
+        }
+      }
+    }
+    activeCampusLiveViewIds.add(payload.id)
+    lastCampusLiveViewSeq.set(payload.id, payload.sequence)
+    return 'ok'
+  } catch (err) {
+    const code = liveViewErrorCodeOf(err as Object)
+    if (code === 1003500004) return 'disabled'
+    if (code === 1003500005) return 'no_entitlement'
+    return 'unavailable'
+  }
+}
+
+export async function stopCampusLiveView(idText: string): Promise<string> {
+  const id = Number.parseInt(idText, 10)
+  if (!Number.isFinite(id) || id <= 0) return 'invalid'
+  if (!hasLiveViewCapability()) {
+    activeCampusLiveViewIds.delete(id)
+    return 'unsupported'
+  }
+  const seq = (lastCampusLiveViewSeq.get(id) ?? 0) + 1
+  lastCampusLiveViewSeq.set(id, seq)
+  try {
+    await liveViewManager.stopLiveView({
+      id,
+      event: id === 4102 ? 'WORKOUT' : 'QUEUE',
+      sequence: seq,
+      liveViewData: {
+        primary: { title: '', content: [] },
+      },
+    })
+    activeCampusLiveViewIds.delete(id)
+    return 'ok'
+  } catch (err) {
+    activeCampusLiveViewIds.delete(id)
+    const code = liveViewErrorCodeOf(err as Object)
+    if (code === 1003500009 || code === 1003500010) return 'ok'
+    if (code === 1003500004) return 'disabled'
+    if (code === 1003500005) return 'no_entitlement'
+    return 'unavailable'
+  }
+}

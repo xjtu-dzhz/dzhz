@@ -346,7 +346,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         AppRoute.SchoolLinks -> SchoolLinksScreen(
             onBack = context.back,
             onOpen = { url -> context.open(AppRoute.Browser(url, external = true)) },
-            platformNote = DataStrings.current.ktorSchoolLinksHarmonyNote,
+            platformNote = context.platform.schoolLinksPlatformNote(),
         )
         AppRoute.Plugins -> KtorPluginsPage(context)
         is AppRoute.PluginDetail -> KtorPluginDetailPage(context, route)
@@ -542,7 +542,7 @@ internal fun KtorAgentContent(
             if (inPanel) agentWelcomePlainHero(heading, facts, now) else PidaiHero(heading, facts, now)
         },
         pokeWhisper = { if (!inPanel) PokeWhisper(it) },
-        appearanceSection = if (workspace.isDemo) null else ({ Column { KtorPidaiPushSection(workspace); KtorStudyXiaoyiSection(workspace.platform) } }),
+        appearanceSection = if (workspace.isDemo) null else ({ Column { KtorPidaiPushSection(workspace); KtorExternalStudySceneSection(workspace.platform) } }),
         contentTopPadding = frame.topPadding,
     )
 }
