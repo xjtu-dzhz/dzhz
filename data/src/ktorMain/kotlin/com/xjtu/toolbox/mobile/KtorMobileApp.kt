@@ -47,6 +47,8 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinApi
 import com.xjtu.toolbox.bulletin.BulletinHistorySource
+import com.xjtu.toolbox.bulletin.MobileUpdates
+import com.xjtu.toolbox.bulletin.isAndroidPackageLink
 import com.xjtu.toolbox.card.KtorCampusCard
 import com.xjtu.toolbox.card.todaySummaryOf
 import com.xjtu.toolbox.demo.AccountPageScope
@@ -171,16 +173,35 @@ internal class KtorBulletins(
     private val platform: KtorMobilePlatform,
     private val scope: CoroutineScope,
 ) {
+    val updates: MobileUpdates = platform.createUpdates { true }
+    private val updatePrefs by lazy { keyValueStore(UPDATE_NOTICES_STORE) }
+
     val launch = LaunchBulletins(
         versionName = platform.appVersion,
         versionCode = platform.appVersionCode,
         scope = scope,
         updates = object : LaunchUpdateHost {
-            override fun heroNotice(): Bulletin? = null
-            override fun dismissHeroNotice(id: String) = Unit
+            override fun heroNotice(): Bulletin? = resolveKtorHeroNotice(
+                candidate = updates.synthetic(),
+                dismissedIds = dismissedUpdateIds(),
+            )
+
+            override fun dismissHeroNotice(id: String) {
+                val next = dismissedUpdateIds() + id
+                updatePrefs.putStringSet(UPDATE_DISMISSED_KEY, next)
+            }
+
             override fun openUpdate(fallbackUrl: String?) {
-                val target = fallbackUrl?.takeIf { it.isNotBlank() } ?: KTOR_RELEASES_URL
-                scope.launch { platform.openExternalBrowser(target) }
+                scope.launch {
+                    val opened = if (platform.marketChannelEnabled) updates.open() else false
+                    if (!opened) {
+                        val target = resolveKtorUpdateFallbackUrl(
+                            fallbackUrl = fallbackUrl,
+                            marketChannelEnabled = platform.marketChannelEnabled,
+                        )
+                        if (target != null) platform.openExternalBrowser(target)
+                    }
+                }
             }
         },
         fetch = ::fetchFeed,
@@ -191,12 +212,32 @@ internal class KtorBulletins(
 
     suspend fun check() {
         launch.showCached()
+        if (platform.marketChannelEnabled) {
+            runCatching { updates.check(onlyIfUnchecked = true) }
+        }
         launch.present(launch.refresh())
         snapshotFlow { InboxStore.version }.collect { launch.onInboxChanged() }
     }
 
+    private fun dismissedUpdateIds(): Set<String> =
+        updatePrefs.getStringSet(UPDATE_DISMISSED_KEY).orEmpty()
+
     private suspend fun fetchFeed(): String? = BulletinApi.fetch(platform.appVersion)?.rawJson
 }
+
+internal fun resolveKtorHeroNotice(candidate: Bulletin?, dismissedIds: Set<String>): Bulletin? =
+    candidate?.takeUnless { it.id in dismissedIds }
+
+internal fun resolveKtorUpdateFallbackUrl(
+    fallbackUrl: String?,
+    marketChannelEnabled: Boolean,
+): String? {
+    val cleaned = fallbackUrl?.trim()?.takeIf { it.isNotEmpty() && !it.isAndroidPackageLink() }
+    return cleaned ?: if (!marketChannelEnabled) KTOR_RELEASES_URL else null
+}
+
+private const val UPDATE_NOTICES_STORE = "update_notices"
+private const val UPDATE_DISMISSED_KEY = "dismissed_ids"
 
 internal const val KTOR_RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
@@ -230,7 +271,7 @@ internal class KtorWorkspace(
     val vpn: CampusWebVpnCodec by lazy { CampusWebVpnCodec(::webVpnAesCfb128) }
     val pluginPositions = BrowserReturnPositions()
 
-    private val privateStorage by lazy { PrivateScheduleStorage(accountId, ::isCurrent) }
+    internal val privateStorage by lazy { PrivateScheduleStorage(accountId, ::isCurrent) }
     val cache: ScheduleCacheStore by lazy {
         demo?.cache(null) ?: KeyValueScheduleCacheStore(privateStorage.cacheStore())
     }

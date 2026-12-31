@@ -163,6 +163,7 @@ private class HarmonyEmbeddedBrowserAdapter(
     override fun actionUrl(vpn: WebVpnCodec): String? = page.actionUrl(vpn)
     override fun shareTitle(url: String): String = page.shareTitle(url)
     override fun retry() = page.retry()
+    override fun load(url: String) = page.load(url)
     override fun toggleDesktop() = page.toggleDesktop()
     override fun toggleDark() = page.toggleDark()
 }
