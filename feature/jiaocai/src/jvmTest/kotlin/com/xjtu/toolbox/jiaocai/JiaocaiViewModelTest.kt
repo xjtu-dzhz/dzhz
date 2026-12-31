@@ -83,6 +83,19 @@ class JiaocaiViewModelTest {
     }
 
     @Test
+    fun `登录失效：重登期间改了输入框，接着查的还是提交时的词`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val source = FakeJiaocaiSource().apply { failWith = FakeSessionExpired() }
+        val vm = JiaocaiViewModel()
+        vm.bind(source)
+        vm.relogin = { vm.keyword = ""; source.failWith = null; true }
+
+        vm.searchWith("高等数学")
+
+        assertEquals(listOf("高等数学", "高等数学"), source.keywords)
+    }
+
+    @Test
     fun `登录失效：重登不成就留在原页说明原因，只重登一次`() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val source = FakeJiaocaiSource().apply { failWith = FakeSessionExpired() }

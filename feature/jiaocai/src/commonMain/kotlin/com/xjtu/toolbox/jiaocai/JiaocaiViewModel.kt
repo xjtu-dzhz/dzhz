@@ -43,6 +43,8 @@ class JiaocaiViewModel : ViewModel() {
     }
     fun search() {
         val src = source ?: return
+        // 重登要等一会儿，期间还能接着输入：这一轮查什么先定下来
+        val keyword = keyword
         if (keyword.isBlank()) return
         // 只认最近一次搜索：旧请求晚回来不能盖掉新结果
         searchJob?.cancel()
