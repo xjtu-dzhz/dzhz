@@ -107,12 +107,12 @@ jobs:
           # Save only test lifecycle markers for diagnosis if the device disappears during a test.
           RUNNER_LOG="$RUNNER_TEMP/plugin-test-runner.log"
           INSTRUMENT_LOG="$RUNNER_TEMP/plugin-instrumentation.log"
-          timeout -k 5s 330s adb logcat -v brief TestRunner:I '*:S' > "$RUNNER_LOG" 2>&1 &
+          timeout -k 5s 330s adb logcat -v brief TestRunner:I PluginEmulatorTest:I '*:S' > "$RUNNER_LOG" 2>&1 &
           LOG_PID=$!
           finish_logcat() {
             kill "$LOG_PID" 2>/dev/null || true
             wait "$LOG_PID" 2>/dev/null || true
-            grep -Eo '(started|finished|failed): [A-Za-z0-9_]+\(com\.xjtu\.toolbox\.plugin\.PluginEmulatorInstrumentedTest\)' "$RUNNER_LOG" || true
+            grep -Eo '(started|finished|failed): [A-Za-z0-9_]+\(com\.xjtu\.toolbox\.plugin\.PluginEmulatorInstrumentedTest\)|stage=[a-z_]+' "$RUNNER_LOG" || true
           }
           trap finish_logcat EXIT
           INSTRUMENT_RC=0
@@ -148,7 +148,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           disable-spellchecker: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -memory 4096 -cores 2
+          # Use Mesa software rendering on GPU-less runners. swiftshader_indirect is deprecated.
+          emulator-options: -no-snapshot -no-window -gpu lavapipe -noaudio -no-boot-anim -memory 4096 -cores 2
           script: bash /tmp/run-emu-test.sh
 
       - name: Upload emulator screenshots

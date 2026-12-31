@@ -146,6 +146,7 @@ class PluginEmulatorInstrumentedTest {
 
     @Test
     fun renderPluginsThreeTabsSubscriptionsAndCaptureScreenshot() {
+        Log.i(TAG, "stage=compose_plugins")
         compose.setContent {
             DzhzTheme {
                 PluginsPage(
@@ -157,17 +158,21 @@ class PluginEmulatorInstrumentedTest {
         }
 
         compose.waitForIdle()
+        Log.i(TAG, "stage=plugins_idle")
         compose.onNodeWithText(AppStrings.current.pluginsTabInstalled).assertIsDisplayed()
         compose.onNodeWithText(AppStrings.current.pluginsTabSubscriptions).assertIsDisplayed()
         compose.onNodeWithText(AppStrings.current.pluginsTabMarket).assertIsDisplayed()
 
+        Log.i(TAG, "stage=select_subscriptions")
         compose.onNodeWithText(AppStrings.current.pluginsTabSubscriptions).performClick()
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
         Thread.sleep(500L)
         compose.onNodeWithText(AppStrings.current.pluginsSubEmptyTitle).assertIsDisplayed()
 
+        Log.i(TAG, "stage=capture_subscriptions")
         saveScreenshot("android-emulator-plugins-subscriptions.png")
+        Log.i(TAG, "stage=subscriptions_saved")
     }
 
     @Test
