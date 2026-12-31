@@ -185,7 +185,7 @@ class AccountTransactionsJvmTest {
     /** 正在用的会话要先关掉再清文件，否则它会把旧 cookie 写回来。 */
     @Test fun activeAccountIsLeftBeforeItsFilesAreWiped() = runBlocking {
         activateFirst()
-        host.onWipe = { assertNull(AccountContext.activeAccountId); assertNull(host.suffix) }
+        host.onWipe = { assertNull(AccountContext.activeAccountId); assertNull(host.suffix); assertNull(store.activeAccount()) }
         assertTrue(transactions.removeAccount(first.accountId, deleteCache = true))
         assertEquals(1, host.wipes.size)
     }

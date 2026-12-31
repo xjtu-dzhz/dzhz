@@ -30,6 +30,7 @@ class RoomSummaryTest {
             assertEquals(0, dao.countByTerm("A", "T3"))
             dao.deleteByAccount("A")
             assertEquals(0, dao.countByTerm("A", "T1"))
+            assertEquals(0, dao.countByTerm("A", "T2"))
             assertEquals(1, dao.countByTerm("B", "T1"))
         } finally {
             db.close()

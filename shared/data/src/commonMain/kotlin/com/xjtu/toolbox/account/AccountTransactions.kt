@@ -289,11 +289,12 @@ class AccountTransactions(
         val account = store.get(accountId) ?: return false
         host.withAccountRemoval(account, deleteCache) {
             try {
-                // 先离开这个账号再清：正在用的会话不关掉，会把旧 cookie 写回刚清掉的文件
-                if (active) clearCurrentIdentity()
+                if (active) {
+                    pointer.clear() // 最先撤：中途被杀，重启后也不会又恢复成清了一半的账号
+                    // 先离开这个账号再清：正在用的会话不关掉，会把旧 cookie 写回刚清掉的文件
+                    clearCurrentIdentity()
+                }
                 host.wipeAccountFiles(accountId, cookiesOnly = !deleteCache)
-                // 先撤指针再删记录：中途被杀，重启后也不会又恢复成这个账号
-                if (active) pointer.clear()
                 removeRow(account)
             } catch (failure: Throwable) {
                 if (active) {
