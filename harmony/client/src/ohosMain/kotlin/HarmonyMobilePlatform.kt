@@ -73,6 +73,7 @@ import com.xjtu.toolbox.mobile.KtorBrowserBridge
 import com.xjtu.toolbox.mobile.KtorBrowserOpenSpec
 import com.xjtu.toolbox.mobile.KtorCalendarBridge
 import com.xjtu.toolbox.mobile.KtorCampusSwitchesHandle
+import com.xjtu.toolbox.mobile.KtorFaceCheckInBrowserHandle
 import com.xjtu.toolbox.mobile.KtorGameBridge
 import com.xjtu.toolbox.mobile.KtorGameSurfaceHandle
 import com.xjtu.toolbox.mobile.KtorLaunchIntent
@@ -194,6 +195,26 @@ private class HarmonySportsRunController(
     override fun leave() = run.leave()
 }
 
+private class HarmonyFaceCheckInBrowserHandle(
+    private val page: PhoneBrowser,
+) : KtorFaceCheckInBrowserHandle {
+    override val url: String get() = page.url
+    override val failure: String? get() = page.failure
+    override val shown: Boolean get() = page.shown
+    override val attempt: Int get() = page.attempt
+    override var bounds: Rect
+        get() = page.bounds
+        set(value) { page.bounds = value }
+
+    override fun current(): Boolean = page.current()
+    override fun setFaceVisible(visible: Boolean) = page.setFaceVisible(visible)
+    override suspend fun show(): Boolean = page.show()
+    override fun updateArea(darkTheme: Boolean) = page.updateArea(darkTheme)
+    override suspend fun evaluateFaceScript(script: String): String? = page.evaluateFaceScript(script)
+    override fun retry() = page.retry()
+    override fun close() = page.closeFaceCheckIn()
+}
+
 private class HarmonyAgentHandle(private val agent: PhoneAgent) : KtorMobileAgentHandle {
     val raw: PhoneAgent get() = agent
     override val host: AgentHost get() = agent
@@ -291,22 +312,40 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
             }
             val page = PhoneBrowser(
                 startUrl = spec.startUrl,
-                thenUrl = spec.thenUrl,
-                staticLink = spec.staticLink,
+                thenUrl = if (spec.faceCheckIn) "" else spec.thenUrl,
+                staticLink = spec.staticLink || spec.faceCheckIn,
                 epoch = spec.epoch,
                 accountId = spec.accountId,
-                target = spec.target,
-                plugin = spec.plugin,
+                target = if (spec.faceCheckIn) null else spec.target,
+                plugin = if (spec.faceCheckIn) null else spec.plugin,
                 pluginVisible = spec.pluginVisible,
-                handoff = spec.handoff,
-                parentPage = rawParent,
-                publicEntry = spec.publicEntry,
-                followLinks = spec.followLinks,
+                handoff = if (spec.faceCheckIn) null else spec.handoff,
+                parentPage = if (spec.faceCheckIn) null else rawParent,
+                publicEntry = if (spec.faceCheckIn) null else spec.publicEntry,
+                followLinks = if (spec.faceCheckIn) false else spec.followLinks,
                 originRect = rect,
-                pluginCookieHosts = spec.pluginCookieHosts,
-                canContinue = spec.canContinue,
+                pluginCookieHosts = if (spec.faceCheckIn) null else spec.pluginCookieHosts,
+                faceCheckIn = spec.faceCheckIn,
+                canContinue = if (spec.faceCheckIn) ({ false }) else spec.canContinue,
             )
             return HarmonyEmbeddedBrowserAdapter(page, lmsIdentity, spec.parent)
+        }
+
+        override fun createFaceCheckInController(
+            entry: String,
+            epoch: Long,
+            accountId: String,
+        ): KtorFaceCheckInBrowserHandle {
+            val page = PhoneBrowser(
+                startUrl = entry,
+                thenUrl = "",
+                staticLink = true,
+                epoch = epoch,
+                accountId = accountId,
+                faceCheckIn = true,
+                canContinue = { false },
+            )
+            return HarmonyFaceCheckInBrowserHandle(page)
         }
 
         override fun createSportsRunController(

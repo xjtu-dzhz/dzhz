@@ -163,8 +163,24 @@ internal data class KtorBrowserOpenSpec(
     val followLinks: Boolean = false,
     val originRect: KtorBrowserOriginRect? = null,
     val pluginCookieHosts: List<String>? = null,
+    val faceCheckIn: Boolean = false,
     val canContinue: (String) -> Boolean = { true },
 )
+
+internal interface KtorFaceCheckInBrowserHandle {
+    val url: String
+    val failure: String?
+    val shown: Boolean
+    val attempt: Int
+    var bounds: Rect
+    fun current(): Boolean
+    fun setFaceVisible(visible: Boolean)
+    suspend fun show(): Boolean
+    fun updateArea(darkTheme: Boolean)
+    suspend fun evaluateFaceScript(script: String): String?
+    fun retry()
+    fun close()
+}
 
 internal interface KtorBrowserBridge {
     fun openPage(spec: KtorBrowserOpenSpec, lmsIdentity: KtorLmsIdentity): MobileEmbeddedBrowserPage
@@ -176,6 +192,11 @@ internal interface KtorBrowserBridge {
         themeSnapshot: () -> SportsRunThemeColors,
         onClose: (Boolean) -> Unit,
     ): MobileSportsRunController
+    fun createFaceCheckInController(
+        entry: String,
+        epoch: Long,
+        accountId: String,
+    ): KtorFaceCheckInBrowserHandle
 }
 
 internal interface KtorVoiceBridge {

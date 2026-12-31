@@ -22,6 +22,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.profile.publicCertificateDownloadOrigin
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.fitness.SportsRunWeb
+import com.xjtu.toolbox.mobile.KtorFaceCheckInPolicy
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.browser.BrowserDownload
@@ -55,20 +56,26 @@ internal class PhoneBrowser(
     private val originRect: OverlayOriginRect? = null,
     private val pluginCookieHosts: List<String>? = null,
     private val pageScript: ((String) -> String?)? = null,
+    private val faceCheckIn: Boolean = false,
     canContinue: (String) -> Boolean = { !isBrowserAuthHop(it) },
 ) {
     init {
         if (publicEntry != null) {
             require(staticLink && publicEntry == startUrl && thenUrl.isEmpty() && handoff == null &&
-                target == null && runWindow == null && parentPage == null)
+                target == null && runWindow == null && parentPage == null && !faceCheckIn)
         }
         require((target == null) == (plugin == null))
-        if (plugin != null) require(staticLink && thenUrl.isEmpty() && (handoff == null || !pluginCookieHosts.isNullOrEmpty()))
+        if (plugin != null) require(staticLink && thenUrl.isEmpty() && !faceCheckIn && (handoff == null || !pluginCookieHosts.isNullOrEmpty()))
         if (pluginCookieHosts != null) require(plugin != null && handoff != null && pluginCookieHosts.isNotEmpty() && pluginCookieHosts.size <= 32)
         if (pageScript != null) require(runWindow != null)
         if (runWindow != null) {
-            require(staticLink && target == null && handoff == null && thenUrl.isEmpty() &&
+            require(staticLink && target == null && handoff == null && thenUrl.isEmpty() && !faceCheckIn &&
                 accountId != null && SportsRunWeb.allows(startUrl))
+        }
+        if (faceCheckIn) {
+            require(staticLink && target == null && plugin == null && runWindow == null &&
+                handoff == null && thenUrl.isEmpty() && accountId != null &&
+                KtorFaceCheckInPolicy.isStudentPage(startUrl))
         }
     }
 
@@ -94,10 +101,12 @@ internal class PhoneBrowser(
     // Scripted window.close() must not cancel an in-flight system save. User Back is independent.
     fun canCloseFromPage(request: Int): Boolean =
         id == request && current() && exportScope?.isActive == true && saving?.isCompleted != false &&
-            !menuOpen && failure == null && target == null && runWindow == null && (!staticLink || downloadOrigin != null)
+            !menuOpen && failure == null && target == null && runWindow == null && !faceCheckIn &&
+            (!staticLink || downloadOrigin != null)
 
     // The private controller owns the response stream. Never reissue the request.
     fun download(destination: String, suggested: String, token: String, mime: String): String {
+        if (faceCheckIn) return ""
         val history = exports ?: return ""
         val scope = exportScope ?: return ""
         if (!scope.isActive || !current() || history.accountId != accountId || saving?.isActive == true ||
@@ -143,6 +152,11 @@ internal class PhoneBrowser(
     var menuOpen by mutableStateOf(false)
     var darkCover by mutableStateOf(false)
     var bgLocationBridge by mutableStateOf(false)
+    var faceVisible by mutableStateOf(false)
+        private set
+    private var faceCommitted = false
+    var shown by mutableStateOf(false)
+        private set
     private val document = BrowserDocument(startUrl)
     private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
     private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
@@ -173,6 +187,7 @@ internal class PhoneBrowser(
 
     val canUseVpn: Boolean
         get() {
+            if (faceCheckIn) return false
             val host = browserHost(url).removeSuffix(".")
             return !staticLink && host != SCHOOL_ROOT && isSchoolHost(host)
         }
@@ -195,11 +210,11 @@ internal class PhoneBrowser(
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
         downloadOrigin?.let { put("downloadOrigin", it) }
-        if (!staticLink && target == null && runWindow == null && directoryOrigin == null) {
+        if (!staticLink && target == null && runWindow == null && directoryOrigin == null && !faceCheckIn) {
             put("backHook", com.xjtu.toolbox.browser.BROWSER_BACK_HOOK)
         }
         if (directoryOrigin != null) put("followLinks", true)
-        put("isolated", handoff != null)
+        put("isolated", handoff != null || faceCheckIn)
         put("domain", SCHOOL_ROOT)
         cookieHosts?.let { put("cookieHosts", JsonArray(it.map(::JsonPrimitive))) }
         put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
@@ -207,6 +222,13 @@ internal class PhoneBrowser(
         target?.let {
             put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
             put("allowSubdomains", it.allowSubdomains)
+        }
+        if (faceCheckIn) {
+            put("origins", JsonArray(KtorFaceCheckInPolicy.navigationOrigins.map(::JsonPrimitive)))
+            put("allowSubdomains", false)
+            put("faceCheckInOrigin", KtorFaceCheckInPolicy.ORIGIN)
+            put("faceVisible", faceVisible)
+            put("loginHosts", JsonArray(KtorFaceCheckInPolicy.LOGIN_HOSTS.map(::JsonPrimitive)))
         }
         if (runWindow != null) {
             put("origins", JsonArray(listOf(JsonPrimitive(SportsRunWeb.ORIGIN))))
@@ -245,10 +267,11 @@ internal class PhoneBrowser(
         siteDark = BrowserPreferences.enabled(url)
         progress = 0f
         failure = null
-        val lmsOwner = if (target == null && runWindow == null) requireNotNull(lms) else null
+        faceCommitted = false
+        val lmsOwner = if (target == null && runWindow == null && !faceCheckIn) requireNotNull(lms) else null
         lmsOwner?.beginWeb()
         return try {
-            if (handoff != null && !mountedOnce && ((!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
+            if (!faceCheckIn && handoff != null && !mountedOnce && ((!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
                 val destination = url
                 val lines = handoff.consume(destination)
                 if (!current() || generation != owner || destination != url) return false
@@ -281,6 +304,8 @@ internal class PhoneBrowser(
             if (generation == owner) {
                 session = emptyList()
                 requestedLink = null
+                faceCommitted = false
+                if (faceCheckIn && id != 0) Host.post("webFaceStop", id.toString())
                 id = 0
                 menuOpen = false
                 lastArea = null
@@ -304,6 +329,13 @@ internal class PhoneBrowser(
             11, 21 -> {
                 requestedLink = null
                 if (value.length > 8192) return
+                if (faceCheckIn) {
+                    faceCommitted = false
+                    if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                        stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+                        return
+                    }
+                }
                 if (runWindow != null && !SportsRunWeb.allows(value)) return
                 if (runWindow != null && value != url) dismissLeave()
                 runWindow?.navigated(value)
@@ -312,7 +344,7 @@ internal class PhoneBrowser(
                 mountedOnce = true
                 directoryDocument = value.takeIf { directoryOrigin != null }
                 document.navigate(value)
-                if (plugin == null && runWindow == null) {
+                if (plugin == null && runWindow == null && !faceCheckIn) {
                     BrowserPreferences.pageHint(browserHost(value))?.let { showBriefMessage(it) }
                 }
                 siteDark = BrowserPreferences.enabled(url)
@@ -321,6 +353,10 @@ internal class PhoneBrowser(
             }
             12 -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { if (progress != null) progress = it / 100f }
             13 -> {
+                if (faceCheckIn) {
+                    faceCommitted = false
+                    if (id != 0) Host.post("webFaceStop", id.toString())
+                }
                 continuation.fail(url)
                 // Keep the server's own error page unless this load would trigger a second URL.
                 if (value == "http") {
@@ -336,16 +372,26 @@ internal class PhoneBrowser(
                 progress = null
             }
             14 -> {
+                if (faceCheckIn && !KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+                    return
+                }
                 if (value != url && value != directoryDocument) {
-                    if (plugin != null || runWindow != null || directoryOrigin != null || value.length > 8192 ||
+                    if (plugin != null || runWindow != null || faceCheckIn || directoryOrigin != null || value.length > 8192 ||
                         !continuation.isLoadingDocument(value)) return
                     // A fragment changed during loading. Update toolbar actions only, never the session URL.
                     document.history(value)
                 }
                 progress = null
                 if (failure == null) {
+                    if (faceCheckIn) {
+                        faceCommitted = true
+                        shown = true
+                    }
                     syncPageScript()
-                    continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
+                    if (!faceCheckIn) {
+                        continuation.finish(value, allowGatewayLogin = mainFrameGet && gatewayLogin)?.let(::load)
+                    }
                 }
             }
             // Align with #1198: suppress toast when host marks a blocked navigation as silent
@@ -385,9 +431,25 @@ internal class PhoneBrowser(
                 val link = com.xjtu.toolbox.browser.directoryCampusLink(url, value)
                 if (link != null) requestedLink = link else showBriefMessage("已阻止跳转到未允许的网址")
             }
-            20 -> if (plugin == null && runWindow == null) document.history(value)
+            20 -> if (faceCheckIn) {
+                if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+                } else {
+                    document.history(value)
+                    if (!KtorFaceCheckInPolicy.isStudentPage(value) && id != 0) Host.post("webFaceStop", id.toString())
+                }
+            } else if (plugin == null && runWindow == null) {
+                document.history(value)
+            }
             // pushState and hash changes update the address to restore, without starting a new load.
-            19 -> if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
+            19 -> if (faceCheckIn) {
+                if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
+                    stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
+                } else {
+                    document.navigate(value)
+                    if (!KtorFaceCheckInPolicy.isStudentPage(value) && id != 0) Host.post("webFaceStop", id.toString())
+                }
+            } else if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
                 requestedLink = null
                 if (value.length <= 8192 && value.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
                     document.navigate(value)
@@ -443,11 +505,62 @@ internal class PhoneBrowser(
         }
     }
 
+    private fun stopFaceCheckIn(message: String) {
+        faceCommitted = false
+        progress = null
+        failure = message
+        if (id != 0) Host.post("webFaceStop", id.toString())
+    }
+
+    fun setFaceVisible(visible: Boolean) {
+        if (!faceCheckIn || faceVisible == visible) return
+        faceVisible = visible
+        if (!visible && id != 0) Host.post("webFaceStop", id.toString())
+        updateArea()
+    }
+
+    fun closeFaceCheckIn() {
+        if (!faceCheckIn) return
+        faceVisible = false
+        faceCommitted = false
+        shown = false
+        if (id != 0) Host.post("webFaceStop", id.toString())
+    }
+
+    private fun canRunFaceScript(): Boolean =
+        faceCheckIn && id != 0 && !menuOpen &&
+            KtorFaceCheckInPolicy.canInjectFaceScript(
+                pageUrl = url,
+                foreground = faceVisible,
+                current = current(),
+                committed = faceCommitted,
+                hasFailure = failure != null,
+            )
+
+    suspend fun evaluateFaceScript(script: String): String? {
+        if (!canRunFaceScript() || script.isEmpty() || script.length > 65_536) return null
+        return try {
+            val result = withTimeoutOrNull(2_000L) {
+                Host.call("webFaceScript", id.toString(), script)
+            }
+            if (canRunFaceScript()) result?.takeIf { it.isNotEmpty() } else null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: HostError) {
+            null
+        }
+    }
+
     fun retry() {
         if (!current()) return
         requestedLink = null
         failure = null
         progress = 0f
+        if (faceCheckIn) {
+            faceCommitted = false
+            shown = false
+            if (id != 0) Host.post("webFaceStop", id.toString())
+        }
         if (id == 0) attempt++
         else Host.post("webRefresh", id.toString())
     }
@@ -475,7 +588,8 @@ internal class PhoneBrowser(
         updateArea()
     }
 
-    fun actionUrl(vpn: WebVpnCodec): String? = if (runWindow == null) browserPublicActionUrl(actionLocation, vpn) else null
+    fun actionUrl(vpn: WebVpnCodec): String? =
+        if (runWindow == null && !faceCheckIn) browserPublicActionUrl(actionLocation, vpn) else null
 }
 
 /** Explicitly opens an http/https URL in an external system browser (#1123, #1205). */
