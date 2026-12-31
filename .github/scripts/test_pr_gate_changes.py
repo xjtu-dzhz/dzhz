@@ -1,6 +1,6 @@
 import unittest
 
-from pr_gate_changes import APP, REPO_ROOT, WEB, Module, Plan, load_modules, make_plan, read_module, with_dependents
+from pr_gate_changes import APP, REPO_ROOT, WEB, Module, Plan, included_modules, load_modules, make_plan, read_module, with_dependents
 
 # 一条依赖链加一个旁支：app、web 依赖 core，core 依赖 lib；tool 不依赖谁，但打包时要读 app 的 assets
 MODULES = {
@@ -69,6 +69,10 @@ class PlanTest(unittest.TestCase):
 
 
 class ReadModuleTest(unittest.TestCase):
+    def test_one_include_can_declare_several_modules(self):
+        settings = 'includeBuild("build-logic")\ninclude(":a")\ninclude(\n    ":b:c",\n    ":d",\n)\n'
+        self.assertEqual(included_modules(settings), [":a", ":b:c", ":d"])
+
     def test_dependencies_and_test_task(self):
         script = """
             plugins { id("toolbox.kmp.library") } // project(":commented")

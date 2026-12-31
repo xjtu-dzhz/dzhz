@@ -16,7 +16,10 @@ internal class KotlinText(val raw: String) {
         scan(0, inTemplate = false)
     }
 
-    /** 注释、字符串、字符字面量换成等长空格后的源码，换行保留，所以下标和行号与 [raw] 一致。 */
+    /**
+     * 注释、字符串、字符字面量换成等长空格后的源码，换行保留，所以下标和行号与 [raw] 一致。
+     * 模板 `${…}` 里的表达式是会执行的代码，留着。
+     */
     val code = String(masked)
 
     /** 所有字符串字面量，按出现顺序。 */
@@ -37,8 +40,8 @@ internal class KotlinText(val raw: String) {
             at = when {
                 raw.startsWith("//", at) -> mask(at, endOfLine(at))
                 raw.startsWith("/*", at) -> mask(at, endOfBlockComment(at))
-                raw.startsWith(RAW_QUOTE, at) -> mask(at, readString(at, RAW_QUOTE))
-                raw[at] == '"' -> mask(at, readString(at, "\""))
+                raw.startsWith(RAW_QUOTE, at) -> readString(at, RAW_QUOTE)
+                raw[at] == '"' -> readString(at, "\"")
                 raw[at] == '\'' -> mask(at, endOfQuoted(at, '\''))
                 // 反引号里的名字是代码，但其中的引号不是字符串
                 raw[at] == '`' -> endOfQuoted(at, '`')
@@ -52,14 +55,17 @@ internal class KotlinText(val raw: String) {
         return raw.length
     }
 
-    /** 读一个以 [quote] 起止的字符串，记进 [literals]，返回结束位置。 */
+    /** 读一个以 [quote] 起止的字符串，记进 [literals]，抹掉模板表达式以外的部分，返回结束位置。 */
     private fun readString(start: Int, quote: String): Int {
         val isRaw = quote == RAW_QUOTE
         val content = StringBuilder()
         var at = start + quote.length
+        var textStart = start
         while (at < raw.length) {
             if (raw.startsWith("\${", at)) {
+                mask(textStart, at + 2)
                 at = scan(at + 2, inTemplate = true)
+                textStart = at - 1
             } else if (!isRaw && raw[at] == '\\') {
                 val end = minOf(at + 2, raw.length)
                 content.append(raw, at, end)
@@ -80,7 +86,7 @@ internal class KotlinText(val raw: String) {
             }
         }
         found += StringLiteral(start, content.toString())
-        return at
+        return mask(textStart, at)
     }
 
     private fun endOfLine(from: Int): Int = raw.indexOf('\n', from).let { if (it < 0) raw.length else it }

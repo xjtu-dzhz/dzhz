@@ -126,8 +126,14 @@ class GlassHostGuardTest {
             @Composable fun N() {
                 Box(modifier = if (dim) { Modifier.alpha(0.5f) } else { Modifier }) { GlassIconMenu(onClick = {}) { } }
             }
+            @Composable fun P() {
+                Box(Modifier.let({ it.alpha(0.5f) })) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun Q() {
+                Box(Modifier.graphicsLayer(block = { alpha = a })) { GlassIconMenu(onClick = {}) { } }
+            }
         """.trimIndent()
-        assertTrue(findOffenders(braced).size == 2, findOffenders(braced).toString())
+        assertTrue(findOffenders(braced).size == 4, findOffenders(braced).toString())
 
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
@@ -260,6 +266,9 @@ class GlassHostGuardTest {
     /** 写着外层效果本身的块，要留着看。 */
     private val effectBlock = Regex("""(\bgraphicsLayer|\b(transitionSpec|enter|exit)\s*=)\s*$""")
 
+    /** 链式调用的左括号之前，如 `Modifier.let(`、`.graphicsLayer(`：括号里的 lambda 是修饰的一部分。 */
+    private val chainedCall = Regex("""\.\w+\s*$""")
+
     /** 直接当实参写的 lambda：跟在 `(`、`,` 或 `名字 =` 后面。 */
     private val lambdaArgument = Regex("""(?:[(,]|\b\w+\s*=)\s*$""")
 
@@ -268,17 +277,20 @@ class GlassHostGuardTest {
      * 实参里其余的花括号（`Modifier.let { … }`、`modifier = if (…) { … }`）是容器自己的修饰，照样要看。
      */
     private fun withoutSiblingLambdas(statement: String): String = buildString {
-        var depth = 0
+        // 还没闭合的括号，值为它是不是链式调用的
+        val open = ArrayDeque<Boolean>()
         var i = 0
         while (i < statement.length) {
             val c = statement[i]
             if (c == '{') {
                 val block = balancedBlock(statement, i)
-                val sibling = !effectBlock.containsMatchIn(this) && (depth == 0 || lambdaArgument.containsMatchIn(this))
+                val argument = open.lastOrNull() == false && lambdaArgument.containsMatchIn(this)
+                val sibling = !effectBlock.containsMatchIn(this) && (open.isEmpty() || argument)
                 append(if (sibling) "{}" else block)
                 i += block.length
             } else {
-                if (c == '(' || c == '[') depth++ else if (c == ')' || c == ']') depth--
+                if (c == '(' || c == '[') open.addLast(c == '(' && chainedCall.containsMatchIn(this))
+                if (c == ')' || c == ']') open.removeLastOrNull()
                 append(c)
                 i++
             }
