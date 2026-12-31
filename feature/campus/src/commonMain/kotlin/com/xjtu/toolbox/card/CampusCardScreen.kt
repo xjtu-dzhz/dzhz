@@ -168,7 +168,7 @@ fun CampusCardScreen(
             when (event) {
                 // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
                 CampusCardEvent.AuthExpired -> authExpiry.onAuthExpired(
-                    AppRoute.CampusCard, hasContent = vm.transactions.isNotEmpty() || vm.cardInfo != null, onBack,
+                    AppRoute.CampusCard, hasContent = { vm.transactions.isNotEmpty() || vm.cardInfo != null }, onBack,
                 )
                 CampusCardEvent.CacheUpdated -> onCacheUpdated()
                 is CampusCardEvent.Message -> showBriefMessage(event.text)

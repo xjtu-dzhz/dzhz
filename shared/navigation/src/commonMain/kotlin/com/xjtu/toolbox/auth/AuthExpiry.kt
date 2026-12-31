@@ -10,8 +10,12 @@ import com.xjtu.toolbox.nav.AppRoute
 fun interface AuthExpiryHandler {
     fun onAuthExpired(route: AppRoute, onBack: () -> Unit)
 
-    /** 同上；[hasContent] = 页面手上还有能看的内容（上次存下的也算），重登期间和登不上时都要留着。 */
-    fun onAuthExpired(route: AppRoute, hasContent: Boolean, onBack: () -> Unit) = onAuthExpired(route, onBack)
+    /**
+     * 同上；[hasContent] 答页面手上还有没有能看的内容（上次存下的也算），有就在重登期间和登不上时留着。
+     * 重登要等一会儿，期间用户还能换筛选、换标签，所以随时现问，不在报失效那一刻定死。
+     * 页面留着时，没取到的那一块要和别的失败一样写明原因，不能显示成没有。
+     */
+    fun onAuthExpired(route: AppRoute, hasContent: () -> Boolean, onBack: () -> Unit) = onAuthExpired(route, onBack)
 
     /**
      * 不离开页面，重新登录 [route] 的站点，登上了返回 true。

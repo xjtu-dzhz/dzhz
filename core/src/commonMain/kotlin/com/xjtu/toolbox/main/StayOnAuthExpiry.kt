@@ -60,9 +60,9 @@ fun StayOnAuthExpiry(
     val state: PageRelogin = viewModel(key = "page-relogin-${route.id}") { PageRelogin() }
     val handler = remember(state, host) {
         object : AuthExpiryHandler {
-            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = onAuthExpired(route, hasContent = false, onBack)
-            override fun onAuthExpired(route: AppRoute, hasContent: Boolean, onBack: () -> Unit) =
-                state.expired(route, keepContent = hasContent || route.offlineCapable)
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = state.expired(route) { route.offlineCapable }
+            override fun onAuthExpired(route: AppRoute, hasContent: () -> Boolean, onBack: () -> Unit) =
+                state.expired(route) { route.offlineCapable || hasContent() }
             override suspend fun relogin(route: AppRoute): Boolean = host.relogin(route)
         }
     }
@@ -121,9 +121,10 @@ internal class PageRelogin(
     var expiredRoute: AppRoute? = null
         private set
 
-    /** 这次失效时页面上有内容，重登期间和失败后都留着。 */
-    var keepContent by mutableStateOf(false)
-        private set
+    private var hasContent by mutableStateOf<() -> Boolean>({ false })
+
+    /** 页面此刻还有内容，重登期间和失败后都留着；用户中途换了筛选、内容清空了，就改成等待和报错的画面。 */
+    val keepContent: Boolean get() = hasContent()
 
     /** 上次重登结束的时刻，成败都算。 */
     private var triedAt: Long? = null
@@ -134,10 +135,10 @@ internal class PageRelogin(
      * 页面报失效。同一次失效的几个请求先后报来只算一次；刚重登过（不论成败）就不再自动登，
      * 课表那样几个请求各报各的，不能一个接一个地登录学校。
      */
-    fun expired(route: AppRoute, keepContent: Boolean) {
+    fun expired(route: AppRoute, hasContent: () -> Boolean) {
         if (phase != Phase.Content) return
         expiredRoute = route
-        this.keepContent = keepContent
+        this.hasContent = hasContent
         phase = if (justTried()) Phase.Failed else Phase.Relogin
     }
 

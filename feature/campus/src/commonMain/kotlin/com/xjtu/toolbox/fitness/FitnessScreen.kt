@@ -139,7 +139,7 @@ fun FitnessScreen(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
-                authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = score != null, onBack)
+                authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { score != null }, onBack)
                 return
             }
             error = FriendlyError.of(e, strings.fitnessActionQuery)
@@ -150,20 +150,20 @@ fun FitnessScreen(
 
     suspend fun selectYear(year: FitnessYear) {
         selectedYearId = year.yearNum
+        // 先收起上一学年的成绩，取数期间和失败后都不能拿它顶着
+        score = null
+        savedAt = null
         loading = true
         error = null
         try {
             score = source.score(year.yearNum)
-            savedAt = null
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
-                authExpiry.onAuthExpired(AppRoute.Fitness, onBack) // 换学年没成：屏上是上一学年的成绩，不留
+                authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
                 return
             }
-            score = null
-            savedAt = null
             error = FriendlyError.of(e, strings.fitnessActionQuery)
         } finally {
             loading = false
@@ -182,7 +182,7 @@ fun FitnessScreen(
                 } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
-                        authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = score != null, onBack)
+                        authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = { score != null }, onBack)
                         return
                     }
                     error = FriendlyError.of(e, strings.fitnessActionQuery)
