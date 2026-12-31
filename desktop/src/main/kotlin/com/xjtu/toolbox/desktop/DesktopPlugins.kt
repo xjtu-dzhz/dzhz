@@ -49,6 +49,7 @@ import com.xjtu.toolbox.plugin.PluginJsRuntime
 import com.xjtu.toolbox.plugin.PluginManifest
 import com.xjtu.toolbox.plugin.PluginRecord
 import com.xjtu.toolbox.plugin.PluginSubscriptionStore
+import com.xjtu.toolbox.plugin.PluginUpdateSource
 import com.xjtu.toolbox.plugin.PluginWebStatusPage
 import com.xjtu.toolbox.plugin.inspectPluginPackage
 import com.xjtu.toolbox.plugin.isSafePluginPath
@@ -313,9 +314,22 @@ internal class DesktopCapabilityDecisionStore(
         removeObsolete(manifest.id, keep = key)
     }
 
-    suspend fun uninstall(archive: PluginArchiveStore, pluginId: String) = mutation.withLock {
+    suspend fun uninstall(
+        archive: PluginArchiveStore,
+        pluginId: String,
+        bindSource: (String, PluginUpdateSource) -> Unit,
+    ): Exception? = mutation.withLock {
         archive.update(pluginId) { null }
         removeObsolete(pluginId, keep = null)
+        // Reset before a reinstall can take the lock. The archive removal is already committed.
+        try {
+            bindSource(pluginId, PluginUpdateSource.Market)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
     }
 
     private fun removeObsolete(pluginId: String, keep: String?) {
@@ -613,11 +627,18 @@ internal class DesktopPluginHost(
     }
 
     override suspend fun uninstall(id: String) {
-        withContext(Dispatchers.IO) {
-            DesktopPluginBackend.decisions.uninstall(DesktopPluginBackend.store, id)
+        val bindingWarning = withContext(Dispatchers.IO) {
+            DesktopPluginBackend.decisions.uninstall(DesktopPluginBackend.store, id) { pluginId, source ->
+                subscriptionStore.bindPluginSource(pluginId, source)
+            }
         }
         DesktopPluginBackend.clearAvatarCache()
         syncRecords()
+        if (bindingWarning != null) {
+            System.getLogger(DesktopPluginHost::class.java.name).log(
+                System.Logger.Level.WARNING, "Plugin $id uninstalled but its update source could not be reset", bindingWarning,
+            )
+        }
     }
 
     fun openExternal(url: String) {

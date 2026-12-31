@@ -6,6 +6,7 @@ import com.xjtu.toolbox.plugin.PACKAGE_MANIFEST_NAME
 import com.xjtu.toolbox.plugin.PACKAGE_SIGNATURE_NAME
 import com.xjtu.toolbox.plugin.PluginArchiveStore
 import com.xjtu.toolbox.plugin.PluginFiles
+import com.xjtu.toolbox.plugin.PluginUpdateSource
 import com.xjtu.toolbox.plugin.inspectPluginPackage
 import java.security.KeyPairGenerator
 import java.security.Signature
@@ -101,8 +102,34 @@ class DesktopPluginDecisionCommitJvmTest {
         assertEquals("new", current().updateSource)
         assertNull(metadata.getString("$id:1"))
         assertNotNull(metadata.getString("$id:2"))
-        decisions.uninstall(archive, id)
-        assertNull(metadata.getString("$id:2"))
+    }
+
+    @Test
+    fun onlySuccessfulUninstallResetsRepositoryBindingBeforeLocalReinstall() = runTest {
+        val repo = PluginUpdateSource.RepoSubscription("repo", "https://github.com/example/demo")
+        val bindings = mutableMapOf<String, PluginUpdateSource>(id to repo)
+        commit(archive.prepare(byteArrayOf(1)), "repo:${repo.canonicalUrl}")
+        failRegistry = true
+        assertFailsWith<IllegalStateException> { decisions.uninstall(archive, id, bindings::set) }
+        assertEquals(repo, bindings[id])
+        assertNotNull(metadata.getString("$id:1"))
+
+        failRegistry = false
+        assertNull(decisions.uninstall(archive, id, bindings::set))
+        assertNull(metadata.getString("$id:1"))
+        commit(archive.prepare(byteArrayOf(1)), "local")
+        assertEquals("local", current().updateSource)
+        assertEquals(PluginUpdateSource.Market, bindings[id])
+    }
+
+    @Test
+    fun failedSourceResetReportsWarningWithoutUndoingUninstall() = runTest {
+        commit(archive.prepare(byteArrayOf(1)), "market")
+        val warning = decisions.uninstall(archive, id) { _, _ -> error("binding write failed") }
+        assertEquals("binding write failed", warning?.message)
+        assertTrue(archive.records.value.isEmpty())
+        assertNull(files["$id-1.zip"])
+        assertNull(metadata.getString("$id:1"))
     }
 
     @Test
