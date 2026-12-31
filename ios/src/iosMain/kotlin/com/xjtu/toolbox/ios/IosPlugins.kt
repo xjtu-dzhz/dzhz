@@ -13,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
-import com.xjtu.toolbox.agent.AgentPendingPrompt
+import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.campus.iosWebVpn
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.home.HomeQuickRoutes
@@ -121,7 +121,6 @@ import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -130,11 +129,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.Buffer
@@ -231,7 +230,6 @@ private const val MAX_IMAGE_DIMENSION = 4_096
 private const val MAX_IMAGE_SOURCE_PIXELS = MAX_IMAGE_DIMENSION.toLong() * MAX_IMAGE_DIMENSION
 private const val MAX_HANDOFF_PROMPT_CHARS = 4_000
 private const val MAX_HANDOFF_CONTEXT_CHARS = 16_000
-private const val HANDOFF_ACK_TIMEOUT_MS = 3_000L
 private const val MAX_SCHEDULE_DRAFT_BYTES = 16_384
 private const val MAX_DRAFT_TITLE_CHARS = 120
 private const val MAX_HOME_PINS_PER_PLUGIN = 16
@@ -580,13 +578,17 @@ internal class IosPluginHost(
     private val files = IosPluginFiles()
     private val catalogCacheStore = keyValueStore(IOS_PLUGIN_CATALOG_STORE)
     private val consentStore = keyValueStore(IOS_PLUGIN_CONSENT_STORE)
-    private val agentHandoffsStore = keyValueStore(IOS_PLUGIN_AGENT_HANDOFFS_STORE)
     private val homePinsStore = keyValueStore(IOS_PLUGIN_HOME_PINS_STORE)
     private val scheduleDraftsStore = keyValueStore(IOS_PLUGIN_SCHEDULE_DRAFTS_STORE)
     private val avatarCache = mutableMapOf<String, ImageBitmap?>()
-    private val handoffLock = Any()
-    private val pendingHandoffAcks = mutableMapOf<String, CompletableDeferred<Boolean>>()
     private val lifecycle = IosPluginLifecycle()
+    private val handoffs = IosPluginAgentHandoffs(workspace.accountId, lifecycle) {
+        when {
+            !workspace.scope.isActive -> null
+            workspace.options.demo -> DEMO_ACCOUNT_ID
+            else -> workspace.accounts.current().takeIf { it.committed }?.active?.accountId
+        }
+    }
     private val lifecycleMutation = Mutex()
 
     @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
@@ -622,6 +624,16 @@ internal class IosPluginHost(
 
     override val hostVersion: Int = iosEffectiveHostVersion
     override val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    init {
+        // Earlier builds stored unowned drafts. Never load them into an account's inbox.
+        work.launch(Dispatchers.IO) {
+            runCatching {
+                val legacy = keyValueStore(IOS_PLUGIN_AGENT_HANDOFFS_STORE, retainCorruptCopy = false)
+                if (legacy.keys().isNotEmpty()) legacy.clear()
+            }
+        }
+    }
 
     override var records: List<PluginRecord> by mutableStateOf(emptyList())
         private set
@@ -959,7 +971,7 @@ internal class IosPluginHost(
         jsRuntime.retirePlugin(id, uninstall = true)
         capabilityHost.revokePlugin(id, uninstall = true)
         consentStore.remove(id)
-        agentHandoffsStore.remove(id)
+        handoffs.clear(id)
         homePinsStore.remove(id)
         scheduleDraftsStore.remove(id)
         subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
@@ -1099,10 +1111,7 @@ internal class IosPluginHost(
 
     fun dispose() {
         lifecycle.dispose()
-        val acks = synchronizedBlock(handoffLock) {
-            pendingHandoffAcks.values.toList().also { pendingHandoffAcks.clear() }
-        }
-        acks.forEach { it.complete(false) }
+        handoffs.clear()
         for (record in archiveStore.records.value) {
             jsRuntime.retirePlugin(record.id, uninstall = false)
             capabilityHost.revokePlugin(record.id, uninstall = false)
@@ -1228,26 +1237,21 @@ internal class IosPluginHost(
             .take(80)
         val tempDir = NSTemporaryDirectory().trimEnd('/') + "/plugin_share/" + NSUUID().UUIDString
         val fm = NSFileManager.defaultManager
-        val created = fm.createDirectoryAtPath(tempDir, withIntermediateDirectories = true, attributes = null, error = null)
-        if (!created && !fm.fileExistsAtPath(tempDir)) return false
         val tempPath = "$tempDir/$safeName"
-        val wrote = withContext(Dispatchers.IO) { bytes.toNSData().writeToFile(tempPath, atomically = true) }
-        if (!wrote) {
-            fm.removeItemAtPath(tempDir, null)
-            return false
-        }
-        val items = mutableListOf<Any>(NSURL.fileURLWithPath(tempPath))
-        if (text.isNotBlank()) items += text
-        return withContext(Dispatchers.Main) {
+        return presentIosPluginShare(
+            write = {
+                withContext(Dispatchers.IO) {
+                    fm.createDirectoryAtPath(tempDir, withIntermediateDirectories = true, attributes = null, error = null) &&
+                        bytes.toNSData().writeToFile(tempPath, atomically = true)
+                }
+            },
+            remove = { fm.removeItemAtPath(tempDir, null) },
+        ) { remove ->
+            val items = mutableListOf<Any>(NSURL.fileURLWithPath(tempPath))
+            if (text.isNotBlank()) items += text
             val controller = UIActivityViewController(activityItems = items, applicationActivities = null)
-            controller.completionWithItemsHandler = { _, _, _, _ ->
-                fm.removeItemAtPath(tempDir, null)
-            }
-            val presented = presentIos(controller)
-            if (!presented) {
-                fm.removeItemAtPath(tempDir, null)
-            }
-            presented
+            controller.completionWithItemsHandler = { _, _, _, _ -> remove() }
+            presentIos(controller)
         }
     }
 
@@ -1531,69 +1535,20 @@ internal class IosPluginHost(
         return rendered?.let { UIImagePNGRepresentation(it) }?.toByteArray()
     }
 
-    private fun completeHandoffAck(handoffId: String?, accepted: Boolean) {
-        if (handoffId.isNullOrBlank()) return
-        val deferred = synchronizedBlock(handoffLock) { pendingHandoffAcks.remove(handoffId) }
-        deferred?.complete(accepted)
-    }
-
     private suspend fun handoffToAgent(pluginId: String, prompt: String, contextJson: String): Boolean {
         if (!PLUGIN_ID_PATTERN.matches(pluginId)) return false
         val boundedPrompt = prompt.trim().take(MAX_HANDOFF_PROMPT_CHARS)
         if (boundedPrompt.isEmpty()) return false
-        val boundedContext = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS)
-        val handoffId = NSUUID().UUIDString
-        val ack = CompletableDeferred<Boolean>()
-        val payload = buildJsonObject {
-            put("handoffId", handoffId)
-            put("pluginId", pluginId)
-            put("prompt", boundedPrompt)
-            put("context", boundedContext)
-            put("createdAtMs", Clock.System.now().toEpochMilliseconds())
-        }.toString()
-        synchronizedBlock(handoffLock) { pendingHandoffAcks[handoffId] = ack }
-        return try {
-            agentHandoffsStore.putString(pluginId, payload)
-            IosPluginSignals.bumpAgentHandoff()
-            runOnMain { openRouteCallback(AppRoute.Agent) }
-            withTimeoutOrNull(HANDOFF_ACK_TIMEOUT_MS) { ack.await() } ?: false
-        } finally {
-            synchronizedBlock(handoffLock) { pendingHandoffAcks.remove(handoffId) }
+        val context = contextJson.take(MAX_HANDOFF_CONTEXT_CHARS).takeIf { it.isNotBlank() }
+        return withContext(Dispatchers.Main) {
+            handoffs.request(pluginId, boundedPrompt, context) {
+                IosPluginSignals.bumpAgentHandoff()
+                openRouteCallback(AppRoute.Agent)
+            }
         }
     }
 
-    /** Consumes the newest persisted plugin agent handoff and clears it from storage. */
-    fun consumePendingAgentHandoff(): Boolean {
-        val keys = agentHandoffsStore.keys()
-        if (keys.isEmpty()) return false
-        val entries = keys.mapNotNull { key ->
-            val raw = agentHandoffsStore.getString(key) ?: return@mapNotNull null
-            val obj = parseJsonArgs(raw) ?: run {
-                agentHandoffsStore.remove(key)
-                return@mapNotNull null
-            }
-            val createdAt = obj["createdAtMs"]?.jsonPrimitive?.longOrNull ?: 0L
-            Triple(key, createdAt, obj)
-        }
-        val latest = entries.maxByOrNull { it.second } ?: return false
-        agentHandoffsStore.remove(latest.first)
-        val handoffId = latest.third.strArg("handoffId")
-        val prompt = latest.third.strArg("prompt")?.trim().orEmpty()
-        if (prompt.isEmpty()) {
-            completeHandoffAck(handoffId, false)
-            return false
-        }
-        val context = latest.third.strArg("context")?.takeIf { it.isNotBlank() }
-        val pluginId = latest.third.strArg("pluginId")?.takeIf { it.isNotBlank() }
-        AgentPendingPrompt.set(
-            text = prompt,
-            snapshot = context,
-            draftOnly = true,
-            label = pluginId,
-        )
-        completeHandoffAck(handoffId, true)
-        return true
-    }
+    fun consumePendingAgentHandoff(): Boolean = handoffs.consume()
 
     private fun handleHomeShortcut(pluginId: String, method: String, rawArgsJson: String): String {
         val args = parseJsonArgs(rawArgsJson) ?: return pluginErrorJson("invalid_arguments")
