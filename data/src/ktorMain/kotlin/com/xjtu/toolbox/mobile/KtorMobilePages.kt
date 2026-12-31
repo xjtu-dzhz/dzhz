@@ -141,7 +141,6 @@ import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.library.LibraryScreen
-import com.xjtu.toolbox.liveview.CampusLiveActivityPolicy
 import com.xjtu.toolbox.lms.KtorLmsIdentity
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
@@ -1030,15 +1029,7 @@ private fun KtorLibraryPage(context: KtorPageContext) {
             },
             onTimerChanged = { timer ->
                 workspace.platform.notifications.saveLibraryTimer(workspace.accountId, timer)
-                workspace.scope.launch {
-                    if (!workspace.isCurrent()) return@launch
-                    val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                    val snapshot = CampusLiveActivityPolicy.fromLibraryTimer(timer, nowMs)
-                        ?: CampusLiveActivityPolicy.Snapshot.None
-                    runCatching {
-                        workspace.platform.notifications.syncCampusLiveActivity(snapshot, nowMs)
-                    }
-                }
+                KtorCampusLiveActivity.notifyChanged()
             },
         )
     }

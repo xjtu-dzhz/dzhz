@@ -328,6 +328,7 @@ internal class KtorWorkspace(
             onShareIcs = platform.calendar::shareIcs,
             onScheduleChanged = {
                 KtorSignals.scheduleChanged()
+                KtorCampusLiveActivity.notifyChanged()
                 platform.refreshWidgets("schedule")
             },
             systemCalendarWriter = platform.calendar.createWriter(::isCurrent),

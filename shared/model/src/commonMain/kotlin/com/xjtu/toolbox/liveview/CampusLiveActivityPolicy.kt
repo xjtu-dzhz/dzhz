@@ -1,9 +1,19 @@
 package com.xjtu.toolbox.liveview
 
+import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibraryCountdownKind
 import com.xjtu.toolbox.library.LibraryCountdownRules
+import com.xjtu.toolbox.notification.TimedReminder
+import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.schedule.ExamSchedule
+import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atStartOfDayIn
 
 /**
  * Pure cross-platform policy for campus live activity surfaces (e.g. LiveView / Live Activities).
@@ -195,6 +205,88 @@ object CampusLiveActivityPolicy {
     }
 
     /**
+     * Estimates campus walking time between two buildings using the bundled OSM graph (`CampusMaps`).
+     * Returns empty string when either location is unknown or both point to the same classroom.
+     */
+    fun estimateWalkHint(fromLocation: String, toLocation: String): String {
+        val from = fromLocation.trim()
+        val to = toLocation.trim()
+        if (from.isEmpty() || to.isEmpty() || normalizedRoom(from) == normalizedRoom(to)) return ""
+        val origin = CampusMaps.find(from)?.second ?: return ""
+        val target = CampusMaps.find(to)?.second ?: return ""
+        val mins = CampusMaps.walkMinutes(origin, target)
+        return if (mins > 0) "步行约 ${mins} 分钟" else ""
+    }
+
+    /** Converts cached schedule exams occurring on [date] into LiveView exam candidates. */
+    fun examsFromSchedule(exams: List<ExamItem>, date: LocalDate): List<ExamCandidate> {
+        val dayStart = date.atStartOfDayIn(CampusTimeZone)
+        return ExamSchedule.onDate(exams, date).mapNotNull { entry ->
+            val startMinute = entry.startMinute ?: return@mapNotNull null
+            ExamCandidate(
+                courseName = entry.exam.courseName.ifBlank { "考试" },
+                location = entry.exam.location,
+                seatNumber = entry.exam.seatNumber,
+                startMinuteOfDay = startMinute,
+                startEpochMs = (dayStart + startMinute.minutes).toEpochMilliseconds(),
+            )
+        }
+    }
+
+    /** Converts today's tracked shuttle bus [TimedReminder] entries into [BusCandidate]s. */
+    fun busesFromTimedReminders(
+        reminders: List<TimedReminder>,
+        today: LocalDate,
+        nowEpochMs: Long,
+    ): List<BusCandidate> = reminders.mapNotNull { item ->
+        if (item.route != "campus_bus" || item.until <= nowEpochMs) return@mapNotNull null
+        val dt = campusDateTimeOf(item.until)
+        if (dt.date != today) return@mapNotNull null
+        val sep = when {
+            "→" in item.text -> "→"
+            "->" in item.text -> "->"
+            else -> return@mapNotNull null
+        }
+        val parts = item.text.split(sep, limit = 2).map { it.trim() }
+        if (parts.size < 2 || parts[0].isBlank() || parts[1].isBlank()) return@mapNotNull null
+        BusCandidate(
+            origin = parts[0],
+            destination = parts[1],
+            departureMinuteOfDay = dt.hour * 60 + dt.minute,
+            departureTimeText = campusClockText(item.until),
+            departureEpochMs = item.until,
+        )
+    }
+
+    /** Converts today's booked venue [TimedReminder] entries into [VenueCandidate]s. */
+    fun venuesFromTimedReminders(
+        reminders: List<TimedReminder>,
+        today: LocalDate,
+        nowEpochMs: Long,
+    ): List<VenueCandidate> = reminders.mapNotNull { item ->
+        if (item.route != "venue" || item.until <= nowEpochMs) return@mapNotNull null
+        val dt = campusDateTimeOf(item.until)
+        if (dt.date != today) return@mapNotNull null
+        val venueName = item.title.trim().replace(LEADING_CLOCK_PREFIX, "").ifBlank { "体育场馆" }
+        val courtLabel = item.text.trim()
+            .removePrefix("半小时后开始，")
+            .removePrefix("半小时后开始,")
+            .removePrefix("半小时后开始")
+            .trim()
+        val startMinute = dt.hour * 60 + dt.minute
+        VenueCandidate(
+            venueName = venueName,
+            courtLabel = courtLabel,
+            slotText = "${formatHm(startMinute)} 入场",
+            startMinuteOfDay = startMinute,
+            endMinuteOfDay = (startMinute + 60).coerceAtMost(24 * 60 - 1),
+            startEpochMs = item.until,
+        )
+    }
+
+    private val LEADING_CLOCK_PREFIX = Regex("^\\d{1,2}:\\d{2}\\s+")
+
+    /**
      * Converts a local [LibraryBookingTimer] with a trusted deadline into a LiveView snapshot.
      * External bookings without a known deadline (`deadlineEpochMs == null`) return null so we
      * never fabricate a fake countdown on the lock screen or status bar capsule.
@@ -330,7 +422,10 @@ object CampusLiveActivityPolicy {
                 if (normalizedRoom(prev.location) != activeRoomNorm) {
                     previousLocation = prev.location.trim()
                     previousEndMinuteOfDay = prev.endMinuteOfDay
-                    if (walkHintText.isBlank()) walkHintText = prev.walkHintText.trim()
+                    if (walkHintText.isBlank()) {
+                        walkHintText = prev.walkHintText.trim()
+                            .ifBlank { estimateWalkHint(previousLocation, active.location) }
+                    }
                 } else {
                     sameRoomBackToBack = true
                 }
@@ -345,7 +440,8 @@ object CampusLiveActivityPolicy {
                 followingCrossRoomCourse = next.courseName.trim()
                 followingCrossRoomLocation = next.location.trim()
                 followingStartMinuteOfDay = next.startMinuteOfDay
-                if (next.walkHintText.isNotBlank()) walkHintText = next.walkHintText.trim()
+                walkHintText = next.walkHintText.trim()
+                    .ifBlank { estimateWalkHint(active.location, followingCrossRoomLocation) }
             }
         }
 

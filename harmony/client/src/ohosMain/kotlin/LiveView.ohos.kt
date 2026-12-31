@@ -59,4 +59,11 @@ internal object HarmonyLiveView {
             runCatching { Host.call("liveViewStop", id.toString()) }
         }
     }
+
+    fun clearNonBlocking() {
+        synchronizedBlock(lock) { sequencer.reset() }
+        for (id in CampusLiveActivityPolicy.ALL_LIVE_VIEW_IDS) {
+            Host.post("liveViewStop", id.toString())
+        }
+    }
 }

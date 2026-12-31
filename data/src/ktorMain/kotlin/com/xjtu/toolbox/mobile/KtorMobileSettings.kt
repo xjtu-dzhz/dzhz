@@ -685,6 +685,7 @@ internal fun KtorDataPrivacySection(
                 onCheckedChange = { enabled ->
                     widgetExamPlace = enabled
                     ScheduleCards.setShowExamPlace(enabled)
+                    KtorCampusLiveActivity.notifyChanged()
                     platform?.refreshWidgets("schedule")
                 },
             )

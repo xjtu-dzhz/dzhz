@@ -1,7 +1,15 @@
 package com.xjtu.toolbox.liveview
 
+import com.xjtu.toolbox.bus.BusReminders
+import com.xjtu.toolbox.bus.BusRun
 import com.xjtu.toolbox.library.LibraryBookingTimer
 import com.xjtu.toolbox.library.LibraryCountdownKind
+import com.xjtu.toolbox.schedule.ExamItem
+import com.xjtu.toolbox.venue.OrderDetail
+import com.xjtu.toolbox.venue.OrderInfo
+import com.xjtu.toolbox.venue.VenueReminders
+import com.xjtu.toolbox.venue.bookings
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -307,5 +315,91 @@ class CampusLiveActivityPolicyTest {
         )
         assertEquals(CampusLiveActivityPolicy.RUN_LIVE_VIEW_ID, stop.id)
         assertTrue(seq.next(CampusLiveActivityPolicy.Snapshot.None) is CampusLiveActivityPolicy.Sequencer.Update.NoChange)
+    }
+
+    @Test
+    fun estimatesWalkHintAndConvertsExamsBusesAndVenues() {
+        val hint = CampusLiveActivityPolicy.estimateWalkHint("主楼A-403", "梧桐苑")
+        assertTrue(hint.startsWith("步行约 ") && hint.endsWith(" 分钟"), "unexpected hint: $hint")
+        assertEquals("", CampusLiveActivityPolicy.estimateWalkHint("主楼A-403", "主楼A-403"))
+        assertEquals("", CampusLiveActivityPolicy.estimateWalkHint("不存在的楼-101", "主楼A-403"))
+
+        // Auto-populated walk hint during cross-room break without caller-supplied walkHintText.
+        val c1 = CampusLiveActivityPolicy.ClassCandidate("高数", "主楼A-403", 8 * 60, 9 * 60 + 40)
+        val c2 = CampusLiveActivityPolicy.ClassCandidate("英语", "东1东-303", 10 * 60, 11 * 60 + 40)
+        val breakSnap = assertIs<CampusLiveActivityPolicy.Snapshot.NextClass>(
+            CampusLiveActivityPolicy.resolve(false, 9 * 60 + 45, listOf(c1, c2)),
+        )
+        assertTrue(breakSnap.walkHintText.startsWith("步行约 "), "expected auto walk hint, got '${breakSnap.walkHintText}'")
+
+        val today = LocalDate(2026, 6, 15)
+        val examCandidates = CampusLiveActivityPolicy.examsFromSchedule(
+            listOf(
+                ExamItem(
+                    courseName = "数据结构",
+                    examDate = "2026-06-15",
+                    examTime = "14:30-16:30",
+                    location = "主楼C-105",
+                    seatNumber = "23",
+                ),
+            ),
+            today,
+        )
+        assertEquals(1, examCandidates.size)
+        val resolvedExam = assertIs<CampusLiveActivityPolicy.Snapshot.UpcomingExam>(
+            CampusLiveActivityPolicy.resolve(false, 14 * 60, emptyList(), exams = examCandidates, showExamPlace = false),
+        )
+        assertEquals(30, resolvedExam.remainingMinutes)
+        assertFalse(resolvedExam.showExamPlace)
+
+        val busReminder = BusReminders.of(
+            today,
+            BusRun(
+                lineName = "兴庆-创新港班车",
+                time = "17:30",
+                category = "创新港班车",
+                seats = 45,
+                usedSeats = 12,
+                plate = "陕A12345",
+                from = "兴庆校区",
+                to = "创新港",
+                stops = emptyList(),
+            ),
+        )!!
+        val busCandidates = CampusLiveActivityPolicy.busesFromTimedReminders(
+            listOf(busReminder),
+            today = today,
+            nowEpochMs = busReminder.until - 10 * 60_000L,
+        )
+        assertEquals(1, busCandidates.size)
+        assertEquals("兴庆校区", busCandidates[0].origin)
+        assertEquals("创新港", busCandidates[0].destination)
+        assertEquals("17:30", busCandidates[0].departureTimeText)
+
+        val order = OrderInfo(
+            orderId = "o1",
+            status = 1,
+            createdAt = "",
+            price = 0.0,
+            details = listOf(
+                OrderDetail(
+                    date = "2026-06-15",
+                    timeSlot = "19:00-20:00",
+                    areaName = "5号场",
+                    price = 10.0,
+                    serviceId = "1",
+                    serviceName = "羽毛球场",
+                ),
+            ),
+        )
+        val venueReminder = VenueReminders.reminderOf(listOf(order).bookings().single())
+        val venueCandidates = CampusLiveActivityPolicy.venuesFromTimedReminders(
+            listOf(venueReminder),
+            today = today,
+            nowEpochMs = venueReminder.until - 20 * 60_000L,
+        )
+        assertEquals(1, venueCandidates.size)
+        assertEquals("羽毛球场", venueCandidates[0].venueName)
+        assertEquals("5号场", venueCandidates[0].courtLabel)
     }
 }

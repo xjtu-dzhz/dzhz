@@ -8,6 +8,8 @@ import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.emptyroom.SeatReminderRequest
 import com.xjtu.toolbox.emptyroom.StudySeatHooks
 import com.xjtu.toolbox.emptyroom.StudySeatStore
+import com.xjtu.toolbox.mobile.KtorCampusLiveActivity
+import com.xjtu.toolbox.notification.TimedReminders
 import com.xjtu.toolbox.notification.notificationIds
 import com.xjtu.toolbox.notification.observeSelfTodoReminders
 import com.xjtu.toolbox.platform.keyValueStore
@@ -45,6 +47,11 @@ internal fun installStudySeatHooks() {
         canRemind = { currentNotificationAllowed }
         onChanged = ::requestStudySeatReminderSync
     }
+    TimedReminders.supported = true
+    TimedReminders.onChanged = {
+        requestStudySeatReminderSync()
+        KtorCampusLiveActivity.notifyChanged()
+    }
 }
 
 internal fun clearStudySeatHooks() {
@@ -52,6 +59,7 @@ internal fun clearStudySeatHooks() {
         canRemind = { false }
         onChanged = null
     }
+    TimedReminders.onChanged = {}
 }
 
 internal fun requestStudySeatReminderSync(account: String? = null) {
@@ -99,6 +107,8 @@ internal fun revokeLocalReminders() {
         Host.post("scheduleNoticeCancel", (com.xjtu.toolbox.agent.PidaiDeferredPayload.NOTICE_ID + i).toString())
     }
     cancelSwipeNotice()
+    KtorCampusLiveActivity.clearActiveRun()
+    HarmonyLiveView.clearNonBlocking()
 }
 
 internal suspend fun bindLocalReminders(lifecycle: Lifecycle, epoch: Long, account: String?) {

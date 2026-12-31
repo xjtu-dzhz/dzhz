@@ -243,6 +243,7 @@ internal fun KtorMainShell(
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
         ProactiveReminderLoop(proactive, workspace.accountId)
+        KtorCampusLiveActivityEffect(workspace, lifecycle)
         KtorLaunchIntentEffect(workspace, router)
     }
 
