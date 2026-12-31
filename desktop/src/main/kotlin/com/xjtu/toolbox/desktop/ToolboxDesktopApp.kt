@@ -136,7 +136,6 @@ import com.xjtu.toolbox.pay.PaymentSelectionStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.shell.AppShell
-import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellPidaiAccessory
 import com.xjtu.toolbox.shell.ShellPidaiBarBubble
 import com.xjtu.toolbox.shell.ShellPidaiHost
@@ -148,8 +147,6 @@ import com.xjtu.toolbox.shell.rememberShellPidaiStage
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.LocalContainerTopInset
 import com.xjtu.toolbox.shell.ShellPageHost
-import com.xjtu.toolbox.shell.ShellTarget
-import com.xjtu.toolbox.shell.ShellTabs
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
 import io.github.dzhz.ui.adaptive.calculateIsWideLayout
 import io.github.dzhz.ui.glass.GlassWindow
@@ -356,25 +353,9 @@ private fun DesktopMainShell(
     // 与 `:app` 是同一份代码。这一端只交三样：五格、当前页、以及「留下谁」那一档。
     val agentEnabled = desktopSettings.agentEnabled
     val tabs = remember(appearanceTick, audience, agentEnabled) {
-        val configured = desktopTabs(desktopSettings.bottomBar, audience)
-        if (agentEnabled) configured else ShellTabs(configured.tabs.filterNot {
-            it.target == ShellTarget.App(AppRoute.Agent)
-        })
+        desktopTabs(desktopSettings.bottomBar, audience, agentEnabled)
     }
-    val navState = ShellNavState(
-        tabs = tabs,
-        target = target.toShell(),
-        onSelect = { tab ->
-            tab.target.toDesktop()?.let {
-                navigate(it, DesktopTarget.App(AppRoute.Main))
-            }
-        },
-        // 从「我的」进去的子页，仍让那一格高亮
-        highlightOf = { current ->
-            val subPage = current is ShellTarget.App && current.route != AppRoute.Main
-            if (subPage && backTarget == DesktopTarget.Profile) backTarget.toShell() else current
-        },
-    )
+    val navState = desktopNavState(tabs, target, backTarget) { navigate(it, DesktopTarget.App(AppRoute.Main)) }
     // 窗口形状喂给共享壳（`:app` 那边由 `AppNavigation` 算好往下提供）：窗口够宽时底栏换侧栏，
     // 判据就是 `:core` 那条 `calculateIsWideLayout` —— 与 Android 在宽屏 / 折叠屏上同一套。
     val wideLayout = calculateIsWideLayout()
