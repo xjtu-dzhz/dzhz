@@ -48,6 +48,7 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.MobileUpdateStatus
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.accounts
+import com.xjtu.toolbox.demo.rememberGuestSettingsHost
 import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.home.BottomBarRules
@@ -109,6 +110,16 @@ private const val LAUNCHER_SHORTCUT_LIMIT = 4
 @Composable
 internal fun KtorSettingsPage(context: KtorPageContext) {
     val workspace = context.workspace
+    if (workspace.isGuest) {
+        val platform = workspace.platform
+        val host = rememberGuestSettingsHost(
+            versionText = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview),
+            onAppearanceChanged = workspace.refreshAppearance,
+            dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, workspace.refreshAppearance, platform) } },
+        ).withDeveloperOptions(workspace.options)
+        SettingsScreen(store = ktorSettings, host = host, onBack = context.back)
+        return
+    }
     val changelog = produceState(emptyList<ChangelogEntry>()) { value = loadKtorChangelog() }
     val host = remember(context) {
         KtorSettingsHost(context, changelog)
@@ -125,8 +136,8 @@ internal fun KtorAccountsPage(context: KtorPageContext) {
     val state by accounts.state.collectAsState()
     AccountManagerScreen(
         accountManager = remember(accounts, workspace.options) { workspace.options.accounts(accounts) },
-        activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId,
-        accountPhoto = if (workspace.isDemo) null else remember(workspace) {
+        activeAccountId = if (workspace.isDemo) DEMO_ACCOUNT_ID else workspace.accountId.ifEmpty { null },
+        accountPhoto = if (workspace.isDemo || workspace.isGuest) null else remember(workspace) {
             com.xjtu.toolbox.account.AccountPhotoSource { id ->
                 produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, workspace) {
                     value = runCatching { workspace.platform.profile.cachedAccountAvatar(id, workspace::isCurrent) }.getOrNull()
@@ -157,8 +168,7 @@ private class KtorSettingsHost(
     private val platform get() = workspace.platform
     override val accountType: AccountType get() = workspace.accountType
     override val versionText: String = mobileVersionText(platform.appVersion, platform.appVersionCode, preview = platform.appPreview)
-    // Channel badge is not rendered in KtorMobileShell / KtorMobileHome yet, so keep CHANNEL_BANNER hidden.
-    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
+    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
     override val changelog: List<ChangelogEntry> get() = changelogState.value
     override val scheduleSourceOptions: List<ScheduleSourceOption> =
         ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }

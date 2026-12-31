@@ -16,11 +16,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.account.ktorFitnessSource
+import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.attendance.l10n.AttendanceStrings
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.coupon.CouponFilter
+import com.xjtu.toolbox.data.SiteUsageStore
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
@@ -30,10 +32,13 @@ import com.xjtu.toolbox.home.ConsumeHomeRefresh
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.HomeCard
+import com.xjtu.toolbox.home.HomeCards
+import com.xjtu.toolbox.home.HomeChannelBadge
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.home.HomeIcons
+import com.xjtu.toolbox.home.HomeInboxSummary
 import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeQuickRoutes
 import com.xjtu.toolbox.home.HomeScheduleStats
@@ -46,10 +51,15 @@ import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.home.MobileHomeTab
 import com.xjtu.toolbox.home.fitnessHomeStat
 import com.xjtu.toolbox.home.homeDateLabel
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.l10n.L10nTbdSource
+import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.LibraryLastSeat
+import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.main.HomeTabFrame
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
@@ -71,25 +81,36 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
     val now = rememberCampusNow()
     val state = remember(workspace) { KtorHomeState(ktorSettings.pinnedQuickRoutes) }
     val revision by KtorSignals.scheduleRevision.collectAsState()
+    val homeRefreshRevision by KtorSignals.homeRefreshRevision.collectAsState()
     val pluginRevision by KtorPluginsSignal.state.collectAsState()
     val plugins = rememberKtorPlugins(context)
     LaunchedEffect(plugins, pluginRevision) { plugins.host.refresh() }
     val pluginServices = plugins.host.homeServices()
     val demo = workspace.demo
+    val loggedIn = workspace.isLoggedIn
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
+    val inboxVersion = InboxStore.version
+    val inboxSummary = remember(workspace, loggedIn, demo, inboxVersion) {
+        if (!loggedIn || demo != null) null
+        else HomeCards.inboxSummary(InboxStore.snapshot(), Clock.System.now().toEpochMilliseconds())
+    }
 
-    LaunchedEffect(workspace, revision, demo?.scheduleRevision, demoBooking, now) {
+    LaunchedEffect(workspace, loggedIn, revision, demo?.scheduleRevision, demoBooking, now) {
         state.show(withContext(Dispatchers.Default) { readKtorHome(workspace, now) })
     }
     val visible = LocalPageVisible.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (demo == null) {
+    if (demo == null && loggedIn) {
         ConsumeHomeRefresh(requests = state.requests, onError = {}) { req ->
             state.refresh(workspace, force = req.force)
         }
     }
-    LaunchedEffect(workspace, visible, lifecycle, pluginRevision) {
-        if (demo != null) return@LaunchedEffect
+    LaunchedEffect(workspace, loggedIn, homeRefreshRevision) {
+        if (demo != null || !loggedIn || homeRefreshRevision == 0) return@LaunchedEffect
+        state.requests.request(force = false)
+    }
+    LaunchedEffect(workspace, loggedIn, visible, lifecycle, pluginRevision) {
+        if (demo != null || !loggedIn) return@LaunchedEffect
         state.showSaved(readSavedKtorStats(workspace))
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             snapshotFlow { visible.value }.filter { it }.collect { state.requests.request(force = false) }
@@ -98,7 +119,7 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
 
     val settingsOpen = remember { mutableStateOf(false) }
     MobileHomeTab(
-        host = KtorHomeHost(context, state, scope, now.date, pluginServices, openProfile) { settingsOpen.value = true },
+        host = KtorHomeHost(context, state, scope, now.date, pluginServices, inboxSummary, openProfile) { settingsOpen.value = true },
         showSettingsSheet = settingsOpen,
         frame = frame,
     )
@@ -116,6 +137,9 @@ private suspend fun readKtorHome(workspace: KtorWorkspace, now: LocalDateTime): 
     val today = now.date
     workspace.demo?.let { demo ->
         return KtorHomeData(demo.nextUp(now), false, demo.schoolCalendar.currentTerm.currentWeek(today), demo.homeStats(today))
+    }
+    if (!workspace.isLoggedIn) {
+        return KtorHomeData(null, scheduleMissing = true, weekNumber = 0, stats = emptyMap())
     }
     val cache = workspace.cache
     val host = workspace.schedule
@@ -321,14 +345,17 @@ internal class KtorHomeHost(
     private val scope: CoroutineScope,
     today: LocalDate,
     private val pluginServices: List<AppService> = emptyList(),
+    override val inbox: HomeInboxSummary? = null,
     private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
 ) : HomeHost {
     private val workspace get() = context.workspace
     private val demo get() = workspace.demo
+    private val usageStore = SiteUsageStore()
     private val showQuickActions = ktorSettings.showQuickActions
 
     override val appVersion: String get() = workspace.platform.appVersion
+    override val agentEnabled: Boolean get() = ktorSettings.agentEnabled
     override val translationSources: List<L10nTbdSource> get() = listOf(AttendanceStrings)
 
     override val honoredCards: Set<HomeCard> =
@@ -338,12 +365,18 @@ internal class KtorHomeHost(
     override val openableRouteIds: Set<String> =
         if (pluginServices.isEmpty()) KTOR_OPENABLE_ROUTE_IDS
         else KTOR_OPENABLE_ROUTE_IDS + pluginServices.map { it.route.id }
-    override val fitCardGroups: Boolean get() = true
+    override val fitCardGroups: Boolean get() = false
+
+    override val channelBadge: HomeChannelBadge?
+        get() = if (ktorSettings.showChannelBanner && workspace.platform.appPreview) {
+            HomeChannelBadge("Beta", workspace.platform.appVersion)
+        } else null
 
     override val quickRoutes: List<AppRoute>
         get() = if (!showQuickActions) emptyList() else {
-            HomeQuickRoutes.resolve(state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds), audience)
+            val resolved = HomeQuickRoutes.resolve(state.pinnedQuick ?: HomeQuickRoutes.defaults(openableRouteIds), audience)
                 .filter { it.id in openableRouteIds }
+            if (agentEnabled) resolved else resolved.filterNot { it == AppRoute.Agent }
         }
 
     override val quickEditable: Boolean get() = showQuickActions
@@ -355,23 +388,30 @@ internal class KtorHomeHost(
     }
 
     override val audience: AccountType get() = workspace.accountType
-    override val showsCampusWeather: Boolean get() = demo == null
+    override val showsCampusWeather: Boolean get() = demo == null && workspace.isLoggedIn
 
     @Composable
-    override fun weatherDay() = state.weatherDay
+    override fun weatherDay() = if (workspace.isLoggedIn) state.weatherDay else null
 
     override val greetingName: String =
         demo?.student?.name ?: workspace.nickname.orEmpty()
     override val dateLabel: String = homeDateLabel(today)
     override val weekNumber: Int get() = state.weekNumber
-    override val studySeatAccount: String get() = workspace.accountId
+    override val studySeatAccount: String? get() = if (workspace.isLoggedIn) workspace.accountId else null
     override val bulletins: List<Bulletin> get() = if (demo == null) workspace.bulletins.launch.hero else emptyList()
 
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.loaded, scheduleMissing = state.scheduleMissing)
+        get() = when {
+            !workspace.isLoggedIn -> HomeNextUp(
+                icon = HomeHero.LOGIN_ICON,
+                title = DataStrings.current.ktorLoginSubtitle,
+                route = AppRoute.Accounts,
+            )
+            else -> state.nextUp ?: HomeHero.placeholder(loaded = state.loaded, scheduleMissing = state.scheduleMissing)
+        }
 
     override val glances: List<HomeGlanceItem>
-        get() = buildList {
+        get() = if (!workspace.isLoggedIn) emptyList() else buildList {
             state.stats[AppRoute.CampusCard.id]?.let { card ->
                 add(HomeGlanceItem(HomeIcons.of(AppRoute.CampusCard), DataStrings.current.ktorHomeCampusCardBalance, card.value, card.detail, route = AppRoute.CampusCard))
             }
@@ -391,18 +431,36 @@ internal class KtorHomeHost(
 
     override val stats: Map<String, HomeStat> get() = state.stats
 
-    override val canPullRefresh: Boolean get() = demo == null
+    override val canPullRefresh: Boolean get() = demo == null && workspace.isLoggedIn
     override val pullRefreshing: Boolean get() = state.pullRefreshing
 
     override fun onPullRefresh() {
         state.requests.request(force = true)
     }
 
-    override fun onRoute(route: AppRoute) = context.open(route)
+    override fun onRoute(route: AppRoute) {
+        if (demo == null && workspace.isLoggedIn && route.id.none { it == '?' || it == '/' }) {
+            usageStore.recordSiteUse(route.id)
+        }
+        val coursesOnBar = context.tabs.bar.any { it.id == BottomTab.COURSES.name }
+        if (route == AppRoute.Schedule && coursesOnBar) context.tabs.select(BottomTab.COURSES)
+        else context.open(route)
+    }
     override fun onProfile() = openProfile()
     override fun onOpenLink(link: String) {
-        if (link.startsWith("tel:")) scope.launch { workspace.platform.openExternalBrowser(link) }
-        else context.openWeb(link)
+        when {
+            link.startsWith("app:") -> appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
+            link.startsWith(LibraryLastSeat.LINK_PREFIX) -> {
+                LibraryLastSeat.parseLink(link)?.let(LibraryFocus::request)
+                onRoute(AppRoute.Library)
+            }
+            link.startsWith("agent:") -> {
+                AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
+                onRoute(AppRoute.Agent)
+            }
+            link.startsWith("tel:") -> scope.launch { workspace.platform.openExternalBrowser(link) }
+            else -> context.openWeb(link)
+        }
     }
     override fun onBulletinTap(bulletin: Bulletin) = workspace.bulletins.launch.onHeroTap(bulletin)
     override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =

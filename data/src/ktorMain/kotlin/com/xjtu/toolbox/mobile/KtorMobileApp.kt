@@ -29,15 +29,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
-import com.xjtu.toolbox.account.ProfileLoginState
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.auth.LoginScreen
-import com.xjtu.toolbox.auth.LoginUiState
 import com.xjtu.toolbox.auth.MfaDialogHost
-import com.xjtu.toolbox.auth.PasswordInvalidatedException
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.auth.markLmsRead
 import com.xjtu.toolbox.auth.requestLms
@@ -55,9 +50,6 @@ import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoAccountSettings
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.LocalDemoAccountSettings
-import com.xjtu.toolbox.demo.accounts
-import com.xjtu.toolbox.demo.rememberGuestSettingsHost
-import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.game.board.LeaderboardHost
@@ -69,28 +61,24 @@ import com.xjtu.toolbox.lms.KtorLmsSource
 import com.xjtu.toolbox.lms.KtorLmsTransport
 import com.xjtu.toolbox.lms.LmsSource
 import com.xjtu.toolbox.lms.readLmsReplay
-import com.xjtu.toolbox.main.BriefMessageHost
 import com.xjtu.toolbox.main.LaunchBulletins
 import com.xjtu.toolbox.main.LaunchUpdateHost
 import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.officialservices.KtorDirectory
+import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.KtorScheduleHost
 import com.xjtu.toolbox.schedule.PrivateScheduleStorage
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleHost
-import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
-import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.ThemedLoader
 import io.github.dzhz.ui.glass.GlassWindow
 import io.github.dzhz.ui.glass.glassBarSupported
-import io.github.dzhz.ui.platform.BackHandler
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +155,10 @@ internal object KtorSignals {
     private val schedule = MutableStateFlow(0)
     val scheduleRevision: StateFlow<Int> = schedule.asStateFlow()
     fun scheduleChanged() = schedule.update { it + 1 }
+
+    private val homeRefresh = MutableStateFlow(0)
+    val homeRefreshRevision: StateFlow<Int> = homeRefresh.asStateFlow()
+    fun requestHomeRefresh() = homeRefresh.update { it + 1 }
 }
 
 /** 公告与版本历史，复用公共 `LaunchBulletins` 和 `BulletinHistorySource`。 */
@@ -242,7 +234,37 @@ private const val UPDATE_DISMISSED_KEY = "dismissed_ids"
 
 internal const val KTOR_RELEASES_URL = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
-/** 绑定到单个账号会话的共享状态，换账号时整体重建。 */
+private const val ONBOARDING_STORE = "onboarding"
+private const val FIRST_RUN_LOGIN_DONE_KEY = "first_run_login_done"
+
+/** 未登录访客模式用的纯内存键值存储，避免触碰空账号的私有磁盘分区。 */
+private class GuestKeyValueStore : KeyValueStore {
+    private val data = mutableMapOf<String, Any>()
+    override fun getString(key: String): String? = data[key] as? String
+    override fun putString(key: String, value: String?) {
+        if (value == null) data.remove(key) else data[key] = value
+    }
+    override fun getBoolean(key: String, default: Boolean): Boolean = data[key] as? Boolean ?: default
+    override fun putBoolean(key: String, value: Boolean) { data[key] = value }
+    override fun getInt(key: String, default: Int): Int = data[key] as? Int ?: default
+    override fun putInt(key: String, value: Int) { data[key] = value }
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String): Set<String>? = (data[key] as? Set<String>)?.toSet()
+    override fun putStringSet(key: String, value: Set<String>) { data[key] = value.toSet() }
+    override fun remove(key: String) { data.remove(key) }
+    override fun contains(key: String): Boolean = key in data
+    override fun keys(): Set<String> = data.keys.toSet()
+    override fun clear() = data.clear()
+}
+
+internal fun needsKtorFirstRunLogin(): Boolean =
+    !keyValueStore(ONBOARDING_STORE).getBoolean(FIRST_RUN_LOGIN_DONE_KEY, false)
+
+internal fun markKtorFirstRunLoginDone() {
+    keyValueStore(ONBOARDING_STORE).putBoolean(FIRST_RUN_LOGIN_DONE_KEY, true)
+}
+
+/** 绑定到单个账号会话（或未登录访客态）的共享状态，换账号时整体重建。 */
 @Stable
 internal class KtorWorkspace(
     val platform: KtorMobilePlatform,
@@ -257,14 +279,16 @@ internal class KtorWorkspace(
     val bulletins: KtorBulletins,
 ) {
     val isDemo: Boolean get() = demo != null
+    val isGuest: Boolean get() = demo == null && accountId.isEmpty()
+    val isLoggedIn: Boolean get() = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
     val nickname: String?
-        get() = accounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
+        get() = if (isGuest) null else accounts.state.value.active?.takeIf { it.accountId == accountId }?.nickname?.ifBlank { null }
 
-    fun isCurrent(): Boolean = demo != null || accounts.ownsSession(epoch, accountId)
+    fun isCurrent(): Boolean = demo != null || (!isGuest && accounts.ownsSession(epoch, accountId))
 
     fun publishIfCurrent(block: () -> Unit) {
         if (demo != null) block()
-        else accounts.withIdentityLock {
+        else if (!isGuest) accounts.withIdentityLock {
             if (accounts.ownsSession(epoch, accountId)) block()
         }
     }
@@ -272,9 +296,16 @@ internal class KtorWorkspace(
     val vpn: CampusWebVpnCodec by lazy { CampusWebVpnCodec(::webVpnAesCfb128) }
     val pluginPositions = BrowserReturnPositions()
 
-    internal val privateStorage by lazy { PrivateScheduleStorage(accountId, ::isCurrent) }
+    internal val privateStorage by lazy {
+        check(!isGuest) { "Guest workspace has no private storage" }
+        PrivateScheduleStorage(accountId, ::isCurrent)
+    }
     val cache: ScheduleCacheStore by lazy {
-        demo?.cache(null) ?: KeyValueScheduleCacheStore(privateStorage.cacheStore())
+        when {
+            demo != null -> demo.cache(null)
+            isGuest -> KeyValueScheduleCacheStore(GuestKeyValueStore())
+            else -> KeyValueScheduleCacheStore(privateStorage.cacheStore())
+        }
     }
 
     val agent: KtorMobileAgentHandle by lazy {
@@ -287,9 +318,9 @@ internal class KtorWorkspace(
         KtorCampusCard(
             accounts = accounts,
             epoch = epoch,
-            owner = if (demo != null) null else accountId,
+            owner = if (demo != null || isGuest) null else accountId,
             summarizeToday = ::todaySummaryOf,
-            onWidgetUpdated = { platform.refreshWidgets("card") },
+            onWidgetUpdated = { if (!isGuest) platform.refreshWidgets("card") },
         )
     }
 
@@ -298,20 +329,23 @@ internal class KtorWorkspace(
     }
 
     val lms: LmsSource? by lazy {
-        if (demo != null) demo.lms
-        else KtorLmsSource(
-            http = KtorLmsTransport { url, form ->
-                accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
-            },
-            identity = KtorLmsIdentity(),
-            files = platform.media.createLmsFiles(epoch, accountId, exportedFiles),
-            postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
-            rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
-        )
+        when {
+            demo != null -> demo.lms
+            isGuest -> null
+            else -> KtorLmsSource(
+                http = KtorLmsTransport { url, form ->
+                    accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
+                },
+                identity = KtorLmsIdentity(),
+                files = platform.media.createLmsFiles(epoch, accountId, exportedFiles),
+                postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
+                rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
+            )
+        }
     }
 
     val ktorSchedule: KtorScheduleHost? by lazy {
-        if (demo != null) null
+        if (demo != null || isGuest) null
         else KtorScheduleHost(
             accounts = accounts,
             source = accounts.timetable(epoch, interactive = false),
@@ -347,7 +381,7 @@ internal class KtorWorkspace(
     val schedule: ScheduleHost get() = demo ?: checkNotNull(ktorSchedule)
 
     val library: KtorLibraryHost? by lazy {
-        if (demo != null) null
+        if (demo != null || isGuest) null
         else KtorLibraryHost(
             accounts = accounts,
             epoch = epoch,
@@ -366,7 +400,7 @@ internal class KtorWorkspace(
     }
 
     val directory: KtorDirectory? by lazy {
-        if (demo != null) null
+        if (demo != null || isGuest) null
         else KtorDirectory(
             accounts = accounts,
             epoch = epoch,
@@ -388,7 +422,7 @@ internal class KtorWorkspace(
 
     val reportArchives: KtorReportArchivesHandle by lazy {
         platform.report.createArchives(
-            accountId = if (demo != null) null else accountId,
+            accountId = if (demo != null || isGuest) null else accountId,
             calendarSource = demo?.schoolCalendar ?: checkNotNull(ktorSchedule).publicFeeds.calendar,
             isCurrent = ::isCurrent,
         )
@@ -451,13 +485,31 @@ private fun KtorAccountRoot(
     val demo = remember(options.demo) { if (options.demo) DemoScheduleHost() else null }
     val active = if (demo == null) state.active else null
     val hasSession = active != null && accounts.ownsSession(state.epoch, active.accountId)
+    val isLoggedIn = demo != null || hasSession
+    var topRoute by remember { mutableStateOf<AppRoute?>(null) }
 
     when {
-        demo != null || hasSession -> {
-            val id = active?.accountId ?: DEMO_ACCOUNT_ID
+        !state.ready && demo == null -> KtorPageBox {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
+        }
+        state.unavailable && demo == null -> KtorPageBox {
+            val s = DataStrings.current
+            ErrorState(
+                title = s.ktorAccountLoadFailedTitle,
+                message = s.ktorCredentialServiceRetry,
+                onRetry = { scope.launch { accounts.restore() } },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        state.active != null && !hasSession && demo == null -> KtorPageBox {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
+        }
+        else -> {
+            // 与 Android 主壳一致：未登录也直接进入主界面，首启自动打开一次账号管理页
+            val id = if (isLoggedIn) (active?.accountId ?: DEMO_ACCOUNT_ID) else ""
             val type = active?.accountType ?: AccountType.UNDERGRADUATE
             val epoch = if (demo != null) AccountContext.switchEpoch else state.epoch
-            AccountPageScope(demo ?: active, demo != null) {
+            AccountPageScope(if (demo != null) demo else if (hasSession) active else null, demo != null) {
                 val accountScope = rememberCoroutineScope()
                 val workspace = remember(id, epoch, demo != null) {
                     KtorWorkspace(
@@ -473,122 +525,23 @@ private fun KtorAccountRoot(
                         bulletins = bulletins,
                     )
                 }
-                KtorMainShell(workspace, appearanceTick, look, setBack)
+                KtorMainShell(
+                    workspace = workspace,
+                    appearanceTick = appearanceTick,
+                    look = look,
+                    setBack = setBack,
+                    onTopRouteChange = { topRoute = it },
+                )
             }
         }
-        !state.ready -> KtorPageBox {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
-        }
-        state.unavailable -> KtorPageBox {
-            val s = DataStrings.current
-            ErrorState(
-                title = s.ktorAccountLoadFailedTitle,
-                message = s.ktorCredentialServiceRetry,
-                onRetry = { scope.launch { accounts.restore() } },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        state.active != null -> KtorPageBox {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ThemedLoader() }
-        }
-        else -> KtorGuest(platform, accounts, options, refreshAppearance)
     }
 
-    if (demo == null && !hasSession) BriefMessageHost(dockVisible = false)
-    if (demo == null) KtorDialogs(accounts, bulletins)
+    if (demo == null) KtorDialogs(accounts, bulletins, showBulletins = !(topRoute == AppRoute.Accounts && !isLoggedIn))
 }
 
 @Composable
-private fun KtorGuest(
-    platform: KtorMobilePlatform,
-    accounts: KtorAccounts,
-    options: DemoAccountSettings,
-    onAppearanceChanged: () -> Unit,
-) {
-    var page by remember { mutableStateOf<AppRoute?>(null) }
-    var settingsFromAccounts by remember { mutableStateOf(false) }
-    val back = { page = if (page == AppRoute.Settings && settingsFromAccounts) AppRoute.Accounts else null }
-    BackHandler(enabled = page != null, onBack = back)
-    when (page) {
-        AppRoute.Settings -> SettingsScreen(
-            store = ktorSettings,
-            host = rememberGuestSettingsHost(
-                "v${platform.appVersion} (HarmonyOS)",
-                onAppearanceChanged,
-                dataPrivacySection = remember(platform) { { KtorDataPrivacySection(null, onAppearanceChanged, platform) } },
-            ).withDeveloperOptions(options),
-            onBack = back,
-        )
-        AppRoute.Accounts -> {
-            val state by accounts.state.collectAsState()
-            AccountManagerScreen(
-                accountManager = remember(accounts, options) { options.accounts(accounts) },
-                activeAccountId = null,
-                accountsRevision = state to options.added,
-                onOpenSettings = {
-                    settingsFromAccounts = true
-                    page = AppRoute.Settings
-                },
-                onBack = back,
-            )
-        }
-        else -> KtorLogin(accounts, options) {
-            settingsFromAccounts = false
-            page = it
-        }
-    }
-}
-
-@Composable
-private fun KtorLogin(accounts: KtorAccounts, options: DemoAccountSettings, open: (AppRoute) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val login = remember { ProfileLoginState() }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(AccountType.UNDERGRADUATE) }
-    val failure = login.error
-    val s = DataStrings.current
-    Box(Modifier.fillMaxSize()) {
-        LoginScreen(
-            title = s.ktorAppName,
-            subtitle = s.ktorLoginSubtitle,
-            username = username,
-            onUsernameChange = {
-                username = it
-                login.error = null
-            },
-            password = password,
-            onPasswordChange = {
-                password = it
-                login.error = null
-            },
-            state = when {
-                login.busy -> LoginUiState.Submitting
-                failure != null -> LoginUiState.Failed(failure)
-                else -> LoginUiState.Idle
-            },
-            onSubmit = {
-                login.submit(scope, enabled = true, rejected = { it is PasswordInvalidatedException }) {
-                    accounts.loginFromProfile(username, password, type)
-                }
-            },
-            accountType = type,
-            onAccountTypeChange = { type = it },
-            onOpenSettings = { open(AppRoute.Settings) },
-            onOpenAccounts = { open(AppRoute.Accounts) },
-        )
-        TextLink(
-            text = s.ktorEnterDemoMode,
-            onClick = { if (!options.add() || !options.select()) showFailure(s.ktorSaveFailedRetry) },
-            enabled = !login.busy,
-            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun KtorDialogs(accounts: KtorAccounts, bulletins: KtorBulletins) {
+private fun KtorDialogs(accounts: KtorAccounts, bulletins: KtorBulletins, showBulletins: Boolean) {
     MfaDialogHost(accounts.mfa)
     LeaderboardHost()
-    bulletins.launch.Dialog()
+    if (showBulletins) bulletins.launch.Dialog()
 }

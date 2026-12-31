@@ -524,6 +524,17 @@ internal fun KtorAgentContent(
     frame: PageFrame,
     header: AgentPageHeader,
 ) {
+    if (!workspace.isLoggedIn) {
+        Box(Modifier.fillMaxSize().padding(top = frame.topPadding, bottom = frame.bottomPadding)) {
+            EmptyState(
+                title = DataStrings.current.ktorAppName,
+                subtitle = DataStrings.current.ktorLoginSubtitle,
+                action = { PillButton(DataStrings.current.ktorConfirm, onClick = { onNavigate(AppRoute.Accounts) }, primary = true) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
     val handle = workspace.agent
     val inPanel = LocalAgentPanel.current != null
     val scope = rememberCoroutineScope()
@@ -553,6 +564,17 @@ internal fun KtorAgentContent(
 @Composable
 internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, header: SchedulePageHeader) {
     val workspace = context.workspace
+    if (!workspace.isLoggedIn) {
+        Box(Modifier.fillMaxSize().padding(top = frame.topPadding, bottom = frame.bottomPadding)) {
+            EmptyState(
+                title = DataStrings.current.ktorAppName,
+                subtitle = DataStrings.current.ktorLoginSubtitle,
+                action = { PillButton(DataStrings.current.ktorConfirm, onClick = { context.open(AppRoute.Accounts) }, primary = true) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val screen = remember(windowSize) {
         if (windowSize.width > 0 && windowSize.height > 0) windowSize else IntSize(1080, 2400)
@@ -591,7 +613,7 @@ internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, hea
 @Composable
 internal fun rememberKtorStudyTab(context: KtorPageContext): StudyTab? {
     val workspace = context.workspace
-    if (workspace.isDemo) return null
+    if (workspace.isDemo || !workspace.isLoggedIn) return null
     val scope = rememberCoroutineScope()
     val studyHandle = remember(workspace) {
         workspace.platform.media.createStudyHost(workspace.epoch, workspace.accountId, scope)
@@ -648,12 +670,13 @@ internal fun rememberKtorStudyTab(context: KtorPageContext): StudyTab? {
 internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     val workspace = context.workspace
     val demo = workspace.demo?.student
+    val loggedIn = workspace.isLoggedIn
     val state by workspace.accounts.state.collectAsState()
     var confirming by remember { mutableStateOf(false) }
     var avatarVersion by remember { mutableIntStateOf(0) }
-    val accountId = demo?.studentId ?: workspace.accountId
-    val avatarStorage = remember(workspace, demo) {
-        if (demo != null || accountId.isEmpty()) null
+    val accountId = if (loggedIn) (demo?.studentId ?: workspace.accountId) else ""
+    val avatarStorage = remember(workspace, demo, loggedIn) {
+        if (!loggedIn || demo != null || accountId.isEmpty()) null
         else workspace.platform.profile.createAvatarStorage(workspace.epoch, accountId)
     }
     val customAvatar by produceState<ImageBitmap?>(null, avatarStorage, avatarVersion) {
@@ -661,9 +684,13 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
     }
     Box(Modifier.nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
         AccountProfileContent(
-            name = demo?.name ?: workspace.nickname ?: accountId,
+            name = if (loggedIn) (demo?.name ?: workspace.nickname ?: accountId) else DataStrings.current.ktorAppName,
             accountId = accountId,
-            subtitle = demo?.department ?: workspace.accountType.displayName,
+            subtitle = when {
+                !loggedIn -> DataStrings.current.ktorLoginSubtitle
+                demo != null -> demo.department
+                else -> workspace.accountType.displayName
+            },
             accountCount = state.accounts.size + if (demo != null) 1 else 0,
             bottomPadding = frame.bottomPadding,
             topPadding = frame.topPadding,
@@ -691,16 +718,18 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                 }
             },
             onNavigate = context.open,
-            sponsor = demo == null,
+            sponsor = loggedIn && demo == null,
         ) {
-            ProfileMenuGroup {
-                val s = DataStrings.current
-                PreferenceItem(
-                    if (demo != null) s.ktorExitDemoMode else s.ktorLogoutCurrentAccount,
-                    icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) },
-                    danger = true,
-                    onClick = { confirming = true },
-                )
+            if (loggedIn) {
+                ProfileMenuGroup {
+                    val s = DataStrings.current
+                    PreferenceItem(
+                        if (demo != null) s.ktorExitDemoMode else s.ktorLogoutCurrentAccount,
+                        icon = { SettingsIcon(Icons.AutoMirrored.Filled.Logout, DzhzTheme.colors.danger) },
+                        danger = true,
+                        onClick = { confirming = true },
+                    )
+                }
             }
         }
     }
@@ -838,16 +867,6 @@ private fun KtorSchoolCoursePage(context: KtorPageContext) {
 private fun KtorJudgePage(context: KtorPageContext) {
     val s = DataStrings.current
     if (context.isDemo) return KtorNoDemoPage(s.ktorPageJudge, context)
-    if (context.workspace.accountType == AccountType.POSTGRADUATE) {
-        PageScaffold(title = s.ktorPageJudge, onBack = context.back) { page ->
-            EmptyState(
-                title = s.ktorJudgePgUnsupportedTitle,
-                subtitle = s.ktorJudgePgUnsupportedSubtitle,
-                modifier = Modifier.fillMaxSize().padding(top = page.top),
-            )
-        }
-        return
-    }
     KtorSiteGate(context, LoginType.QMS) { workspace ->
         val vm: JudgeViewModel<QmsQuestionnaire> = viewModel(key = "judge-qms") {
             JudgeViewModel(workspace.accounts.judge(workspace.epoch)) { unfinished, _ ->

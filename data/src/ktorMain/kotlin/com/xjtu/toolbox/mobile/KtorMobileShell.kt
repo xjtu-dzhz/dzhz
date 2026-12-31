@@ -45,6 +45,8 @@ import com.xjtu.toolbox.auth.SiteLoginGateResult
 import com.xjtu.toolbox.cache.SavedPagesHost
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.SiteUsageStore
+import com.xjtu.toolbox.feedback.AppFeedbackSource
+import com.xjtu.toolbox.feedback.FeedbackPromptSheet
 import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.home.BottomBarRules
 import com.xjtu.toolbox.home.BottomBarTabs
@@ -132,6 +134,17 @@ internal class KtorPageContext(
     }
 }
 
+private val KTOR_HOME_REFRESH_ROUTE_IDS: Set<String> = setOf(
+    AppRoute.CampusCard.id,
+    AppRoute.Library.id,
+    AppRoute.JwappScore.id,
+    AppRoute.DegreeProgress.id,
+    AppRoute.Fitness.id,
+    AppRoute.Coupon.id,
+    AppRoute.TermReport.id,
+    AppRoute.Schedule.id,
+)
+
 internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHost, AppRouterHost {
     private val usageStore = SiteUsageStore()
     override val login: SiteLoginHost = KtorSiteLogins(workspace)
@@ -140,23 +153,25 @@ internal class KtorPageHost(private val workspace: KtorWorkspace) : MobilePageHo
     override val hasCredentials: Boolean get() = login.hasCredentials
     override fun isOnline(): Boolean? = workspace.platform.isOnline()
     override fun recordOpenUsage(route: AppRoute) {
-        if (route.id.none { it == '?' || it == '/' }) usageStore.recordSiteUse(route.id)
+        if (workspace.isLoggedIn && !workspace.isDemo && route.id.none { it == '?' || it == '/' }) {
+            usageStore.recordSiteUse(route.id)
+        }
     }
     override fun recordSiteUse(type: LoginType) {
-        if (!workspace.isDemo) usageStore.recordSiteUse(type)
+        if (workspace.isLoggedIn && !workspace.isDemo) usageStore.recordSiteUse(type)
     }
     override fun onUnknownRoute(id: String) = showFailure(DataStrings.current.ktorUnknownLink)
 }
 
 private class KtorSiteLogins(private val workspace: KtorWorkspace) : SiteLoginHost {
     override val accountId: String get() = workspace.accountId
-    override val hasCredentials: Boolean get() = !workspace.isDemo && workspace.isCurrent()
-    override val sessionKey: Any? get() = if (workspace.isDemo) null else workspace.epoch to workspace.accountId
+    override val hasCredentials: Boolean get() = !workspace.isDemo && workspace.isLoggedIn
+    override val sessionKey: Any? get() = if (workspace.isDemo || !workspace.isLoggedIn) null else workspace.epoch to workspace.accountId
     override val awaitingMfaInput: StateFlow<Boolean> = workspace.accounts.mfa.awaitingMfaInput
     override fun hasLogin(type: LoginType): Boolean =
-        !workspace.isDemo && workspace.accounts.isSiteReady(workspace.epoch, type)
+        !workspace.isDemo && workspace.isLoggedIn && workspace.accounts.isSiteReady(workspace.epoch, type)
     override fun siteLogin(type: LoginType): Deferred<SiteLoginGateResult> =
-        if (workspace.isDemo) CompletableDeferred(SiteLoginGateResult(DataStrings.current.ktorDemoUnsupportedAction))
+        if (workspace.isDemo || !workspace.isLoggedIn) CompletableDeferred(SiteLoginGateResult(DataStrings.current.ktorDemoUnsupportedAction))
         else workspace.accounts.siteLogin(workspace.epoch, workspace.accountId, type)
 }
 
@@ -203,11 +218,14 @@ internal fun KtorMainShell(
     appearanceTick: Int,
     look: KtorLook,
     setBack: ((() -> Boolean)?) -> Unit,
+    onTopRouteChange: (AppRoute?) -> Unit = {},
 ) {
     val demo = workspace.isDemo
+    val loggedIn = workspace.isLoggedIn
     val type = workspace.accountType
+    val agentEnabled = ktorSettings.agentEnabled
     remember(workspace) {
-        SavedPagesHost.open = if (demo) null else ({ _ -> workspace.cache })
+        SavedPagesHost.open = if (demo || !loggedIn) null else ({ _ -> workspace.cache })
         workspace
     }
     LaunchedEffect(workspace) { ExpandOrigins.clear() }
@@ -218,9 +236,20 @@ internal fun KtorMainShell(
     val router = remember(navigator, tabs) { AppRouter(navigator, tabs, host, demo) }
     val context = remember(workspace, router) { KtorPageContext(workspace, router::back, router::open, navigator, tabs) }
     val topRoute by rememberTopSubRoute(backStack)
-    val expiry = remember(router) { KtorAuthExpiry(router) }
+    val expiry = remember(workspace, router) { KtorAuthExpiry(workspace, router) }
     val corner = LocalWindowCornerRadiusPx.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    LaunchedEffect(topRoute) { onTopRouteChange(topRoute) }
+    LaunchedEffect(agentEnabled, topRoute) {
+        if (!agentEnabled && topRoute == AppRoute.Agent) router.back()
+    }
+    LaunchedEffect(workspace) {
+        if (!loggedIn && needsKtorFirstRunLogin()) {
+            markKtorFirstRunLoginDone()
+            router.open(AppRoute.Accounts)
+        }
+    }
 
     DisposableEffect(router, setBack) {
         setBack {
@@ -237,14 +266,14 @@ internal fun KtorMainShell(
 
     val proactive = remember(workspace) { KtorProactiveSource(workspace) }
     val pidai = rememberKtorPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
-    if (!demo) {
+    if (!demo && loggedIn) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }
         LaunchedEffect(workspace, lifecycle) {
             workspace.platform.notifications.bindLocalReminders(lifecycle, workspace.epoch, workspace.accountId)
         }
         ProactiveReminderLoop(proactive, workspace.accountId)
         KtorCampusLiveActivityEffect(workspace, lifecycle)
-        KtorLaunchIntentEffect(workspace, router)
+        KtorLaunchIntentEffect(workspace, router, closePidai = pidai::giveWay)
     }
 
     expiry.Reopen()
@@ -261,16 +290,22 @@ internal fun KtorMainShell(
                         backStack = backStack,
                         onBack = router::back,
                         screenCornerPx = corner,
-                        onReturnHome = {},
+                        onReturnHome = { from ->
+                            if (!demo && loggedIn && from !is AppRoute.Main && from.id in KTOR_HOME_REFRESH_ROUTE_IDS) {
+                                KtorSignals.requestHomeRefresh()
+                            }
+                        },
                         pages = { expand -> ktorPageEntries(host, context, expand) },
                     ) {
                         KtorMainTabs(context, router, tabs, host, expiry, appearanceTick, look, corner)
                     }
                 },
                 pidai = {
-                    PidaiStageHost(stage = pidai, top = topRoute, open = router::open, demo = demo) { onNavigate, onBack ->
-                        AgentRoutePage(onBack, inHoverPanel = true) { frame, header ->
-                            KtorAgentContent(workspace, onNavigate, frame, header)
+                    if (agentEnabled) {
+                        PidaiStageHost(stage = pidai, top = topRoute, open = router::open, demo = demo) { onNavigate, onBack ->
+                            AgentRoutePage(onBack, inHoverPanel = true) { frame, header ->
+                                KtorAgentContent(workspace, onNavigate, frame, header)
+                            }
                         }
                     }
                 },
@@ -293,7 +328,10 @@ private fun KtorMainTabs(
 ) {
     val workspace = context.workspace
     val demo = workspace.isDemo
-    val bar = remember(appearanceTick, workspace, AppSkins.current) { BarTab.barOf(ktorBarIds(workspace.accountType)) }
+    val agentEnabled = ktorSettings.agentEnabled
+    val bar = remember(appearanceTick, workspace, agentEnabled, AppSkins.current) {
+        BarTab.barOf(ktorBarIds(workspace.accountType), agentEnabled)
+    }
     val accounts by workspace.accounts.state.collectAsState()
     MobileMainScreen(
         router = router,
@@ -317,7 +355,7 @@ private fun KtorMainTabs(
         ),
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
-            openWithWebVpn = if (demo) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
+            openWithWebVpn = if (demo || !workspace.isLoggedIn) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
             extraServices = {
                 val plugins = rememberKtorPlugins(context)
                 val pluginRevision by KtorPluginsSignal.state.collectAsState()
@@ -325,32 +363,51 @@ private fun KtorMainTabs(
                 plugins.host.homeServices()
             },
         ),
-        isLoggedIn = true,
+        isLoggedIn = workspace.isLoggedIn,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
         glassStyle = glassBarSupported,
         sideOnRight = look.wideNavigationOnRight,
         screenCornerPx = corner,
         isRestoring = false,
         restoreStep = "",
-        canExit = false,
-        sheets = {},
+        canExit = true,
+        sheets = {
+            if (!demo && workspace.isLoggedIn) {
+                FeedbackPromptSheet(
+                    source = AppFeedbackSource,
+                    versionCode = workspace.platform.appVersionCode,
+                    versionName = workspace.platform.appVersion,
+                )
+            }
+        },
     )
 }
 
 @Composable
-private fun KtorLaunchIntentEffect(workspace: KtorWorkspace, router: AppRouter) {
+private fun KtorLaunchIntentEffect(
+    workspace: KtorWorkspace,
+    router: AppRouter,
+    closePidai: () -> Unit,
+) {
     LaunchedEffect(workspace) {
         workspace.platform.markLaunchRestored(workspace.epoch)
         while (workspace.isCurrent()) {
             val intent = workspace.platform.nextLaunchIntent()
             if (intent.shared) {
-                if (workspace.agent.receiveShared(intent.text, intent.images)) router.open(AppRoute.Agent)
+                if (workspace.agent.receiveShared(intent.text, intent.images)) {
+                    closePidai()
+                    router.open(AppRoute.Agent)
+                }
             } else {
                 val handled = workspace.noticeDelivery.handleIntent(
                     text = intent.text,
-                    open = router::open,
+                    open = { route ->
+                        closePidai()
+                        router.open(route)
+                    },
                     forwardToAgent = { forward ->
                         AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+                        closePidai()
                         router.open(AppRoute.Agent)
                     },
                 )
@@ -358,6 +415,7 @@ private fun KtorLaunchIntentEffect(workspace: KtorWorkspace, router: AppRouter) 
                     val link = XjtuDeepLink.parse(intent.text)
                     if (link != null) {
                         link.prompt?.let { AgentPendingPrompt.set(it, draftOnly = true) }
+                        closePidai()
                         router.open(link.route)
                     }
                 }
@@ -426,13 +484,24 @@ private fun rememberKtorPidaiStage(
 private const val REOPEN_COOLDOWN_MS = 30_000L
 
 @Stable
-internal class KtorAuthExpiry(private val router: AppRouter) : AuthExpiryHandler {
+internal class KtorAuthExpiry(
+    private val workspace: KtorWorkspace,
+    private val router: AppRouter,
+) : AuthExpiryHandler {
     private var pending by mutableStateOf<AppRoute?>(null)
     private var rounds by mutableIntStateOf(0)
     private val roundOf = mutableMapOf<String, Int>()
     private val lastAt = mutableMapOf<String, Long>()
 
     fun round(route: AppRoute): Int = if (rounds == 0) 0 else roundOf[route.id] ?: 0
+
+    override suspend fun relogin(route: AppRoute): Boolean {
+        if (workspace.isDemo || !workspace.isLoggedIn) return false
+        val type = route.loginType ?: return false
+        return runCatching {
+            workspace.accounts.siteLogin(workspace.epoch, workspace.accountId, type).await().ok
+        }.getOrDefault(false)
+    }
 
     override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) {
         onBack()
