@@ -818,7 +818,7 @@ private fun AddSubscriptionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LoadingArc()
+                    LoadingArc(size = 18.dp)
                     Text(
                         text = AppStrings.current.pluginsSubPreviewing,
                         style = DzhzTheme.type.note,
