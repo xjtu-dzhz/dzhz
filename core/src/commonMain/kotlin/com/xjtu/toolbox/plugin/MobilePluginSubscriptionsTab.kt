@@ -728,6 +728,20 @@ private fun SubscriptionCardFooter(
     }
 }
 
+private suspend fun fetchSubscriptionPreviewOutcome(
+    store: PluginSubscriptionStore,
+    targetUrl: String,
+    trackBeta: Boolean,
+    env: PluginHostEnvironment,
+    fallbackError: String,
+): Pair<SubscriptionPreview?, String?> = try {
+    store.previewRepository(targetUrl, trackBeta, env) to null
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    null to (e.message?.takeIf { it.isNotBlank() } ?: fallbackError)
+}
+
 @Composable
 private fun AddSubscriptionDialog(
     store: PluginSubscriptionStore,
@@ -753,6 +767,14 @@ private fun AddSubscriptionDialog(
         previewing = false
     }
 
+    fun applyPreviewResult(reqId: Int, targetUrl: String, beta: Boolean, result: Pair<SubscriptionPreview?, String?>) {
+        val isCurrent = reqId == previewRequestSeq && url == targetUrl && trackBeta == beta
+        if (isCurrent) {
+            preview = result.first
+            previewError = result.second
+        }
+    }
+
     fun runPreview() {
         if (previewing) return
         val reqId = ++previewRequestSeq
@@ -763,20 +785,16 @@ private fun AddSubscriptionDialog(
         val beta = trackBeta
         scope.launch {
             try {
-                val result = store.previewRepository(targetUrl, beta, env)
-                if (reqId == previewRequestSeq && url == targetUrl && trackBeta == beta) {
-                    preview = result
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (reqId == previewRequestSeq && url == targetUrl && trackBeta == beta) {
-                    previewError = e.message?.takeIf { it.isNotBlank() } ?: strings.pluginSubPreviewFailed
-                }
+                val result = fetchSubscriptionPreviewOutcome(
+                    store = store,
+                    targetUrl = targetUrl,
+                    trackBeta = beta,
+                    env = env,
+                    fallbackError = strings.pluginSubPreviewFailed,
+                )
+                applyPreviewResult(reqId, targetUrl, beta, result)
             } finally {
-                if (reqId == previewRequestSeq) {
-                    previewing = false
-                }
+                if (reqId == previewRequestSeq) previewing = false
             }
         }
     }
@@ -791,72 +809,98 @@ private fun AddSubscriptionDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TextField(
-                    value = url,
-                    onValueChange = {
-                        url = it
-                        invalidatePreview()
-                    },
-                    label = strings.pluginSubUrlLabel,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = strings.pluginSubUrlHint,
-                    style = DzhzTheme.type.note,
-                    color = DzhzTheme.colors.muted,
-                )
-                SwitchPreference(
-                    title = strings.pluginSubTrackBeta,
-                    summary = strings.pluginSubTrackBetaSub,
-                    checked = trackBeta,
-                    onCheckedChange = {
-                        trackBeta = it
-                        invalidatePreview()
-                    },
-                )
-                PillButton(
-                    text = strings.pluginSubPreviewBtn,
-                    onClick = { runPreview() },
-                    enabled = url.isNotBlank() && !previewing,
-                    modifier = Modifier.fillMaxWidth(),
-                    tonal = true,
-                    primary = true,
-                    small = true,
-                    phase = if (previewing) ButtonPhase.Busy else ButtonPhase.Idle,
-                    busyText = strings.pluginSubPreviewing,
-                )
-
-                val error = previewError
-                if (error != null) {
-                    NoticeBar(text = error, tone = NoticeTone.Danger)
-                }
-
-                val currentPreview = preview
-                if (currentPreview != null) {
-                    SubscriptionPreviewCard(currentPreview)
-                }
-            }
-
+            AddSubscriptionDialogBody(
+                url = url,
+                onUrlChange = {
+                    url = it
+                    invalidatePreview()
+                },
+                trackBeta = trackBeta,
+                onTrackBetaChange = {
+                    trackBeta = it
+                    invalidatePreview()
+                },
+                previewing = previewing,
+                previewError = previewError,
+                preview = preview,
+                onPreviewClick = { runPreview() },
+            )
             DialogButtons(
                 confirm = strings.pluginSubSubscribeBtn,
                 onConfirm = {
                     val ready = preview ?: return@DialogButtons
-                    val saved = store.subscribe(ready)
-                    onSubscribed(saved)
+                    onSubscribed(store.subscribe(ready))
                 },
                 cancel = common.cancel,
                 onCancel = { if (!previewing) onDismiss() },
                 enabled = preview != null && !previewing,
             )
         }
+    }
+}
+
+@Composable
+private fun AddSubscriptionDialogBody(
+    url: String,
+    onUrlChange: (String) -> Unit,
+    trackBeta: Boolean,
+    onTrackBetaChange: (Boolean) -> Unit,
+    previewing: Boolean,
+    previewError: String?,
+    preview: SubscriptionPreview?,
+    onPreviewClick: () -> Unit,
+) {
+    val strings = CoreStrings.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 360.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        TextField(
+            value = url,
+            onValueChange = onUrlChange,
+            label = strings.pluginSubUrlLabel,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = strings.pluginSubUrlHint,
+            style = DzhzTheme.type.note,
+            color = DzhzTheme.colors.muted,
+        )
+        SwitchPreference(
+            title = strings.pluginSubTrackBeta,
+            summary = strings.pluginSubTrackBetaSub,
+            checked = trackBeta,
+            onCheckedChange = onTrackBetaChange,
+        )
+        PillButton(
+            text = strings.pluginSubPreviewBtn,
+            onClick = onPreviewClick,
+            enabled = url.isNotBlank() && !previewing,
+            modifier = Modifier.fillMaxWidth(),
+            tonal = true,
+            primary = true,
+            small = true,
+            phase = if (previewing) ButtonPhase.Busy else ButtonPhase.Idle,
+            busyText = strings.pluginSubPreviewing,
+        )
+        AddSubscriptionPreviewStatus(previewError = previewError, preview = preview)
+    }
+}
+
+@Composable
+private fun AddSubscriptionPreviewStatus(
+    previewError: String?,
+    preview: SubscriptionPreview?,
+) {
+    if (previewError != null) {
+        NoticeBar(text = previewError, tone = NoticeTone.Danger)
+    }
+    if (preview != null) {
+        SubscriptionPreviewCard(preview)
     }
 }
 

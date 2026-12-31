@@ -333,7 +333,8 @@ internal object PluginV3AndroidBridge {
 
     private fun isBlockedIpv6Bytes(bytes: ByteArray): Boolean {
         // Unique local addresses (fc00::/7)
-        if ((bytes[0].toInt() and 0xFE) == 0xFC) return true
+        val first = bytes[0].toInt() and 0xFE
+        if (first == 0xFC) return true
         // IPv4-mapped IPv6 (::ffff:a.b.c.d)
         val isIpv4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
             bytes[10] == 0xFF.toByte() &&

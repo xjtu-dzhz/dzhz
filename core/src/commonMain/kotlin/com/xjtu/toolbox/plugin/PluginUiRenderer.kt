@@ -1405,20 +1405,33 @@ private data class SanitizedSliderSpec(
     val stepCount: Int,
 )
 
+private fun sanitizeFinite(value: Float, fallback: Float): Float =
+    if (value.isFinite()) value else fallback
+
+private fun sanitizeSliderStep(step: Float): Float =
+    if (step.isFinite() && step > 0f) step else 0f
+
+private fun rawSliderIntervalsOrNull(range: Float, step: Float): Float? {
+    if (step <= 0f || range <= 0f) return null
+    val raw = range / step
+    return raw.takeIf { it.isFinite() && it <= 100f }
+}
+
+private fun isAlignedSliderIntervalCount(intervals: Int, step: Float, range: Float): Boolean =
+    intervals in 2..100 && abs(intervals * step - range) <= 1e-4f * range
+
+private fun computeSliderStepCount(range: Float, step: Float): Int {
+    val intervals = rawSliderIntervalsOrNull(range, step)?.roundToInt() ?: return 0
+    return if (isAlignedSliderIntervalCount(intervals, step, range)) intervals - 1 else 0
+}
+
 private fun sanitizeSliderSpec(min: Float, max: Float, step: Float): SanitizedSliderSpec {
-    val safeMin = if (min.isFinite()) min else 0f
-    val safeMax = if (max.isFinite()) max else 1f
-    val safeStep = if (step.isFinite() && step > 0f) step else 0f
+    val safeMin = sanitizeFinite(min, 0f)
+    val safeMax = sanitizeFinite(max, 1f)
+    val safeStep = sanitizeSliderStep(step)
     val low = minOf(safeMin, safeMax)
     val high = maxOf(safeMin, safeMax)
-    val range = high - low
-    val rawIntervals = if (safeStep > 0f && range > 0f) range / safeStep else 0f
-    val intervals = if (rawIntervals.isFinite() && rawIntervals <= 100f) rawIntervals.roundToInt() else 0
-    val stepCount = if (intervals in 2..100 && abs(intervals * safeStep - range) <= 1e-4f * range) {
-        intervals - 1
-    } else {
-        0
-    }
+    val stepCount = computeSliderStepCount(high - low, safeStep)
     return SanitizedSliderSpec(low, high, safeStep, stepCount)
 }
 

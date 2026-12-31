@@ -229,45 +229,93 @@ private class IosJscSandboxInstance(
         fnClass: JSClassRef,
         propAttrs: JSPropertyAttributes,
     ) {
+        registerHasCapabilityHostFunction(ctx, globalObj, fnClass, propAttrs)
+        registerInvalidateHostFunction(ctx, globalObj, fnClass, propAttrs)
+        registerTickHostFunction(ctx, globalObj, fnClass, propAttrs)
+        registerIsFatalHostFunction(ctx, globalObj, fnClass, propAttrs)
+    }
+
+    private fun registerHasCapabilityHostFunction(
+        ctx: JSContextRef,
+        globalObj: JSObjectRef,
+        fnClass: JSClassRef,
+        propAttrs: JSPropertyAttributes,
+    ) {
         val hasCapObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
             if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
             JSValueMakeBoolean(c, bridge.hasCapability(readStringArg(c, argc, argv, 0)))
         }
         setProperty(ctx, globalObj, "__host_has_capability", hasCapObj, propAttrs)
+    }
 
+    private fun registerInvalidateHostFunction(
+        ctx: JSContextRef,
+        globalObj: JSObjectRef,
+        fnClass: JSClassRef,
+        propAttrs: JSPropertyAttributes,
+    ) {
         val invalidateObj = makeHostFn(ctx, fnClass) { c, argc, argv, exc ->
             if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
             bridge.onInvalidate(readStringArg(c, argc, argv, 0), readLongArg(c, argc, argv, 1))
             JSValueMakeUndefined(c)
         }
         setProperty(ctx, globalObj, "__host_invalidate", invalidateObj, propAttrs)
+    }
 
+    private fun registerTickHostFunction(
+        ctx: JSContextRef,
+        globalObj: JSObjectRef,
+        fnClass: JSClassRef,
+        propAttrs: JSPropertyAttributes,
+    ) {
         val tickObj = makeHostFn(ctx, fnClass) { c, _, _, exc ->
             currentCallTicks++
             if (currentCallTicks > MAX_TICKS_PER_CALL) {
                 throwFatalJsError(c, exc, "timeout")
                 return@makeHostFn JSValueMakeUndefined(c)
             }
-            if ((currentCallTicks and TICK_DEADLINE_MASK) == 0L || closed) {
-                if (!checkAliveAndDeadline(c, exc)) return@makeHostFn JSValueMakeUndefined(c)
+            val maskedTicks = currentCallTicks and TICK_DEADLINE_MASK
+            if (maskedTicks == 0L || closed) {
+                checkAliveAndDeadline(c, exc)
             }
             JSValueMakeUndefined(c)
         }
         setProperty(ctx, globalObj, PluginJsTranspiler.TICK_FN, tickObj, propAttrs)
+    }
 
+    private fun registerIsFatalHostFunction(
+        ctx: JSContextRef,
+        globalObj: JSObjectRef,
+        fnClass: JSClassRef,
+        propAttrs: JSPropertyAttributes,
+    ) {
         val isFatalObj = makeHostFn(ctx, fnClass) { c, argc, argv, _ ->
-            if (argc < 1 || argv == null) return@makeHostFn JSValueMakeBoolean(c, false)
-            val arg = argv[0]
-            if (arg == null || JSValueIsUndefined(c, arg) || JSValueIsNull(c, arg)) {
-                return@makeHostFn JSValueMakeBoolean(c, false)
-            }
-            val obj = JSValueToObject(c, arg, null) ?: return@makeHostFn JSValueMakeBoolean(c, false)
-            val flag = withJsString(FATAL_FLAG_PROP) { prop ->
-                JSObjectGetProperty(c, obj, prop, null)
-            }
-            JSValueMakeBoolean(c, flag != null && JSValueToBoolean(c, flag))
+            JSValueMakeBoolean(c, isFatalJsError(c, argc, argv))
         }
         setProperty(ctx, globalObj, PluginJsTranspiler.IS_FATAL_FN, isFatalObj, propAttrs)
+    }
+
+    private fun extractFirstJsObject(
+        ctx: JSContextRef,
+        argc: Int,
+        argv: CPointer<JSValueRefVar>?,
+    ): JSObjectRef? {
+        if (argc < 1 || argv == null) return null
+        val arg = argv[0] ?: return null
+        if (JSValueIsUndefined(ctx, arg) || JSValueIsNull(ctx, arg)) return null
+        return JSValueToObject(ctx, arg, null)
+    }
+
+    private fun isFatalJsError(
+        ctx: JSContextRef,
+        argc: Int,
+        argv: CPointer<JSValueRefVar>?,
+    ): Boolean {
+        val obj = extractFirstJsObject(ctx, argc, argv) ?: return false
+        val flag = withJsString(FATAL_FLAG_PROP) { prop ->
+            JSObjectGetProperty(ctx, obj, prop, null)
+        }
+        return flag != null && JSValueToBoolean(ctx, flag)
     }
 
     private fun makeInvokeAsyncFn(ctx: JSContextRef, fnClass: JSClassRef): JSObjectRef =
@@ -395,12 +443,13 @@ private class IosJscSandboxInstance(
             val errObj = JSObjectMakeError(ctx, 1uL, errArgs, null)
             if (errObj != null) {
                 withJsString(FATAL_FLAG_PROP) { prop ->
+                    val flagAttrs = kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()
                     JSObjectSetProperty(
                         ctx,
                         errObj,
                         prop,
                         JSValueMakeBoolean(ctx, true),
-                        (kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()),
+                        flagAttrs,
                         null,
                     )
                 }

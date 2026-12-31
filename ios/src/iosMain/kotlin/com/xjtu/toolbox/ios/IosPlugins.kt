@@ -764,7 +764,8 @@ internal class IosPluginHost(
         denied: List<String>,
         updateSource: String,
     ) = withContext(Dispatchers.IO) {
-        val review = (pending as? IosOverlaidReview)?.raw ?: (pending as PluginArchiveStore.Review)
+        val overlaid = pending as? IosOverlaidReview
+        val review = overlaid?.raw ?: pending as PluginArchiveStore.Review
         val previous = review.previousRecord
         if (previous != null) {
             jsRuntime.retirePlugin(previous.id, uninstall = false)
@@ -1537,7 +1538,7 @@ internal class IosPluginHost(
         val latest = entries.maxByOrNull { it.second } ?: return null
         scheduleDraftsStore.remove(latest.first)
         val wrapper = latest.third
-        val payload = (wrapper["payload"] as? JsonObject) ?: wrapper
+        val payload = wrapper["payload"] as? JsonObject ?: wrapper
         val title = (wrapper.strArg("title") ?: payload.strArg("title") ?: payload.strArg("courseName")).orEmpty()
         if (title.isBlank()) return null
         val weeks = (payload["weeks"] as? JsonArray ?: payload["selectedWeeks"] as? JsonArray)

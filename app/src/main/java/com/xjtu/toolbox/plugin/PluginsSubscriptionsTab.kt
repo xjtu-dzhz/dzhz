@@ -506,14 +506,6 @@ private fun SubscriptionCard(
     val entry = subscription.cachedEntry
     val title = entry?.name?.takeIf { it.isNotBlank() } ?: subscription.target.projectPath
     val hasUpdate = entry != null && installedVersionCode != null && entry.versionCode > installedVersionCode
-    val lastCheckedText = if (subscription.lastCheckedAtMs > 0L) {
-        val formatted = remember(subscription.lastCheckedAtMs) {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(subscription.lastCheckedAtMs))
-        }
-        AppStrings.current.pluginsSubLastChecked(time = formatted)
-    } else {
-        AppStrings.current.pluginsSubNeverChecked
-    }
 
     SettingsCard {
         Column(
@@ -522,26 +514,11 @@ private fun SubscriptionCard(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = DzhzTheme.type.body,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Tag(subscription.target.displayBadge)
-                if (pinned) {
-                    Tag(AppStrings.current.pluginsSubPinnedSource, color = cs.accent)
-                }
-            }
-
+            SubscriptionCardHeader(
+                title = title,
+                badge = subscription.target.displayBadge,
+                pinned = pinned,
+            )
             Text(
                 text = subscription.target.canonicalUrl,
                 style = DzhzTheme.type.note,
@@ -549,91 +526,26 @@ private fun SubscriptionCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-
             if (entry != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = AppStrings.current.pluginsSubVersionCodeLabel(
-                            version = entry.version,
-                            code = entry.versionCode,
-                        ),
-                        style = DzhzTheme.type.small,
-                        color = cs.ink,
-                    )
-                    Tag(
-                        text = if (entry.channel == "beta") {
-                            AppStrings.current.pluginsSubChannelBeta
-                        } else {
-                            AppStrings.current.pluginsSubChannelStable
-                        },
-                        color = if (entry.channel == "beta") cs.accent else cs.muted,
-                    )
-                    if (entry.author.isNotBlank()) {
-                        Text(
-                            text = entry.author,
-                            style = DzhzTheme.type.note,
-                            color = cs.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                SubscriptionCardEntryRow(entry = entry)
             }
-
             Text(
-                text = lastCheckedText,
+                text = formatSubscriptionLastChecked(subscription.lastCheckedAtMs),
                 style = DzhzTheme.type.note,
                 color = cs.muted,
             )
-
-            subscription.lastError?.takeIf { it.isNotBlank() }?.let { err ->
-                NoticeBar(
-                    text = AppStrings.current.pluginsSubCachedErrorBanner(error = err),
-                    tone = NoticeTone.Danger,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (entry != null) {
-                    if (installedVersionCode != null && !hasUpdate && !pinned) {
-                        PillButton(
-                            text = AppStrings.current.pluginsSubRetryBinding,
-                            onClick = onRebind,
-                            small = true,
-                        )
-                    } else {
-                        PillButton(
-                            text = if (hasUpdate) {
-                                AppStrings.current.pluginsSubUpdateAvailable(version = entry.version)
-                            } else {
-                                AppStrings.current.pluginsSubInstallFromSub
-                            },
-                            onClick = onOpenReleaseNotes,
-                            small = true,
-                            primary = hasUpdate,
-                        )
-                    }
-                }
-                PillButton(
-                    text = AppStrings.current.pluginsSubRefreshOne,
-                    onClick = onRefresh,
-                    small = true,
-                    enabled = !refreshing,
-                )
-                Spacer(Modifier.weight(1f))
-                TextLink(
-                    text = AppStrings.current.pluginsSubUnsubscribeBtn,
-                    onClick = onUnsubscribe,
-                )
-            }
+            SubscriptionCardErrorBanner(subscription.lastError)
+            SubscriptionCardActions(
+                entry = entry,
+                installedVersionCode = installedVersionCode,
+                hasUpdate = hasUpdate,
+                pinned = pinned,
+                refreshing = refreshing,
+                onRebind = onRebind,
+                onOpenReleaseNotes = onOpenReleaseNotes,
+                onRefresh = onRefresh,
+                onUnsubscribe = onUnsubscribe,
+            )
         }
         SwitchPreference(
             title = AppStrings.current.pluginsSubBetaChannel,
@@ -641,6 +553,160 @@ private fun SubscriptionCard(
             onCheckedChange = onToggleBeta,
         )
     }
+}
+
+@Composable
+private fun formatSubscriptionLastChecked(lastCheckedAtMs: Long): String {
+    if (lastCheckedAtMs <= 0L) return AppStrings.current.pluginsSubNeverChecked
+    val formatted = remember(lastCheckedAtMs) {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastCheckedAtMs))
+    }
+    return AppStrings.current.pluginsSubLastChecked(time = formatted)
+}
+
+@Composable
+private fun SubscriptionCardHeader(
+    title: String,
+    badge: String,
+    pinned: Boolean,
+) {
+    val cs = DzhzTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = title,
+            style = DzhzTheme.type.body,
+            fontWeight = FontWeight.SemiBold,
+            color = cs.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Tag(badge)
+        if (pinned) {
+            Tag(AppStrings.current.pluginsSubPinnedSource, color = cs.accent)
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionCardEntryRow(entry: MarketEntry) {
+    val cs = DzhzTheme.colors
+    val isBeta = entry.channel == "beta"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = AppStrings.current.pluginsSubVersionCodeLabel(
+                version = entry.version,
+                code = entry.versionCode,
+            ),
+            style = DzhzTheme.type.small,
+            color = cs.ink,
+        )
+        Tag(
+            text = if (isBeta) {
+                AppStrings.current.pluginsSubChannelBeta
+            } else {
+                AppStrings.current.pluginsSubChannelStable
+            },
+            color = if (isBeta) cs.accent else cs.muted,
+        )
+        if (entry.author.isNotBlank()) {
+            Text(
+                text = entry.author,
+                style = DzhzTheme.type.note,
+                color = cs.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionCardErrorBanner(lastError: String?) {
+    val error = lastError?.takeIf { it.isNotBlank() } ?: return
+    NoticeBar(
+        text = AppStrings.current.pluginsSubCachedErrorBanner(error = error),
+        tone = NoticeTone.Danger,
+    )
+}
+
+@Composable
+private fun SubscriptionCardActions(
+    entry: MarketEntry?,
+    installedVersionCode: Int?,
+    hasUpdate: Boolean,
+    pinned: Boolean,
+    refreshing: Boolean,
+    onRebind: () -> Unit,
+    onOpenReleaseNotes: () -> Unit,
+    onRefresh: () -> Unit,
+    onUnsubscribe: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (entry != null) {
+            SubscriptionCardPrimaryAction(
+                entry = entry,
+                installedVersionCode = installedVersionCode,
+                hasUpdate = hasUpdate,
+                pinned = pinned,
+                onRebind = onRebind,
+                onOpenReleaseNotes = onOpenReleaseNotes,
+            )
+        }
+        PillButton(
+            text = AppStrings.current.pluginsSubRefreshOne,
+            onClick = onRefresh,
+            small = true,
+            enabled = !refreshing,
+        )
+        Spacer(Modifier.weight(1f))
+        TextLink(
+            text = AppStrings.current.pluginsSubUnsubscribeBtn,
+            onClick = onUnsubscribe,
+        )
+    }
+}
+
+@Composable
+private fun SubscriptionCardPrimaryAction(
+    entry: MarketEntry,
+    installedVersionCode: Int?,
+    hasUpdate: Boolean,
+    pinned: Boolean,
+    onRebind: () -> Unit,
+    onOpenReleaseNotes: () -> Unit,
+) {
+    if (installedVersionCode != null && !hasUpdate && !pinned) {
+        PillButton(
+            text = AppStrings.current.pluginsSubRetryBinding,
+            onClick = onRebind,
+            small = true,
+        )
+        return
+    }
+    val label = if (hasUpdate) {
+        AppStrings.current.pluginsSubUpdateAvailable(version = entry.version)
+    } else {
+        AppStrings.current.pluginsSubInstallFromSub
+    }
+    PillButton(
+        text = label,
+        onClick = onOpenReleaseNotes,
+        small = true,
+        primary = hasUpdate,
+    )
 }
 
 @Composable
