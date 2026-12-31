@@ -84,6 +84,7 @@ internal class DesktopAccountHost(private val auth: DesktopAuth) : AccountTransa
     private suspend fun wipeDesktopCaches(accountId: String) {
         InboxStore.clearAccount(accountId)
         Files.deleteIfExists(File(keyValueStoreRoot(), "${InboxStore.accountStoreName(accountId)}.properties.corrupt").toPath())
+        DesktopHomeSignals.filledAccounts -= accountId
         val cleanup = AccountCleanup()
         // 放在最前面：后面任何一步没删成，也不会把这个账号的内容从云端一起删掉
         cleanup.step { com.xjtu.toolbox.desktop.archive.DesktopArchiveHost.forgetSyncBaseline() }
