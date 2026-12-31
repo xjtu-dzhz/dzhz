@@ -807,8 +807,8 @@ private fun InboxRow(e: Entry, joinAbove: Boolean, joinBelow: Boolean) {
         joinBelow = joinBelow,
         done = e.done,
         urgent = urgent,
-        // 显示的是正文或短标题时，和弹窗标题不是同一句话，不飞
-        anchor = anchor.takeIf { title == item.title },
+        // 拿正文顶替标题的那种，和弹窗标题不是同一句话，不飞。短标题照样飞，会展开成全文
+        anchor = anchor.takeUnless { titleIsSource },
         onLongClick = if (e.menu == null) null else preview::open,
     )
 }
