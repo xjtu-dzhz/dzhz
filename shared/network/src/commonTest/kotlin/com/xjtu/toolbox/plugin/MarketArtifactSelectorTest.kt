@@ -195,4 +195,52 @@ class MarketArtifactSelectorTest {
         assertEquals("https://example.com/harmonyos.zip", selected.artifact.download)
         assertEquals(shaDex, selected.artifact.sha256)
     }
+
+    @Test
+    fun selectsArtifactOnlyEntryAndIgnoresUnsafeArtifactUrl() {
+        val entry = MarketEntry(
+            id = "top.dzhz.plugin.artifactonly",
+            name = "ArtifactOnly",
+            summary = "s",
+            isWeb = false,
+            version = "1.0.0",
+            author = "Tester",
+            versionCode = 20,
+            download = "",
+            sha256 = "",
+            rawType = "dex",
+            artifacts = listOf(
+                MarketArtifact(
+                    platform = "android",
+                    runtime = "dex",
+                    download = "https://127.0.0.1/evil.zip",
+                    sha256 = shaDex,
+                ),
+                MarketArtifact(
+                    platform = "android",
+                    runtime = "dex",
+                    minHostVersionCode = 10,
+                    download = "https://cdn.example.com/good-dex.zip",
+                    mirrors = listOf("https://mirror.example.com/good-dex.zip"),
+                    sha256 = shaDex,
+                ),
+                MarketArtifact(
+                    platform = "all",
+                    runtime = "js-v1",
+                    download = "https://cdn.example.com/good-js.zip",
+                    sha256 = shaJs,
+                ),
+            ),
+        )
+        val androidEnv = PluginHostEnvironment(
+            platform = "android",
+            supportedRuntimes = setOf("dex", "web", "web-ui"),
+            hostVersionCode = 120,
+            supportedCapabilities = emptySet(),
+        )
+        val selected = assertIs<ArtifactSelectionResult.Selected>(MarketArtifactSelector.select(entry, androidEnv))
+        assertEquals("https://cdn.example.com/good-dex.zip", selected.artifact.download)
+        assertEquals(listOf("https://mirror.example.com/good-dex.zip"), selected.artifact.mirrors)
+        assertEquals(shaDex, selected.artifact.sha256)
+    }
 }

@@ -91,7 +91,7 @@ object MarketArtifactSelector {
         envPlatform: String,
         supportedRuntimes: Set<String>,
     ): Evaluation {
-        if (!artifact.download.startsWith("https://")) return Evaluation.Ignored
+        if (!PluginRepoUrlParser.isSafePublicHttpsUrl(artifact.download)) return Evaluation.Ignored
         val artifactPlatform = normalizePlatform(artifact.platform)
         val isWildcard = artifactPlatform == "all" || artifactPlatform == "any"
         val exactPlatform = artifactPlatform == envPlatform

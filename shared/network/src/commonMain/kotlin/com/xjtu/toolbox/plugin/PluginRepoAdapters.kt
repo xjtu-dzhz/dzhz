@@ -41,6 +41,7 @@ data class DiscoveredRepoRelease(
     val releaseNotes: String,
     val releaseUrl: String,
     val selection: ArtifactSelectionResult,
+    val usesPlaceholderId: Boolean = false,
 )
 
 /**
@@ -290,6 +291,7 @@ object PluginRepoAdapters {
             releaseNotes = release.body.take(2000),
             releaseUrl = release.htmlUrl.ifBlank { target.canonicalUrl },
             selection = MarketArtifactSelector.select(entry, env),
+            usesPlaceholderId = true,
         )
     }
 
@@ -338,8 +340,7 @@ object PluginRepoAdapters {
         val commentVersionCode = VERSION_CODE_COMMENT_REGEX.find(release.body)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val versionCode = commentVersionCode?.takeIf { it > 0 } ?: 0
         val entryType = artifacts.first().runtime
-        val hostKey = target.host.lowercase().replace('.', '_')
-        val syntheticId = "repo.$hostKey.${target.projectPath.lowercase().replace('/', '.')}"
+        val syntheticId = syntheticPluginId(target)
         val isBeta = release.prerelease || PluginSemVer.isPrereleaseTag(release.tag)
         return MarketEntry(
             id = syntheticId,
@@ -357,6 +358,11 @@ object PluginRepoAdapters {
             channel = if (isBeta) "beta" else "stable",
             artifacts = artifacts,
         )
+    }
+
+    internal fun syntheticPluginId(target: RepoSubscriptionTarget): String {
+        val hostKey = target.host.lowercase().replace('.', '_')
+        return "repo.$hostKey.${target.projectPath.lowercase().replace('/', '.')}"
     }
 
     private fun inferPlatformAndRuntime(fileName: String): Pair<String, String> {
