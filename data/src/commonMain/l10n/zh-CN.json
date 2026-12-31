@@ -285,5 +285,14 @@
   "ktor_report_not_ready": "尚未就绪",
   "ktor_report_generated_after_term": "学期结束后生成",
   "ktor_report_reviewable": "可回顾",
-  "ktor_report_ready": "已就绪"
+  "ktor_report_ready": "已就绪",
+  "ktor_study_xiaoyi_title": "小岱督学（小艺场景触发）",
+  "ktor_study_xiaoyi_toggle_title": "启用小艺督学提醒",
+  "ktor_study_xiaoyi_toggle_summary": "由小艺场景触发时弹出 5 秒自动撤回的轻提醒，跨应用 5 分钟内最多一次",
+  "ktor_study_xiaoyi_sync_failed": "同步小艺督学状态失败，请稍后重试",
+  "ktor_study_xiaoyi_guide_title": "配置步骤",
+  "ktor_study_xiaoyi_guide_step1": "1. 打开系统「小艺场景」或「智慧生活」，新建自动化场景。",
+  "ktor_study_xiaoyi_guide_step2": "2. 触发条件选择「打开指定应用」，勾选需要提醒你的娱乐或社交应用。",
+  "ktor_study_xiaoyi_guide_step3": "3. 执行动作选择「岱宗盒子」→「小岱督学提醒」，保存并启用场景。",
+  "ktor_study_xiaoyi_privacy_note": "无需使用情况访问、无障碍或悬浮窗权限，不记录也不上传任何第三方应用信息；触发后不会抢占当前应用前台，提醒将在 5 秒后自动撤回。"
 }

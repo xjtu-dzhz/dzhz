@@ -469,6 +469,9 @@ internal interface KtorMobilePlatform {
     fun createUpdates(current: () -> Boolean): MobileUpdates
     fun sportsBgLocationBridgeEnabled(): Boolean
     fun setSportsBgLocationBridgeEnabled(enabled: Boolean)
+    fun studyXiaoyiSupported(): Boolean = false
+    fun studyXiaoyiEnabled(): Boolean = false
+    suspend fun setStudyXiaoyiEnabled(enabled: Boolean): Boolean = false
 }
 
 internal fun CoroutineScope.platformAction(

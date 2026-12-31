@@ -671,4 +671,8 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     override fun sportsBgLocationBridgeEnabled(): Boolean = SportsRunPreferences.bgLocationBridgeEnabled()
     override fun setSportsBgLocationBridgeEnabled(enabled: Boolean) =
         SportsRunPreferences.setBgLocationBridgeEnabled(enabled)
+    override fun studyXiaoyiSupported(): Boolean = true
+    override fun studyXiaoyiEnabled(): Boolean = HarmonyStudyTrigger.enabled()
+    override suspend fun setStudyXiaoyiEnabled(enabled: Boolean): Boolean =
+        HarmonyStudyTrigger.setEnabled(enabled)
 }
