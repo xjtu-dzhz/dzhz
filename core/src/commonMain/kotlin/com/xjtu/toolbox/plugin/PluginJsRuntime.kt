@@ -166,54 +166,61 @@ class PluginJsRuntime(
         loader: suspend () -> Long,
     ): Long {
         while (true) {
-            val action = synchronizedBlock(lock) {
-                val active = activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
-                if (!forceReload && active != null) {
-                    return@synchronizedBlock LoadAction.Ready(active)
-                }
-                val inflight = inflightLoads[pluginId]
-                if (inflight != null) {
-                    return@synchronizedBlock LoadAction.Await(inflight, retry = forceReload)
-                }
-                val created = CompletableDeferred<Long>()
-                inflightLoads[pluginId] = created
-                LoadAction.Run(created)
-            }
-            when (action) {
+            when (val action = selectLoadAction(pluginId, forceReload)) {
                 is LoadAction.Ready -> return action.generation
                 is LoadAction.Await -> {
-                    val settled = try {
-                        action.deferred.await()
-                    } catch (_: LoaderCancelledException) {
-                        currentCoroutineContext().ensureActive()
-                        null
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        if (!action.retry) throw e
-                        null
-                    }
+                    val settled = awaitInflightLoad(action)
                     if (!action.retry && settled != null) return settled
                 }
-                is LoadAction.Run -> {
-                    return try {
-                        val generation = loader()
-                        action.deferred.complete(generation)
-                        generation
-                    } catch (cancel: CancellationException) {
-                        action.deferred.completeExceptionally(LoaderCancelledException(cancel))
-                        throw cancel
-                    } catch (t: Throwable) {
-                        action.deferred.completeExceptionally(t)
-                        throw t
-                    } finally {
-                        synchronizedBlock(lock) {
-                            if (inflightLoads[pluginId] === action.deferred) {
-                                inflightLoads.remove(pluginId)
-                            }
-                        }
-                    }
-                }
+                is LoadAction.Run -> return runTrackedLoad(pluginId, action.deferred, loader)
+            }
+        }
+    }
+
+    private fun selectLoadAction(pluginId: String, forceReload: Boolean): LoadAction = synchronizedBlock(lock) {
+        val active = activePlugins[pluginId]?.takeIf { !it.faulted }?.generation
+        if (!forceReload && active != null) {
+            return@synchronizedBlock LoadAction.Ready(active)
+        }
+        val inflight = inflightLoads[pluginId]
+        if (inflight != null) {
+            return@synchronizedBlock LoadAction.Await(inflight, retry = forceReload)
+        }
+        val created = CompletableDeferred<Long>()
+        inflightLoads[pluginId] = created
+        LoadAction.Run(created)
+    }
+
+    private suspend fun awaitInflightLoad(action: LoadAction.Await): Long? = try {
+        action.deferred.await()
+    } catch (_: LoaderCancelledException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        if (!action.retry) throw e
+        null
+    }
+
+    private suspend fun runTrackedLoad(
+        pluginId: String,
+        deferred: CompletableDeferred<Long>,
+        loader: suspend () -> Long,
+    ): Long = try {
+        val generation = loader()
+        deferred.complete(generation)
+        generation
+    } catch (cancel: CancellationException) {
+        deferred.completeExceptionally(LoaderCancelledException(cancel))
+        throw cancel
+    } catch (t: Throwable) {
+        deferred.completeExceptionally(t)
+        throw t
+    } finally {
+        synchronizedBlock(lock) {
+            if (inflightLoads[pluginId] === deferred) {
+                inflightLoads.remove(pluginId)
             }
         }
     }

@@ -1148,6 +1148,6 @@ class PluginJsSessionTest {
         j2.join()
         assertNull(waiterFailure)
         assertEquals(2, loadInvocations)
-        assertTrue(waiterResult != null && waiterResult!! > 0L)
+        assertTrue((waiterResult ?: 0L) > 0L)
     }
 }

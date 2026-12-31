@@ -891,87 +891,17 @@ internal class IosPluginHost(
         archiveStore.records.value.map(::applyPersistedConsent)
 
     suspend fun ensureJsLoaded(record: PluginRecord, forceReload: Boolean = false) = withContext(Dispatchers.IO) {
-        if (!record.enabled || synchronizedBlock(pluginLifecycleLock) { record.id in disabledPluginIds }) {
-            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-        }
-        if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
-            throw IllegalStateException(IosStrings.current.pluginsUnsupportedType(record.manifest.type))
-        }
-        if (!jsRuntime.isJsAllowed()) {
-            throw IllegalStateException(IosStrings.current.pluginsJsDisabled)
-        }
+        validateJsLoadRequest(record)
         if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
 
         jsRuntime.ensurePluginLoaded(record.id, forceReload = forceReload) {
-            val startEpoch = synchronizedBlock(pluginLifecycleLock) {
-                if (record.id in disabledPluginIds) {
-                    throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-                }
-                pluginLifecycleEpochs[record.id] ?: 0L
-            }
-            if (archiveStore.records.value.firstOrNull { it.id == record.id }?.enabled != true) {
-                throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-            }
-            val verified = archiveStore.verifyInstalled(record)
-            val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
-            val entryFile = verified.files[entryPath]
-                ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
-            val archiveBytes = archiveStore.bytes(record)
-            val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
-                ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
-            val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
-            if (actualSha != entryFile.sha256) {
-                throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
-            }
-            val scriptSource = scriptBytes.decodeToString(throwOnInvalidSequence = true)
-
-            fun isLoadStillAuthorized(): Boolean = synchronizedBlock(pluginLifecycleLock) {
-                (pluginLifecycleEpochs[record.id] ?: 0L) == startEpoch && record.id !in disabledPluginIds
-            }
-
+            val startEpoch = captureAuthorizedLoadEpoch(record.id)
+            val (scriptSource, actualSha) = verifyAndReadJsSource(record)
             try {
                 val generation = jsRuntime.loadPlugin(record, scriptSource, actualSha) { gen ->
-                    if (!isLoadStillAuthorized()) {
-                        throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
-                    }
-                    val grant = PluginCapabilityGrant(
-                        pluginId = record.id,
-                        versionCode = record.versionCode,
-                        generation = gen,
-                        requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
-                        optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
-                        grantedCapabilities = record.grantedCapabilities.toSet(),
-                        deniedCapabilities = record.deniedCapabilities.toSet(),
-                        httpDomains = record.manifest.httpDomains.toSet(),
-                        casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
-                        active = true,
-                    )
-                    capabilityHost.registerPlugin(grant)
-                    object : PluginJsHostBridge {
-                        override fun hasCapability(capId: String): Boolean =
-                            capabilityHost.hasCapability(record.id, capId)
-
-                        override suspend fun invoke(
-                            capId: String,
-                            method: String,
-                            argsJson: String,
-                            inUserGesture: Boolean,
-                        ): String = capabilityHost.invoke(
-                            call = PluginCapabilityCall(
-                                pluginId = record.id,
-                                versionCode = record.versionCode,
-                                generation = gen,
-                                inUserGesture = inUserGesture,
-                            ),
-                            capId = capId,
-                            method = method,
-                            argsJson = argsJson,
-                        )
-
-                        override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
-                    }
+                    buildAuthorizedJsBridge(record, gen, startEpoch)
                 }
-                if (!isLoadStillAuthorized()) {
+                if (!isLoadStillAuthorized(record.id, startEpoch)) {
                     jsRuntime.retirePlugin(record.id, uninstall = false)
                     capabilityHost.revokePlugin(record.id, uninstall = false)
                     throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
@@ -982,11 +912,102 @@ internal class IosPluginHost(
                 throw cancel
             } catch (failure: Throwable) {
                 capabilityHost.revokePlugin(record.id, uninstall = false)
-                if (isLoadStillAuthorized()) {
+                if (isLoadStillAuthorized(record.id, startEpoch)) {
                     withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
                 }
                 throw failure
             }
+        }
+    }
+
+    private fun validateJsLoadRequest(record: PluginRecord) {
+        if (!record.enabled || synchronizedBlock(pluginLifecycleLock) { record.id in disabledPluginIds }) {
+            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        }
+        if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
+            throw IllegalStateException(IosStrings.current.pluginsUnsupportedType(record.manifest.type))
+        }
+        if (!jsRuntime.isJsAllowed()) {
+            throw IllegalStateException(IosStrings.current.pluginsJsDisabled)
+        }
+    }
+
+    private fun captureAuthorizedLoadEpoch(pluginId: String): Long {
+        val startEpoch = synchronizedBlock(pluginLifecycleLock) {
+            if (pluginId in disabledPluginIds) {
+                throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+            }
+            pluginLifecycleEpochs[pluginId] ?: 0L
+        }
+        if (archiveStore.records.value.firstOrNull { it.id == pluginId }?.enabled != true) {
+            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        }
+        return startEpoch
+    }
+
+    private fun isLoadStillAuthorized(pluginId: String, startEpoch: Long): Boolean =
+        synchronizedBlock(pluginLifecycleLock) {
+            (pluginLifecycleEpochs[pluginId] ?: 0L) == startEpoch && pluginId !in disabledPluginIds
+        }
+
+    private fun verifyAndReadJsSource(record: PluginRecord): Pair<String, String> {
+        val verified = archiveStore.verifyInstalled(record)
+        val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
+        val entryFile = verified.files[entryPath]
+            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+        val archiveBytes = archiveStore.bytes(record)
+        val scriptBytes = readZipEntryBytes(archiveBytes, entryPath, MAX_JS_BUNDLE_BYTES)
+            ?: throw IllegalStateException(IosStrings.current.pluginsJsEntryMissing(entryPath))
+        val actualSha = PluginCryptoOps.sha256(scriptBytes).toHex()
+        if (actualSha != entryFile.sha256) {
+            throw IllegalStateException(IosStrings.current.pluginsJsLoadFailed("sha256_mismatch"))
+        }
+        return scriptBytes.decodeToString(throwOnInvalidSequence = true) to actualSha
+    }
+
+    private fun buildAuthorizedJsBridge(
+        record: PluginRecord,
+        gen: Long,
+        startEpoch: Long,
+    ): PluginJsHostBridge {
+        if (!isLoadStillAuthorized(record.id, startEpoch)) {
+            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        }
+        val grant = PluginCapabilityGrant(
+            pluginId = record.id,
+            versionCode = record.versionCode,
+            generation = gen,
+            requiredCapabilities = record.manifest.requiredCapabilities.toSet(),
+            optionalCapabilities = record.manifest.optionalCapabilities.toSet(),
+            grantedCapabilities = record.grantedCapabilities.toSet(),
+            deniedCapabilities = record.deniedCapabilities.toSet(),
+            httpDomains = record.manifest.httpDomains.toSet(),
+            casSiteIds = record.manifest.casSites.map { it.id }.toSet(),
+            active = true,
+        )
+        capabilityHost.registerPlugin(grant)
+        return object : PluginJsHostBridge {
+            override fun hasCapability(capId: String): Boolean =
+                capabilityHost.hasCapability(record.id, capId)
+
+            override suspend fun invoke(
+                capId: String,
+                method: String,
+                argsJson: String,
+                inUserGesture: Boolean,
+            ): String = capabilityHost.invoke(
+                call = PluginCapabilityCall(
+                    pluginId = record.id,
+                    versionCode = record.versionCode,
+                    generation = gen,
+                    inUserGesture = inUserGesture,
+                ),
+                capId = capId,
+                method = method,
+                argsJson = argsJson,
+            )
+
+            override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
         }
     }
 

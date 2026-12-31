@@ -483,53 +483,68 @@ object PluginJsTranspiler {
     private fun findSingleStatementEnd(state: TranspileState, startPos: Int): Int {
         val last = state.sigIndices.lastIndex
         if (last < 0 || startPos > last) return last.coerceAtLeast(0)
-        if (state.isPunct(startPos, "{")) {
-            return findBalancedGroupEnd(state, startPos, "{", "}")
+        if (state.isPunct(startPos, "{")) return findBalancedGroupEnd(state, startPos, "{", "}")
+        return findIfStatementEnd(state, startPos)
+            ?: findLoopStatementEnd(state, startPos)
+            ?: findDoWhileStatementEnd(state, startPos)
+            ?: findTryStatementEnd(state, startPos)
+            ?: findSimpleStatementEnd(state, startPos, last)
+    }
+
+    private fun findIfStatementEnd(state: TranspileState, startPos: Int): Int? {
+        if (!state.isIdent(startPos, "if") || !state.isPunct(startPos + 1, "(")) return null
+        val condEnd = findBalancedGroupEnd(state, startPos + 1, "(", ")")
+        val thenEnd = findSingleStatementEnd(state, condEnd + 1)
+        return if (state.isIdent(thenEnd + 1, "else")) {
+            findSingleStatementEnd(state, thenEnd + 2)
+        } else {
+            thenEnd
         }
-        if (state.isIdent(startPos, "if") && state.isPunct(startPos + 1, "(")) {
-            val condEnd = findBalancedGroupEnd(state, startPos + 1, "(", ")")
-            val thenEnd = findSingleStatementEnd(state, condEnd + 1)
-            return if (state.isIdent(thenEnd + 1, "else")) {
-                findSingleStatementEnd(state, thenEnd + 2)
-            } else {
-                thenEnd
-            }
-        }
-        if ((state.isIdent(startPos, "while") || state.isIdent(startPos, "for") || state.isIdent(startPos, "with")) &&
+    }
+
+    private fun findLoopStatementEnd(state: TranspileState, startPos: Int): Int? {
+        val isSimpleLoop = (state.isIdent(startPos, "while") || state.isIdent(startPos, "for") || state.isIdent(startPos, "with")) &&
             state.isPunct(startPos + 1, "(")
-        ) {
+        if (isSimpleLoop) {
             val headerEnd = findBalancedGroupEnd(state, startPos + 1, "(", ")")
             return findSingleStatementEnd(state, headerEnd + 1)
         }
-        if (state.isIdent(startPos, "for") && state.isIdent(startPos + 1, "await") && state.isPunct(startPos + 2, "(")) {
+        val isForAwait = state.isIdent(startPos, "for") && state.isIdent(startPos + 1, "await") && state.isPunct(startPos + 2, "(")
+        if (isForAwait) {
             val headerEnd = findBalancedGroupEnd(state, startPos + 2, "(", ")")
             return findSingleStatementEnd(state, headerEnd + 1)
         }
-        if (state.isIdent(startPos, "do")) {
-            val bodyEnd = findSingleStatementEnd(state, startPos + 1)
-            return if (state.isIdent(bodyEnd + 1, "while") && state.isPunct(bodyEnd + 2, "(")) {
-                val condEnd = findBalancedGroupEnd(state, bodyEnd + 2, "(", ")")
-                if (state.isPunct(condEnd + 1, ";")) condEnd + 1 else condEnd
-            } else {
-                bodyEnd
-            }
+        return null
+    }
+
+    private fun findDoWhileStatementEnd(state: TranspileState, startPos: Int): Int? {
+        if (!state.isIdent(startPos, "do")) return null
+        val bodyEnd = findSingleStatementEnd(state, startPos + 1)
+        if (!state.isIdent(bodyEnd + 1, "while") || !state.isPunct(bodyEnd + 2, "(")) return bodyEnd
+        val condEnd = findBalancedGroupEnd(state, bodyEnd + 2, "(", ")")
+        return if (state.isPunct(condEnd + 1, ";")) condEnd + 1 else condEnd
+    }
+
+    private fun findTryStatementEnd(state: TranspileState, startPos: Int): Int? {
+        if (!state.isIdent(startPos, "try") || !state.isPunct(startPos + 1, "{")) return null
+        var end = findBalancedGroupEnd(state, startPos + 1, "{", "}")
+        end = advanceCatchBlockEnd(state, end)
+        if (state.isIdent(end + 1, "finally") && state.isPunct(end + 2, "{")) {
+            end = findBalancedGroupEnd(state, end + 2, "{", "}")
         }
-        if (state.isIdent(startPos, "try") && state.isPunct(startPos + 1, "{")) {
-            var end = findBalancedGroupEnd(state, startPos + 1, "{", "}")
-            if (state.isIdent(end + 1, "catch")) {
-                var catchPos = end + 2
-                if (state.isPunct(catchPos, "(")) {
-                    catchPos = findBalancedGroupEnd(state, catchPos, "(", ")") + 1
-                }
-                if (state.isPunct(catchPos, "{")) {
-                    end = findBalancedGroupEnd(state, catchPos, "{", "}")
-                }
-            }
-            if (state.isIdent(end + 1, "finally") && state.isPunct(end + 2, "{")) {
-                end = findBalancedGroupEnd(state, end + 2, "{", "}")
-            }
-            return end
+        return end
+    }
+
+    private fun advanceCatchBlockEnd(state: TranspileState, tryEnd: Int): Int {
+        if (!state.isIdent(tryEnd + 1, "catch")) return tryEnd
+        var catchPos = tryEnd + 2
+        if (state.isPunct(catchPos, "(")) {
+            catchPos = findBalancedGroupEnd(state, catchPos, "(", ")") + 1
         }
+        return if (state.isPunct(catchPos, "{")) findBalancedGroupEnd(state, catchPos, "{", "}") else tryEnd
+    }
+
+    private fun findSimpleStatementEnd(state: TranspileState, startPos: Int, last: Int): Int {
         val depth = StatementDepth()
         var cur = startPos
         while (cur < state.sigIndices.size) {

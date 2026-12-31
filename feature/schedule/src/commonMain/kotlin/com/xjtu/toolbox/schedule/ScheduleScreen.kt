@@ -170,38 +170,8 @@ fun ScheduleScreen(
     val s = remember(vm, host) {
         ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
     }
-    LaunchedEffect(pendingCustomDraft, vm.selectedTermCode, vm.isLoading, vm.isSwitching) {
-        val draft = pendingCustomDraft ?: return@LaunchedEffect
-        if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
-        if (!vm.ensureTermForAdd()) return@LaunchedEffect
-        vm.addScheduleDraft = draft
-        s.showAddCourseDialog = true
-        onConsumeCustomDraft?.invoke()
-    }
-    val request by ScheduleChangeFocus.requests.collectAsState()
-    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
-        val focus = request ?: return@LaunchedEffect
-        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
-        val owner = vm.accountId
-        val target = if (host.trackScheduleSource) withContext(host.io) {
-            ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
-        } else null
-        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
-        if (target == null && vm.initialLoadPending) return@LaunchedEffect
-        if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
-        s.unifiedSelectedCourse = null
-        s.unifiedSheets.close { true }
-        if (target != null) {
-            s.historyFocus = target.time
-            s.showChangeHistory = true
-        } else {
-            // 旧消息或超出本地保留期限时，仍能查看教务提供的本学期记录。
-            val term = vm.currentTermCode.ifBlank { vm.selectedTermCode }
-            s.selectedTab = 2
-            s.changeFocus = term
-            if (term != vm.selectedTermCode) vm.switchTerm(term)
-        }
-    }
+    SchedulePendingDraftEffect(pendingCustomDraft, vm, s, onConsumeCustomDraft)
+    ScheduleChangeFocusEffect(host, vm, s)
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
@@ -285,7 +255,69 @@ fun ScheduleScreen(
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
     // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 DetailSheets）
-    if (!s.twoPane) s.unifiedSheets.entries.forEach { entry ->
+    if (!s.twoPane) {
+        ScheduleUnifiedDetailSheets(host, vm, s, d, onNavigate)
+    }
+}
+
+@Composable
+private fun SchedulePendingDraftEffect(
+    pendingCustomDraft: CustomCourseDraft?,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+    onConsumeCustomDraft: (() -> Unit)?,
+) {
+    LaunchedEffect(pendingCustomDraft, vm.selectedTermCode, vm.isLoading, vm.isSwitching) {
+        val draft = pendingCustomDraft ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
+        if (!vm.ensureTermForAdd()) return@LaunchedEffect
+        vm.addScheduleDraft = draft
+        s.showAddCourseDialog = true
+        onConsumeCustomDraft?.invoke()
+    }
+}
+
+@Composable
+private fun ScheduleChangeFocusEffect(
+    host: ScheduleHost,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+) {
+    val request by ScheduleChangeFocus.requests.collectAsState()
+    LaunchedEffect(request, vm.accountId, vm.selectedTermCode, vm.isLoading, vm.isSwitching, vm.initialLoadPending) {
+        val focus = request ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching || vm.selectedTermCode.isBlank()) return@LaunchedEffect
+        val owner = vm.accountId
+        val target = if (host.trackScheduleSource) withContext(host.io) {
+            ScheduleDiff.history(scheduleDiffStore(owner.ifEmpty { null })).firstOrNull { it.matches(focus.key) }
+        } else null
+        // 缓存先上屏时，当前学期仍可能被教务查询结果修正。
+        if (target == null && vm.initialLoadPending) return@LaunchedEffect
+        if (owner != vm.accountId || !ScheduleChangeFocus.consume(focus)) return@LaunchedEffect
+        s.unifiedSelectedCourse = null
+        s.unifiedSheets.close { true }
+        if (target != null) {
+            s.historyFocus = target.time
+            s.showChangeHistory = true
+        } else {
+            // 旧消息或超出本地保留期限时，仍能查看教务提供的本学期记录。
+            val term = vm.currentTermCode.ifBlank { vm.selectedTermCode }
+            s.selectedTab = 2
+            s.changeFocus = term
+            if (term != vm.selectedTermCode) vm.switchTerm(term)
+        }
+    }
+}
+
+@Composable
+private fun ScheduleUnifiedDetailSheets(
+    host: ScheduleHost,
+    vm: ScheduleViewModel,
+    s: ScheduleScreenState,
+    d: ScheduleData,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    s.unifiedSheets.entries.forEach { entry ->
         key(entry) {
             CourseDetailDialog(
                 host = host,
