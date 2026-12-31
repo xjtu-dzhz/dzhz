@@ -148,10 +148,7 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
         override val hasCredentials: Boolean get() = auth.loggedIn
     }
 
-    override val session: ScheduleSession = DataScheduleSession(
-        manager = { auth.sessionManager },
-        credentials = { auth.sessionManager.credentials },
-    )
+    override val session: ScheduleSession = DataScheduleSession(manager = { auth.sessionManager })
 
     override val holidays: HolidaySource = DataHolidaySource()
 

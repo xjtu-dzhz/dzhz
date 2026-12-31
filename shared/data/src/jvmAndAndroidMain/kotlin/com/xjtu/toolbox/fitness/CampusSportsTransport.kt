@@ -1,8 +1,6 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.fitness
 
-import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.CancellationException
@@ -21,11 +19,8 @@ internal class SportsWriteBody(internal val delegate: RequestBody) : RequestBody
 }
 
 internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTransport {
-    private val accountEpoch = AccountContext.switchEpoch
-
     override suspend fun moduleUrl(module: SportsFitnessModule): String {
-        checkAccount()
-        return FitnessProtocol.buildModuleUrl(site.localToken.toMap(), module.url)
+        return site.whileOpen { FitnessProtocol.buildModuleUrl(site.localToken.toMap(), module.url) }
     }
 
     override suspend fun request(
@@ -33,19 +28,17 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         fields: Map<String, Any>,
         legacy: Boolean,
         write: Boolean,
-    ): JsonElement = withContext(Dispatchers.IO) {
-        checkAccount()
-        val loginEpoch = site.loginEpoch
-        try {
-            execute(path, fields, legacy, write)
-        } catch (e: AuthExpiredException) {
-            if (write) throw e
-            val credentials = site.manager?.credentials ?: throw e
-            checkAccount()
-            site.ensureLogin(credentials.first, credentials.second, force = true, staleEpoch = loginEpoch)
-            checkAccount()
-            // 使用新令牌重新构建加密载荷，绝不重放旧密文。
-            execute(path, fields, legacy, write = false)
+    ): JsonElement = site.whileOpen {
+        withContext(Dispatchers.IO) {
+            val loginEpoch = site.loginEpoch
+            try {
+                execute(path, fields, legacy, write)
+            } catch (e: AuthExpiredException) {
+                if (write) throw e
+                site.ensureLogin(force = true, staleEpoch = loginEpoch)
+                // 使用新令牌重新构建加密载荷，绝不重放旧密文。
+                execute(path, fields, legacy, write = false)
+            }
         }
     }
 
@@ -55,11 +48,9 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
         legacy: Boolean,
         write: Boolean,
     ): JsonElement {
-        checkAccount()
         val client = site.client
         val tokens = site.localToken.toMap()
         val request = sportsRequest(tokens, path, fields, legacy).toFitnessRequest(write)
-        checkAccount()
         val response = try {
             if (write) {
                 // 报名与预约请求绝不在登录后自动重试、跟随重定向或重放。
@@ -67,7 +58,6 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
                     .followRedirects(false).followSslRedirects(false).build()
                     .newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             } else {
-                // 跨账号切换时保持所捕获的后端/Cookie 与令牌成对绑定。
                 // 认证恢复在上层完成，重新登录后会重建该请求。
                 client.newCall(site.decorateRequest(request.newBuilder()).build()).execute()
             }
@@ -84,7 +74,6 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
                 if (write) throw SportsWriteUncertainException(e)
                 throw e
             }
-            checkAccount()
             if (site.isAuthFailureResponse(it, text) || sportsAuthFailure(text)) {
                 throw AuthExpiredException("校园体育")
             }
@@ -103,9 +92,5 @@ internal class CampusSportsHttp(private val site: SiteSession) : CampusSportsTra
                 throw CampusSportsFailure("学校体育服务返回的数据无法解析")
             }
         }
-    }
-
-    private fun checkAccount() {
-        if (AccountContext.switchEpoch != accountEpoch) throw AccountSwitchedException("校园体育")
     }
 }
