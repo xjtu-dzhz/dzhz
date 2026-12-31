@@ -139,7 +139,7 @@ fun FitnessScreen(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
-                authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+                authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = score != null, onBack)
                 return
             }
             error = FriendlyError.of(e, strings.fitnessActionQuery)
@@ -159,7 +159,7 @@ fun FitnessScreen(
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
-                authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+                authExpiry.onAuthExpired(AppRoute.Fitness, onBack) // 换学年没成：屏上是上一学年的成绩，不留
                 return
             }
             score = null
@@ -182,7 +182,7 @@ fun FitnessScreen(
                 } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
-                        authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
+                        authExpiry.onAuthExpired(AppRoute.Fitness, hasContent = score != null, onBack)
                         return
                     }
                     error = FriendlyError.of(e, strings.fitnessActionQuery)

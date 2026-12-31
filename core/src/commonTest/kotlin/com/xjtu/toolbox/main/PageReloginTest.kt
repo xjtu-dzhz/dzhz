@@ -4,9 +4,11 @@ import com.xjtu.toolbox.main.PageRelogin.Phase
 import com.xjtu.toolbox.nav.AppRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PageReloginTest {
     private var now = 100_000L
@@ -14,7 +16,7 @@ class PageReloginTest {
 
     @Test
     fun firstExpirySignsInAgainAndReplacesThePage() {
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         assertEquals(Phase.Relogin, page.phase)
         assertNull(page.models)
 
@@ -26,12 +28,12 @@ class PageReloginTest {
 
     @Test
     fun expiringRightAfterSigningInStopsUntilTheUserRetries() {
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         page.finished(ok = true)
         val first = page.models
         now += PageRelogin.WINDOW_MS - 1
 
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         assertEquals(Phase.Failed, page.phase)
         assertEquals(1, page.round)
 
@@ -44,25 +46,38 @@ class PageReloginTest {
 
     @Test
     fun aLaterExpirySignsInAgain() {
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         page.finished(ok = true)
         now += PageRelogin.WINDOW_MS
 
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         assertEquals(Phase.Relogin, page.phase)
     }
 
     @Test
     fun failedSignInKeepsThePageAndIgnoresRepeatedReports() {
-        page.expired(AppRoute.Coupon)
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
+        page.expired(AppRoute.Coupon, keepContent = false)
         page.finished(ok = false)
         assertEquals(Phase.Failed, page.phase)
         assertEquals(0, page.round)
 
-        page.expired(AppRoute.Coupon)
+        page.expired(AppRoute.Coupon, keepContent = false)
         assertEquals(Phase.Failed, page.phase)
         page.dismiss()
         assertEquals(Phase.Content, page.phase)
+    }
+
+    /** 页面手上有内容时，重登期间和登不上之后都留着；下一次失效按那时有没有内容重新算。 */
+    @Test
+    fun contentStaysWhileSigningInAndAfterFailing() {
+        page.expired(AppRoute.Attendance, keepContent = true)
+        assertTrue(page.keepContent)
+        page.finished(ok = false)
+        assertTrue(page.keepContent)
+        page.dismiss()
+
+        page.expired(AppRoute.Attendance, keepContent = false)
+        assertFalse(page.keepContent)
     }
 }

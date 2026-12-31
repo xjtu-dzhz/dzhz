@@ -156,7 +156,7 @@ internal fun ActivityListPage(
                 throw cancel
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
+                    authExpiry.onAuthExpired(lmsRoute, hasContent = !cache.activities[course.id].isNullOrEmpty(), onBack)
                 } else {
                     Log.e(TAG, "loadActivities error", e)
                     errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourseContent }

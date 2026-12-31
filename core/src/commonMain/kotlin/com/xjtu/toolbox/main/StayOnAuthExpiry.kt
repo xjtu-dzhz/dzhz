@@ -44,13 +44,14 @@ import kotlin.time.Clock
  *
  * 会话层在报失效之前已经重登并重发过一次，这里再失败多半是学校那边的问题，所以不反复自动重登。
  *
- * @param keepContent 页面有上次的内容可看（课表）：重登时内容留着，失败只提示一句
+ * 页面手上有内容（上次存下的也算，见 [AuthExpiryHandler.onAuthExpired] 的 `hasContent`）时在后台重登，内容一直留着，
+ * 登不上只提示一句；能离线看的页面（课表）总是这样。什么都没有时才换成等待和失败的画面。
+ *
  * @param onBack 非空时等待和失败的画面左上角有返回键
  */
 @Composable
 fun StayOnAuthExpiry(
     route: AppRoute,
-    keepContent: Boolean = route.offlineCapable,
     onBack: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -59,7 +60,9 @@ fun StayOnAuthExpiry(
     val state: PageRelogin = viewModel(key = "page-relogin-${route.id}") { PageRelogin() }
     val handler = remember(state, host) {
         object : AuthExpiryHandler {
-            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = state.expired(route)
+            override fun onAuthExpired(route: AppRoute, onBack: () -> Unit) = onAuthExpired(route, hasContent = false, onBack)
+            override fun onAuthExpired(route: AppRoute, hasContent: Boolean, onBack: () -> Unit) =
+                state.expired(route, keepContent = hasContent || route.offlineCapable)
             override suspend fun relogin(route: AppRoute): Boolean = host.relogin(route)
         }
     }
@@ -77,14 +80,14 @@ fun StayOnAuthExpiry(
                 }
                 state.finished(ok)
             }
-            PageRelogin.Phase.Failed -> if (keepContent) {
+            PageRelogin.Phase.Failed -> if (state.keepContent) {
                 showFailure(strings.reloginFailed)
                 state.dismiss()
             }
             PageRelogin.Phase.Content -> Unit
         }
     }
-    if (keepContent || phase == PageRelogin.Phase.Content) {
+    if (state.keepContent || phase == PageRelogin.Phase.Content) {
         CompositionLocalProvider(LocalAuthExpiry provides handler) {
             key(state.round) { WithModels(state.models, content) }
         }
@@ -117,12 +120,17 @@ internal class PageRelogin(
     var expiredRoute: AppRoute? = null
         private set
 
+    /** 这次失效时页面上有内容，重登期间和失败后都留着。 */
+    var keepContent by mutableStateOf(false)
+        private set
+
     private var reloggedAt: Long? = null
 
     /** 页面报失效。同一次失效的几个请求先后报来只算一次。 */
-    fun expired(route: AppRoute) {
+    fun expired(route: AppRoute, keepContent: Boolean) {
         if (phase != Phase.Content) return
         expiredRoute = route
+        this.keepContent = keepContent
         val justRelogged = reloggedAt?.let { now() - it in 0 until WINDOW_MS } == true
         phase = if (justRelogged) Phase.Failed else Phase.Relogin
     }

@@ -95,7 +95,7 @@ fun SsActivityScreen(
 ) {
     val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site, com.xjtu.toolbox.cache.savedPages(site)) }
     val authExpiry = LocalAuthExpiry.current
-    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, onBack) } }
+    LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.SsActivity, hasContent = vm.activities.isNotEmpty(), onBack) } }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             com.xjtu.toolbox.platform.showBriefMessage(it)

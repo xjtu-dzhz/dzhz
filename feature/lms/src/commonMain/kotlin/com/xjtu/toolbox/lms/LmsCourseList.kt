@@ -98,7 +98,7 @@ internal fun CourseListPage(
                 cache.syncCourses(source)
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
+                    authExpiry.onAuthExpired(lmsRoute, hasContent = cache.courses.isNotEmpty(), onBack)
                 } else {
                     Log.e(TAG, "loadCourses error", e)
                     errorText = FriendlyError.uiText(e) { LmsStrings.of(it).actionLoadCourses }

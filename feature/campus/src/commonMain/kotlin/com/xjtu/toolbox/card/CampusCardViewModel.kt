@@ -257,6 +257,8 @@ internal class CampusCardViewModel(
                 if (!isCurrent || switched()) return@restart
                 val expired = listOf(info, all).any { it.exceptionOrNull() is SessionExpiredFailure }
                 if (expired) {
+                    // 页面留着时，菜单要退回显示着的那段范围
+                    all.exceptionOrNull()?.let { onTransactionsFailed(FriendlyError.of(it, CampusStrings.current.cardActionLoadTx)) }
                     eventChannel.send(CampusCardEvent.AuthExpired)
                     return@restart
                 }
