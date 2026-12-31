@@ -379,7 +379,7 @@ function liveViewErrorCodeOf(err: Object): number {
 function buildCampusLiveViewWantAgent(
   context: common.UIAbilityContext,
   clickUri: string,
-): Promise<wantAgent.WantAgent | undefined> {
+): Promise<WantAgent | undefined> {
   const allowed = clickUri === 'xjtu://schedule' || clickUri === 'xjtu://sports' ? clickUri : 'xjtu://schedule'
   return wantAgent.getWantAgent({
     wants: [{
@@ -394,7 +394,7 @@ function buildCampusLiveViewWantAgent(
 
 function makeCampusLiveView(
   payload: LiveViewPayload,
-  clickAction?: wantAgent.WantAgent,
+  clickAction?: WantAgent,
 ): liveViewManager.LiveView {
   const capsule: liveViewManager.TextCapsule = {
     type: liveViewManager.CapsuleType.CAPSULE_TYPE_TEXT,
@@ -448,7 +448,7 @@ export async function syncCampusLiveView(
   try {
     const enabled = await liveViewManager.isLiveViewEnabled()
     if (!enabled) return 'disabled'
-    const action = await buildCampusLiveViewWantAgent(context, payload.clickUri)
+    const action: WantAgent | undefined = await buildCampusLiveViewWantAgent(context, payload.clickUri)
     const view = makeCampusLiveView(payload, action)
     if (activeCampusLiveViewIds.has(payload.id)) {
       try {
@@ -458,7 +458,7 @@ export async function syncCampusLiveView(
         if (code === 1003500009 || code === 1003500010) {
           await liveViewManager.startLiveView(view)
         } else {
-          throw err
+          throw (err as Error)
         }
       }
     } else {
@@ -468,7 +468,7 @@ export async function syncCampusLiveView(
         if (liveViewErrorCodeOf(err as Object) === 1003500006) {
           await liveViewManager.updateLiveView(view)
         } else {
-          throw err
+          throw (err as Error)
         }
       }
     }
