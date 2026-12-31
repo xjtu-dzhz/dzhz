@@ -96,6 +96,21 @@ class IosPluginSimulatorTest {
     }
 
     @Test
+    fun disposingHostRejectsInFlightAndFutureLoadsEvenAfterALateEnable() {
+        val lifecycle = IosPluginLifecycle()
+        val readingArchive = assertNotNull(lifecycle.activeEpoch("demo"))
+        lifecycle.dispose()
+        assertNull(lifecycle.activeEpoch("demo"))
+        assertFalse(lifecycle.registerIfCurrent("demo", readingArchive) { error("late grant") })
+
+        lifecycle.enable("demo")
+        assertNull(lifecycle.activeEpoch("demo"))
+        assertFalse(lifecycle.registerIfCurrent("demo", readingArchive) { error("host reopened") })
+        assertNull(lifecycle.activeEpoch("another"))
+        assertNotNull(IosPluginLifecycle().activeEpoch("demo"))
+    }
+
+    @Test
     fun updatingAnArchiveRejectsOldLoadsEvenAfterTheNewConsentIsPublished() {
         val lifecycle = IosPluginLifecycle()
         val old = assertNotNull(lifecycle.activeEpoch("demo"))

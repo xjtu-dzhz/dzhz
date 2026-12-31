@@ -491,6 +491,12 @@ internal class IosPluginLifecycle {
     private val lock = Any()
     private val epochs = mutableMapOf<String, Long>()
     private val disabled = mutableSetOf<String>()
+    private var disposed = false
+
+    /** A workspace change permanently closes registration, even for loads still reading an archive. */
+    fun dispose() = synchronizedBlock(lock) {
+        disposed = true
+    }
 
     fun invalidate(id: String) = synchronizedBlock(lock) {
         disabled += id
@@ -501,12 +507,13 @@ internal class IosPluginLifecycle {
         disabled -= id
     }
 
-    fun activeEpoch(id: String): Long? = synchronizedBlock(lock) {
-        if (id in disabled) null else epochs[id] ?: 0L
-    }
+    private fun activeEpochLocked(id: String): Long? =
+        if (disposed || id in disabled) null else epochs[id] ?: 0L
+
+    fun activeEpoch(id: String): Long? = synchronizedBlock(lock) { activeEpochLocked(id) }
 
     fun registerIfCurrent(id: String, epoch: Long, register: () -> Unit): Boolean = synchronizedBlock(lock) {
-        if (id in disabled || (epochs[id] ?: 0L) != epoch) return@synchronizedBlock false
+        if (activeEpochLocked(id) != epoch) return@synchronizedBlock false
         register()
         true
     }
@@ -1046,6 +1053,7 @@ internal class IosPluginHost(
     }
 
     fun dispose() {
+        lifecycle.dispose()
         val acks = synchronizedBlock(handoffLock) {
             pendingHandoffAcks.values.toList().also { pendingHandoffAcks.clear() }
         }
