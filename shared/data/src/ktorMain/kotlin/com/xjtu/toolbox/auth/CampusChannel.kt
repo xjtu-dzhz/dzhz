@@ -53,7 +53,8 @@ private class CampusChannel(
 
     override suspend fun ensureLogin(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean): Unit =
         session.inSession {
-            if (force) session.invalidateSite(type)
+            // 发现失效之后别的请求已经登好了，就不再登一次
+            if (force && staleEpoch !in 0 until loginEpoch) session.invalidateSite(type)
             session.ensure(type, mayPrompt() && !silent)
         }
 
