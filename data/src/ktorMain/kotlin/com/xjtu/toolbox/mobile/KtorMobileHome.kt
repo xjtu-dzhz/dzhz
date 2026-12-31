@@ -26,6 +26,7 @@ import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
+import com.xjtu.toolbox.home.ConsumeHomeRefresh
 import com.xjtu.toolbox.home.EXAM_KEY
 import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.HomeCard
@@ -40,6 +41,7 @@ import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
 import com.xjtu.toolbox.home.HomeWeatherDay
 import com.xjtu.toolbox.home.KtorHomeSources
+import com.xjtu.toolbox.home.MobileHomeRefresh
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.home.MobileHomeTab
 import com.xjtu.toolbox.home.fitnessHomeStat
@@ -60,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlin.time.Clock
 
 @Composable
 internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openProfile: () -> Unit) {
@@ -80,11 +83,16 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
     }
     val visible = LocalPageVisible.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (demo == null) {
+        ConsumeHomeRefresh(requests = state.requests, onError = {}) { req ->
+            state.refresh(workspace, force = req.force)
+        }
+    }
     LaunchedEffect(workspace, visible, lifecycle, pluginRevision) {
         if (demo != null) return@LaunchedEffect
         state.showSaved(readSavedKtorStats(workspace))
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { visible.value }.filter { it }.collect { state.refresh(workspace) }
+            snapshotFlow { visible.value }.filter { it }.collect { state.requests.request(force = false) }
         }
     }
 
@@ -153,8 +161,10 @@ internal class KtorHomeState(pinned: List<String>?) {
     private var local by mutableStateOf<Map<String, HomeStat>>(emptyMap())
     private var remote by mutableStateOf<Map<String, HomeStat>>(emptyMap())
     val stats: Map<String, HomeStat> get() = remote + local
-    var refreshing by mutableStateOf(false)
-        private set
+    val requests = MobileHomeRefresh()
+    val pullRefreshing: Boolean get() = requests.refreshing
+    private var inFlight = false
+    private var lastCompletedAtMs: Long = 0L
     var pinnedQuick by mutableStateOf(pinned)
 
     fun show(data: KtorHomeData) {
@@ -171,9 +181,11 @@ internal class KtorHomeState(pinned: List<String>?) {
     }
 
     suspend fun refresh(workspace: KtorWorkspace, force: Boolean = false) {
-        if (workspace.isDemo || refreshing) return
+        if (workspace.isDemo || inFlight) return
         if (!force && workspace.platform.isOnline() == false) return
-        refreshing = true
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        if (!force && lastCompletedAtMs > 0L && (nowMs - lastCompletedAtMs) < SILENT_COOLDOWN_MS) return
+        inFlight = true
         try {
             val latest = withContext(Dispatchers.Default) {
                 val out = remote.toMutableMap()
@@ -289,10 +301,17 @@ internal class KtorHomeState(pinned: List<String>?) {
                 }
                 out
             }
-            if (workspace.isCurrent()) remote = latest
+            if (workspace.isCurrent()) {
+                remote = latest
+                lastCompletedAtMs = Clock.System.now().toEpochMilliseconds()
+            }
         } finally {
-            refreshing = false
+            inFlight = false
         }
+    }
+
+    private companion object {
+        const val SILENT_COOLDOWN_MS = 60_000L
     }
 }
 
@@ -373,10 +392,10 @@ internal class KtorHomeHost(
     override val stats: Map<String, HomeStat> get() = state.stats
 
     override val canPullRefresh: Boolean get() = demo == null
-    override val pullRefreshing: Boolean get() = state.refreshing
+    override val pullRefreshing: Boolean get() = state.pullRefreshing
 
     override fun onPullRefresh() {
-        scope.launch { state.refresh(workspace, force = true) }
+        state.requests.request(force = true)
     }
 
     override fun onRoute(route: AppRoute) = context.open(route)
