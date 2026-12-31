@@ -112,8 +112,8 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
         /** 只发图没打字时，发给模型的那一句。 */
         private const val IMAGE_ONLY_TEXT = "（见图）"
 
-        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。 */
-        private val diskScope = kotlinx.coroutines.CoroutineScope(
+        /** 所有对话页共用一条写盘队列：同一批文件，一个接一个写。测试换主线程调度器之前要等它做完。 */
+        internal val diskScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1),
         )
 
