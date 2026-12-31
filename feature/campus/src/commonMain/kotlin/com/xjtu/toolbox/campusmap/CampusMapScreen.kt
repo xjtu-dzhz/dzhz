@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,6 +197,8 @@ fun CampusMapScreen(
     ) { page ->
         // 地图铺到顶栏后面，搜索框让开顶栏
         ReportScrollPosition({ true })
+        val barHeight = with(LocalDensity.current) { page.top.toPx() }
+        SideEffect { state.topInset = barHeight }
         Box(Modifier.fillMaxSize()) {
             CampusMapExplorer(
                 map = map,

@@ -18,6 +18,8 @@ import com.xjtu.toolbox.notification.AppNotificationChannels
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import com.xjtu.toolbox.app.l10n.AppStrings
 
@@ -51,9 +53,13 @@ internal fun Context.studyAccess(experimental: Boolean): StudyAccess {
 /** 各应用近 7 天在前台的分钟数；没有使用情况访问权限时是空的。 */
 private fun Context.recentUsageMinutes(): Map<String, Int> {
     val now = System.currentTimeMillis()
+    val start = LocalDate.now().minusDays(6).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    // 按天取再自己加：系统自动合并时可能用按周的统计，会把更早的也算进来
     return getSystemService(UsageStatsManager::class.java)
-        ?.queryAndAggregateUsageStats(now - TimeUnit.DAYS.toMillis(7), now).orEmpty()
-        .mapValues { TimeUnit.MILLISECONDS.toMinutes(it.value.totalTimeInForeground).toInt() }
+        ?.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
+        .filter { it.firstTimeStamp >= start }
+        .groupBy { it.packageName }
+        .mapValues { (_, days) -> TimeUnit.MILLISECONDS.toMinutes(days.sumOf { it.totalTimeInForeground }).toInt() }
 }
 
 @Composable

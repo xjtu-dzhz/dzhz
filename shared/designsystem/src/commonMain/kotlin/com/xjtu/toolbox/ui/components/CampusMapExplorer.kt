@@ -168,8 +168,11 @@ class CampusMapState internal constructor(map: CampusMapData) {
     var view by mutableStateOf(Size.Zero)
         internal set
 
-    /** 顶部搜索栏 + 校区切换条盖住了多高。 */
+    /** 从画面顶端算起，顶栏、搜索栏和校区切换条一共盖住了多高。 */
     var topCover by mutableFloatStateOf(0f)
+
+    /** 其中顶栏占的高度，这一截里一定看不见地图。 */
+    var topInset by mutableFloatStateOf(0f)
 
     /** 底部面板盖住了多高：定位、框住路线与拖拽边界计算时往上让。 */
     var bottomCover by mutableFloatStateOf(0f)
@@ -177,10 +180,14 @@ class CampusMapState internal constructor(map: CampusMapData) {
     private var userMoved = false
 
     private val visibleTop: Float
-        get() = topCover.coerceIn(0f, view.height * 0.45f)
+        get() = topInset + (topCover - topInset).coerceIn(0f, belowBar * 0.45f)
+
+    /** 顶栏以下的高度。 */
+    private val belowBar: Float
+        get() = (view.height - topInset).coerceAtLeast(0f)
 
     private val visibleBottom: Float
-        get() = (view.height - bottomCover).coerceIn(visibleTop + view.height * 0.2f, view.height)
+        get() = min(view.height - bottomCover, view.height).coerceAtLeast(visibleTop + belowBar * 0.2f)
 
     internal val visibleHeight: Float
         get() = max(1f, visibleBottom - visibleTop)

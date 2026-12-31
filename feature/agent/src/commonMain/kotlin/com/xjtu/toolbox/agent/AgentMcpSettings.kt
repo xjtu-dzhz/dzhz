@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,12 +96,15 @@ internal fun AgentMcpSettings(
         onDismissRequest = { if (current != null && current.isBlank) remove(current) else editing = null },
     ) {
         shown[0]?.let { server ->
-            McpServerEditor(
-                server = server,
-                onChange = { next, now -> onServers(servers.map { if (it.id == next.id) next else it }, now) },
-                onDelete = { if (server.isBlank) remove(server) else deleting = server },
-                test = test,
-            )
+            // 收起途中又点开另一个服务时，测试状态不能带过去
+            key(server.id) {
+                McpServerEditor(
+                    server = server,
+                    onChange = { next, now -> onServers(servers.map { if (it.id == next.id) next else it }, now) },
+                    onDelete = { if (server.isBlank) remove(server) else deleting = server },
+                    test = test,
+                )
+            }
         }
     }
     deleting?.let { server ->
