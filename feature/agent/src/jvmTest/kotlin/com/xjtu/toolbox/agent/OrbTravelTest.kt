@@ -57,17 +57,20 @@ class OrbTravelTest {
     }
 
     @Test
-    fun `确认返回才走回底栏`() = play {
+    fun `确认返回后马上往底栏走，不等页面缩完`() = play {
         pulled = true
         settle(32)
         depth = 0.4f
         settle(100)
-        pulled = false
+        // 导航库先出栈，手势要等页面收完尾才清掉
         home = true
         settle(48)
-        assertTrue(orb.value in 0.01f..0.99f, "松手后应该在路上，现在是 ${orb.value}")
+        assertTrue(orb.value in 0.5f..0.99f, "松手后应该刚离开边上，现在是 ${orb.value}")
+        settle(1000)
+        assertEquals(0f, orb.value)
         depth = 0f
-        settle(1500)
+        pulled = false
+        settle(100)
         assertEquals(0f, orb.value)
     }
 

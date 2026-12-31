@@ -161,7 +161,7 @@ class PidaiStage(
     /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
     var mainDepth: () -> Float by mutableStateOf({ 0f })
 
-    /** 正被手指划着返回，还没松手。没有这种手势的端不用给。 */
+    /** 返回手势进行中：从手指开始划，到松手后页面收完尾。没有这种手势的端不用给。 */
     var mainPulled: () -> Boolean by mutableStateOf({ false })
 
     /** 一份「属于哪一页」的东西：页面身份变了就作废。 */
@@ -336,13 +336,17 @@ internal class OrbTravel(
 
     val value: Float get() = if (detached) own.value else orbCurve(depth().coerceIn(0f, 1f))
 
-    suspend fun follow() = androidx.compose.runtime.snapshotFlow { pulled() to home() }.collectLatest { (pulling, back) ->
+    suspend fun follow() = androidx.compose.runtime.snapshotFlow {
+        val back = home()
+        // 松手确认后先出栈，页面收完尾手势才算结束：出了栈就不再当作拖着
+        (pulled() && !back) to back
+    }.collectLatest { (pulling, back) ->
         if (pulling && !detached) {
             own.snapTo(value)
             detached = true
         }
         if (!detached) return@collectLatest
-        own.animateTo(if (back && !pulling) 0f else 1f, spring(dampingRatio = 1f, stiffness = 220f, visibilityThreshold = 0.001f))
+        own.animateTo(if (back) 0f else 1f, spring(dampingRatio = 1f, stiffness = 220f, visibilityThreshold = 0.001f))
         if (pulling) return@collectLatest
         // 页面可能比它晚到，这时交还会往回跳
         androidx.compose.runtime.snapshotFlow(depth).first { if (back) it <= 0.001f else it >= 0.999f }
