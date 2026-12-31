@@ -13,6 +13,7 @@ internal object SiteRules {
     const val CARD_TOKEN = "access_token"
     const val YWTB_TOKEN = "id_token"
     const val DZPZ_USER = "user_id"
+    private val CARD_OK = Regex("""^\s*\{\s*"code"\s*:\s*"?200\b""")
 
     fun tokens(login: XJTULogin): Map<String, String> = buildMap {
         fun put(name: String, value: String?) { if (!value.isNullOrBlank()) this@buildMap[name] = value }
@@ -77,7 +78,9 @@ internal object SiteRules {
     /** 先看业务码：码是 200 时，流水里出现「未登录」这类字样不算失效。 */
     fun campusCardExpired(body: String): Boolean {
         if (!body.trimStart().startsWith('{')) return CampusCardContract.isAuthFailureBody(body)
-        val root = runCatching { body.safeParseJsonObject() }.getOrNull() ?: return CampusCardContract.isAuthFailureBody(body)
+        // 预读只有开头一段，长流水解析不了，看开头的业务码
+        val root = runCatching { body.safeParseJsonObject() }.getOrNull()
+            ?: return !CARD_OK.containsMatchIn(body) && CampusCardContract.isAuthFailureBody(body)
         return when (CampusCardContract.businessCode(root)) {
             "401" -> true
             "200" -> false

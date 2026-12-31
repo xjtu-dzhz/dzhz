@@ -77,6 +77,7 @@ class SiteChannelJvmTest {
     @Test
     fun `校园卡流水里出现「未登录」字样时不算登录失效`() {
         assertFalse(SiteRules.campusCardExpired("""{"code":200,"data":{"records":[{"resume":"未登录设备消费"}]}}"""))
+        assertFalse(SiteRules.campusCardExpired("""{"code":200,"data":{"records":[{"resume":"未登录设备"""), "长流水只预读到一半")
         assertTrue(SiteRules.campusCardExpired("""{"code":401,"message":"请重新登录"}"""))
         assertTrue(SiteRules.campusCardExpired("""{"code":500,"message":"用户未登录"}"""))
     }

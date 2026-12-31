@@ -128,9 +128,10 @@ abstract class SiteSession(
         if (XJTULogin.isCasLoginUrl(response.request.url) || WebVpnUtil.isLoginLanding(response.request.url)) return true
         // 不跟随跳转的请求（提交、取图）看 Location
         if (response.redirectsToLogin()) return true
-        if (bodyPreview == null) return false
-        return XJTULogin.isAuthFailureResponse(bodyPreview) || SiteRules.expired(
-            siteKey, WebVpnUtil.originalPath(response.request.url), response.header("Content-Type").orEmpty(), bodyPreview,
+        if (bodyPreview != null && XJTULogin.isAuthFailureResponse(bodyPreview)) return true
+        // 有的站点看地址就知道，不等正文
+        return SiteRules.expired(
+            siteKey, WebVpnUtil.originalPath(response.request.url), response.header("Content-Type").orEmpty(), bodyPreview.orEmpty(),
         )
     }
 
