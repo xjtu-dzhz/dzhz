@@ -84,6 +84,7 @@ internal fun PluginsSubscriptionsTab(
     val store = remember(demo, context) {
         if (demo) null else PluginV3AndroidBridge.subscriptionStore(context)
     }
+    val refreshQueue = remember(store, scope) { SubscriptionRefreshQueue(scope) }
 
     var subscriptions by remember(demo) { mutableStateOf<List<PluginRepoSubscription>>(emptyList()) }
     var bindings by remember(demo) { mutableStateOf<Map<String, PluginUpdateSource>>(emptyMap()) }
@@ -114,16 +115,27 @@ internal fun PluginsSubscriptionsTab(
     }
 
     fun refreshAll() {
-        scope.launchRefreshSubscriptions(
+        refreshQueue.launchRefreshSubscriptions(
             demo = demo,
             store = store,
             hostEnv = hostEnv,
-            refreshingAll = refreshingAll,
             onRefreshingChange = { refreshingAll = it },
             onUpdated = { updated, updatedBindings ->
                 subscriptions = updated
                 bindings = updatedBindings
             },
+        )
+    }
+
+    fun refreshOne(subId: String, afterBetaChange: Boolean = false) {
+        refreshQueue.launchRefreshOneSubscription(
+            demo = demo,
+            store = store,
+            hostEnv = hostEnv,
+            subId = subId,
+            afterBetaChange = afterBetaChange,
+            onRefreshingIdChange = { refreshingId = it },
+            onReload = { reloadLocal() },
         )
     }
 
@@ -179,19 +191,10 @@ internal fun PluginsSubscriptionsTab(
                                 store = store,
                                 action = { it.setBetaChannel(sub.id, enabled) },
                                 onReload = { reloadLocal() },
+                                onComplete = { refreshOne(sub.id, afterBetaChange = true) },
                             )
                         },
-                        onRefresh = {
-                            scope.launchRefreshOneSubscription(
-                                demo = demo,
-                                store = store,
-                                hostEnv = hostEnv,
-                                subId = sub.id,
-                                busy = busy,
-                                onRefreshingIdChange = { refreshingId = it },
-                                onReload = { reloadLocal() },
-                            )
-                        },
+                        onRefresh = { refreshOne(sub.id) },
                         onRebind = {
                             if (targetPluginId != null) {
                                 scope.launchSubscriptionMutation(
@@ -294,11 +297,10 @@ private fun materializeSelectedArtifact(entry: MarketEntry, hostEnv: PluginHostE
     )
 }
 
-private fun CoroutineScope.launchRefreshSubscriptions(
+private fun SubscriptionRefreshQueue.launchRefreshSubscriptions(
     demo: Boolean,
     store: PluginSubscriptionStore?,
     hostEnv: PluginHostEnvironment,
-    refreshingAll: Boolean,
     onRefreshingChange: (Boolean) -> Unit,
     onUpdated: (List<PluginRepoSubscription>, Map<String, PluginUpdateSource>) -> Unit,
 ) {
@@ -307,9 +309,8 @@ private fun CoroutineScope.launchRefreshSubscriptions(
         showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
         return
     }
-    if (refreshingAll) return
-    onRefreshingChange(true)
-    launch {
+    submit {
+        onRefreshingChange(true)
         try {
             val updated = withContext(Dispatchers.IO) { store.refreshAll(hostEnv) }
             onUpdated(updated, store.sourceBindings())
@@ -322,12 +323,12 @@ private fun CoroutineScope.launchRefreshSubscriptions(
     }
 }
 
-private fun CoroutineScope.launchRefreshOneSubscription(
+private fun SubscriptionRefreshQueue.launchRefreshOneSubscription(
     demo: Boolean,
     store: PluginSubscriptionStore?,
     hostEnv: PluginHostEnvironment,
     subId: String,
-    busy: Boolean,
+    afterBetaChange: Boolean,
     onRefreshingIdChange: (String?) -> Unit,
     onReload: () -> Unit,
 ) {
@@ -335,9 +336,8 @@ private fun CoroutineScope.launchRefreshOneSubscription(
         showBriefMessage(AppStrings.current.pluginsSubDemoNoNetwork)
         return
     }
-    if (busy) return
-    onRefreshingIdChange(subId)
-    launch {
+    submit(afterBetaChange = afterBetaChange) {
+        onRefreshingIdChange(subId)
         try {
             withContext(Dispatchers.IO) { store.refreshOne(subId, hostEnv) }
             onReload()
