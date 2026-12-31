@@ -1168,6 +1168,13 @@ class PluginCapabilityAcceptanceTest {
                             if (key == failWriteKey) error("simulated_disk_full")
                             raw.putString(key, value)
                         }
+
+                        override fun replaceAllDurably(entries: Map<String, String>) {
+                            raw.clear()
+                            for ((k, v) in entries) {
+                                putStringDurably(k, v)
+                            }
+                        }
                     }
                 },
             ),
@@ -1696,6 +1703,65 @@ class PluginCapabilityAcceptanceTest {
             assertTrue(secStores[PluginSharedCapabilityHost.secureStoreNameFor(pluginId)]?.data.isNullOrEmpty(), "Stale secure storage persisted for $pluginId")
             assertEquals(0L, host.blobCache.usedBytes(pluginId), "Stale blob persisted for $pluginId")
         }
+    }
+
+    @Test fun uninstallDoesNotWipeDataWrittenByNewerRegistrationDuringDelegates() = runTest {
+        val kvStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val secStores = java.util.concurrent.ConcurrentHashMap<String, MapPrefs>()
+        val blobCache = PluginBlobCache()
+        lateinit var host: PluginSharedCapabilityHost
+        var registeredGen2 = false
+        var sawOldStorageInGen2 = true
+        var sawOldSecureInGen2 = true
+        var sawOldBlobInGen2 = true
+        val b64Gen1 = Base64.getEncoder().encodeToString("gen1".encodeToByteArray())
+        val b64Gen2 = Base64.getEncoder().encodeToString("gen2".encodeToByteArray())
+
+        host = PluginSharedCapabilityHost(
+            PluginPlatformDelegates(
+                platform = PluginPlatform.ANDROID,
+                hostVersion = 100,
+                screenUx = object : PluginScreenUxDelegate {
+                    override fun update(pluginId: String, sessionId: String, keepScreenOn: Boolean?, brightness: Float?, sensitiveContent: Boolean?): String = """{"ok":true}"""
+                    override fun releaseSession(pluginId: String, sessionId: String) = Unit
+                    override fun releasePlugin(pluginId: String) {
+                        if (!registeredGen2 && pluginId == "plugin.reinstall") {
+                            registeredGen2 = true
+                            host.registerPlugin(allCapabilitiesGrant(pluginId = pluginId, generation = 2L))
+                            val call2 = PluginCapabilityCall(pluginId, versionCode = 1, generation = 2L)
+                            kotlinx.coroutines.runBlocking {
+                                sawOldStorageInGen2 = parse(host.invoke(call2, "cap.storage", "read", """{"key":"k1"}""")).getValue("value") != JsonNull
+                                sawOldSecureInGen2 = parse(host.invoke(call2, "cap.secure_storage", "read", """{"key":"s1"}""")).getValue("value") != JsonNull
+                                sawOldBlobInGen2 = host.blobCache.usedBytes(pluginId) != 0L
+                                assertTrue(parse(host.invoke(call2, "cap.storage", "write", """{"key":"k2","value":"v2"}""")).getValue("ok").jsonPrimitive.boolean)
+                                assertTrue(parse(host.invoke(call2, "cap.secure_storage", "write", """{"key":"s2","value":"sec2"}""")).getValue("ok").jsonPrimitive.boolean)
+                                assertTrue(parse(host.invoke(call2, "cap.blob_cache", "put", """{"dataBase64":"$b64Gen2","mimeType":"text/plain","name":"g2.txt"}""")).getValue("ok").jsonPrimitive.boolean)
+                            }
+                        }
+                    }
+                },
+                secureStoreFactory = { name -> secStores.getOrPut(name) { MapPrefs() } },
+                keyValueFactory = { name -> kvStores.getOrPut(name) { MapPrefs() } },
+            ),
+            blobCache,
+        )
+
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.reinstall", generation = 1L))
+        val call1 = PluginCapabilityCall("plugin.reinstall", versionCode = 1, generation = 1L)
+        assertTrue(parse(host.invoke(call1, "cap.storage", "write", """{"key":"k1","value":"v1"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call1, "cap.secure_storage", "write", """{"key":"s1","value":"sec1"}""")).getValue("ok").jsonPrimitive.boolean)
+        assertTrue(parse(host.invoke(call1, "cap.blob_cache", "put", """{"dataBase64":"$b64Gen1","mimeType":"text/plain","name":"g1.txt"}""")).getValue("ok").jsonPrimitive.boolean)
+
+        host.revokePlugin("plugin.reinstall", uninstall = true)
+
+        assertTrue(registeredGen2)
+        assertFalse(sawOldStorageInGen2)
+        assertFalse(sawOldSecureInGen2)
+        assertFalse(sawOldBlobInGen2)
+        val call2 = PluginCapabilityCall("plugin.reinstall", versionCode = 1, generation = 2L)
+        assertEquals("v2", parse(host.invoke(call2, "cap.storage", "read", """{"key":"k2"}""")).getValue("value").jsonPrimitive.content)
+        assertEquals("sec2", parse(host.invoke(call2, "cap.secure_storage", "read", """{"key":"s2"}""")).getValue("value").jsonPrimitive.content)
+        assertEquals(4L, host.blobCache.usedBytes("plugin.reinstall"))
     }
 
     private fun assertValidIcsFolding(ics: String, expectedTitle: String) {

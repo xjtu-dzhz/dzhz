@@ -135,27 +135,11 @@ class PluginStorageQuotaStore(
     }
 
     private fun stageSnapshot(staging: KeyValueStore, target: Map<String, String>) {
-        staging.withFreshSnapshot {
-            val leftovers = staging.keys().toList()
-            for (leftover in leftovers) {
-                staging.putStringDurably(leftover, null)
-            }
-            for ((k, v) in target) {
-                staging.putStringDurably(k, v)
-            }
-            if (leftovers.isEmpty() && target.isEmpty()) {
-                // Force a durable commit if a prior async clear() emptied memory without flushing disk.
-                staging.putStringDurably(STAGING_FLUSH_KEY, null)
-            }
-        }
+        staging.withFreshSnapshot { staging.replaceAllDurably(target) }
     }
 
     private fun durablyClearSlot(slot: KeyValueStore) {
-        slot.withFreshSnapshot {
-            for (stale in slot.keys().toList()) {
-                slot.putStringDurably(stale, null)
-            }
-        }
+        slot.withFreshSnapshot { slot.replaceAllDurably(emptyMap()) }
     }
 
     private fun userKeysLocked(store: KeyValueStore): Set<String> =
@@ -183,7 +167,6 @@ class PluginStorageQuotaStore(
         private const val SLOT1_ROLE: String = "s1"
         private const val META_ROLE: String = "m"
         private const val META_SLOT_KEY: String = "slot"
-        private const val STAGING_FLUSH_KEY: String = "__staging_flush$WRITTEN_AT_SUFFIX"
 
         fun isValidKey(key: String): Boolean =
             key.isNotEmpty() && !key.endsWith(WRITTEN_AT_SUFFIX) && key.none { it.isISOControl() }

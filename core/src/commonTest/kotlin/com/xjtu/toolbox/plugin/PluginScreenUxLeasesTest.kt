@@ -131,29 +131,54 @@ class PluginScreenUxLeasesTest {
         )
     }
 
-    @Test fun onStateChangedRecoversDeliveryOwnerAfterCallbackThrows() {
+    @Test fun onStateChangedDrainsQueuedReleaseBeforePropagatingCallbackFailure() {
         val observed = mutableListOf<ScreenUxState>()
         var failFirst = true
         lateinit var leases: PluginScreenUxLeases
         leases = PluginScreenUxLeases(
             onStateChanged = { state ->
+                observed += state
                 if (failFirst) {
                     failFirst = false
-                    leases.acquireOrUpdate("plugin.alpha", "p1", sensitiveContent = true)
+                    leases.releasePlugin("plugin.alpha")
                     error("boom")
                 }
-                observed += state
             },
         )
-        assertFailsWith<IllegalStateException> {
+        val thrown = assertFailsWith<IllegalStateException> {
             leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
         }
-        // A later call (even a no-op change) drains the pending notification left when the callback threw.
-        leases.releaseSession("plugin.missing", "none")
+        assertEquals("boom", thrown.message)
+        // Queued release notification must be delivered without any extra call to restart delivery.
+        assertEquals(ScreenUxState(), leases.currentState())
         assertEquals(
-            listOf(ScreenUxState(keepScreenOn = true, sensitiveContent = true)),
+            listOf(ScreenUxState(keepScreenOn = true), ScreenUxState()),
             observed,
         )
+    }
+
+    @Test fun onStateChangedAttachesSubsequentCallbackFailuresAsSuppressed() {
+        val observed = mutableListOf<ScreenUxState>()
+        var callCount = 0
+        lateinit var leases: PluginScreenUxLeases
+        leases = PluginScreenUxLeases(
+            onStateChanged = { state ->
+                observed += state
+                when (++callCount) {
+                    1 -> {
+                        leases.releasePlugin("plugin.alpha")
+                        error("first")
+                    }
+                    2 -> error("second")
+                }
+            },
+        )
+        val thrown = assertFailsWith<IllegalStateException> {
+            leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
+        }
+        assertEquals("first", thrown.message)
+        assertEquals(listOf("second"), thrown.suppressedExceptions.map { it.message })
+        assertEquals(listOf(ScreenUxState(keepScreenOn = true), ScreenUxState()), observed)
     }
 
     @Test fun hostBindingsSupportsConfigurableV3StateLimit() {

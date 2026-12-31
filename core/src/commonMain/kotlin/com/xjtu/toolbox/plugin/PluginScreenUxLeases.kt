@@ -118,22 +118,35 @@ class PluginScreenUxLeases(
     }
 
     private fun drainEmissions() {
-        while (true) {
-            val next = synchronizedBlock(lock) {
-                if (pendingEmissions.isEmpty()) {
-                    delivering = false
-                    null
-                } else {
-                    pendingEmissions.removeFirst()
+        var firstFailure: Throwable? = null
+        var finished = false
+        try {
+            while (true) {
+                val next = synchronizedBlock(lock) {
+                    if (pendingEmissions.isEmpty()) {
+                        delivering = false
+                        finished = true
+                        null
+                    } else {
+                        pendingEmissions.removeFirst()
+                    }
+                } ?: break
+                try {
+                    onStateChanged(next)
+                } catch (t: Throwable) {
+                    if (firstFailure == null) {
+                        firstFailure = t
+                    } else if (t !== firstFailure) {
+                        firstFailure.addSuppressed(t)
+                    }
                 }
-            } ?: return
-            try {
-                onStateChanged(next)
-            } catch (t: Throwable) {
+            }
+        } finally {
+            if (!finished) {
                 synchronizedBlock(lock) { delivering = false }
-                throw t
             }
         }
+        firstFailure?.let { throw it }
     }
 
     companion object {

@@ -229,8 +229,12 @@ class PluginSharedCapabilityHost(
      */
     fun revokePlugin(pluginId: String, uninstall: Boolean = false) {
         require(PLUGIN_ID_PATTERN.matches(pluginId)) { "Invalid pluginId: $pluginId" }
+        var cleanupFailure: Throwable? = null
         synchronizedBlock(lock) {
             grants.remove(pluginId)
+            if (uninstall) {
+                cleanupFailure = runCatching { clearPluginDataLocked(pluginId) }.exceptionOrNull()
+            }
         }
         try {
             runCatching { delegates.screenUx?.releasePlugin(pluginId) }
@@ -238,15 +242,10 @@ class PluginSharedCapabilityHost(
             try {
                 runCatching { delegates.focusQuietSet?.invoke(pluginId, null) }
             } finally {
-                try {
-                    runCatching { delegates.reminderSync?.invoke(pluginId, null, null, true) }
-                } finally {
-                    if (uninstall) {
-                        clearPluginData(pluginId)
-                    }
-                }
+                runCatching { delegates.reminderSync?.invoke(pluginId, null, null, true) }
             }
         }
+        cleanupFailure?.let { throw it }
     }
 
     /** Returns true iff [pluginId] is currently active and permitted to invoke [capId]. */
@@ -1906,10 +1905,10 @@ class PluginSharedCapabilityHost(
         return secureStores.getOrPut(pluginId) { factory(storeName) }
     }
 
-    private fun clearPluginData(pluginId: String) {
+    private fun clearPluginDataLocked(pluginId: String) {
         val failures = mutableListOf<Throwable>()
-        val cachedStorage = synchronizedBlock(lock) { storageStores.remove(pluginId) }
-        val cachedSecure = synchronizedBlock(lock) { secureStores.remove(pluginId) }
+        val cachedStorage = storageStores.remove(pluginId)
+        val cachedSecure = secureStores.remove(pluginId)
 
         runCatching {
             val storage = cachedStorage
@@ -1922,7 +1921,7 @@ class PluginSharedCapabilityHost(
             val storeName = secureStoreNameFor(pluginId)
             runCatching {
                 val target = cachedSecure ?: secureFactory(storeName)
-                target.clear()
+                synchronizedBlock(secureLock) { target.clear() }
             }.onFailure { failures += it }
             if (secureFactory === DEFAULT_SECURE_STORE_FACTORY) {
                 runCatching { wipeSecureStore(storeName) }.onFailure { failures += it }
