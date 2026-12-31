@@ -115,9 +115,16 @@ fun LibraryScreen(
             }
         }
     }
+    val seatScope = rememberSaveable { mutableStateOf(SCOPE_AVAILABLE) }
+    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     LaunchedEffect(vm) {
         vm.events.collect { appAuthExpiry.onAuthExpired(
-            AppRoute.Library, hasContent = { vm.seats.isNotEmpty() || vm.planLayout != null || vm.myBooking != null }, onBack,
+            AppRoute.Library,
+            hasContent = {
+                vm.seats.isNotEmpty() || vm.planLayout != null || vm.myBooking != null ||
+                    (s.favoritesOpen && vm.savedFavorites.keys.isNotEmpty())
+            },
+            onBack,
         ) }
     }
 
@@ -135,8 +142,6 @@ fun LibraryScreen(
     // 底栏上的图书馆页不重建 ViewModel：首页推荐等别处放进信箱的定位在这里接
     LaunchedEffect(Unit) { vm.takeFocus() }
 
-    val seatScope = rememberSaveable { mutableStateOf(SCOPE_AVAILABLE) }
-    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     // 换区域：选中清空，朝向回到自动
     LaunchedEffect(vm.selectedAreaCode) {
         seatPlanUi.selected.value = null
