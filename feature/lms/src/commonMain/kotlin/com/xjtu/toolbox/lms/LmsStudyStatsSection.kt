@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -101,33 +102,65 @@ private fun parsePercentRatio(raw: String?): Float? {
 
 @Composable
 private fun ComparisonRow(label: String, mine: String?, average: String?, header: Boolean = false) {
-    val colors = DzhzTheme.colors
     val style = if (header) DzhzTheme.type.note else DzhzTheme.type.small
-    val mineRatio = if (header) null else parsePercentRatio(mine)
-    val avgRatio = if (header) null else parsePercentRatio(average)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, Modifier.weight(1f), color = if (header) colors.muted else colors.ink, style = style)
-            Text(
-                mine ?: "—", Modifier.weight(1f), textAlign = TextAlign.End, style = style,
-                color = if (header || mine == null) colors.muted else colors.accent,
-                fontWeight = if (header || mine == null) FontWeight.Normal else FontWeight.SemiBold,
-            )
-            Text(
-                average ?: "—", Modifier.weight(1f), textAlign = TextAlign.End, style = style,
-                color = if (header || average == null) colors.muted else colors.ink,
-            )
+            ComparisonLabelCell(label, header, style)
+            ComparisonMineCell(mine, header, style)
+            ComparisonAverageCell(average, header, style)
         }
-        if (mineRatio != null || avgRatio != null) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                mineRatio?.let { AnimatedBar(it, colors.accent, height = 4.dp) }
-                avgRatio?.let { AnimatedBar(it, colors.muted.copy(alpha = 0.45f), height = 4.dp) }
-            }
-        }
+        if (!header) ComparisonBars(mine, average)
+    }
+}
+
+@Composable
+private fun RowScope.ComparisonLabelCell(label: String, header: Boolean, style: TextStyle) {
+    val colors = DzhzTheme.colors
+    Text(label, Modifier.weight(1f), color = if (header) colors.muted else colors.ink, style = style)
+}
+
+@Composable
+private fun RowScope.ComparisonMineCell(value: String?, header: Boolean, style: TextStyle) {
+    val colors = DzhzTheme.colors
+    val active = isActiveComparisonValue(value, header)
+    Text(
+        value ?: "—",
+        Modifier.weight(1f),
+        textAlign = TextAlign.End,
+        style = style,
+        color = if (active) colors.accent else colors.muted,
+        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+    )
+}
+
+@Composable
+private fun RowScope.ComparisonAverageCell(value: String?, header: Boolean, style: TextStyle) {
+    val colors = DzhzTheme.colors
+    val active = isActiveComparisonValue(value, header)
+    Text(
+        value ?: "—",
+        Modifier.weight(1f),
+        textAlign = TextAlign.End,
+        style = style,
+        color = if (active) colors.ink else colors.muted,
+    )
+}
+
+private fun isActiveComparisonValue(value: String?, header: Boolean): Boolean = !header && value != null
+
+@Composable
+private fun ComparisonBars(mine: String?, average: String?) {
+    val mineRatio = parsePercentRatio(mine)
+    val avgRatio = parsePercentRatio(average)
+    if (mineRatio == null && avgRatio == null) return
+    val colors = DzhzTheme.colors
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        mineRatio?.let { AnimatedBar(it, colors.accent, height = 4.dp) }
+        avgRatio?.let { AnimatedBar(it, colors.muted.copy(alpha = 0.45f), height = 4.dp) }
     }
 }
 

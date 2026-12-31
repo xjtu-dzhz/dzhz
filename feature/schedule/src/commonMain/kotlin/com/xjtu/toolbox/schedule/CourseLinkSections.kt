@@ -169,6 +169,11 @@ fun CourseLinkSections(
     val activityId = replay?.activityId
     val replayCourseId = replay?.courseId
     val hasReplay = activityId != null && replayCourseId != null
+    val onReplayClick: (() -> Unit)? = if (hasReplay) {
+        { onNavigate(AppRoute.Lms(replayCourseId, activityId)) }
+    } else {
+        null
+    }
     AnimatedVisibility(visible = replayLoading || hasReplay) {
         SolidCard(Modifier.fillMaxWidth(), color = courseDetailTileColor()) {
             ListRow(
@@ -184,7 +189,7 @@ fun CourseLinkSections(
                     }
                 },
                 chevron = hasReplay,
-                onClick = if (hasReplay) ({ onNavigate(AppRoute.Lms(replayCourseId, activityId)) }) else null,
+                onClick = onReplayClick,
             )
         }
     }
