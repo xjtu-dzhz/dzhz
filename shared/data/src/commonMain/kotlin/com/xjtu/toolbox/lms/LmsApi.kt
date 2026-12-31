@@ -1,37 +1,47 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.lms
 
+import kotlin.concurrent.Volatile
+import kotlinx.io.IOException
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteReply
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.LmsLogin
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
-import com.xjtu.toolbox.network.cancellingCalls
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import com.xjtu.toolbox.auth.OneShotBody
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.executeQuery
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 // ════════════════════════════════════════
 //  LmsApi — 思源学堂 API 封装
 // ════════════════════════════════════════
 
-class LmsApi(private val site: SiteSession) {
+class LmsApi internal constructor(
+    private val site: SiteChannel,
+    /** 录播服务是另一个站，用它自己的凭证。 */
+    private val readReplay: suspend (LmsReplayRequest.Rms) -> JsonObject?,
+) {
+    constructor(site: SiteChannel) : this(site, { rms ->
+        try {
+            parseLmsReply(site.read(CasRequest(rms.url, LmsLogin.API_HEADERS + rms.headers)))
+        } catch (_: LmsBadResponse) {
+            null
+        }
+    })
+
     private val baseUrl = LmsLogin.BASE_URL
     private val catalog = LmsCourseCatalog { path -> getJson("$baseUrl/$path") }
 
     // 缓存
     private var cachedUserInfo: LmsUserInfo? = null
     private val replayApi = LmsReplayApi { request ->
-        val builder = authenticatedRequest(request.url).get()
-        (request as? LmsReplayRequest.Rms)?.headers?.forEach { (name, value) -> builder.header(name, value) }
-        try {
-            requireJson(builder.build())
-        } catch (_: LmsBadResponse) {
-            null
+        when (request) {
+            is LmsReplayRequest.Player -> getJson(request.url)
+            is LmsReplayRequest.Rms -> readReplay(request)
         }
     }
 
@@ -53,9 +63,7 @@ class LmsApi(private val site: SiteSession) {
 
     private val overview = LmsOverview(
         get = { getJson("$baseUrl/$it") },
-        postJson = { path, body ->
-            requireJson(authenticatedRequest("$baseUrl/$path").post(body.toRequestBody("application/json".toMediaType())).build())
-        },
+        postJson = { path, body -> requireJson("$baseUrl/$path", json = body) },
         invalid = { throw LmsBadResponse(it) },
     )
 
@@ -70,12 +78,12 @@ class LmsApi(private val site: SiteSession) {
     suspend fun getCourseOutline(courseId: Int): LmsCourseOutline = catalog.outline(courseId)
 
     suspend fun completedHomework(courseId: Int): Set<Int> =
-        cancellingCalls { catalog.completedHomework(courseId) }
+        catalog.completedHomework(courseId)
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 
     private val messages = LmsMessageApi(
-        read = { path -> requireJson(authenticatedRequest("$baseUrl/$path").get().build()) },
+        read = { path -> requireJson("$baseUrl/$path") },
         user = { getUserInfo().id },
         organization = { getUserInfo().orgId },
         post = { receipt -> postStatus("$baseUrl/${receipt.path}") },
@@ -105,10 +113,8 @@ class LmsApi(private val site: SiteSession) {
         messages.markNotificationsRead(types)
 
     /** 无请求体的 POST，只要状态码。目前只用来标已读，重复一次结果一样，重登后可以再发。 */
-    private suspend fun postStatus(url: String): Int {
-        val req = authenticatedRequest(url).post("".toRequestBody(null)).build()
-        return site.executeQuery(req).use { it.code }
-    }
+    private suspend fun postStatus(url: String): Int =
+        site.send(CasRequest(url, LmsLogin.API_HEADERS, form = emptyList()), SiteCall.REPEATABLE).code
 
     suspend fun getCourseBulletins(courseId: Int) = messages.courseBulletins(courseId)
 
@@ -126,7 +132,7 @@ class LmsApi(private val site: SiteSession) {
     internal suspend fun getLessonMetadata(brief: LmsActivity): LmsActivity = activities.lessonMetadata(brief)
 
     private val activities = LmsActivityReader(
-        read = { path -> requireJson(authenticatedRequest("$baseUrl/$path").get().build()) },
+        read = { path -> requireJson("$baseUrl/$path") },
         currentUser = { getUserInfo().id },
         replays = replayApi::videos,
         baseUrl = baseUrl,
@@ -139,131 +145,45 @@ class LmsApi(private val site: SiteSession) {
 
     // ── 内部方法 ──────────────────────
 
-    /**
-     * 官方下载就是 GET /api/uploads/{id}/blob。
-     * 活动未结束时 200 或 302 到 media.xjtu.edu.cn（带 timestamp/token）；
-     * 已结束时学堂直接 403。不要再换别的 URL。
-     */
-    suspend fun downloadToStream(url: String, outputStream: java.io.OutputStream): Boolean {
-        return pullToStream(url, outputStream) == LmsDownloadResult.Ok
-    }
+    private suspend fun getIndexPage(): String =
+        site.read(CasRequest("$baseUrl/${LmsIndexProfile.PATH}", LmsLogin.API_HEADERS)).text
 
-    suspend fun downloadUpload(upload: LmsUpload, outputStream: java.io.OutputStream): LmsDownloadResult {
-        val url = lmsUploadContentUrl(upload, allowPreview = false, baseUrl = baseUrl) ?: return LmsDownloadResult.Failed
-        return pullToStream(url, outputStream)
-    }
-
-    suspend fun downloadBytes(url: String): ByteArray? = pullToBytes(url)
-
-    suspend fun downloadUploadBytes(upload: LmsUpload): ByteArray? {
-        val url = lmsUploadContentUrl(upload, allowPreview = true, baseUrl = baseUrl) ?: return null
-        return pullToBytes(url)
-    }
-
-    private suspend fun pullToStream(url: String, outputStream: java.io.OutputStream): LmsDownloadResult {
-        return try {
-            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build())
-            resp.use { r ->
-                when {
-                    r.code == 403 -> {
-                        Log.w(TAG, "download $url → 403")
-                        LmsDownloadResult.Forbidden
-                    }
-                    !r.isSuccessful -> {
-                        Log.w(TAG, "download $url → HTTP ${r.code}")
-                        LmsDownloadResult.Failed
-                    }
-                    else -> {
-                        r.body?.byteStream()?.use { it.copyTo(outputStream) }
-                            ?: return LmsDownloadResult.Failed
-                        LmsDownloadResult.Ok
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "downloadToStream failed: $url", e)
-            LmsDownloadResult.Failed
-        }
-    }
-
-    private suspend fun pullToBytes(url: String): ByteArray? {
-        return try {
-            val resp = site.executeWithReAuth(authenticatedRequest(url).get().build())
-            resp.use { r ->
-                if (!r.isSuccessful) {
-                    Log.w(TAG, "downloadBytes $url → HTTP ${r.code}")
-                    return null
-                }
-                r.body?.bytes()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "downloadBytes failed: $url", e)
-            null
-        }
-    }
-
-    private suspend fun getIndexPage(): String {
-        val req = authenticatedRequest("$baseUrl/${LmsIndexProfile.PATH}").get().build()
-        val resp = site.executeWithReAuth(req)
-        return resp.body?.use { it.string() } ?: ""
-    }
-
-    /** 学堂回了错误状态码或不是 JSON 对象的东西（错误页、登录页）。 */
-    private class LmsBadResponse(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
-
-    /**
-     * 发请求并要求拿到 JSON 对象：非 2xx、空、解析不了都抛 [LmsBadResponse]（#1008）。
-     * 网络异常、会话失效照常往外抛。
-     */
-    private suspend fun requireJson(req: Request): JsonObject {
-        val resp = site.executeQuery(req)
-        return resp.use { r ->
-            val body = r.body?.string()
-            if (!r.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${r.code}")
-            parseLmsResponse(body, expired = { throw LmsBadResponse("思源学堂登录态已失效") }) {
-                throw LmsBadResponse(it)
-            }
-        }
-    }
+    /** 网络异常、会话失效照常往外抛；其余见 [parseLmsReply]。 */
+    private suspend fun requireJson(url: String, json: String? = null): JsonObject =
+        parseLmsReply(site.read(CasRequest(url, LmsLogin.API_HEADERS, json = json)))
 
     /**
      * 宽松版：状态码不对或不是 JSON 时记日志、返回 null，给「拿不到就算了」的辅助字段用。
      * 网络异常、会话失效、取消照常往外抛。列表类接口用 [requireJson]，别把失败说成「没有」。
      */
-    private suspend fun getJson(url: String, headers: Map<String, String>? = null): JsonObject? {
-        val builder = authenticatedRequest(url).get()
-        headers?.forEach { (k, v) -> builder.header(k, v) }
-        return try {
-            requireJson(builder.build())
-        } catch (e: LmsBadResponse) {
-            Log.e(TAG, "getJson: ${e.message} for $url", e)
-            null
-        }
+    private suspend fun getJson(url: String): JsonObject? = try {
+        requireJson(url)
+    } catch (e: LmsBadResponse) {
+        Log.e(TAG, "getJson: ${e.message} for $url", e)
+        null
     }
 
-    internal suspend fun readJsonValue(path: String): kotlinx.serialization.json.JsonElement {
-        val req = authenticatedRequest("$baseUrl/$path").get().build()
-        return site.executeWithReAuth(req).use { response ->
-            if (!response.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${response.code}")
-            parseLmsValue(response.body?.string(), expired = { throw LmsBadResponse("思源学堂登录态已失效") }) {
-                throw LmsBadResponse(it)
-            }
-        }
+    internal suspend fun readJsonValue(path: String): JsonElement {
+        val reply = site.read(CasRequest("$baseUrl/$path", LmsLogin.API_HEADERS))
+        if (!reply.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${reply.code}")
+        return parseLmsValue(reply.text, expired = { throw LmsBadResponse("思源学堂登录态已失效") }) { throw LmsBadResponse(it) }
     }
 
+    /** 数字签到只发一次：重复提交会占用次数，登录失效也交回页面由用户再点。 */
     internal suspend fun putRollcallAnswer(id: Int, json: String): Pair<Int, String> {
         require(id > 0)
-        val request = authenticatedRequest("$baseUrl/${LmsPath.ANSWER_NUMBER_ROLLCALL.path(id)}")
-            .put(OneShotBody(json.toRequestBody("application/json".toMediaType()))).build()
-        return site.executeWithReAuth(
-            request, followRedirects = false, replayOnAuthFailure = false,
-        ).use { it.code to it.body.string() }
+        val request = CasRequest("$baseUrl/${LmsPath.ANSWER_NUMBER_ROLLCALL.path(id)}", LmsLogin.API_HEADERS, json = json)
+        return site.send(request, SiteCall.SUBMIT, method = "PUT").let { it.code to it.text }
     }
+}
 
-    private fun authenticatedRequest(url: String): Request.Builder =
-        Request.Builder()
-            .url(url)
-            .apply { LmsLogin.API_HEADERS.forEach { (name, value) -> header(name, value) } }
+/** 学堂回了错误状态码或不是 JSON 的东西（错误页、登录页）。 */
+private class LmsBadResponse(message: String) : IOException(message)
+
+/** 要求拿到 JSON 对象：非 2xx、空、解析不了都抛 [LmsBadResponse]（#1008）。 */
+private fun parseLmsReply(reply: SiteReply): JsonObject {
+    if (!reply.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${reply.code}")
+    return parseLmsResponse(reply.text, expired = { throw LmsBadResponse("思源学堂登录态已失效") }) { throw LmsBadResponse(it) }
 }
 
 private const val CLASSIFICATIONS = "api/org-bulletin/classifications"

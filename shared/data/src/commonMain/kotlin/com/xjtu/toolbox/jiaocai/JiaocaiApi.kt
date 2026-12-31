@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
+import com.xjtu.toolbox.auth.textbookReader
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.TextbookRequest
 import com.xjtu.toolbox.auth.textbookPage
 import com.xjtu.toolbox.util.arr
@@ -11,7 +13,9 @@ import com.xjtu.toolbox.util.safeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
 
-internal class JiaocaiApiCore(private val request: TextbookRequest) {
+class JiaocaiApi internal constructor(private val request: TextbookRequest) {
+    constructor(site: SiteChannel) : this(textbookReader(site))
+
     private val BASE get() = JiaocaiLogin.BASE
     private val FID get() = "17071"
     private val PAGE_ID get() = "13858"

@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.jiaocai
 
-import com.xjtu.toolbox.auth.SiteSession
+import kotlinx.coroutines.IO
+import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:shared:model` 的 [JiaocaiSource] 在 `:data` 里的实现（Android 与桌面共用） */
-class AppJiaocaiSource(site: SiteSession) : JiaocaiSource {
+/** `:shared:model` 的 [JiaocaiSource] 在 `:data` 里的实现（各端共用） */
+class AppJiaocaiSource(site: SiteChannel) : JiaocaiSource {
 
     private val api = JiaocaiApi(site)
 

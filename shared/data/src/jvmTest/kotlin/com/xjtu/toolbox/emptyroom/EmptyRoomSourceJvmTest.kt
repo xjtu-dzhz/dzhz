@@ -155,7 +155,7 @@ class EmptyRoomSourceJvmTest {
     @Test
     fun `直查教务：逐节问出 11 节状态，两条噪声行被滤掉`() {
         withSiteLogin(JwxtSession()) { site, fake ->
-            val query = directRooms(site.client)
+            val query = directRooms(site)
             val progress = mutableListOf<Pair<Int, Int>>()
 
             val rooms = runBlocking { query.day(LIVE_CAMPUS, BUILDING_A, DATE) { done, total -> progress += done to total } }

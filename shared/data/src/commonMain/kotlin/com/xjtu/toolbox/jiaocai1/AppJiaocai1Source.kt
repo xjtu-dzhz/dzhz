@@ -1,18 +1,18 @@
 package com.xjtu.toolbox.jiaocai1
 
-import com.xjtu.toolbox.auth.SiteSession
+import kotlinx.coroutines.IO
+import com.xjtu.toolbox.auth.SiteChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/** `:shared:model` 的 [Jiaocai1Source] 在 `:data` 里的实现（Android 与桌面共用） */
-class AppJiaocai1Source(
-    site: SiteSession,
-    cacheRoot: File,
+/** `:shared:model` 的 [Jiaocai1Source] 在 `:data` 里的实现（各端共用） */
+class AppJiaocai1Source internal constructor(
+    site: SiteChannel,
+    disk: Jiaocai1PageDisk,
 ) : Jiaocai1Source {
 
     private val api = Jiaocai1Api(site)
-    private val pages = Jiaocai1PageLoader(site, cacheRoot)
+    private val pages = Jiaocai1PageLoader(site, disk)
 
     override suspend fun classifyTree(): List<Jiaocai1Category> =
         withContext(Dispatchers.IO) { api.classifyTree() }

@@ -1,6 +1,12 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.util.arr
+import com.xjtu.toolbox.util.obj
+import kotlinx.serialization.json.jsonObject
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.auth.AuthExpiredException
@@ -25,11 +31,27 @@ internal fun interface JwxtTransport {
     fun courses() = SchoolCourseRequest { url, form, headers -> send(url, form?.toList(), headers) }
 }
 
-/** 每个教务会话持有自己的学期快照。表单和请求头均交给传输层原样编码一次。 */
-internal class JwxtScheduleCore(
+/** 教务课表、全校课程和教材报表共用。打开应用首页只为建立会话，正文不用。 */
+internal fun jwxtTransport(site: SiteChannel) = JwxtTransport { url, form, headers ->
+    val reply = site.read(CasRequest(url, headers, form))
+    if (form == null && url.endsWith("/*default/index.do")) "" else reply.text
+}
+
+/** [term] 是不是一个学期号（`2026-2027-1`）。 */
+fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
+
+/**
+ * 教务的学生课表、考试、学期与教材，各端共用。每个教务会话持有自己的学期快照。
+ *
+ * [rows] 给的是排课原样，不反映调课、停课、补课，网页服务端的 `/api/jwxt/schedule` 端出去的就是它；
+ * [schedule] 才把调停课记录合进去，课表页走这一条。
+ */
+class JwxtScheduleApi internal constructor(
     private val today: () -> LocalDate = ::todayOnCampus,
     private val transport: JwxtTransport,
 ) : JwxtScheduleSource {
+    constructor(site: SiteChannel) : this(transport = jwxtTransport(site))
+
     private val request = transport.courses()
     private val cacheLock = Any()
     private val names = mutableMapOf<String, String>()
@@ -68,13 +90,43 @@ internal class JwxtScheduleCore(
 
     override fun isConfirmedTerm(term: String) = synchronizedBlock(cacheLock) { cachedTermCode == term && termCheckedOn == today() }
 
-    override suspend fun termList(): List<String> {
-        val terms = JwxtScheduleParser.forSchedule(SchoolCourseApiCore(request).scheduleTerms())
+    /** 学期列表。教务取不到时按日历推最近几个，页面照样能选。 */
+    override suspend fun termList(): List<String> = try {
+        fetchTermList()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: AccountSwitchedException) {
+        throw e
+    } catch (_: Exception) {
+        recentTerms()
+    }
+
+    private suspend fun fetchTermList(): List<String> {
+        val terms = JwxtScheduleParser.forSchedule(SchoolCourseApi(request).scheduleTerms())
         if (terms.isEmpty()) return recentTerms()
         synchronizedBlock(cacheLock) {
             terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { names[t.code] = it } }
         }
         return terms.map { it.code }
+    }
+
+    /** 整学期课表行（`wdkb` 的 `xskcb.do`）。 */
+    suspend fun rows(term: String): List<ScheduleRow> {
+        val rows = request.request(JwxtEndpoint.COURSES.url, mapOf("XNXQDM" to term), emptyMap()).safeParseJsonObject()
+            .obj("datas")?.obj("xskcb")?.arr("rows") ?: return emptyList()
+        return rows.map { element ->
+            val row = element.jsonObject
+            ScheduleRow(
+                courseName = row["KCM"].safeString(),
+                teacher = row["SKJS"].safeString(),
+                classroom = row["JASMC"].safeString(),
+                dayOfWeek = row["SKXQ"].safeString(),
+                startSection = row["KSJC"].safeString(),
+                endSection = row["JSJC"].safeString(),
+                weeksText = row["ZCMC"].safeString(),
+                classId = row["JXBID"].safeString(),
+            )
+        }
     }
 
     internal suspend fun recentTerms(): List<String> {
@@ -137,10 +189,10 @@ internal class JwxtScheduleCore(
 
     /**
      * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
-     * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApiCore]（应用初始化只做一次）。
+     * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApi]（应用初始化只做一次）。
      */
     override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
-        val api = SchoolCourseApiCore(request)
+        val api = SchoolCourseApi(request)
         val credits = HashMap<String, Double>()
         val notFound = HashSet<String>()
         for (code in codes.distinct().filter { it.isNotBlank() }) {

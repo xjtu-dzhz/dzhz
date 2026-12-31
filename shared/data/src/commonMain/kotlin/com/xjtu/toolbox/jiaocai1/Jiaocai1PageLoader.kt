@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.webvpn.unwrapWebVpn
+import com.xjtu.toolbox.auth.SiteChannel
+import com.xjtu.toolbox.auth.SiteCall
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
@@ -33,11 +37,20 @@ internal fun interface TextbookImages {
 }
 
 /** 共享在线阅读器：沿用既有封面规则、阅读器预热与五页预取窗口。 */
-internal class Jiaocai1PageLoaderCore(
+class Jiaocai1PageLoader internal constructor(
     private val images: TextbookImages,
     private val disk: Jiaocai1PageDisk,
-    private val unwrapVpn: (String) -> String?,
+    private val unwrapVpn: (String) -> String? = ::unwrapWebVpn,
 ) : Jiaocai1PageBytes {
+    /** 封面的跳转由这里逐跳核对去向，不让网络层自己跟。 */
+    internal constructor(site: SiteChannel, disk: Jiaocai1PageDisk) : this(
+        TextbookImages { url, headers, cover ->
+            val reply = site.send(CasRequest(url, headers), SiteCall.READ, followRedirects = !cover)
+            TextbookImage(reply.code, reply.url, reply.bytes.takeIf { reply.isSuccessful }, reply.location)
+        },
+        disk,
+    )
+
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchJobs = mutableMapOf<String, Job>()
     private var prefetchBook: String? = null
@@ -111,7 +124,7 @@ internal class Jiaocai1PageLoaderCore(
 
     private suspend fun download(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? {
         prime(handle)
-        val response = fetch(Jiaocai1ApiCore.pageUrl(handle, page), IMAGE_HEADERS, cover = false)
+        val response = fetch(Jiaocai1Api.pageUrl(handle, page), IMAGE_HEADERS, cover = false)
         val bytes = response?.imageBytes() ?: return null
         currentCoroutineContext().ensureActive()
         disk.write(handle.ssno, page.fileName, bytes, first = page.index == 0)
@@ -121,7 +134,7 @@ internal class Jiaocai1PageLoaderCore(
     private suspend fun prime(handle: Jiaocai1BookHandle) = primeLock.withLock {
         val first = handle.pages.firstOrNull() ?: return@withLock
         if (primed[handle.ssno] == handle.jpgPath) return@withLock
-        val url = Jiaocai1ApiCore.pageUrl(handle, first).replace("?zoom=0", "?pi=2&zoom=0")
+        val url = Jiaocai1Api.pageUrl(handle, first).replace("?zoom=0", "?pi=2&zoom=0")
         val response = fetch(url, mapOf("Referer" to IMAGE_REFERER), cover = false)
         if (response != null && response.status in 200..299) primed[handle.ssno] = handle.jpgPath
     }
@@ -153,10 +166,10 @@ internal class Jiaocai1PageLoaderCore(
     private companion object {
         const val MAX_COVER_HOPS = 2
         val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-        const val IMAGE_REFERER = "${Jiaocai1ApiCore.BASE}/jpath/reader/reader.shtml"
+        const val IMAGE_REFERER = "${Jiaocai1Api.BASE}/jpath/reader/reader.shtml"
         const val ACCEPT = "image/avif,image/webp,image/png,image/*;q=0.8,*/*;q=0.5"
         val IMAGE_HEADERS = mapOf("Accept" to ACCEPT, "Referer" to IMAGE_REFERER)
-        val COVER_HEADERS = mapOf("Accept" to ACCEPT, "Referer" to "${Jiaocai1ApiCore.BASE}/front/")
+        val COVER_HEADERS = mapOf("Accept" to ACCEPT, "Referer" to "${Jiaocai1Api.BASE}/front/")
 
         private fun ByteArray.looksLikeImage(): Boolean =
             size >= 8 && (
@@ -173,7 +186,9 @@ internal class Jiaocai1PageLoaderCore(
     }
 }
 
-internal fun resolveTextbookCoverRedirect(base: String, location: String, unwrapVpn: (String) -> String?): String? {
+internal fun resolveTextbookCoverRedirect(
+    base: String, location: String, unwrapVpn: (String) -> String? = ::unwrapWebVpn,
+): String? {
     if (!safeUrlText(location)) return null
     val next = runCatching {
         URLBuilder(Url(base)).apply {
@@ -190,7 +205,7 @@ private fun isReaderOrigin(raw: String, unwrapVpn: (String) -> String?): Boolean
     if (wire.user != null || wire.password != null || wire.protocol !in setOf(URLProtocol.HTTP, URLProtocol.HTTPS)) return false
     val target = unwrapVpn(raw)?.let { runCatching { Url(it) }.getOrNull() } ?: wire
     return target.user == null && target.password == null &&
-        target.host.equals(Jiaocai1ApiCore.HOST, ignoreCase = true) &&
+        target.host.equals(Jiaocai1Api.HOST, ignoreCase = true) &&
         // 这个站自己就会发带端口（9088）的地址，不核对端口
         target.protocol in setOf(URLProtocol.HTTP, URLProtocol.HTTPS)
 }

@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.read
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JsLogin
 import com.xjtu.toolbox.util.intValue
@@ -33,7 +35,7 @@ import kotlinx.serialization.json.put
  * 有研究生反馈这里的课表比考勤门户稳。任何一周格式对不上就整体放弃，由 [ScheduleSourceRouter] 退回教务。
  * 和上游的一处不同：上游把同一天同一门课同一教室的所有节次合成一段，上下午各一次的课会并成一整天；这里按连续节次切段。
  */
-internal class JsScheduleCore(private val send: suspend (CasRequest) -> Pair<Int, String>) {
+internal class JsScheduleApi(private val site: SiteChannel) {
     /** 整学期课表。一周一个请求，限 4 路并发，免得一次刷新对平台打出二十个并发。 */
     suspend fun getSchedule(termCode: String): List<CourseItem> = coroutineScope {
         val gate = Semaphore(4)
@@ -65,7 +67,9 @@ internal class JsScheduleCore(private val send: suspend (CasRequest) -> Pair<Int
                 "Referer" to JsLogin.SERVICE_URL, "Content-Type" to JsLogin.JSON),
             json = payload,
         )
-        val (code, body) = send(request)
+        val reply = site.read(request)
+        val code = reply.code
+        val body = reply.text
         if (code !in 200..299) throw kotlinx.io.IOException("智慧教室课表第${week}周：HTTP $code")
         return parseJsWeek(body, week)
     }

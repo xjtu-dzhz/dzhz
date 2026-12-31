@@ -1,6 +1,8 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.auth.textbookReader
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.TextbookRequest
 import com.xjtu.toolbox.auth.textbookPage
 import com.xjtu.toolbox.util.arr
@@ -15,11 +17,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
 
-internal class Jiaocai1ApiCore(
+class Jiaocai1Api internal constructor(
     private val request: TextbookRequest,
     private val legacyReaderBase: String? = null,
     private val session: Any = Any(),
 ) {
+    constructor(site: SiteChannel) : this(textbookReader(site), legacyReaderBase = LEGACY_BASE, session = site)
+
     private suspend fun get(url: String, referer: String = "$BASE/front/"): String =
         textbookPage(request, url, mapOf("Referer" to referer, "X-Requested-With" to "XMLHttpRequest"))
 

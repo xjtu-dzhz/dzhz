@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.schedule
 
-/** :shared:model 的 [SchoolCourseSource] 的实现 —— 包住 [SchoolCourseApiCore]。 */
-class AppSchoolCourseSourceCore(private val api: SchoolCourseApiCore) : SchoolCourseSource {
+import com.xjtu.toolbox.auth.SiteChannel
+
+/** :shared:model 的 [SchoolCourseSource] 的实现 —— 包住 [SchoolCourseApi]。 */
+class AppSchoolCourseSource(private val api: SchoolCourseApi) : SchoolCourseSource {
+    constructor(site: SiteChannel) : this(SchoolCourseApi(site))
 
     override suspend fun terms(): List<TermOption> = api.getTermList()
 

@@ -1,6 +1,7 @@
 // l10n-ignore-file
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.SiteChannel
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
 import com.xjtu.toolbox.auth.AccountSwitchedException
@@ -47,11 +48,12 @@ private const val TAG = "SchoolCourseApi"
 // ── API ─────────────────────────────────────────────
 
 /** 全校课表（开课任务级）的取数：`querySetting` 那个 JSON 数组、`qxfbkccx.do` 的 POST、 `/jwapp/code/` 下那张院系 id 表与 `kcbcx` 下那几个下拉数据源。 */
-class SchoolCourseApiCore internal constructor(
+class SchoolCourseApi internal constructor(
     private val request: SchoolCourseRequest,
     private val today: () -> LocalDate,
 ) {
-    constructor(request: SchoolCourseRequest) : this(request, { todayOnCampus() })
+    internal constructor(request: SchoolCourseRequest) : this(request, { todayOnCampus() })
+    constructor(site: SiteChannel) : this(jwxtTransport(site).courses())
 
     /** kcbcx 应用的基础 URL（与 wdkb 不同，是独立的应用） */
     private val kcbcxReferer = JwxtEndpoint.SCHOOL_INDEX.url
