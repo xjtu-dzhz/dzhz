@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,7 +63,6 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.SemanticColors
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private fun forgeBadgeColor(forge: RepoForge): Color = when (forge) {
@@ -121,7 +119,9 @@ fun MobilePluginSubscriptionsTab(
 
     var subscriptions by remember(store) { mutableStateOf(store.subscriptions()) }
     var refreshingAll by remember(store) { mutableStateOf(false) }
-    val refreshingIds = remember(store) { mutableStateMapOf<String, Boolean>() }
+    var refreshingId by remember(store) { mutableStateOf<String?>(null) }
+    val refreshQueue = remember(store, scope) { SubscriptionRefreshQueue(scope) }
+    val busy = refreshingAll || refreshingId != null
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingUnsub by remember { mutableStateOf<PluginRepoSubscription?>(null) }
     var pendingUpdateNotes by remember { mutableStateOf<PluginRepoSubscription?>(null) }
@@ -130,24 +130,22 @@ fun MobilePluginSubscriptionsTab(
         subscriptions = store.subscriptions()
     }
 
-    fun refreshSingle(subscriptionId: String) {
-        refreshSingleSubscription(
+    fun refreshSingle(subscriptionId: String, afterBetaChange: Boolean = false) {
+        refreshQueue.refreshSingleSubscription(
             store = store,
             env = env,
-            scope = scope,
             subscriptionId = subscriptionId,
-            refreshingIds = refreshingIds,
+            afterBetaChange = afterBetaChange,
+            onRefreshingIdChange = { refreshingId = it },
             fallbackError = strings.pluginSubPreviewFailed,
             onResult = { subscriptions = it },
         )
     }
 
     fun refreshAll() {
-        if (refreshingAll) return
-        refreshAllSubscriptions(
+        refreshQueue.refreshAllSubscriptions(
             store = store,
             env = env,
-            scope = scope,
             fallbackError = strings.pluginSubPreviewFailed,
             onBusyChange = { refreshingAll = it },
             onResult = { subscriptions = it },
@@ -167,7 +165,7 @@ fun MobilePluginSubscriptionsTab(
         ) {
             item(key = "actions") {
                 SubscriptionActionsRow(
-                    hasSubscriptions = subscriptions.isNotEmpty(),
+                    refreshEnabled = subscriptions.isNotEmpty() && !busy,
                     refreshingAll = refreshingAll,
                     onAdd = { showAddDialog = true },
                     onRefreshAll = ::refreshAll,
@@ -208,15 +206,15 @@ fun MobilePluginSubscriptionsTab(
                         installedVersionCode = installedCode,
                         isPinnedHere = isPinnedHere,
                         needsRebind = needsRebind,
-                        isRefreshing = refreshingIds[sub.id] == true,
+                        isRefreshing = refreshingAll || refreshingId == sub.id,
                         formatDate = host::formatDate,
                         onOpenDetail = { targetPluginId?.let(onOpenDetail) },
-                        onRefresh = { refreshSingle(sub.id) },
+                        onRefresh = if (busy) null else ({ refreshSingle(sub.id) }),
                         onToggleBeta = { enabled ->
                             try {
                                 store.setBetaChannel(sub.id, enabled)
                                 subscriptions = store.subscriptions()
-                                refreshSingle(sub.id)
+                                refreshSingle(sub.id, afterBetaChange = true)
                             } catch (e: Exception) {
                                 showFailure(e.message ?: strings.pluginToggleSaveFailed)
                             }
@@ -291,18 +289,17 @@ fun MobilePluginSubscriptionsTab(
     )
 }
 
-private fun refreshSingleSubscription(
+private fun SubscriptionRefreshQueue.refreshSingleSubscription(
     store: PluginSubscriptionStore,
     env: PluginHostEnvironment,
-    scope: CoroutineScope,
     subscriptionId: String,
-    refreshingIds: MutableMap<String, Boolean>,
+    afterBetaChange: Boolean,
+    onRefreshingIdChange: (String?) -> Unit,
     fallbackError: String,
     onResult: (List<PluginRepoSubscription>) -> Unit,
 ) {
-    if (refreshingIds[subscriptionId] == true) return
-    refreshingIds[subscriptionId] = true
-    scope.launch {
+    submit(afterBetaChange = afterBetaChange) {
+        onRefreshingIdChange(subscriptionId)
         try {
             store.refreshOne(subscriptionId, env)
             onResult(store.subscriptions())
@@ -312,21 +309,20 @@ private fun refreshSingleSubscription(
             onResult(store.subscriptions())
             showFailure(e.message ?: fallbackError)
         } finally {
-            refreshingIds.remove(subscriptionId)
+            onRefreshingIdChange(null)
         }
     }
 }
 
-private fun refreshAllSubscriptions(
+private fun SubscriptionRefreshQueue.refreshAllSubscriptions(
     store: PluginSubscriptionStore,
     env: PluginHostEnvironment,
-    scope: CoroutineScope,
     fallbackError: String,
     onBusyChange: (Boolean) -> Unit,
     onResult: (List<PluginRepoSubscription>) -> Unit,
 ) {
-    onBusyChange(true)
-    scope.launch {
+    submit {
+        onBusyChange(true)
         try {
             onResult(store.refreshAll(env))
         } catch (e: CancellationException) {
@@ -342,7 +338,7 @@ private fun refreshAllSubscriptions(
 
 @Composable
 private fun SubscriptionActionsRow(
-    hasSubscriptions: Boolean,
+    refreshEnabled: Boolean,
     refreshingAll: Boolean,
     onAdd: () -> Unit,
     onRefreshAll: () -> Unit,
@@ -367,7 +363,7 @@ private fun SubscriptionActionsRow(
         PillButton(
             text = strings.pluginSubRefreshAll,
             onClick = onRefreshAll,
-            enabled = hasSubscriptions && !refreshingAll,
+            enabled = refreshEnabled,
             small = true,
             phase = if (refreshingAll) ButtonPhase.Busy else ButtonPhase.Idle,
             busyText = common.refresh,
@@ -484,7 +480,7 @@ private fun SubscriptionCard(
     isRefreshing: Boolean,
     formatDate: (Long) -> String,
     onOpenDetail: () -> Unit,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     onToggleBeta: (Boolean) -> Unit,
     onInstall: () -> Unit,
     onRebind: () -> Unit,
@@ -571,7 +567,7 @@ private fun SubscriptionCardHeader(
     title: String,
     isPinnedHere: Boolean,
     isRefreshing: Boolean,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     onRequestUnsubscribe: () -> Unit,
 ) {
     val strings = CoreStrings.current
@@ -619,7 +615,7 @@ private fun SubscriptionCardHeader(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
+        AppIconButton(onClick = { onRefresh?.invoke() }, enabled = onRefresh != null) {
             if (isRefreshing) {
                 LoadingArc(size = 18.dp, color = cs.accent)
             } else {

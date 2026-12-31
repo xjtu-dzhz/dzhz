@@ -185,7 +185,7 @@ internal fun PluginsSubscriptionsTab(
                         subscription = sub,
                         pinned = pinned,
                         installedVersionCode = match?.versionCode,
-                        refreshing = refreshingAll || refreshingId == sub.id,
+                        refreshing = busy,
                         onToggleBeta = { enabled ->
                             scope.launchSubscriptionMutation(
                                 store = store,

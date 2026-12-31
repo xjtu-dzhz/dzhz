@@ -1,16 +1,16 @@
 package com.xjtu.toolbox.plugin
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlinx.coroutines.test.runTest
 
 class SubscriptionRefreshQueueTest {
-    @Test(timeout = 5_000)
-    fun channelChangesWaitForTheCurrentRefreshWhileManualDuplicatesAreIgnored() = runBlocking {
+    @Test
+    fun channelChangesWaitForTheCurrentRefreshWhileManualDuplicatesAreIgnored() = runTest {
         val queue = SubscriptionRefreshQueue(this)
         val finish = CompletableDeferred<Unit>()
         val events = mutableListOf<String>()
@@ -28,8 +28,8 @@ class SubscriptionRefreshQueueTest {
         assertEquals(listOf("old", "beta", "stable"), events)
     }
 
-    @Test(timeout = 5_000)
-    fun cancellingTheActiveRefreshAllowsThePendingChannelRefreshToRun() = runBlocking {
+    @Test
+    fun cancellingTheActiveRefreshAllowsThePendingChannelRefreshToRun() = runTest {
         val queue = SubscriptionRefreshQueue(this)
         val active = queue.submit { awaitCancellation() }
         var refreshed = 0
