@@ -608,6 +608,22 @@ internal class IosPluginLifecycle {
     }
 }
 
+internal suspend fun PluginArchiveStore.uninstallIosPlugin(
+    id: String,
+    lifecycle: IosPluginLifecycle,
+    refreshHost: suspend () -> Unit,
+    cleanup: () -> Unit,
+) {
+    // Until the registry write succeeds, the installation, its grants and data must remain usable.
+    update(id) { null }
+    lifecycle.invalidate(id)
+    try {
+        cleanup()
+    } finally {
+        refreshHost()
+    }
+}
+
 /**
  * Full iOS [DocumentPluginHost] backed by `Application Support/xjtu-dzhz/plugins`,
  * [KtorPluginCatalog], [PluginSubscriptionStore], [IosJscPluginJsEngine], and
@@ -998,17 +1014,16 @@ internal class IosPluginHost(
     }
 
     override suspend fun uninstall(id: String) = mutateLifecycle {
-        lifecycle.invalidate(id)
-        jsRuntime.retirePlugin(id, uninstall = true)
-        capabilityHost.revokePlugin(id, uninstall = true)
-        consentStore.keys().filter { it == id || it.startsWith("$id:") }.forEach(consentStore::remove)
-        handoffs.clear(id)
-        homePinsStore.remove(id)
-        scheduleDrafts.clear(id)
-        subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
-        archiveStore.update(id) { null }
-        avatarCache.invalidate(id)
-        refresh()
+        archiveStore.uninstallIosPlugin(id, lifecycle, ::refresh) {
+            jsRuntime.retirePlugin(id, uninstall = true)
+            capabilityHost.revokePlugin(id, uninstall = true)
+            consentStore.keys().filter { it == id || it.startsWith("$id:") }.forEach(consentStore::remove)
+            handoffs.clear(id)
+            homePinsStore.remove(id)
+            scheduleDrafts.clear(id)
+            subscriptionStore.bindPluginSource(id, com.xjtu.toolbox.plugin.PluginUpdateSource.Market)
+            avatarCache.invalidate(id)
+        }
     }
 
     fun primeRecordsAsync() {
