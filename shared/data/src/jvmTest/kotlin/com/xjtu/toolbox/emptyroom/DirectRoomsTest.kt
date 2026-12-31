@@ -2,6 +2,7 @@ package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
+import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,6 +101,14 @@ class DirectRoomsTest {
         calls.clear()
         assertFailsWith<Expired> {
             DirectRooms { calls += JwxtEndpoint.resolve(it.url)!!; throw Expired() }.day(campus, "主楼", date)
+        }
+        assertEquals(listOf(JwxtEndpoint.CURRENT_USER), calls)
+    }
+
+    @Test
+    fun `取消验证后不再接着查，免得又弹一次`() = runBlocking {
+        assertFailsWith<MfaCancelledException> {
+            DirectRooms { calls += JwxtEndpoint.resolve(it.url)!!; throw MfaCancelledException("教务") }.day(campus, "主楼", date)
         }
         assertEquals(listOf(JwxtEndpoint.CURRENT_USER), calls)
     }

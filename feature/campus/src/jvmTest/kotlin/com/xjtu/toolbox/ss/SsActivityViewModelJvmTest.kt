@@ -22,7 +22,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SsActivityViewModelJvmTest {
@@ -45,7 +45,7 @@ class SsActivityViewModelJvmTest {
     private fun activity(id: String) =
         SsActivity(id, "活动$id", "", "", "", "", SsActivityStatus.UPCOMING, 0, "", null)
 
-    private suspend fun SsActivityViewModel.settle() = withTimeoutOrNull(5_000) { while (loading) delay(20) }
+    private suspend fun SsActivityViewModel.settle() = withTimeout(5_000) { while (loading) delay(20) }
 
     // 和真机一样：主线程上 launch 当场执行到第一个挂起点
     @BeforeTest fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())

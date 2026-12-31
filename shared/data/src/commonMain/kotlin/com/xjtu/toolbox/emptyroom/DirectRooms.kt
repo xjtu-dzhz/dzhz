@@ -3,6 +3,7 @@ package com.xjtu.toolbox.emptyroom
 
 import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.JwxtEndpoint
+import com.xjtu.toolbox.auth.MfaCancelledException
 import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.CampusAuthenticationBlocked
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -68,7 +69,7 @@ internal class DirectRooms(
         return query.queryDay(campus, building, date, progress).also { if (it.isNotEmpty()) store?.writeRoomList(key, it) }
     }
 
-    /** 移动应用学生身份下查不了空教室。身份接口自己出错时照常往下查（多半本来就是学生）；登录类的失败要让用户知道。 */
+    /** 移动应用学生身份下查不了空教室。身份接口自己出错时照常往下查（多半本来就是学生）；登录类的失败要让用户知道，取消验证也要停下，否则接着查会再弹一次。 */
     private suspend fun ensureStudentRole() = roleLock.withLock {
         if (roleChecked) return@withLock
         try {
@@ -77,7 +78,7 @@ internal class DirectRooms(
             roleChecked = true
         } catch (e: Exception) {
             if (e is CancellationException || e is SessionExpiredFailure || e is AccountSwitchedFailure ||
-                e is CampusAuthenticationBlocked || e is SiteAuthenticationDeferred) throw e
+                e is CampusAuthenticationBlocked || e is SiteAuthenticationDeferred || e is MfaCancelledException) throw e
             Log.w("DirectRooms", "没能确认学生身份，继续查询", e)
         }
     }
