@@ -1532,6 +1532,39 @@ class PluginCapabilityAcceptanceTest {
         assertEquals("capability_unsupported", unsupportedRes.getValue("error").jsonPrimitive.content)
     }
 
+    @Test
+    fun horizontalRuleMarkdownHandlesVeryLongLineWithoutStackOverflow() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val host = PluginSharedCapabilityHost(
+            delegates = createMinimalDelegates(PluginPlatform.IOS, kvStores, null),
+            blobCache = PluginBlobCache(),
+        )
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.md"))
+        val call = PluginCapabilityCall(pluginId = "plugin.md", versionCode = 1, generation = 1L)
+        val dashes = "-".repeat(100_000)
+        val args = JsonObject(mapOf("markdown" to JsonPrimitive("top\n$dashes\nbottom"))).toString()
+        val res = parse(host.invoke(call, "cap.markdown", "plainText", args))
+        assertTrue(res.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("top\nbottom", res.getValue("text").jsonPrimitive.content)
+    }
+
+    @Test
+    fun supportedCapabilitiesOverrideExcludesUnimplementedCapabilities() = runTest {
+        val kvStores = mutableMapOf<String, MapPrefs>()
+        val allowed = PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, 100) - "cap.dialog_sheet"
+        val host = PluginSharedCapabilityHost(
+            delegates = createMinimalDelegates(PluginPlatform.IOS, kvStores, null).copy(
+                supportedCapabilitiesOverride = allowed,
+            ),
+            blobCache = PluginBlobCache(),
+        )
+        host.registerPlugin(allCapabilitiesGrant(pluginId = "plugin.override"))
+        assertFalse(host.hasCapability("plugin.override", "cap.dialog_sheet"))
+        val call = PluginCapabilityCall(pluginId = "plugin.override", versionCode = 1, generation = 1L)
+        val res = parse(host.invoke(call, "cap.dialog_sheet", "alert", """{"title":"t"}"""))
+        assertEquals("capability_unsupported", res.getValue("error").jsonPrimitive.content)
+    }
+
     private fun assertValidIcsFolding(ics: String, expectedTitle: String) {
         val lines = ics.split("\r\n").filter { it.isNotEmpty() }
         for (line in lines) {

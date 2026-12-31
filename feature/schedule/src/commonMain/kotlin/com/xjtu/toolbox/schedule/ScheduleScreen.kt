@@ -170,8 +170,10 @@ fun ScheduleScreen(
     val s = remember(vm, host) {
         ScheduleScreenState(vm, host, scope, selectedTabState).also { it.twoPane = windowWide }
     }
-    LaunchedEffect(pendingCustomDraft) {
+    LaunchedEffect(pendingCustomDraft, vm.selectedTermCode, vm.isLoading, vm.isSwitching) {
         val draft = pendingCustomDraft ?: return@LaunchedEffect
+        if (vm.isLoading || vm.isSwitching) return@LaunchedEffect
+        if (!vm.ensureTermForAdd()) return@LaunchedEffect
         vm.addScheduleDraft = draft
         s.showAddCourseDialog = true
         onConsumeCustomDraft?.invoke()

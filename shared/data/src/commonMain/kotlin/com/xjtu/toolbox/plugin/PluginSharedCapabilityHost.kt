@@ -179,6 +179,7 @@ data class PluginPlatformDelegates(
     val ebookShelf: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val termStats: (suspend (pluginId: String, method: String, argsJson: String) -> String)? = null,
     val shareWithPlugin: (suspend (pluginId: String, title: String, text: String, blobId: String?) -> Boolean)? = null,
+    val supportedCapabilitiesOverride: Set<String>? = null,
 )
 
 /**
@@ -1763,6 +1764,8 @@ class PluginSharedCapabilityHost(
     }
 
     private fun isSupportedOnHost(spec: PluginCapabilitySpec): Boolean {
+        val override = delegates.supportedCapabilitiesOverride
+        if (override != null && spec.id !in override) return false
         val support = spec.platforms[delegates.platform] ?: return false
         return (support.status == CapabilitySupport.SUPPORTED || support.status == CapabilitySupport.DEGRADED) &&
             delegates.hostVersion >= support.minHostVersion

@@ -73,9 +73,23 @@ private val CAMPUS_PLACE_KINDS = mapOf(
     "landmark" to PlaceKind.LANDMARK,
     "other" to PlaceKind.OTHER,
 )
-private val HORIZONTAL_RULE_PATTERN = Regex("^([-*_])(\\s*\\1){2,}$")
 private val UNORDERED_LIST_PATTERN = Regex("^[-*+]\\s+")
 private val ORDERED_LIST_PATTERN = Regex("^\\d+\\.\\s+")
+
+private fun isHorizontalRuleLine(trimmed: String): Boolean {
+    if (trimmed.length < 3) return false
+    val marker = trimmed[0]
+    if (marker != '-' && marker != '*' && marker != '_') return false
+    var count = 0
+    for (ch in trimmed) {
+        when {
+            ch == marker -> count++
+            ch.isWhitespace() -> Unit
+            else -> return false
+        }
+    }
+    return count >= 3
+}
 
 private data class PortalLinkEntry(
     val id: String,
@@ -1148,7 +1162,7 @@ private fun appendPlainMarkdownLine(out: MutableList<String>, trimmed: String) {
         if (out.isNotEmpty() && out.last().isNotEmpty()) out += ""
         return
     }
-    if (HORIZONTAL_RULE_PATTERN.matches(trimmed)) return
+    if (isHorizontalRuleLine(trimmed)) return
     val stripped = stripInlineMarkdown(stripBlockPrefix(trimmed)).trim()
     if (stripped.isNotEmpty()) out += stripped
 }

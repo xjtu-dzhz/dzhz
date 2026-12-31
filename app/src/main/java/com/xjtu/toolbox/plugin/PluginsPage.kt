@@ -1352,7 +1352,7 @@ internal fun PluginDetailScreen(
             if (!loaded || !marketLoaded) return@DetailPage
             when {
                 demo -> showBriefMessage(AppStrings.current.pluginsDemoNoDownload)
-                entry.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE ->
+                isHostTooOldForAndroid(entry) ->
                     showBriefMessage(AppStrings.current.pluginsNeedAppUpdate(entry.name))
                 install == null -> install = marketInstall(
                     context = context,
@@ -1850,6 +1850,15 @@ internal fun resolveDetailInstallAction(
     )
 }
 
+private fun isHostTooOldForAndroid(entry: MarketEntry): Boolean {
+    val env = PluginV3AndroidBridge.androidHostEnvironment()
+    if (entry.artifacts.isEmpty()) return entry.minAppVersionCode > env.hostVersionCode
+    return when (val sel = MarketArtifactSelector.select(entry, env)) {
+        is ArtifactSelectionResult.Selected -> sel.artifact.minHostVersionCode > env.hostVersionCode
+        is ArtifactSelectionResult.Incompatible -> sel.reasonCode == "host_version_too_old"
+    }
+}
+
 @Composable
 private fun DetailInstallSection(
     record: PluginRecord?,
@@ -1858,7 +1867,7 @@ private fun DetailInstallSection(
     installReady: Boolean,
     onInstall: (MarketEntry) -> Unit,
 ) {
-    val tooOld = offer.minAppVersionCode > com.xjtu.toolbox.BuildConfig.VERSION_CODE
+    val tooOld = isHostTooOldForAndroid(offer)
     val actionState = resolveDetailInstallAction(
         installedLoaded = installReady,
         sourceResolved = installReady,

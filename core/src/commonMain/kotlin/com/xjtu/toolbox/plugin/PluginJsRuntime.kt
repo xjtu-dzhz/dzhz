@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -182,6 +184,9 @@ class PluginJsRuntime(
                 is LoadAction.Await -> {
                     val settled = try {
                         action.deferred.await()
+                    } catch (_: LoaderCancelledException) {
+                        currentCoroutineContext().ensureActive()
+                        null
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -195,6 +200,9 @@ class PluginJsRuntime(
                         val generation = loader()
                         action.deferred.complete(generation)
                         generation
+                    } catch (cancel: CancellationException) {
+                        action.deferred.completeExceptionally(LoaderCancelledException(cancel))
+                        throw cancel
                     } catch (t: Throwable) {
                         action.deferred.completeExceptionally(t)
                         throw t
@@ -209,6 +217,8 @@ class PluginJsRuntime(
             }
         }
     }
+
+    private class LoaderCancelledException(cause: CancellationException) : Exception(cause)
 
     private sealed class LoadAction {
         data class Ready(val generation: Long) : LoadAction()

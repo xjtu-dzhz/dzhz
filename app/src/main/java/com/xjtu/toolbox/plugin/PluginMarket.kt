@@ -58,11 +58,8 @@ internal object PluginMarket {
 
     internal fun androidHostEnvironment(
         hostVersionCode: Int = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
-    ): PluginHostEnvironment = PluginHostEnvironment(
-        platform = "android",
-        supportedRuntimes = setOf("dex", "web", "web-ui"),
+    ): PluginHostEnvironment = PluginV3AndroidBridge.androidHostEnvironment(
         hostVersionCode = hostVersionCode,
-        supportedCapabilities = emptySet(),
     )
 
     internal fun resolveDownloadArtifact(

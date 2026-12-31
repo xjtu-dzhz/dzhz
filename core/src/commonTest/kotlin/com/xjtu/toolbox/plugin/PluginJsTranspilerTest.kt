@@ -162,4 +162,23 @@ class PluginJsTranspilerTest {
         val result = PluginJsTranspiler.transpileDetailed(safe)
         assertEquals(listOf("run" to "run"), result.exports)
     }
+
+    @Test
+    fun keepsIfElseCompoundBodyInsideBracelessLoopInstrumentation() {
+        val source = """
+            export function run(ready, ok, a) {
+              while (ready) if (ok) work(); else stop();
+              for (let i = 0; i < 3; i++) if (a) { b(); } else c();
+            }
+        """.trimIndent()
+        val out = PluginJsTranspiler.transpile(source)
+        assertTrue(
+            out.contains("while (ready) { __dzhz_tick(); if (ok) work(); else stop(); }"),
+            "Expected while+if/else kept intact, got:\n$out",
+        )
+        assertTrue(
+            out.contains("for (let i = 0; i < 3; i++) { __dzhz_tick(); if (a) { b(); } else c(); }"),
+            "Expected for+if/else kept intact, got:\n$out",
+        )
+    }
 }

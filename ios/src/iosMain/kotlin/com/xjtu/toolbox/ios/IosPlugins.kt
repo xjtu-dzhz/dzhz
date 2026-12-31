@@ -195,6 +195,21 @@ import kotlin.time.Instant
 private const val IOS_WEBVPN_GATEWAY_ORIGIN = "https://webvpn.xjtu.edu.cn"
 private const val IOS_PLUGIN_NOTICE_PREFIX = "plugin:"
 private const val IOS_PLUGIN_CATALOG_STORE = "plugin_catalog_cache"
+private val IOS_UNIMPLEMENTED_CAPABILITIES: Set<String> = setOf(
+    "cap.file_pick",
+    "cap.dialog_sheet",
+    "cap.wifi_info",
+    "cap.reader_extension",
+    "cap.reader_page_grant",
+    "cap.qr_scan_pick",
+    "cap.offline_ocr",
+    "cap.offline_speech",
+    "cap.agent_tool",
+    "cap.judge_read",
+    "cap.campus_activity",
+    "cap.community_read",
+    "cap.bulletin_read",
+)
 private const val IOS_PLUGIN_CONSENT_STORE = "plugin_consent"
 private const val IOS_PLUGIN_SUBSCRIPTIONS_STORE = "plugin_subscriptions"
 private const val IOS_PLUGIN_AGENT_HANDOFFS_STORE = "plugin_agent_handoffs"
@@ -475,6 +490,9 @@ internal class IosPluginHost(
     private val avatarCache = mutableMapOf<String, ImageBitmap?>()
     private val handoffLock = Any()
     private val pendingHandoffAcks = mutableMapOf<String, CompletableDeferred<Boolean>>()
+    private val pluginLifecycleLock = Any()
+    private val pluginLifecycleEpochs = mutableMapOf<String, Long>()
+    private val disabledPluginIds = mutableSetOf<String>()
 
     @Volatile private var openRouteCallback: (AppRoute) -> Unit = initialOpen
     @Volatile private var isDarkThemeNow: Boolean = false
@@ -514,9 +532,10 @@ internal class IosPluginHost(
     override var brokenIds: Set<String> by mutableStateOf(emptySet())
         private set
 
-    // cap.file_pick is omitted until a native UIDocumentPickerViewController delegate is wired.
+    // Exclude capabilities without wired iOS delegates so discovery and execution match.
     private val supportedCapabilities: Set<String> =
-        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion) - "cap.file_pick"
+        PluginCapabilityMatrix.supportedIdsFor(PluginPlatform.IOS, iosEffectiveHostVersion) -
+            IOS_UNIMPLEMENTED_CAPABILITIES
 
     override val hostEnvironment: PluginHostEnvironment = PluginHostEnvironment(
         platform = "ios",
@@ -619,6 +638,7 @@ internal class IosPluginHost(
                 },
                 share = ::sharePluginContent,
                 shareWithPlugin = ::sharePluginContentWithPlugin,
+                supportedCapabilitiesOverride = supportedCapabilities,
                 externalLink = { url ->
                     runOnMain { openInSafari(url) }
                     true
@@ -807,6 +827,14 @@ internal class IosPluginHost(
 
     override suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         archiveStore.setEnabled(id, enabled)
+        synchronizedBlock(pluginLifecycleLock) {
+            if (!enabled) {
+                disabledPluginIds += id
+                pluginLifecycleEpochs[id] = (pluginLifecycleEpochs[id] ?: 0L) + 1L
+            } else {
+                disabledPluginIds -= id
+            }
+        }
         if (!enabled) {
             jsRuntime.retirePlugin(id, uninstall = false)
             capabilityHost.revokePlugin(id, uninstall = false)
@@ -832,6 +860,10 @@ internal class IosPluginHost(
     }
 
     override suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
+        synchronizedBlock(pluginLifecycleLock) {
+            disabledPluginIds += id
+            pluginLifecycleEpochs[id] = (pluginLifecycleEpochs[id] ?: 0L) + 1L
+        }
         jsRuntime.retirePlugin(id, uninstall = true)
         capabilityHost.revokePlugin(id, uninstall = true)
         consentStore.remove(id)
@@ -859,7 +891,9 @@ internal class IosPluginHost(
         archiveStore.records.value.map(::applyPersistedConsent)
 
     suspend fun ensureJsLoaded(record: PluginRecord, forceReload: Boolean = false) = withContext(Dispatchers.IO) {
-        if (!record.enabled) throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        if (!record.enabled || synchronizedBlock(pluginLifecycleLock) { record.id in disabledPluginIds }) {
+            throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+        }
         if (!record.manifest.isJs || record.manifest.jsRuntime != SUPPORTED_JS_RUNTIME) {
             throw IllegalStateException(IosStrings.current.pluginsUnsupportedType(record.manifest.type))
         }
@@ -869,6 +903,15 @@ internal class IosPluginHost(
         if (!forceReload && jsRuntime.activeGeneration(record.id) != null) return@withContext
 
         jsRuntime.ensurePluginLoaded(record.id, forceReload = forceReload) {
+            val startEpoch = synchronizedBlock(pluginLifecycleLock) {
+                if (record.id in disabledPluginIds) {
+                    throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+                }
+                pluginLifecycleEpochs[record.id] ?: 0L
+            }
+            if (archiveStore.records.value.firstOrNull { it.id == record.id }?.enabled != true) {
+                throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+            }
             val verified = archiveStore.verifyInstalled(record)
             val entryPath = verified.runtime.jsEntry.ifBlank { "plugin.mjs" }
             val entryFile = verified.files[entryPath]
@@ -882,8 +925,15 @@ internal class IosPluginHost(
             }
             val scriptSource = scriptBytes.decodeToString(throwOnInvalidSequence = true)
 
+            fun isLoadStillAuthorized(): Boolean = synchronizedBlock(pluginLifecycleLock) {
+                (pluginLifecycleEpochs[record.id] ?: 0L) == startEpoch && record.id !in disabledPluginIds
+            }
+
             try {
                 val generation = jsRuntime.loadPlugin(record, scriptSource, actualSha) { gen ->
+                    if (!isLoadStillAuthorized()) {
+                        throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+                    }
                     val grant = PluginCapabilityGrant(
                         pluginId = record.id,
                         versionCode = record.versionCode,
@@ -921,13 +971,20 @@ internal class IosPluginHost(
                         override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
                     }
                 }
+                if (!isLoadStillAuthorized()) {
+                    jsRuntime.retirePlugin(record.id, uninstall = false)
+                    capabilityHost.revokePlugin(record.id, uninstall = false)
+                    throw IllegalStateException(IosStrings.current.pluginsDisabledHint)
+                }
                 withContext(Dispatchers.Main) { brokenIds = brokenIds - record.id }
                 generation
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Throwable) {
                 capabilityHost.revokePlugin(record.id, uninstall = false)
-                withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
+                if (isLoadStillAuthorized()) {
+                    withContext(Dispatchers.Main) { brokenIds = brokenIds + record.id }
+                }
                 throw failure
             }
         }

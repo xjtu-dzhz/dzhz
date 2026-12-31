@@ -258,7 +258,7 @@ fun MobilePluginsPage(
             showBriefMessage(reason)
             return
         }
-        if (entry.minAppVersionCode > host.hostVersion) {
+        if (isHostTooOldForEntry(entry, host.hostEnvironment, host.hostVersion)) {
             showBriefMessage(strings.pluginInstallHostTooOld)
             return
         }
@@ -1592,7 +1592,7 @@ private fun PluginDetailInstallAction(
     offer ?: return
     val strings = CoreStrings.current
     val unsupportedReason = host.unsupportedReason(offer)
-    val hostTooOld = offer.minAppVersionCode > host.hostVersion
+    val hostTooOld = isHostTooOldForEntry(offer, host.hostEnvironment, host.hostVersion)
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1620,6 +1620,18 @@ private fun PluginDetailInstallAction(
             style = DzhzTheme.type.note,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+private fun isHostTooOldForEntry(
+    entry: MarketEntry,
+    env: PluginHostEnvironment?,
+    hostVersion: Int,
+): Boolean {
+    if (env == null || entry.artifacts.isEmpty()) return entry.minAppVersionCode > hostVersion
+    return when (val sel = MarketArtifactSelector.select(entry, env)) {
+        is ArtifactSelectionResult.Selected -> sel.artifact.minHostVersionCode > env.hostVersionCode
+        is ArtifactSelectionResult.Incompatible -> sel.reasonCode == "host_version_too_old"
     }
 }
 

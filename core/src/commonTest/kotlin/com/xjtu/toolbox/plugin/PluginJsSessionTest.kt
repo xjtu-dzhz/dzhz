@@ -1096,4 +1096,58 @@ class PluginJsSessionTest {
         assertEquals(3, results.size)
         assertEquals(1, results.distinct().size)
     }
+
+    @Test
+    fun cancellingFirstLoaderDoesNotCancelConcurrentWaiter() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstGate = CompletableDeferred<Unit>()
+        var loadInvocations = 0
+        val engine = object : PluginJsEngine {
+            override val name = "fake"
+            override val version = "1.0"
+            override fun createInstance(
+                meta: PluginJsMeta,
+                limits: PluginJsLimits,
+                bridge: PluginJsHostBridge,
+            ): PluginJsSandboxInstance = ScriptableSandbox(meta = meta, bridge = bridge)
+        }
+        val runtime = PluginJsRuntime(engine = engine, dispatcher = dispatcher)
+        val record = jsRecord("top.dzhz.cancelretry")
+        val loader: suspend () -> Long = {
+            val attempt = ++loadInvocations
+            if (attempt == 1) {
+                firstStarted.complete(Unit)
+                firstGate.await()
+            }
+            runtime.loadPlugin(record, "export {}", "sha-cr-$attempt") {
+                object : PluginJsHostBridge {
+                    override fun hasCapability(capId: String) = false
+                    override suspend fun invoke(capId: String, method: String, argsJson: String, inUserGesture: Boolean) = "{}"
+                    override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                }
+            }
+        }
+
+        var waiterResult: Long? = null
+        var waiterFailure: Throwable? = null
+        val j1 = launch { runtime.ensurePluginLoaded(record.id, loader = loader) }
+        val j2 = launch {
+            try {
+                waiterResult = runtime.ensurePluginLoaded(record.id, loader = loader)
+            } catch (t: Throwable) {
+                waiterFailure = t
+            }
+        }
+        runCurrent()
+        assertTrue(firstStarted.isCompleted)
+        assertEquals(1, loadInvocations)
+
+        j1.cancel()
+        j1.join()
+        j2.join()
+        assertNull(waiterFailure)
+        assertEquals(2, loadInvocations)
+        assertTrue(waiterResult != null && waiterResult!! > 0L)
+    }
 }

@@ -102,4 +102,32 @@ class PluginMarketArtifactTest {
         val failed = runCatching { PluginMarket.resolveDownloadArtifact(entry, env) }.exceptionOrNull()
         assertTrue("Expected IOException, got $failed", failed is IOException)
     }
+
+    @Test
+    fun selectsAndroidDexArtifactRequiringSupportedCoreUiCapability() {
+        val entry = MarketEntry(
+            id = "top.dzhz.plugin.coreui",
+            name = "CoreUi",
+            summary = "",
+            isWeb = false,
+            version = "1.0.0",
+            author = "Tester",
+            versionCode = 12,
+            rawType = "dex",
+            artifacts = listOf(
+                MarketArtifact(
+                    platform = "android",
+                    runtime = "dex",
+                    minHostVersionCode = 100,
+                    requiredCapabilities = listOf("core.ui"),
+                    download = "https://cdn.example.com/coreui-dex.zip",
+                    sha256 = shaDex,
+                ),
+            ),
+        )
+        val resolved = PluginMarket.resolveDownloadArtifact(entry, env)
+        assertEquals("dex", resolved.runtime)
+        assertEquals("https://cdn.example.com/coreui-dex.zip", resolved.download)
+        assertTrue("declarative" in env.supportedRuntimes)
+    }
 }
