@@ -660,6 +660,18 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # 桌面端没重建成功时，Release 里留着的可能是上一次提交的安装包，不能给它出校验和与溯源证明
+      - name: Verify desktop release jobs succeeded
+        env:
+          LINUX: ${{ needs.desktop-linux.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
+          MACOS: ${{ needs.desktop-macos.result }}
+        run: |
+          if [ "$LINUX" != "success" ] || [ "$WINDOWS" != "success" ] || [ "$MACOS" != "success" ]; then
+            echo "::error::One or more desktop release jobs did not succeed (linux=$LINUX, windows=$WINDOWS, macos=$MACOS); failing release-provenance so Re-run failed jobs regenerates SHA256SUMS.txt and attestations once desktop jobs recover."
+            exit 1
+          fi
+
       - name: Download release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -694,14 +706,3 @@ jobs:
           subject-path: |
             release-assets/*
             SHA256SUMS.txt
-
-      - name: Verify desktop release jobs succeeded
-        env:
-          LINUX: ${{ needs.desktop-linux.result }}
-          WINDOWS: ${{ needs.desktop-windows.result }}
-          MACOS: ${{ needs.desktop-macos.result }}
-        run: |
-          if [ "$LINUX" != "success" ] || [ "$WINDOWS" != "success" ] || [ "$MACOS" != "success" ]; then
-            echo "::error::One or more desktop release jobs did not succeed (linux=$LINUX, windows=$WINDOWS, macos=$MACOS); failing release-provenance so Re-run failed jobs regenerates SHA256SUMS.txt and attestations once desktop jobs recover."
-            exit 1
-          fi
