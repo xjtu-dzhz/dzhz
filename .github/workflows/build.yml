@@ -248,36 +248,6 @@ jobs:
           make_latest: true
           prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
 
-      - name: Append signing verification info to release notes
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          BODY_FILE=$(mktemp)
-          trap 'rm -f "$BODY_FILE"' EXIT
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""' > "$BODY_FILE"
-          if ! grep -qi "ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d" "$BODY_FILE"; then
-            if [ -s "$BODY_FILE" ] && [ -n "$(tail -c 1 "$BODY_FILE")" ]; then
-              printf '\n' >> "$BODY_FILE"
-            fi
-            cat <<'EOF' >> "$BODY_FILE"
-
-          ---
-
-          ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
-
-          - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
-          - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
-          - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
-          - **验证命令**：`apksigner verify --print-certs app-release.apk`
-
-          > 注：以上为固定不变的官方签名证书指纹（用于验证安装包来源），不同于每次发布的安装包文件校验和（见 `SHA256SUMS.txt`）。
-          EOF
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$BODY_FILE"
-          fi
-
       # ── beta 专属步骤：在 dev 上由 workflow_dispatch(track=beta) 触发，构建测试包并发布到 Cloudflare R2 + GitHub Pre-release ──
       # 手动/定时触发时由 publish_preview 输入控制；false 时只做校验、测试和 lint，不构建、不发布。
       - name: Decide preview publication
@@ -408,15 +378,6 @@ jobs:
 
             ${{ steps.preview.outputs.variant == 'release' && '本包按正式版的方式构建（R8、正式签名，版本号仍带 -beta），用于发版前的真机检查，不是正式版。' || '' }}
 
-            ---
-
-            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
-
-            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
-            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
-            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
-            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-${{ steps.preview.outputs.version }}.apk`
-
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-${{ steps.preview.outputs.version }}.apk
 
@@ -507,15 +468,6 @@ jobs:
             开发版已改为独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
             本包只给装着旧开发版（与正式版同包名）的同学：装上后自动切回测试版；想继续用开发版，在 设置 → 更新 → 安装开发版 里另装。
 
-            ---
-
-            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
-
-            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
-            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
-            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
-            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk`
-
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk
 
@@ -560,15 +512,6 @@ jobs:
 
             本包是开发版独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
             由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），APK 仅托管在 GitHub Releases，更新清单发布到 Cloudflare R2。
-
-            ---
-
-            ### 🔐 官方签名证书指纹（APK Signature Scheme v3）
-
-            - **证书 SHA-256（冒号大写）**：`FF:17:8F:0A:0B:B0:B1:29:95:0E:BF:21:74:3F:E7:99:02:97:20:04:22:D2:D1:75:3C:A3:F8:B3:9F:53:2A:8D`
-            - **证书 SHA-256（连续小写）**：`ff178f0a0bb0b129950ebf21743fe7990297200422d2d1753ca3f8b39f532a8d`
-            - **证书 SHA-1**：`02:89:17:8A:2A:D4:EE:7B:E8:D1:8D:85:C0:8D:AC:69:82:BA:55:05`
-            - **验证命令**：`apksigner verify --print-certs xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk`
 
             <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk
