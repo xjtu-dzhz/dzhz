@@ -64,24 +64,115 @@ import kotlinx.serialization.json.put
 object UiNodeWireCodec {
     const val MAX_UI_TREE_DEPTH: Int = 24
     const val MAX_UI_TREE_NODES: Int = 2000
+    const val MAX_UI_TREE_JSON_BYTES: Int = 512 * 1024
+    const val MAX_UI_JSON_NESTING_DEPTH: Int = 64
+    const val MAX_UI_RICH_TEXT_SPANS: Int = 200
+    const val MAX_UI_SELECT_OPTIONS: Int = 200
 
     private val jsonFormat = Json { encodeDefaults = true }
     private val defaultLoadingText: String = UiLoadingNode().text
 
     fun encode(node: UiNode): JsonObject = encodeNode(node, depth = 1, guard = TreeGuard())
 
-    fun encodeToString(node: UiNode): String =
-        jsonFormat.encodeToString(JsonObject.serializer(), encode(node))
+    fun encodeToString(node: UiNode): String {
+        val encoded = jsonFormat.encodeToString(JsonObject.serializer(), encode(node))
+        checkJsonSize(encoded)
+        return encoded
+    }
 
     fun decode(element: JsonObject, strict: Boolean = false): UiNode =
         decodeNode(element, depth = 1, guard = TreeGuard(), strict = strict)
 
     fun decodeFromString(json: String, strict: Boolean = false): UiNode {
+        checkJsonLimitsBeforeParse(json)
         val parsed = jsonFormat.parseToJsonElement(json)
         if (parsed !is JsonObject) {
             throw IllegalArgumentException("UI tree JSON root must be an object")
         }
         return decode(parsed, strict = strict)
+    }
+
+    private fun checkJsonLimitsBeforeParse(json: String) {
+        checkJsonSize(json)
+        checkJsonNestingDepth(json)
+    }
+
+    private fun checkJsonSize(json: String) {
+        if (json.length > MAX_UI_TREE_JSON_BYTES) {
+            throw IllegalArgumentException(
+                "UI tree JSON length ${json.length} exceeds limit $MAX_UI_TREE_JSON_BYTES bytes",
+            )
+        }
+        val bytes = utf8ByteCountUpToLimit(json)
+        if (bytes > MAX_UI_TREE_JSON_BYTES) {
+            throw IllegalArgumentException(
+                "UI tree JSON size exceeds limit $MAX_UI_TREE_JSON_BYTES bytes",
+            )
+        }
+    }
+
+    private fun utf8ByteCountUpToLimit(text: String): Int {
+        var bytes = 0
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch.code <= 0x7F -> bytes += 1
+                ch.code <= 0x7FF -> bytes += 2
+                ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate() -> {
+                    bytes += 4
+                    i++
+                }
+                else -> bytes += 3
+            }
+            if (bytes > MAX_UI_TREE_JSON_BYTES) return bytes
+            i++
+        }
+        return bytes
+    }
+
+    private fun checkJsonNestingDepth(json: String) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (ch in json) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{', '[' -> {
+                        depth++
+                        if (depth > MAX_UI_JSON_NESTING_DEPTH) {
+                            throw IllegalArgumentException(
+                                "UI tree JSON nesting depth exceeds limit $MAX_UI_JSON_NESTING_DEPTH",
+                            )
+                        }
+                    }
+                    '}', ']' -> if (depth > 0) depth--
+                }
+            }
+        }
+    }
+
+    private fun checkSpansLimit(count: Int) {
+        if (count > MAX_UI_RICH_TEXT_SPANS) {
+            throw IllegalArgumentException(
+                "UI rich_text spans count $count exceeds limit $MAX_UI_RICH_TEXT_SPANS",
+            )
+        }
+    }
+
+    private fun checkOptionsLimit(count: Int) {
+        if (count > MAX_UI_SELECT_OPTIONS) {
+            throw IllegalArgumentException(
+                "UI select options count $count exceeds limit $MAX_UI_SELECT_OPTIONS",
+            )
+        }
     }
 
     private class TreeGuard {
@@ -137,28 +228,31 @@ object UiNodeWireCodec {
                 put("actionId", node.actionId)
             }
 
-            is UiRichTextNode -> buildJsonObject {
-                put("type", "rich_text")
-                put(
-                    "spans",
-                    buildJsonArray {
-                        node.spans.forEach { span ->
-                            add(
-                                buildJsonObject {
-                                    put("text", span.text)
-                                    if (span.color != null) put("color", span.color.name)
-                                    if (span.argb != null) put("argb", span.argb)
-                                    put("bold", span.bold)
-                                    put("italic", span.italic)
-                                    put("underline", span.underline)
-                                    put("strikeThrough", span.strikeThrough)
-                                    put("actionId", span.actionId)
-                                },
-                            )
-                        }
-                    },
-                )
-                put("style", node.style.name)
+            is UiRichTextNode -> {
+                checkSpansLimit(node.spans.size)
+                buildJsonObject {
+                    put("type", "rich_text")
+                    put(
+                        "spans",
+                        buildJsonArray {
+                            node.spans.forEach { span ->
+                                add(
+                                    buildJsonObject {
+                                        put("text", span.text)
+                                        if (span.color != null) put("color", span.color.name)
+                                        if (span.argb != null) put("argb", span.argb)
+                                        put("bold", span.bold)
+                                        put("italic", span.italic)
+                                        put("underline", span.underline)
+                                        put("strikeThrough", span.strikeThrough)
+                                        put("actionId", span.actionId)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    put("style", node.style.name)
+                }
             }
 
             is UiCardNode -> buildJsonObject {
@@ -266,25 +360,28 @@ object UiNodeWireCodec {
                 put("description", node.description)
             }
 
-            is UiSelectNode -> buildJsonObject {
-                put("type", "select")
-                put("label", node.label)
-                put("value", node.value)
-                put(
-                    "options",
-                    buildJsonArray {
-                        node.options.forEach { option ->
-                            add(
-                                buildJsonObject {
-                                    put("key", option.key)
-                                    put("label", option.label)
-                                },
-                            )
-                        }
-                    },
-                )
-                put("actionId", node.actionId)
-                put("summary", node.summary)
+            is UiSelectNode -> {
+                checkOptionsLimit(node.options.size)
+                buildJsonObject {
+                    put("type", "select")
+                    put("label", node.label)
+                    put("value", node.value)
+                    put(
+                        "options",
+                        buildJsonArray {
+                            node.options.forEach { option ->
+                                add(
+                                    buildJsonObject {
+                                        put("key", option.key)
+                                        put("label", option.label)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                    put("actionId", node.actionId)
+                    put("summary", node.summary)
+                }
             }
 
             is UiDividerNode -> buildJsonObject {
@@ -414,26 +511,30 @@ object UiNodeWireCodec {
                 actionId = element.stringOrDefault("actionId"),
             )
 
-            "rich_text" -> UiRichTextNode(
-                spans = element.arrayOrEmpty("spans", strict).mapNotNull { item ->
-                    val obj = item as? JsonObject ?: if (strict) {
-                        throw IllegalArgumentException("Expected JsonObject span in rich_text")
-                    } else {
-                        return@mapNotNull null
-                    }
-                    UiTextSpan(
-                        text = obj.stringOrDefault("text"),
-                        color = obj.nullableEnumOrDefault("color", UiTextColor.entries, strict),
-                        argb = obj.intOrNull("argb"),
-                        bold = obj.booleanOrDefault("bold", false),
-                        italic = obj.booleanOrDefault("italic", false),
-                        underline = obj.booleanOrDefault("underline", false),
-                        strikeThrough = obj.booleanOrDefault("strikeThrough", false),
-                        actionId = obj.stringOrDefault("actionId"),
-                    )
-                },
-                style = element.enumOrDefault("style", UiTextStyle.Body, UiTextStyle.entries, strict),
-            )
+            "rich_text" -> {
+                val rawSpans = element.arrayOrEmpty("spans", strict)
+                checkSpansLimit(rawSpans.size)
+                UiRichTextNode(
+                    spans = rawSpans.mapNotNull { item ->
+                        val obj = item as? JsonObject ?: if (strict) {
+                            throw IllegalArgumentException("Expected JsonObject span in rich_text")
+                        } else {
+                            return@mapNotNull null
+                        }
+                        UiTextSpan(
+                            text = obj.stringOrDefault("text"),
+                            color = obj.nullableEnumOrDefault("color", UiTextColor.entries, strict),
+                            argb = obj.intOrNull("argb"),
+                            bold = obj.booleanOrDefault("bold", false),
+                            italic = obj.booleanOrDefault("italic", false),
+                            underline = obj.booleanOrDefault("underline", false),
+                            strikeThrough = obj.booleanOrDefault("strikeThrough", false),
+                            actionId = obj.stringOrDefault("actionId"),
+                        )
+                    },
+                    style = element.enumOrDefault("style", UiTextStyle.Body, UiTextStyle.entries, strict),
+                )
+            }
 
             "card" -> UiCardNode(
                 child = element.decodeChild("child", nextDepth, guard, strict),
@@ -525,23 +626,27 @@ object UiNodeWireCodec {
                 description = element.stringOrDefault("description"),
             )
 
-            "select" -> UiSelectNode(
-                label = element.stringOrDefault("label"),
-                value = element.stringOrDefault("value"),
-                options = element.arrayOrEmpty("options", strict).mapNotNull { item ->
-                    val obj = item as? JsonObject ?: if (strict) {
-                        throw IllegalArgumentException("Expected JsonObject option in select")
-                    } else {
-                        return@mapNotNull null
-                    }
-                    UiOption(
-                        key = obj.stringOrDefault("key"),
-                        label = obj.stringOrDefault("label"),
-                    )
-                },
-                actionId = element.stringOrDefault("actionId"),
-                summary = element.stringOrDefault("summary"),
-            )
+            "select" -> {
+                val rawOptions = element.arrayOrEmpty("options", strict)
+                checkOptionsLimit(rawOptions.size)
+                UiSelectNode(
+                    label = element.stringOrDefault("label"),
+                    value = element.stringOrDefault("value"),
+                    options = rawOptions.mapNotNull { item ->
+                        val obj = item as? JsonObject ?: if (strict) {
+                            throw IllegalArgumentException("Expected JsonObject option in select")
+                        } else {
+                            return@mapNotNull null
+                        }
+                        UiOption(
+                            key = obj.stringOrDefault("key"),
+                            label = obj.stringOrDefault("label"),
+                        )
+                    },
+                    actionId = element.stringOrDefault("actionId"),
+                    summary = element.stringOrDefault("summary"),
+                )
+            }
 
             "divider" -> UiDividerNode()
 
@@ -648,6 +753,9 @@ object UiNodeWireCodec {
             throw IllegalArgumentException("Expected array for '$key'")
         } else {
             return emptyList()
+        }
+        if (array.size > MAX_UI_TREE_NODES) {
+            throw IllegalArgumentException("UI tree node count exceeds limit $MAX_UI_TREE_NODES")
         }
         return array.mapNotNull { item ->
             val obj = item as? JsonObject ?: if (strict) {

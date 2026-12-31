@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -147,8 +148,31 @@ import kotlinx.coroutines.delay
  * 所有组件都用盒子自己的，所以插件页面和 App 内页看起来是一套东西，
  * 深色模式、莫奈取色、字阶也都自动跟着走，插件不用管。
  */
+private val LocalPluginUiRenderRevision = compositionLocalOf { 0 }
+
 @Composable
 fun PluginUiTree(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PluginUiTreeNode(node, onAction, modifier)
+}
+
+@Composable
+fun PluginUiTree(
+    node: UiNode,
+    onAction: (String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+    renderRevision: Int,
+) {
+    CompositionLocalProvider(LocalPluginUiRenderRevision provides renderRevision) {
+        PluginUiTreeNode(node, onAction, modifier)
+    }
+}
+
+@Composable
+private fun PluginUiTreeNode(
     node: UiNode,
     onAction: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -416,6 +440,57 @@ private fun PluginCard(
     }
 }
 
+internal data class GridItemPlacement(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+)
+
+internal data class GridLayoutResult(
+    val width: Int,
+    val height: Int,
+    val cellWidth: Int,
+    val placements: List<GridItemPlacement>,
+)
+
+internal fun computeGridLayout(
+    itemHeights: List<Int>,
+    columns: Int,
+    maxWidth: Int,
+    gapPx: Int,
+): GridLayoutResult {
+    val cols = columns.coerceIn(1, 4)
+    val safeMaxWidth = maxWidth.coerceAtLeast(0)
+    val safeGap = gapPx.coerceAtLeast(0)
+    val cellWidth = (safeMaxWidth - safeGap * (cols - 1)).coerceAtLeast(0) / cols
+    val placements = ArrayList<GridItemPlacement>(itemHeights.size)
+    var y = 0
+    var index = 0
+    while (index < itemHeights.size) {
+        val rowEnd = minOf(index + cols, itemHeights.size)
+        var rowHeight = 0
+        for (i in index until rowEnd) {
+            val h = itemHeights[i].coerceAtLeast(0)
+            if (h > rowHeight) rowHeight = h
+            val col = i - index
+            placements += GridItemPlacement(
+                x = col * (cellWidth + safeGap),
+                y = y,
+                width = cellWidth,
+            )
+        }
+        y += rowHeight
+        if (rowEnd < itemHeights.size) y += safeGap
+        index = rowEnd
+    }
+    return GridLayoutResult(
+        width = safeMaxWidth,
+        height = y,
+        cellWidth = cellWidth,
+        placements = placements,
+    )
+}
+
 @Composable
 private fun PluginGrid(
     node: UiGridNode,
@@ -424,23 +499,68 @@ private fun PluginGrid(
 ) {
     val columns = node.columns.coerceIn(1, 4)
     CompositionLocalProvider(LocalUiTextAlign provides UiAlign.Start) {
-        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            node.children.chunked(columns).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    row.forEach { child ->
-                        if (child is UiKeyedNode) {
-                            key(child.key) {
-                                Box(Modifier.weight(1f)) { PluginUiTree(child.child, onAction) }
-                            }
-                        } else {
-                            Box(Modifier.weight(1f)) { PluginUiTree(child, onAction) }
-                        }
+        // 使用扁平 Layout 而非按行 chunked 拆 Row：列数变化导致换行时子节点仍留在同一组合作用域，不丢失输入等局部状态。
+        PluginGridLayout(
+            columns = columns,
+            spacing = 10.dp,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            node.children.forEach { child ->
+                if (child is UiKeyedNode) {
+                    key(child.key) {
+                        Box { PluginUiTreeNode(child.child, onAction) }
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                } else {
+                    Box { PluginUiTreeNode(child, onAction) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginGridLayout(
+    columns: Int,
+    spacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val gapPx = spacing.roundToPx()
+        val cols = columns.coerceIn(1, 4)
+        val placeables: List<Placeable>
+        val layoutWidth: Int
+        if (constraints.hasBoundedWidth) {
+            layoutWidth = constraints.maxWidth
+            val cellWidth = (layoutWidth - gapPx * (cols - 1)).coerceAtLeast(0) / cols
+            val childConstraints = Constraints(
+                minWidth = cellWidth,
+                maxWidth = cellWidth,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+            placeables = measurables.map { it.measure(childConstraints) }
+        } else {
+            val childConstraints = Constraints(
+                minWidth = 0,
+                maxWidth = Constraints.Infinity,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+            placeables = measurables.map { it.measure(childConstraints) }
+            val maxChildWidth = placeables.maxOfOrNull { it.width } ?: 0
+            layoutWidth = maxChildWidth * cols + gapPx * (cols - 1)
+        }
+        val result = computeGridLayout(
+            itemHeights = placeables.map { it.height },
+            columns = cols,
+            maxWidth = layoutWidth,
+            gapPx = gapPx,
+        )
+        layout(result.width, result.height) {
+            placeables.forEachIndexed { index, placeable ->
+                val pos = result.placements[index]
+                placeable.place(pos.x, pos.y)
             }
         }
     }
@@ -756,9 +876,28 @@ internal class CountdownDueTracker {
     }
 }
 
+/** 记录派发输入时刻的渲染代次与权威值，用于在插件拒绝输入但回传相同字符串时可靠回滚。 */
+internal data class FieldDispatchSnapshot(
+    val renderRevision: Int,
+    val authoritativeValueAtDispatch: String,
+)
+
 /** 外部回推文本仅在输入法未处于组合态且文本确实变化时才覆盖本地编辑态，保护中文拼音输入。 */
 internal fun shouldAcceptExternalFieldValue(current: TextFieldValue, incoming: String): Boolean =
     current.composition == null && current.text != incoming
+
+/** 判断是否应将输入框显示值与插件权威值对账（支持拒绝后回传未变字符串）。 */
+internal fun shouldReconcileFieldValue(
+    current: TextFieldValue,
+    incoming: String,
+    renderRevision: Int,
+    dispatch: FieldDispatchSnapshot?,
+    pendingDebounce: Boolean = false,
+): Boolean {
+    if (pendingDebounce || !shouldAcceptExternalFieldValue(current, incoming)) return false
+    if (dispatch == null) return true
+    return renderRevision != dispatch.renderRevision || incoming != dispatch.authoritativeValueAtDispatch
+}
 
 /** 将原始滑块数值夹到 `[min, max]`，若 `step > 0` 则吸附到最近的步进刻度。 */
 internal fun snapSliderValue(raw: Float, min: Float, max: Float, step: Float): Float {
@@ -954,10 +1093,17 @@ private fun PluginField(
     onAction: (String, String?) -> Unit,
     modifier: Modifier,
 ) {
+    val renderRevision = LocalPluginUiRenderRevision.current
     var fieldValue by remember(node.actionId) { mutableStateOf(TextFieldValue(node.value)) }
-    LaunchedEffect(node.value, fieldValue.composition == null) {
-        if (shouldAcceptExternalFieldValue(fieldValue, node.value)) {
+    var lastDispatch by remember(node.actionId) { mutableStateOf<FieldDispatchSnapshot?>(null) }
+    LaunchedEffect(node.value, fieldValue.composition == null, renderRevision, lastDispatch) {
+        if (fieldValue.text == node.value) {
+            lastDispatch = null
+            return@LaunchedEffect
+        }
+        if (shouldReconcileFieldValue(fieldValue, node.value, renderRevision, lastDispatch)) {
             fieldValue = fieldValue.withIncomingText(node.value)
+            lastDispatch = null
         }
     }
 
@@ -968,7 +1114,10 @@ private fun PluginField(
             onValueChange = { next ->
                 val textChanged = next.text != fieldValue.text
                 fieldValue = next
-                if (textChanged) onAction(node.actionId, next.text)
+                if (textChanged) {
+                    lastDispatch = FieldDispatchSnapshot(renderRevision, node.value)
+                    onAction(node.actionId, next.text)
+                }
             },
             label = if (useHintAsPlaceholder) node.hint else node.label,
             useLabelAsPlaceholder = useHintAsPlaceholder,
@@ -992,14 +1141,30 @@ private fun PluginDebouncedField(
     onAction: (String, String?) -> Unit,
     modifier: Modifier,
 ) {
+    val renderRevision = LocalPluginUiRenderRevision.current
+    val currentRenderRevision by rememberUpdatedState(renderRevision)
+    val currentAuthoritativeValue by rememberUpdatedState(node.value)
     val currentOnAction by rememberUpdatedState(onAction)
     var fieldValue by remember(node.actionId) { mutableStateOf(TextFieldValue(node.value)) }
     var latestUserText by remember(node.actionId) { mutableStateOf<String?>(null) }
+    var lastDispatch by remember(node.actionId) { mutableStateOf<FieldDispatchSnapshot?>(null) }
     var emitToken by remember(node.actionId) { mutableIntStateOf(0) }
 
-    LaunchedEffect(node.value, fieldValue.composition == null) {
-        if (latestUserText == null && shouldAcceptExternalFieldValue(fieldValue, node.value)) {
+    LaunchedEffect(node.value, fieldValue.composition == null, renderRevision, lastDispatch, latestUserText == null) {
+        if (fieldValue.text == node.value && latestUserText == null) {
+            lastDispatch = null
+            return@LaunchedEffect
+        }
+        if (shouldReconcileFieldValue(
+                current = fieldValue,
+                incoming = node.value,
+                renderRevision = renderRevision,
+                dispatch = lastDispatch,
+                pendingDebounce = latestUserText != null,
+            )
+        ) {
             fieldValue = fieldValue.withIncomingText(node.value)
+            lastDispatch = null
         }
     }
 
@@ -1009,6 +1174,7 @@ private fun PluginDebouncedField(
         if (waitMs > 0L) delay(waitMs)
         if (latestUserText == pending) {
             latestUserText = null
+            lastDispatch = FieldDispatchSnapshot(currentRenderRevision, currentAuthoritativeValue)
             currentOnAction(node.actionId, pending)
         }
     }
@@ -1017,6 +1183,7 @@ private fun PluginDebouncedField(
         if (node.submitActionId.isNotEmpty()) {
             val pending = latestUserText
             latestUserText = null
+            lastDispatch = FieldDispatchSnapshot(currentRenderRevision, currentAuthoritativeValue)
             flushAndSubmitDebouncedField(node, pending, fieldValue.text, currentOnAction)
         }
     }

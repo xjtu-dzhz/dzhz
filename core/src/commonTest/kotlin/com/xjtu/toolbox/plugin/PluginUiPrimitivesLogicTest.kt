@@ -193,6 +193,58 @@ class PluginUiPrimitivesLogicTest {
     }
 
     @Test
+    fun `shouldReconcileFieldValue reverts rejected input when renderRevision advances even with unchanged string`() {
+        val initial = FieldDispatchSnapshot(renderRevision = 5, authoritativeValueAtDispatch = "123")
+        val edited = TextFieldValue(text = "123a", selection = TextRange(4), composition = null)
+
+        // While waiting for plugin render (same revision and unchanged authoritative string), keep user input.
+        assertFalse(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 5, dispatch = initial))
+
+        // When a rejected render advances renderRevision with the unchanged authoritative string, revert display.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 6, dispatch = initial))
+
+        // When the plugin normalizes the string even without advancing renderRevision, accept immediately.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123A", renderRevision = 5, dispatch = initial))
+
+        // Active IME composition or pending debounce always blocks rollback.
+        val composing = edited.copy(composition = TextRange(0, 4))
+        assertFalse(shouldReconcileFieldValue(composing, incoming = "123", renderRevision = 6, dispatch = initial))
+        assertFalse(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 6, dispatch = initial, pendingDebounce = true))
+
+        // No pending dispatch reconciles directly when text differs.
+        assertTrue(shouldReconcileFieldValue(edited, incoming = "123", renderRevision = 5, dispatch = null))
+        assertFalse(shouldReconcileFieldValue(TextFieldValue("123"), incoming = "123", renderRevision = 6, dispatch = null))
+    }
+
+    @Test
+    fun `computeGridLayout wraps items and computes row heights across column changes`() {
+        val twoCol = computeGridLayout(itemHeights = listOf(40, 60, 30), columns = 2, maxWidth = 210, gapPx = 10)
+        assertEquals(210, twoCol.width)
+        assertEquals(100, twoCol.cellWidth)
+        assertEquals(100, twoCol.height)
+        assertEquals(
+            listOf(
+                GridItemPlacement(x = 0, y = 0, width = 100),
+                GridItemPlacement(x = 110, y = 0, width = 100),
+                GridItemPlacement(x = 0, y = 70, width = 100),
+            ),
+            twoCol.placements,
+        )
+
+        val threeCol = computeGridLayout(itemHeights = listOf(40, 60, 30), columns = 3, maxWidth = 320, gapPx = 10)
+        assertEquals(100, threeCol.cellWidth)
+        assertEquals(60, threeCol.height)
+        assertEquals(
+            listOf(
+                GridItemPlacement(x = 0, y = 0, width = 100),
+                GridItemPlacement(x = 110, y = 0, width = 100),
+                GridItemPlacement(x = 220, y = 0, width = 100),
+            ),
+            threeCol.placements,
+        )
+    }
+
+    @Test
     fun `toApiUiNode maps every PluginUiNode variant`() {
         val root = PluginUiNode.Column(
             spacingDp = 10,
