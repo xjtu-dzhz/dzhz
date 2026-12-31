@@ -119,8 +119,7 @@ class PrivateScheduleStorage(
         private const val SCORE_ALL_TERMS_KEY = "score_all_terms"
         private const val PAGE_PREFIX = "page_"
 
-        private fun isTimetableKey(key: String): Boolean =
-            key.startsWith("schedule_") || key.startsWith("exams_") || key == ScheduleCache.HOLIDAY_KEY
+        private fun isTimetableKey(key: String): Boolean = ScheduleCache.isTimetableKey(key)
 
         internal fun storesCacheKey(key: String): Boolean =
             isTimetableKey(key) ||

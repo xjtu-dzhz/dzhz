@@ -104,7 +104,7 @@ internal val ktorSettings: SettingsStore by lazy { SettingsStore(keyValueStore(S
  * 鸿蒙 / Ktor 移动客户端根入口（零 MIUIX，挂载 `origin/dev` 共享手机外壳）。
  */
 @Composable
-fun KtorMobileApp(
+internal fun KtorMobileApp(
     platform: KtorMobilePlatform,
     systemPaletteSeed: () -> Color?,
     bindBack: ((() -> Boolean) -> Unit),
@@ -256,7 +256,7 @@ internal class KtorWorkspace(
             http = KtorLmsTransport { url, form ->
                 accounts.withAccount(epoch) { it.requestLms(url, form, interactive = false) }
             },
-            identity = KtorLmsIdentity(epoch, accountId) { isCurrent() },
+            identity = KtorLmsIdentity(),
             postReceipt = { receipt -> accounts.withAccount(epoch) { it.markLmsRead(receipt) } },
             rmsRequest = { request -> ktorCampusPublicClient.readLmsReplay(request) },
         )

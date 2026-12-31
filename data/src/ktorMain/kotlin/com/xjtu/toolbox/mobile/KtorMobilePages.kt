@@ -6,12 +6,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import com.xjtu.toolbox.account.venues
+import com.xjtu.toolbox.faculty.FacultyUrls
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -19,14 +24,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
@@ -36,7 +44,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountProfileContent
 import com.xjtu.toolbox.account.BrowserLoginScope
 import com.xjtu.toolbox.account.ProfileMenuGroup
@@ -89,11 +101,16 @@ import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.feedback.FeedbackStore
 import com.xjtu.toolbox.fitness.FitnessScreen
 import com.xjtu.toolbox.game.GamesScreen
+import com.xjtu.toolbox.game.MergeDisplay
 import com.xjtu.toolbox.game.blocks.BlocksScreen
+import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.g2048.Gpa2048Screen
 import com.xjtu.toolbox.game.go.GoScreen
 import com.xjtu.toolbox.game.gomoku.GomokuScreen
 import com.xjtu.toolbox.game.hop.HopScreen
+import com.xjtu.toolbox.game.merge.MergeGameSession
+import com.xjtu.toolbox.game.merge.MergeGameTopBar
+import com.xjtu.toolbox.game.merge.rememberMergeGameFlow
 import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
@@ -169,6 +186,7 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.feedback.EmptyState
 import io.github.dzhz.ui.feedback.ErrorState
+import io.github.dzhz.ui.feedback.LoadingState
 import io.github.dzhz.ui.glass.LocalGlassStyle
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.lists.PreferenceItem
@@ -382,7 +400,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                 vpn = workspace.vpn,
                 plugins = plugins,
                 pluginPositions = workspace.pluginPositions,
-                lmsIdentity = KtorLmsIdentity(workspace.epoch, workspace.accountId) { workspace.isCurrent() },
+                lmsIdentity = KtorLmsIdentity(),
                 onBack = context.back,
                 renderBrowser = { browserPage, _ -> KtorEmbeddedBrowserView(browserPage, workspace, context.back) },
             )
@@ -543,7 +561,7 @@ internal fun KtorProfileScreen(context: KtorPageContext, frame: PageFrame) {
                     confirming = false
                     workspace.scope.launch {
                         try {
-                            if (demo != null) workspace.options.demo = false
+                            if (demo != null) workspace.options.leave()
                             else workspace.accounts.logout()
                         } catch (cancel: CancellationException) {
                             throw cancel
@@ -596,10 +614,6 @@ private fun KtorScorePage(context: KtorPageContext) {
             override suspend fun reportedGrades() =
                 workspace.accounts.withAccount(workspace.epoch) {
                     com.xjtu.toolbox.account.KtorScores(it).reportedGrades()
-                }
-            override suspend fun reAuthenticate() =
-                workspace.accounts.withAccount(workspace.epoch) {
-                    com.xjtu.toolbox.account.KtorScores(it).reAuthenticate()
                 }
         }
     }
@@ -850,9 +864,7 @@ private fun KtorVenuePage(context: KtorPageContext) {
     KtorSiteGate(context, LoginType.VENUE) { workspace ->
         MobileVenuePage(
             source = remember(workspace) {
-                with(workspace.accounts) {
-                    com.xjtu.toolbox.account.venues(workspace.epoch, workspace.platform::decodeCampusText)
-                }
+                workspace.accounts.venues(workspace.epoch, workspace.platform::decodeCampusText)
             },
             onBack = context.back,
             onOpenBrowser = { url, then -> context.open(AppRoute.Browser(url, then)) },
@@ -899,7 +911,7 @@ private fun KtorFacultyPage(context: KtorPageContext) {
         onBack = context.back,
         onOpenUrl = context::openWeb,
         photo = { member, modifier ->
-            val url = member.photoUrl
+            val url = FacultyUrls.absoluteUrl(member.picUrl)
             val bmp by produceState<ImageBitmap?>(images.cached(url), url, images) {
                 if (value == null && url.isNotBlank()) value = images.load(url)
             }
@@ -1023,12 +1035,21 @@ private fun KtorTextbooksBody(context: KtorPageContext, route: AppRoute, online:
     val workspace = context.workspace
     val entry = remember(route, online) { MobileTextbookEntry(route, hasCredentials = online, navigate = context.open) }
     val bridge = workspace.platform.textbooks
+    val importScope = rememberCoroutineScope()
     MobileTextbookPage(
         catalog = remember(workspace, online) {
             if (online) workspace.accounts.textbooks(workspace.epoch, workspace.platform::decodeCampusText) else null
         },
         library = remember(workspace, online) {
-            if (online) workspace.accounts.textbookLibrary(workspace.epoch, workspace.platform::decodeCampusText) else null
+            if (online) {
+                workspace.accounts.textbookLibrary(
+                    epoch = workspace.epoch,
+                    accountId = workspace.accountId,
+                    disk = bridge.disk(workspace.accountId),
+                    unwrapVpn = workspace.vpn::fromVpnUrl,
+                    decode = workspace.platform::decodeCampusText,
+                )
+            } else null
         },
         localPdf = remember(workspace) { bridge.createLocalPdfStore() },
         shelf = bridge.shelf,
@@ -1044,8 +1065,7 @@ private fun KtorTextbooksBody(context: KtorPageContext, route: AppRoute, online:
         onBack = context.back,
         onOpenBook = entry.onOpenBook,
         importPicker = { shelf ->
-            val scope = rememberCoroutineScope()
-            { scope.launch { importShelfPdf(errorMessage = { it.message }) { bridge.importLocalPdf(shelf) } } }
+            { importScope.launch { importShelfPdf(errorMessage = { it.message }) { bridge.importLocalPdf(shelf) } } }
         },
     )
 }
@@ -1062,7 +1082,17 @@ private fun KtorTextbookReaderPage(context: KtorPageContext, route: AppRoute.Jia
         onBack = context.back,
     ) { show ->
         KtorSiteGate(context, LoginType.JIAOCAI) { ws ->
-            show(remember(ws) { ws.accounts.textbookLibrary(ws.epoch, ws.platform::decodeCampusText) })
+            show(
+                remember(ws) {
+                    ws.accounts.textbookLibrary(
+                        epoch = ws.epoch,
+                        accountId = ws.accountId,
+                        disk = bridge.disk(ws.accountId),
+                        unwrapVpn = ws.vpn::fromVpnUrl,
+                        decode = ws.platform::decodeCampusText,
+                    )
+                },
+            )
         }
     }
 }
@@ -1129,12 +1159,12 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
         workspace.platform.browser.openPage(
             KtorBrowserOpenSpec(
                 startUrl = route.url,
-                thenUrl = route.thenUrl.orEmpty(),
+                thenUrl = route.then,
                 staticLink = route.external,
                 epoch = workspace.epoch,
                 accountId = if (workspace.isDemo) null else workspace.accountId,
             ),
-            KtorLmsIdentity(workspace.epoch, workspace.accountId) { workspace.isCurrent() },
+            KtorLmsIdentity(),
         )
     }
     KtorEmbeddedBrowserView(page, workspace, context.back)
@@ -1317,6 +1347,7 @@ private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
             canOpen = { it.id in KTOR_OPENABLE_ROUTE_IDS },
         )
         AppRoute.Game2048 -> Gpa2048Screen(onBack = back)
+        AppRoute.GameMerge -> KtorUnsupportedScreen(route, back)
         AppRoute.GameBlocks -> BlocksScreen(onBack = back)
         AppRoute.GameHop -> {
             val landmarks by produceState<List<ImageBitmap>>(emptyList()) {

@@ -62,8 +62,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.data.l10n.DataStringsTable
 import com.xjtu.toolbox.lms.htmlToPlainText
@@ -87,7 +85,7 @@ import io.github.dzhz.ui.overlay.RoundSheet
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
 fun SsActivityScreen(
-    site: SiteSession,
+    site: SsActivitySite,
     onBack: () -> Unit,
     onOpenWeb: (String) -> Unit,
     /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
@@ -440,7 +438,7 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
     }
     Spacer(Modifier.height(14.dp))
     val blocker = d.applyBlocker(nowOnCampus())
-    val web = "${SsSession.APP_INDEX}#/hdxq?HDDM=${a.id}"
+    val web = SsActivityApi.detailWebUrl(a.id)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->

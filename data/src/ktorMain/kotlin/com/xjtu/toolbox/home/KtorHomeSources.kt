@@ -87,10 +87,13 @@ internal class KtorHomeSources(
     }
 
     fun libraryStat(booking: MyBookingInfo?): HomeStat? = booking?.let {
+        val seat = it.seatId.orEmpty()
+        val status = it.statusText.orEmpty()
+        val area = it.area.orEmpty()
         HomeStat(
-            value = it.seatId.ifBlank { it.statusText.ifBlank { "已预约" } },
-            detail = listOf(it.area, it.statusText).filter { s -> s.isNotBlank() }.joinToString(" · ").ifBlank { null },
-            lines = listOf(HomeLine(it.area.ifBlank { "图书馆预约" }, "app:${AppRoute.Library.id}", it.statusText.ifBlank { null })),
+            value = seat.ifBlank { status.ifBlank { "已预约" } },
+            detail = listOf(area, status).filter { s -> s.isNotBlank() }.joinToString(" · ").ifBlank { null },
+            lines = listOf(HomeLine(area.ifBlank { "图书馆预约" }, "app:${AppRoute.Library.id}", status.ifBlank { null })),
         )
     }
 }
