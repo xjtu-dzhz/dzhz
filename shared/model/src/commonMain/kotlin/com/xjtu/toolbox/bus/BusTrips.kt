@@ -44,11 +44,12 @@ data class BusTrip(val date: LocalDate, val run: BusRun, val aheadMinutes: Int? 
         )
     }
 
+    /** 只写发车时刻，不写还剩几分钟：系统推迟闹钟或补发时，通知会晚到。 */
     internal fun reminder(): TimedReminder? {
         val ahead = aheadMinutes ?: return null
         val departs = departure ?: return null
         return TimedReminder(
-            id = id, title = "${run.time} 校车 ${BusRules.shortLineName(run.lineName)}", text = "$ahead 分钟后发车，${run.from} → ${run.to}",
+            id = id, title = "校车 ${BusRules.shortLineName(run.lineName)} ${run.time} 发车", text = "${run.from} → ${run.to}",
             at = (departs - ahead.minutes).toEpochMilliseconds(), until = departs.toEpochMilliseconds(), route = "campus_bus",
         )
     }

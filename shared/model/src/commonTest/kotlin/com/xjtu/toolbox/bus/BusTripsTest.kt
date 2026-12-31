@@ -7,6 +7,7 @@ import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -55,6 +56,15 @@ class BusTripsTest {
         BusTrips.remove(account, trip.id)
         assertEquals(emptyList(), TimedReminders.all(account))
         assertEquals(emptyList(), BusTrips.all(account))
+    }
+
+    @Test
+    fun `提醒写明发车时刻，晚到也不会说错还剩几分钟`() {
+        val texts = BusTrip.AHEAD_CHOICES.map { ahead ->
+            BusTrip(tomorrow, run("08:00"), ahead).reminder()!!.let { "${it.title} ${it.text}" }
+        }
+        assertEquals(1, texts.distinct().size)
+        assertTrue("08:00" in texts.first())
     }
 
     @Test
