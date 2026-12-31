@@ -59,6 +59,11 @@ data class CouponRecord(
 /** 还没过期的券里最早到期的时刻；都没写有效期时是 null。 */
 fun List<CouponRecord>.earliestExpiry(now: Long): Long? = mapNotNull { it.expiresAt }.filter { it > now }.minOrNull()
 
+/** 按到期时刻分开数张数，早到期的在前；认不出有效期的归到 0，排在最后。 */
+fun List<CouponRecord>.countByExpiry(now: Long): List<Pair<Long, Int>> =
+    groupingBy { coupon -> coupon.expiresAt?.takeIf { it > now } ?: 0L }.eachCount().toList()
+        .sortedBy { (at, _) -> if (at == 0L) Long.MAX_VALUE else at }
+
 data class CouponPage(
     val records: List<CouponRecord>,
     val total: Int

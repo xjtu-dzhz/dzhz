@@ -9,6 +9,7 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.coupon.countByExpiry
 import com.xjtu.toolbox.coupon.earliestExpiry
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
@@ -673,11 +674,13 @@ object HomeStatsRefresher {
 
         InboxStore.setTodos(
             InboxCategories.COUPON,
-            listOfNotNull(
+            // 没领的券按到期时间各记一条：一批到期后，别的批次还能领，待办要留着
+            available.records.countByExpiry(now).map { (at, count) ->
                 OwnInbox.todo(
-                    InboxCategories.COUPON, "coupon:pending", AppStrings.current.homeCouponTitle, AppStrings.current.homeCouponPendingMsg(pending), AppRoute.Coupon.id,
-                    expiresAt = available.records.earliestExpiry(now) ?: 0L,
-                ).takeIf { pending > 0 },
+                    InboxCategories.COUPON, if (at == 0L) "coupon:pending" else "coupon:pending:$at", AppStrings.current.homeCouponTitle,
+                    AppStrings.current.homeCouponPendingMsg(count), AppRoute.Coupon.id, expiresAt = at,
+                )
+            } + listOfNotNull(
                 soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { at ->
                     OwnInbox.todo(
                         InboxCategories.COUPON, "coupon:expiring", AppStrings.current.homeCouponTitle,

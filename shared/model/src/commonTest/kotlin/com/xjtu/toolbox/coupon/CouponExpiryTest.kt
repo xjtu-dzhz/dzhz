@@ -33,4 +33,10 @@ class CouponExpiryTest {
         val coupons = listOf(coupon("2026-04-20"), coupon("2026-04-10"), coupon(""), coupon("2026-04-14"))
         assertEquals(at(4, 14, 23, 59), coupons.earliestExpiry(at(4, 11, 0, 0)))
     }
+
+    @Test
+    fun `到期时间不同的券分开计数`() {
+        val coupons = listOf(coupon("2026-04-20"), coupon(""), coupon("2026-04-14"), coupon("2026-04-14 23:59"))
+        assertEquals(listOf(at(4, 14, 23, 59) to 2, at(4, 20, 23, 59) to 1, 0L to 1), coupons.countByExpiry(at(4, 11, 0, 0)))
+    }
 }

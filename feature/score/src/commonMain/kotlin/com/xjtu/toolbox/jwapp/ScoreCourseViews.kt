@@ -61,8 +61,8 @@ import com.xjtu.toolbox.util.formatFixed
 /** 分数的字色分档：不及格红、90 以上主题色、其余正文色。 */
 @Composable
 private fun scoreColor(scoreItem: ScoreItem): Color {
-    // 跨模块的属性不能自动转非空，先落成本地 val
-    val value = scoreItem.scoreValue
+    // 按显示的那个分数上色：精确成绩有时没带数值，补进来是 0，不能拿它判断；等级制才退回数值
+    val value = scoreItem.score.trim().toDoubleOrNull() ?: scoreItem.scoreValue
     return when {
         !ScoreCalculator.isPassed(scoreItem) -> DzhzTheme.colors.danger
         value != null && value >= 90 -> DzhzTheme.colors.accent
