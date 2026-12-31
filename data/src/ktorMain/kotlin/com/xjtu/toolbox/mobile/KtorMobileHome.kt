@@ -21,6 +21,7 @@ import com.xjtu.toolbox.data.l10n.DataStrings
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.home.EXAM_KEY
+import com.xjtu.toolbox.home.AppService
 import com.xjtu.toolbox.home.HomeCard
 import com.xjtu.toolbox.home.HomeGlanceItem
 import com.xjtu.toolbox.home.HomeHero
@@ -40,6 +41,7 @@ import com.xjtu.toolbox.l10n.L10nTbdSource
 import com.xjtu.toolbox.main.HomeTabFrame
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.ui.rememberCampusNow
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -59,6 +61,10 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
     val now = rememberCampusNow()
     val state = remember(workspace) { KtorHomeState(ktorSettings.pinnedQuickRoutes) }
     val revision by KtorSignals.scheduleRevision.collectAsState()
+    val pluginRevision by KtorPluginsSignal.state.collectAsState()
+    val plugins = rememberKtorPlugins(context)
+    LaunchedEffect(plugins, pluginRevision) { plugins.host.refresh() }
+    val pluginServices = plugins.host.homeServices()
     val demo = workspace.demo
     val demoBooking = demo?.library?.currentBooking?.collectAsState(demo.library.bookingInfo())?.value
 
@@ -67,7 +73,7 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
     }
     val visible = LocalPageVisible.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(workspace, visible, lifecycle) {
+    LaunchedEffect(workspace, visible, lifecycle, pluginRevision) {
         if (demo != null) return@LaunchedEffect
         state.showSaved(readSavedKtorStats(workspace))
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -77,7 +83,7 @@ internal fun KtorHomeScreen(context: KtorPageContext, frame: HomeTabFrame, openP
 
     val settingsOpen = remember { mutableStateOf(false) }
     MobileHomeTab(
-        host = KtorHomeHost(context, state, scope, now.date, openProfile) { settingsOpen.value = true },
+        host = KtorHomeHost(context, state, scope, now.date, pluginServices, openProfile) { settingsOpen.value = true },
         showSettingsSheet = settingsOpen,
         frame = frame,
     )
@@ -220,6 +226,7 @@ internal class KtorHomeHost(
     private val state: KtorHomeState,
     private val scope: CoroutineScope,
     today: LocalDate,
+    private val pluginServices: List<AppService> = emptyList(),
     private val openProfile: () -> Unit,
     private val openHomeSettings: () -> Unit,
 ) : HomeHost {
@@ -233,7 +240,10 @@ internal class KtorHomeHost(
     override val honoredCards: Set<HomeCard> =
         if (showQuickActions) HomeCard.entries.toSet() else HomeCard.entries.toSet() - HomeCard.QUICK_ACTIONS
 
-    override val openableRouteIds: Set<String> = KTOR_OPENABLE_ROUTE_IDS
+    override val extraServices: List<AppService> get() = pluginServices
+    override val openableRouteIds: Set<String> =
+        if (pluginServices.isEmpty()) KTOR_OPENABLE_ROUTE_IDS
+        else KTOR_OPENABLE_ROUTE_IDS + pluginServices.map { it.route.id }
     override val fitCardGroups: Boolean get() = true
 
     override val quickRoutes: List<AppRoute>

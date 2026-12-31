@@ -472,6 +472,7 @@ internal interface KtorMobilePlatform {
     fun currentLaunchGeneration(): Long
     fun markLaunchRestored(epoch: Long)
     fun acquireWindowBrightness(): () -> Unit
+    fun acquireWindowPrivacy(): () -> Unit = {}
     suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult
     suspend fun foregroundFix(radius: Int): Pair<Double, Double>?
     suspend fun pickSystemPhotos(maxCount: Int, maxEdge: Int = 0): List<ByteArray>

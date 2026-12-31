@@ -76,6 +76,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ktorCampusPublicClient
 import com.xjtu.toolbox.browser.MobileBrowserError
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
+import com.xjtu.toolbox.browser.SchoolLinksScreen
 import com.xjtu.toolbox.browser.isSchoolHost
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.bus.BusApi
@@ -169,6 +170,15 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
+import com.xjtu.toolbox.profile.DeviceVerificationResult
+import com.xjtu.toolbox.profile.StudentInfoCache
+import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.profile.StudentInfoScreen
+import com.xjtu.toolbox.profile.StudentInfoVerifyResult
+import com.xjtu.toolbox.auth.helloProfile
+import com.xjtu.toolbox.auth.studentInfo
+import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.social.KtorMatchHost
@@ -276,13 +286,13 @@ internal fun PageEntries.ktorPageEntries(
     page<AppRoute.GameXiangqi>()
 
     page<AppRoute.PluginWeb>()
+    page<AppRoute.StudentInfo>()
+    page<AppRoute.SchoolLinks>()
+    page<AppRoute.Plugins>()
+    page<AppRoute.PluginDetail>()
 
-    unsupported<AppRoute.StudentInfo>()
-    unsupported<AppRoute.SchoolLinks>()
-    unsupported<AppRoute.Plugins>()
     unsupported<AppRoute.Plugin>()
     unsupported<AppRoute.PluginTools>()
-    unsupported<AppRoute.PluginDetail>()
 }
 
 private class KtorEntries(
@@ -324,6 +334,14 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             onOpenExternal = { url -> context.workspace.scope.launch { context.platform.openExternalBrowser(url) } },
             onNavigate = context.open,
         )
+        AppRoute.StudentInfo -> KtorStudentInfoPage(context)
+        AppRoute.SchoolLinks -> SchoolLinksScreen(
+            onBack = context.back,
+            onOpen = { url -> context.open(AppRoute.Browser(url, external = true)) },
+            platformNote = DataStrings.current.ktorSchoolLinksHarmonyNote,
+        )
+        AppRoute.Plugins -> KtorPluginsPage(context)
+        is AppRoute.PluginDetail -> KtorPluginDetailPage(context, route)
 
         AppRoute.CampusCard -> KtorCampusCardPage(context)
         AppRoute.Coupon -> KtorCouponPage(context)
@@ -387,9 +405,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
         is AppRoute.PluginWeb -> {
             val workspace = context.workspace
             val identity by workspace.accounts.state.collectAsState()
-            val plugins = remember(workspace) {
-                workspace.platform.createPlugins(navigate = context.open, onSitesInvalidated = {})
-            }
+            val plugins = rememberKtorPlugins(context)
             KtorWebPluginRoute(
                 platform = workspace.platform,
                 route = route,
@@ -410,6 +426,70 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
 
         else -> KtorUnsupportedScreen(route, context.back)
     }
+}
+
+@Composable
+private fun KtorStudentInfoPage(context: KtorPageContext) {
+    val workspace = context.workspace
+    val demo = context.demo?.student
+    val scope = rememberCoroutineScope()
+    val accountId = workspace.accountId
+    val publicCache = remember(accountId, demo) {
+        if (demo == null && accountId.isNotBlank()) {
+            KeyValueScheduleCacheStore(StudentInfoCache.publicStore(accountId))
+        } else null
+    }
+    val initialProfile = remember(workspace, demo) {
+        if (demo != null) {
+            HelloProfile(
+                name = demo.name,
+                sno = demo.studentId,
+                departmentName = demo.department,
+                professionName = demo.major,
+                className = demo.className,
+                academyName = demo.academy,
+                campusName = demo.campus,
+                grade = demo.grade,
+                schoolingLen = demo.schoolingYears,
+                cardId = demo.cardNumber,
+            )
+        } else {
+            workspace.accounts.profileFor(workspace.epoch, accountId)?.value
+        }
+    }
+    val demoDoc = remember(demo) {
+        demo?.let { StudentInfoDoc(emptyList()) }
+    }
+    StudentInfoScreen(
+        accountId = accountId,
+        initialProfile = initialProfile,
+        loadProfile = {
+            if (demo == null && accountId.isNotBlank()) {
+                runCatching { workspace.accounts.withAccount(workspace.epoch) { it.helloProfile() } }.getOrNull()
+            } else null
+        },
+        cachedDoc = { publicCache?.let(StudentInfoCache::cachedPublic) },
+        fetchDoc = {
+            if (demo != null) demoDoc
+            else workspace.accounts.withAccount(workspace.epoch) { it.studentInfo() }
+        },
+        savePublicDoc = { doc ->
+            publicCache?.let { StudentInfoCache.savePublic(it, doc) }
+        },
+        onBack = context.back,
+        io = Dispatchers.IO,
+        onRequestAuth = { title, description, onResult ->
+            scope.launch {
+                val mapped = when (workspace.platform.verifyDevice(title, description)) {
+                    DeviceVerificationResult.VERIFIED -> StudentInfoVerifyResult.VERIFIED
+                    DeviceVerificationResult.MISSING -> StudentInfoVerifyResult.MISSING
+                    DeviceVerificationResult.DENIED -> StudentInfoVerifyResult.DENIED
+                }
+                onResult(mapped)
+            }
+        },
+        onAcquirePrivacy = workspace.platform::acquireWindowPrivacy,
+    )
 }
 
 // ── 主界面常驻页（小岱 / 日程 / 学辅 / 我的） ──

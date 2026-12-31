@@ -669,7 +669,14 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
     }
     override fun currentLaunchGeneration(): Long = Host.launches.generation()
     override fun markLaunchRestored(epoch: Long) = Host.launches.restored(epoch)
+    private var nextPrivacyOwner = 0L
+
     override fun acquireWindowBrightness(): () -> Unit = com.xjtu.toolbox.harmony.acquireWindowBrightness()
+    override fun acquireWindowPrivacy(): () -> Unit {
+        val owner = (++nextPrivacyOwner).toString()
+        Host.post("devicePrivacyOn", owner)
+        return { Host.post("devicePrivacyOff", owner) }
+    }
     override suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
         com.xjtu.toolbox.harmony.verifyDevice(title, description)
     override suspend fun foregroundFix(radius: Int): Pair<Double, Double>? =

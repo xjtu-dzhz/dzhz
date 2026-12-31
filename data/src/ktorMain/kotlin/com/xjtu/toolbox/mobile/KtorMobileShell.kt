@@ -73,6 +73,7 @@ import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
+import com.xjtu.toolbox.plugin.homeServices
 import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.controls.PillButton
@@ -94,15 +95,15 @@ import kotlinx.coroutines.launch
 internal val KTOR_OPENABLE_ROUTE_IDS: Set<String> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
     AppRoute.JwappScore, AppRoute.Transcript, AppRoute.DegreeProgress, AppRoute.SchoolCourse, AppRoute.Judge,
-    AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Iclassface, AppRoute.SchoolCalendar, AppRoute.Fitness, AppRoute.Certificates,
+    AppRoute.Attendance, AppRoute.FaceCheckIn, AppRoute.Iclassface, AppRoute.SchoolCalendar, AppRoute.Fitness, AppRoute.Certificates, AppRoute.StudentInfo,
     AppRoute.CampusCard, AppRoute.Coupon, AppRoute.Library, AppRoute.Venue, AppRoute.EmptyRoom, AppRoute.CampusBus, AppRoute.CampusMap(),
     AppRoute.YellowPage, AppRoute.Faculty, AppRoute.Notification, AppRoute.Inbox, AppRoute.SsActivity,
     AppRoute.Lms(), AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.DownloadManager(),
-    AppRoute.OfficialServices, AppRoute.WebVpnConverter, AppServices.XJTU_LINKS,
+    AppRoute.OfficialServices, AppRoute.WebVpnConverter, AppRoute.SchoolLinks, AppServices.XJTU_LINKS,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Match, AppRoute.QrScan, AppRoute.Tips, AppRoute.TermReport,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks, AppRoute.GameHop,
     AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
-    AppRoute.PluginWeb(""),
+    AppRoute.Plugins, AppRoute.PluginDetail(""), AppRoute.PluginWeb(""),
     AppRoute.Settings, AppRoute.Accounts,
 ).map { it.id }.toSet()
 
@@ -317,6 +318,12 @@ private fun KtorMainTabs(
         searchHost = MobileSearchHost(
             accountType = workspace.accountType,
             openWithWebVpn = if (demo) null else ({ url -> context.openWeb(workspace.vpn.toVpnUrl(url)) }),
+            extraServices = {
+                val plugins = rememberKtorPlugins(context)
+                val pluginRevision by KtorPluginsSignal.state.collectAsState()
+                LaunchedEffect(plugins, pluginRevision) { plugins.host.refresh() }
+                plugins.host.homeServices()
+            },
         ),
         isLoggedIn = true,
         accountCount = accounts.accounts.size + if (workspace.options.added) 1 else 0,
