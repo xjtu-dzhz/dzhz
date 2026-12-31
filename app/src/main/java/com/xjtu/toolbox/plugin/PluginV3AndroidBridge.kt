@@ -80,9 +80,6 @@ internal object PluginV3AndroidBridge {
     private const val SUBSCRIPTION_STORE_NAME = "plugin_subscriptions"
     private const val REMINDER_STORE_NAME = "plugin_v3_reminders"
     private const val HOME_PINS_STORE_NAME = "plugin_home_pins"
-    private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
-    private const val MAX_SUBSCRIPTION_REDIRECTS = 5
-    private const val SUBSCRIPTION_TIMEOUT_MS = 30_000L
     private const val MAX_MEDIA_BLOB_BYTES = 16 * 1024 * 1024
     private const val MAX_IMAGE_DIMENSION = 4_096
     private const val MAX_IMAGE_PIXELS = 4_096L * 4_096L
@@ -346,7 +343,7 @@ internal object PluginV3AndroidBridge {
         client: OkHttpClient,
         initialUrl: String,
         accept: String,
-        timeoutMs: Long = SUBSCRIPTION_TIMEOUT_MS,
+        timeoutMs: Long = PluginSubscriptionStore.REQUEST_TIMEOUT_MS,
     ): String = withTimeoutOrNull(timeoutMs) {
         // HttpClients.base registers each blocking call, including all redirect hops.
         cancellingCalls {
@@ -356,7 +353,7 @@ internal object PluginV3AndroidBridge {
 
     private fun fetchSubscriptionJsonBlocking(client: OkHttpClient, initialUrl: String, accept: String): String {
         var currentUrl = PluginRepoUrlParser.requireSafePublicHttpsUrl(initialUrl)
-        for (hop in 0..MAX_SUBSCRIPTION_REDIRECTS) {
+        for (hop in 0..PluginSubscriptionStore.MAX_REDIRECTS) {
             val req = Request.Builder()
                 .url(currentUrl)
                 .header("Accept", accept)
@@ -365,7 +362,7 @@ internal object PluginV3AndroidBridge {
                 client = client,
                 req = req,
                 currentUrl = currentUrl,
-                allowRedirect = hop < MAX_SUBSCRIPTION_REDIRECTS,
+                allowRedirect = hop < PluginSubscriptionStore.MAX_REDIRECTS,
             )
             if (body != null) return body
             currentUrl = nextUrl ?: throw IOException("redirect_missing_location")
@@ -388,9 +385,9 @@ internal object PluginV3AndroidBridge {
             throw IOException("HTTP ${response.code}")
         }
         val source = response.body.source()
-        source.request(MAX_JSON_RESPONSE_BYTES.toLong() + 1L)
+        source.request(PluginSubscriptionStore.MAX_RESPONSE_BYTES + 1L)
         val available = source.buffer.size
-        if (available > MAX_JSON_RESPONSE_BYTES.toLong()) {
+        if (available > PluginSubscriptionStore.MAX_RESPONSE_BYTES) {
             throw IOException("response_too_large")
         }
         null to source.readByteArray(available).decodeToString()
