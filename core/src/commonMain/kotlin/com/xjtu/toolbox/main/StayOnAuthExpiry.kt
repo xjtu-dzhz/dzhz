@@ -68,6 +68,7 @@ fun StayOnAuthExpiry(
     }
     val strings = CoreStrings.current
     val phase = state.phase
+    LaunchedEffect(state) { state.entered() }
     LaunchedEffect(state, host, phase) {
         when (phase) {
             PageRelogin.Phase.Relogin -> {
@@ -113,8 +114,8 @@ internal class PageRelogin(
     var round by mutableIntStateOf(0)
         private set
 
-    /** 换过的页面用这一份存 ViewModel，旧的停在失效那一刻，不能接着用；没换过为 null。 */
-    var models: ViewModelStore? = null
+    /** 这一份页面的 ViewModel 存在这里：换页时连同还在跑的请求一起清掉，不留在后台。 */
+    var models = ViewModelStore()
         private set
 
     var expiredRoute: AppRoute? = null
@@ -124,15 +125,25 @@ internal class PageRelogin(
     var keepContent by mutableStateOf(false)
         private set
 
-    private var reloggedAt: Long? = null
+    /** 上次重登结束的时刻，成败都算。 */
+    private var triedAt: Long? = null
 
-    /** 页面报失效。同一次失效的几个请求先后报来只算一次。 */
+    private fun justTried() = triedAt?.let { now() - it in 0 until WINDOW_MS } == true
+
+    /**
+     * 页面报失效。同一次失效的几个请求先后报来只算一次；刚重登过（不论成败）就不再自动登，
+     * 课表那样几个请求各报各的，不能一个接一个地登录学校。
+     */
     fun expired(route: AppRoute, keepContent: Boolean) {
         if (phase != Phase.Content) return
         expiredRoute = route
         this.keepContent = keepContent
-        val justRelogged = reloggedAt?.let { now() - it in 0 until WINDOW_MS } == true
-        phase = if (justRelogged) Phase.Failed else Phase.Relogin
+        phase = if (justTried()) Phase.Failed else Phase.Relogin
+    }
+
+    /** 又进到这一页。桌面的状态跟着账号留着，隔了一阵再打开时重试一次，不直接摆上回的失败。 */
+    fun entered() {
+        if (phase == Phase.Failed && !justTried()) phase = Phase.Relogin
     }
 
     fun retry() {
@@ -145,35 +156,31 @@ internal class PageRelogin(
 
     fun finished(ok: Boolean) {
         if (phase != Phase.Relogin) return
+        triedAt = now()
         if (!ok) {
             phase = Phase.Failed
             return
         }
-        reloggedAt = now()
-        models?.clear()
+        models.clear()
         models = ViewModelStore()
         round++
         phase = Phase.Content
     }
 
     override fun onCleared() {
-        models?.clear()
+        models.clear()
     }
 
     companion object {
-        /** 重登后这么久以内又失效，就不再自动重登。与 `AutoReopenGuard` 同值。 */
+        /** 重登之后这么久以内不再自动重登。与 `AutoReopenGuard` 同值。 */
         const val WINDOW_MS = 30_000L
     }
 }
 
-/** 用 [models] 存 [content] 里的 ViewModel，其余（SavedStateHandle 等）沿用原来的作用域；null = 用原来的。 */
+/** 用 [models] 存 [content] 里的 ViewModel，其余（SavedStateHandle 等）沿用原来的作用域。 */
 @Composable
-private fun WithModels(models: ViewModelStore?, content: @Composable () -> Unit) {
-    val parent = LocalViewModelStoreOwner.current
-    if (models == null || parent == null) {
-        content()
-        return
-    }
+private fun WithModels(models: ViewModelStore, content: @Composable () -> Unit) {
+    val parent = checkNotNull(LocalViewModelStoreOwner.current) { "页面外面没有 ViewModelStoreOwner" } // l10n-ignore
     val owner = remember(models, parent) { ownerOf(models, parent) }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner, content = content)
 }

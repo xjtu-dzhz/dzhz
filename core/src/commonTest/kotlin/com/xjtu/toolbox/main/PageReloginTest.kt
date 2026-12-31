@@ -5,9 +5,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PageReloginTest {
@@ -18,12 +16,12 @@ class PageReloginTest {
     fun firstExpirySignsInAgainAndReplacesThePage() {
         page.expired(AppRoute.Coupon, keepContent = false)
         assertEquals(Phase.Relogin, page.phase)
-        assertNull(page.models)
+        val before = page.models
 
         page.finished(ok = true)
         assertEquals(Phase.Content, page.phase)
         assertEquals(1, page.round)
-        assertNotNull(page.models)
+        assertNotSame(before, page.models)
     }
 
     @Test
@@ -66,6 +64,30 @@ class PageReloginTest {
         assertEquals(Phase.Failed, page.phase)
         page.dismiss()
         assertEquals(Phase.Content, page.phase)
+    }
+
+    /** 课表的几个请求各报各的：登不上之后短时间内再报，不能又去登录学校。 */
+    @Test
+    fun reportsAfterAFailedSignInDoNotSignInAgain() {
+        page.expired(AppRoute.Schedule, keepContent = true)
+        page.finished(ok = false)
+        page.dismiss()
+        now += PageRelogin.WINDOW_MS - 1
+
+        page.expired(AppRoute.Schedule, keepContent = true)
+        assertEquals(Phase.Failed, page.phase)
+    }
+
+    @Test
+    fun reopeningAFailedPageLaterTriesAgain() {
+        page.expired(AppRoute.Coupon, keepContent = false)
+        page.finished(ok = false)
+        page.entered()
+        assertEquals(Phase.Failed, page.phase)
+
+        now += PageRelogin.WINDOW_MS
+        page.entered()
+        assertEquals(Phase.Relogin, page.phase)
     }
 
     /** 页面手上有内容时，重登期间和登不上之后都留着；下一次失效按那时有没有内容重新算。 */
