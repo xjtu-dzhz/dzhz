@@ -155,8 +155,8 @@ private fun updateSourceWireValue(source: PluginUpdateSource?, previous: String)
     null -> previous.ifBlank { "local" }
 }
 
-private fun MobilePluginHost.effectiveSupportedCapabilities(): Set<String> =
-    supportedCapabilityIds().ifEmpty { hostEnvironment?.supportedCapabilities.orEmpty() }
+private fun MobilePluginHost.effectiveSupportedCapabilities(runtime: String): Set<String> =
+    hostEnvironment?.supportedCapabilitiesFor(runtime) ?: supportedCapabilityIds()
 
 private enum class MobileMarketSort { Hot, New, Name }
 
@@ -253,13 +253,9 @@ fun MobilePluginsPage(
 
     fun startMarketInstall(entry: MarketEntry, source: PluginUpdateSource) {
         if (installFlow != null) return
-        val reason = host.unsupportedReason(entry)
+        val reason = host.installRestriction(entry, strings.pluginInstallHostTooOld)
         if (reason != null) {
             showBriefMessage(reason)
-            return
-        }
-        if (isHostTooOldForEntry(entry, host.hostEnvironment, host.hostVersion)) {
-            showBriefMessage(strings.pluginInstallHostTooOld)
             return
         }
         val installedVersion = host.records.firstOrNull { it.id == entry.id }
@@ -1209,7 +1205,6 @@ fun MobilePluginDetailScreen(
     val isWeb = manifest?.isWeb ?: candidateEntry?.isWeb ?: false
     val isWebUi = manifest?.isWebUi ?: candidateEntry?.isWebUi ?: false
     val offer = resolvePluginOffer(record, candidateEntry)
-    val supportedCaps = host.effectiveSupportedCapabilities()
     val (notes, notesUrl) = resolveReleaseNotes(binding, subscribedMatch, candidateEntry)
 
     fun saveEnabled(enabled: Boolean) {
@@ -1298,9 +1293,8 @@ fun MobilePluginDetailScreen(
             // Declared capabilities section
             PluginDetailCapabilitiesSection(
                 record = record,
-                manifest = manifest,
                 candidateEntry = candidateEntry,
-                supportedCaps = supportedCaps,
+                host = host,
             )
 
             // Access scope
@@ -1591,8 +1585,7 @@ private fun PluginDetailInstallAction(
 ) {
     offer ?: return
     val strings = CoreStrings.current
-    val unsupportedReason = host.unsupportedReason(offer)
-    val hostTooOld = isHostTooOldForEntry(offer, host.hostEnvironment, host.hostVersion)
+    val unsupportedReason = host.installRestriction(offer, strings.pluginInstallHostTooOld)
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1606,34 +1599,21 @@ private fun PluginDetailInstallAction(
             onClick = { onStartInstall(offer) },
             modifier = Modifier.fillMaxWidth(),
             primary = true,
-            enabled = !uninstalling && !hostTooOld && unsupportedReason == null,
+            enabled = !uninstalling && unsupportedReason == null,
         )
         Text(
-            text = when {
-                unsupportedReason != null -> unsupportedReason
-                hostTooOld -> strings.pluginInstallHostTooOld
-                else -> strings.pluginInstallVerifyHint +
-                    if (offer.size > 0L) " · ${formatByteSize(offer.size)}" else ""
-            },
+            text = unsupportedReason ?: (strings.pluginInstallVerifyHint +
+                if (offer.size > 0L) " · ${formatByteSize(offer.size)}" else ""),
             modifier = Modifier.padding(top = 6.dp),
-            color = if (unsupportedReason != null || hostTooOld) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
+            color = if (unsupportedReason != null) DzhzTheme.colors.danger else DzhzTheme.colors.muted,
             style = DzhzTheme.type.note,
             textAlign = TextAlign.Center,
         )
     }
 }
 
-private fun isHostTooOldForEntry(
-    entry: MarketEntry,
-    env: PluginHostEnvironment?,
-    hostVersion: Int,
-): Boolean {
-    if (env == null || entry.artifacts.isEmpty()) return entry.minAppVersionCode > hostVersion
-    return when (val sel = MarketArtifactSelector.select(entry, env)) {
-        is ArtifactSelectionResult.Selected -> sel.artifact.minHostVersionCode > env.hostVersionCode
-        is ArtifactSelectionResult.Incompatible -> sel.reasonCode == "host_version_too_old"
-    }
-}
+private fun MobilePluginHost.installRestriction(entry: MarketEntry, tooOld: String): String? =
+    unsupportedReason(entry) ?: tooOld.takeIf { hostEnvironment == null && entry.minAppVersionCode > hostVersion }
 
 @Composable
 private fun PluginDetailReleaseNotesSection(
@@ -1836,20 +1816,30 @@ private fun PluginDetailPagesSection(
 @Composable
 private fun PluginDetailCapabilitiesSection(
     record: PluginRecord?,
-    manifest: PluginManifest?,
     candidateEntry: MarketEntry?,
-    supportedCaps: Set<String>,
+    host: MobilePluginHost,
 ) {
     val strings = CoreStrings.current
-    val requiredCaps = (manifest?.requiredCapabilities ?: candidateEntry?.requiredCapabilities.orEmpty()).distinct()
-    val optionalCaps = (manifest?.optionalCapabilities ?: candidateEntry?.optionalCapabilities.orEmpty()).distinct()
+    val manifest = record?.manifest
+    val env = host.hostEnvironment
+    val artifact = remember(manifest, candidateEntry, env) {
+        if (manifest == null && candidateEntry != null && env != null) {
+            (MarketArtifactSelector.select(candidateEntry, env) as? ArtifactSelectionResult.Selected)?.artifact
+        } else null
+    }
+    val runtime = manifest?.type ?: artifact?.runtime ?: candidateEntry?.type.orEmpty()
+    val supportedCaps = host.effectiveSupportedCapabilities(runtime)
+    val requiredCaps = (manifest?.requiredCapabilities ?: artifact?.requiredCapabilities
+        ?: candidateEntry?.requiredCapabilities.orEmpty()).map(PluginCapabilityMatrix::canonicalId).distinct()
+    val optionalCaps = (manifest?.optionalCapabilities ?: artifact?.optionalCapabilities
+        ?: candidateEntry?.optionalCapabilities.orEmpty()).map(PluginCapabilityMatrix::canonicalId).distinct()
     SmallTitle(strings.pluginGroupCapabilities)
     SettingsCard {
         if (requiredCaps.isEmpty() && optionalCaps.isEmpty()) {
             PreferenceItem(title = strings.pluginCapNone)
         } else {
-            val grantedSet = record?.grantedCapabilities.orEmpty().toSet()
-            val deniedSet = record?.deniedCapabilities.orEmpty().toSet()
+            val grantedSet = record?.grantedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId).toSet()
+            val deniedSet = record?.deniedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId).toSet()
             requiredCaps.forEach { capId ->
                 CapabilityStatusRow(
                     capId = capId,
@@ -2187,7 +2177,7 @@ private fun CapabilityStatusRow(
     val canonical = PluginCapabilityMatrix.canonicalId(capId)
     val spec = PluginCapabilityMatrix.specOf(canonical)
     val isSensitive = canonical in PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
-    val isSupported = supportedCaps.isEmpty() || canonical in supportedCaps || capId in supportedCaps
+    val isSupported = canonical in supportedCaps
 
     val statusTag = when {
         !isSupported && required -> strings.pluginCapUnsupported to DzhzTheme.colors.danger
@@ -2203,10 +2193,10 @@ private fun CapabilityStatusRow(
                 append(" · ")
                 append(strings.pluginCapSensitive)
             }
-            if (isGranted) {
+            if (isGranted && isSupported) {
                 append(" · ")
                 append(strings.pluginCapGranted)
-            } else if (isDenied) {
+            } else if (isDenied && isSupported) {
                 append(" · ")
                 append(strings.pluginCapDenied)
             }
@@ -2447,9 +2437,9 @@ private fun MobileInstallDialogHost(
     val version = manifest?.version ?: entry?.version
     val type = manifest?.type ?: entry?.type ?: "dex"
 
-    val supportedCaps = host.effectiveSupportedCapabilities()
-    val capState = remember(ready, manifest, supportedCaps) {
-        computeInstallCapabilityState(ready, manifest, supportedCaps)
+    val supportedCaps = host.effectiveSupportedCapabilities(type)
+    val capState = remember(ready, supportedCaps) {
+        computeInstallCapabilityState(ready, supportedCaps)
     }
     val consentDecisions = remember(ready, capState.consentTargets) {
         mutableStateMapOf<String, Boolean>().apply {
@@ -2520,7 +2510,6 @@ private fun MobileInstallDialogHost(
                         val (granted, denied) = computeInstallCapabilityDecisions(
                             pending = pending,
                             capState = capState,
-                            supportedCaps = supportedCaps,
                             consentDecisions = consentDecisions,
                         )
                         commitInstallFlow(
@@ -2544,42 +2533,27 @@ private fun MobileInstallDialogHost(
     }
 }
 
-private data class InstallCapabilityState(
+internal data class InstallCapabilityState(
     val missingRequired: List<String>,
     val degradedOptional: List<String>,
-    val newSensitive: List<String>,
-    val declaredCaps: List<String>,
+    val availableDeclared: Set<String>,
     val consentTargets: List<String>,
 )
 
-private fun computeInstallCapabilityState(
+internal fun computeInstallCapabilityState(
     ready: PluginInstallReview?,
-    manifest: PluginManifest?,
     supportedCaps: Set<String>,
 ): InstallCapabilityState {
-    val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
-    val (missingRequired, degradedOptional) = if (ready == null || supportedCaps.isEmpty()) {
-        emptyList<String>() to emptyList()
-    } else {
-        ready.missingRequiredCapabilities(supportedCaps) to ready.degradedOptionalCapabilities(supportedCaps)
-    }
-    val newSensitive = ready?.newSensitiveCapabilities(sensitiveSet).orEmpty()
-    val declaredCaps = if (manifest == null) {
-        emptyList()
-    } else {
-        (manifest.requiredCapabilities + manifest.optionalCapabilities).distinct()
-    }
-    val consentTargets = when {
-        ready == null -> emptyList()
-        ready.isUpdate -> newSensitive
-        else -> declaredCaps.filter { it in sensitiveSet || PluginCapabilityMatrix.canonicalId(it) in sensitiveSet }
-    }
+    if (ready == null) return InstallCapabilityState(emptyList(), emptyList(), emptySet(), emptyList())
+    // An empty set is authoritative for runtimes without a capability bridge.
+    val declared = ready.manifest.requiredCapabilities + ready.manifest.optionalCapabilities
+    val available = declared.map(PluginCapabilityMatrix::canonicalId).intersect(supportedCaps)
     return InstallCapabilityState(
-        missingRequired = missingRequired,
-        degradedOptional = degradedOptional,
-        newSensitive = newSensitive,
-        declaredCaps = declaredCaps,
-        consentTargets = consentTargets,
+        missingRequired = ready.missingRequiredCapabilities(supportedCaps),
+        degradedOptional = ready.degradedOptionalCapabilities(supportedCaps),
+        availableDeclared = available,
+        consentTargets = ready.newSensitiveCapabilities(PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS)
+            .filter { it in available },
     )
 }
 
@@ -2699,7 +2673,7 @@ private fun InstallDialogReviewBody(
             )
         }
 
-        if (ready.isUpdate && capState.newSensitive.isNotEmpty()) {
+        if (ready.isUpdate && capState.consentTargets.isNotEmpty()) {
             NoticeBar(
                 text = strings.pluginInstallNewSensitiveTitle,
                 tone = NoticeTone.Warning,
@@ -2745,7 +2719,7 @@ private fun InstallDialogConsentSection(
         fontWeight = FontWeight.Medium,
         color = DzhzTheme.colors.ink,
     )
-    val requiredSet = manifest.requiredCapabilities.toSet()
+    val requiredSet = manifest.requiredCapabilities.map(PluginCapabilityMatrix::canonicalId).toSet()
     consentTargets.forEach { capId ->
         val isReq = capId in requiredSet
         val spec = PluginCapabilityMatrix.specOf(capId)
@@ -2784,26 +2758,20 @@ private fun InstallDialogNotesSection(
     }
 }
 
-private fun computeInstallCapabilityDecisions(
+internal fun computeInstallCapabilityDecisions(
     pending: PluginInstallReview,
     capState: InstallCapabilityState,
-    supportedCaps: Set<String>,
     consentDecisions: Map<String, Boolean>,
 ): Pair<List<String>, List<String>> {
     val sensitiveSet = PluginCapabilityMatrix.SENSITIVE_CAPABILITY_IDS
-    val previousGranted = pending.previousRecord?.grantedCapabilities.orEmpty().toSet()
-    val previousDenied = pending.previousRecord?.deniedCapabilities.orEmpty().toSet()
+    val previousGranted = pending.previousRecord?.grantedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId)
+    val previousDenied = pending.previousRecord?.deniedCapabilities.orEmpty().map(PluginCapabilityMatrix::canonicalId)
     val targetSet = capState.consentTargets.toSet()
-    val autoGranted = capState.declaredCaps.filter { cap ->
-        cap !in sensitiveSet &&
-            PluginCapabilityMatrix.canonicalId(cap) !in sensitiveSet &&
-            (supportedCaps.isEmpty() || cap in supportedCaps ||
-                PluginCapabilityMatrix.canonicalId(cap) in supportedCaps)
-    }
-    val keptGranted = previousGranted.filter { it in capState.declaredCaps && it !in targetSet }
+    val autoGranted = capState.availableDeclared.filterNot { it in sensitiveSet }
+    val keptGranted = previousGranted.filter { it in capState.availableDeclared && it !in targetSet }
     val chosenGranted = capState.consentTargets.filter { consentDecisions[it] == true }
     val chosenDenied = capState.consentTargets.filter { consentDecisions[it] != true }
-    val keptDenied = previousDenied.filter { it in capState.declaredCaps && it !in targetSet }
+    val keptDenied = previousDenied.filter { it in capState.availableDeclared && it !in targetSet }
     val granted = (autoGranted + keptGranted + chosenGranted).distinct()
     val grantedSet = granted.toSet()
     val denied = (chosenDenied + keptDenied).distinct().filterNot { it in grantedSet }

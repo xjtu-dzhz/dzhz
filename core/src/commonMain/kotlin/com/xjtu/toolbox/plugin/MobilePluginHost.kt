@@ -35,7 +35,9 @@ interface MobilePluginHost {
     }
     suspend fun setVpnEnabled(id: String, enabled: Boolean)
     suspend fun uninstall(id: String)
-    fun unsupportedReason(entry: MarketEntry): String? = null
+    fun unsupportedReason(entry: MarketEntry): String? = hostEnvironment?.let { env ->
+        (MarketArtifactSelector.select(entry, env) as? ArtifactSelectionResult.Incompatible)?.message
+    }
     val subscriptionStore: PluginSubscriptionStore? get() = null
     val hostEnvironment: PluginHostEnvironment? get() = null
     val jsRuntime: PluginJsRuntime? get() = null
