@@ -46,6 +46,9 @@ internal class CasGateState(
 
     private val accounts = mutableMapOf<String, AccountRecord>()
     private val loadedAccounts = mutableSetOf<String>()
+
+    /** 后台登录成功时存储读不出来的账号：那之前存下的「被拒」都已作废，读回来时丢掉。 */
+    private val provenBeforeLoad = mutableSetOf<String>()
     private var backoffLoaded = false
 
     /** 本进程里用户亲手确认过的密码。确认过又被拒的，不再放行第二次。 */
@@ -124,7 +127,10 @@ internal class CasGateState(
             val loaded = username in loadedAccounts
             when {
                 // 存储没读出来，不知道里面有没有「要用户亲自验证」。后台的成功解除不了它，只改内存，不去覆盖
-                background && !loaded -> accounts[username] = next
+                background && !loaded -> {
+                    accounts[username] = next
+                    provenBeforeLoad += username
+                }
                 record != next || !loaded -> save(username, next)
             }
         }
@@ -150,19 +156,24 @@ internal class CasGateState(
             .onFailure { Log.w(TAG, "gate state unreadable: ${it.message}") }
             .getOrElse { return held }
         val saved = decode<AccountRecord>(raw) ?: AccountRecord()
-        return AccountRecord(
-            rejected = (saved.rejected + held.rejected).distinct().takeLast(MAX_REJECTED),
+        // 成功之后才被拒的在内存里，照样留着
+        val outdated = username in provenBeforeLoad
+        val record = AccountRecord(
+            rejected = ((if (outdated) emptyList() else saved.rejected) + held.rejected).distinct().takeLast(MAX_REJECTED),
             needsVerification = saved.needsVerification || held.needsVerification,
-        ).also {
-            loadedAccounts += username
-            accounts[username] = it
-        }
+        )
+        // 顺便把存着的也改掉，不然重启后又被拦下
+        if (outdated) save(username, record)
+        loadedAccounts += username
+        accounts[username] = record
+        return record
     }
 
     private fun save(username: String, record: AccountRecord) {
         accounts[username] = record
         // 从这里起以内存为准：刚清掉的标记不能再被存储里没删成的旧值带回来
         loadedAccounts += username
+        provenBeforeLoad -= username
         write(
             accountKey(AccountContext.suffixFor(username)),
             if (record == AccountRecord()) null else json.encodeToString(record),

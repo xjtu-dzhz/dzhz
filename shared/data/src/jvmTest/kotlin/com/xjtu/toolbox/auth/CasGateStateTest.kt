@@ -144,6 +144,34 @@ class CasGateStateTest {
     }
 
     @Test
+    fun `存储读不出来时后台登录成功，恢复后不再拦下这组密码`() {
+        process().apply {
+            markRejected("2200000001", "same")
+            markNeedsVerification("2200000001")
+        }
+        store.readable = false
+        val restarted = process()
+        restarted.succeeded("2200000001", background = true)
+        store.readable = true
+        assertFalse(restarted.isRejected("2200000001", "same"))
+        assertTrue(restarted.needsVerification("2200000001"), "待验证的标记照留")
+        assertFalse(process().isRejected("2200000001", "same"), "再重启也不拦")
+        assertTrue(process().needsVerification("2200000001"))
+    }
+
+    @Test
+    fun `后台登录成功之后才被拒的密码，存储恢复后仍然拦下`() {
+        process().markRejected("2200000001", "old")
+        store.readable = false
+        val restarted = process()
+        restarted.succeeded("2200000001", background = true)
+        restarted.markRejected("2200000001", "later")
+        store.readable = true
+        assertTrue(restarted.isRejected("2200000001", "later"))
+        assertFalse(restarted.isRejected("2200000001", "old"))
+    }
+
+    @Test
     fun `把系统时间往后调跳不过退避`() {
         val backoff = process().failUntilBackoff()
         wall += 24 * 60 * 60_000L
