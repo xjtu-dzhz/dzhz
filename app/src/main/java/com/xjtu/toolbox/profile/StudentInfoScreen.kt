@@ -128,22 +128,18 @@ fun StudentInfoScreen(
                 IdentityCard(p, Modifier.enterOnce())
                 if (p.hasMentor()) MentorCard(p, Modifier.enterOnce())
             }
-            when {
-                sections != null -> {
-                    if (sections.public.isNotEmpty()) {
-                        InfoCard(AppStrings.current.profileEnrollmentSection, Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
-                    }
-                    if (sections.personal.isNotEmpty()) {
-                        InfoCard(AppStrings.current.profileContactSection, Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
-                    }
-                    if (sections.hasSensitive) SensitiveCard(sections, ss, Modifier.enterOnce())
+            if (sections != null) {
+                if (sections.public.isNotEmpty()) {
+                    InfoCard(AppStrings.current.profileEnrollmentSection, Modifier.enterOnce()) { FieldGrid(sections.public, copyable = true) }
                 }
-                ss.loading -> InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
+                if (sections.personal.isNotEmpty()) {
+                    InfoCard(AppStrings.current.profileContactSection, Modifier.enterOnce()) { sections.personal.forEach { MaskedLine(it) } }
+                }
             }
-            // 只有存下的公开资料时也要提示其余内容没取到；敏感信息那张卡自己会显示失败原因
-            ss.error?.takeUnless { sections?.hasSensitive == true }?.let {
-                InfoCard(null) { ErrorState(it, onRetry = { ss.load(interactive = true) }, compact = true) }
-            }
+            // 没有敏感信息说明整份还没取到（可能只有存下的公开资料），在这里说明进度或失败原因；取到以后由那张卡自己提示
+            if (sections?.hasSensitive == true) SensitiveCard(sections, ss, Modifier.enterOnce())
+            else if (ss.loading) InfoCard(null) { LoadingState(AppStrings.current.profileLoadingStudentInfo, compact = true) }
+            else ss.error?.let { InfoCard(null) { ErrorState(it, onRetry = { ss.load(interactive = true) }, compact = true) } }
         }
     }
 }
