@@ -74,13 +74,15 @@ class EnsureScheduleCacheTest {
         assertEquals(plain, ScheduleCache.readRawCourses(empty, code, Long.MAX_VALUE))
     }
 
-    /** 刚清过缓存就问某个历史学期：补了它的课表，但不能让首页把它当成本学期。 */
-    @Test fun fillingANamedTermDoesNotMakeItTheCurrentOne() = runTest {
+    /** 刚清过缓存就问某个历史学期：补它的课表，同时记下真正的本学期。 */
+    @Test fun fillingANamedTermStillRecordsTheRealCurrentTerm() = runTest {
         val empty = DemoScheduleHost().cache(null)
+        empty.dropJson("schedule_current_term")
+        assertNull(ScheduleCache.readCurrentTerm(empty))
         ScheduleCache.writeStartDate(empty, "past-term", LocalDate(2025, 3, 3))
         ensureScheduleCache(empty, source, "past-term", null, { true }, { emptyList() }, { emptyMap() })
         assertEquals(emptyList(), ScheduleCache.readCourses(empty, "past-term"))
-        assertNull(ScheduleCache.readCurrentTerm(empty))
+        assertEquals(source.currentTerm(), ScheduleCache.readCurrentTerm(empty))
     }
 
     @Test fun ordinaryExamFailureStillAllowsTextbooks() = runTest {

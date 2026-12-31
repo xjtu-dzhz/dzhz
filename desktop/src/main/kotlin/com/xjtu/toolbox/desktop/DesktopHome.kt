@@ -94,6 +94,7 @@ internal fun DesktopHomeScreen(
 
     // 换了版本会清掉课表缓存：登录好了就静默补一次，不等用户进日程页
     if (demo == null) LaunchedEffect(accountId, auth.loggedIn) {
+        if (!auth.loggedIn) DesktopHomeSignals.filledAccounts -= accountId // 可能是删了账号，缓存也没了
         if (!auth.loggedIn || accountId in DesktopHomeSignals.filledAccounts) return@LaunchedEffect
         if (withContext(Dispatchers.IO) { ScheduleCache.isComplete(cache) } || fillDesktopSchedule(auth)) {
             DesktopHomeSignals.filledAccounts += accountId

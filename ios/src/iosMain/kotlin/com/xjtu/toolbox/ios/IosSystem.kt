@@ -73,12 +73,13 @@ internal object IosSystem {
         // 升级会清掉课表缓存。课程、考试各自没取回来之前（没网、教务要短信验证），排好的提醒和小组件都照旧
         val owner = if (demo) DEMO_ACCOUNT_ID else workspace.accountId
         val ours = !demo && planned().getString(PLANNED_OWNER).let { it == null || it == owner }
-        val noExams = ScheduleCache.readCurrentTerm(workspace.cache)?.let { ScheduleCache.readExams(workspace.cache, it) } == null
+        // 没有课表时考试也不会重排，算没取回来
+        val noExams = term == null || ScheduleCache.readCurrentTerm(workspace.cache)?.let { ScheduleCache.readExams(workspace.cache, it) } == null
         val saved = if (ours && noExams) IosWidgets.saved() else null
         val widget = when {
             saved == null -> IosWidgets.schedule(term)
             term == null -> saved
-            else -> IosWidgets.schedule(term).copy(exams = saved.exams)
+            else -> IosWidgets.schedule(term).withExamsOf(saved)
         }
         val keep = if (ours && allowed) IosReminderPlan.missingKinds(noCourses = term == null, noExams = noExams) else emptyList()
         val card = if (demo) null else IosWidgets.card(workspace.accountId)
