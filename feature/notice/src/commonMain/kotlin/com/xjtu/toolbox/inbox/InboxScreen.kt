@@ -357,10 +357,13 @@ fun InboxScreen(
                     if (tabIndex == 0) {
                         if (todos.isEmpty()) {
                             item(key = "empty") {
-                                Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = strings.emptyTodos, icon = Icons.Outlined.TaskAlt)
-                                    io.github.dzhz.ui.controls.TextLink(text = strings.addOneTodo, onClick = { showAdd = true })
-                                }
+                                EmptyState(
+                                    title = strings.emptyTodos,
+                                    icon = Icons.Outlined.TaskAlt,
+                                    // 下面还有办完的那一组时不占满一屏，不然要往下翻才看得到
+                                    modifier = if (finished.isEmpty()) Modifier.fillParentMaxSize() else Modifier,
+                                    action = { io.github.dzhz.ui.controls.TextLink(text = strings.addOneTodo, onClick = { showAdd = true }) },
+                                )
                             }
                         }
                         todos.groupBy { todoSection(it, now, strings) }.forEach { (title, list) ->
@@ -412,7 +415,7 @@ fun InboxScreen(
                     } else {
                         if (groups.isEmpty()) {
                             item(key = "empty") {
-                                EmptyState(strings.emptyMessages, icon = Icons.Outlined.NotificationsNone, modifier = Modifier.padding(top = 48.dp))
+                                EmptyState(strings.emptyMessages, icon = Icons.Outlined.NotificationsNone, modifier = Modifier.fillParentMaxSize())
                             }
                         }
                         fun messageEntry(g: InboxGroup): Entry {
@@ -454,7 +457,7 @@ fun InboxScreen(
     // 关掉时不立刻移出组合：留着演完缩回那一行，演完（onDismissFinished）才清。换一条就换一个弹窗
     shownDetail?.let { d ->
         key(d.id) {
-            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
+            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI || !com.xjtu.toolbox.settings.SettingsStore().agentEnabled) null else {
                 { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
             }
             InboxDetailDialog(
