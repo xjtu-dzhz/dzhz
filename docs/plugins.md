@@ -648,6 +648,8 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 
 权威定义位于 `shared/model/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginCapabilityMatrix.kt`，运行时网关位于 `shared/data/src/commonMain/kotlin/com/xjtu/toolbox/plugin/PluginSharedCapabilityHost.kt`。
 
+iOS 列按[当前 iOS 宿主](../ios/src/iosMain/kotlin/com/xjtu/toolbox/ios/IosPlugins.kt)实际开放的能力标注。共享矩阵中有 13 项能力尚未在 iOS 接入，已按 `IOS_UNIMPLEMENTED_CAPABILITIES` 标为「不支持」。如果插件在缺少这些能力时仍能运行，请将它们列入 `optionalCapabilities`，以免阻止插件在 iOS 上安装或启用。
+
 授权策略说明：
 - `IMPLICIT_CORE`：核心基础能力，默认隐式可用。
 - `DECLARED`：必须在清单 `requiredCapabilities` 或 `optionalCapabilities` 中声明。
@@ -674,7 +676,7 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.feedback` | `ui` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | Toast、错误提示条、调试日志及尽力触感；Web 无触感仅保留 Toast 与日志 |
 | `cap.haptic` | `ui` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 不支持 | 降级 | 手势触发短触感反馈；Desktop 不支持，Web 仅尽力调用振动 API |
 | `cap.screen_ux` | `ui` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 降级 | 降级 | 前台常亮、亮度与敏感内容标记租约；Desktop 缺系统 API 时空操作，Web 仅支持 Wake Lock |
-| `cap.dialog_sheet` | `ui` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 手势后弹出宿主风格确认弹窗或操作表单 |
+| `cap.dialog_sheet` | `ui` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 手势后弹出宿主风格确认弹窗或操作表单 |
 | `cap.storage` | `storage` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 按插件隔离的键值存储（UTF-8 配额 1 MiB） |
 | `cap.secure_storage` | `storage` | `DECLARED` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 按插件隔离的加密键值存储命名空间；Web 无硬件密钥库，降级为禁用或会话级存储 |
 | `cap.blob_cache` | `storage` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 按插件隔离的 Blob 缓存（配额 32 MiB，单次区间读 8 MiB） |
@@ -690,8 +692,8 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.cas_site` | `network` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 不支持 | 宿主代理访问已声明 CAS 站点（不暴露会话 Cookie）；Web 沙箱无宿主 CAS 会话 |
 | `cap.network_status` | `network` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 查询在线状态、传输类型与校内/WebVPN 模式；Web 仅提供粗粒度在线/连接类型 |
 | `cap.http_wifi_bind` | `network` | `USER_CONSENT` | 是 | 支持 | 降级 | 不支持 | 不支持 | 不支持 | 绑定当前 Wi-Fi 发起白名单 HTTPS 请求；HarmonyOS 视网络句柄绑定可用性而定 |
-| `cap.wifi_info` | `network` | `USER_CONSENT` | 是 | 支持 | 降级 | 降级 | 不支持 | 不支持 | 读取最小化 Wi-Fi 连接信息；HarmonyOS/iOS 受系统权限、entitlement 与 SSID 脱敏约束 |
-| `cap.file_pick` | `files` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 用户触发的文件选择，返回插件作用域 Blob 句柄 |
+| `cap.wifi_info` | `network` | `USER_CONSENT` | 是 | 支持 | 降级 | 不支持 | 不支持 | 不支持 | 读取最小化 Wi-Fi 连接信息。HarmonyOS 受系统权限与 SSID 脱敏约束 |
+| `cap.file_pick` | `files` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 用户触发的文件选择，返回插件作用域 Blob 句柄 |
 | `cap.file_export` | `files` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 用户触发的字节或自有 Blob 导出 |
 | `cap.pdf_read` | `files` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 不支持 | 读取插件自有 PDF Blob 的文本或元数据；Web 无原生 PDF 解析管道 |
 | `cap.image_ops` | `files` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 检查、缩放、转换或确认保存插件自有图片 Blob；Web 保存相册回退为浏览器下载 |
@@ -717,9 +719,9 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.lms_read` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_lms`、`get_lms_activity`；Web 需后端代理 |
 | `cap.zyxf_read` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`list_zyxf`、`read_zyxf_file`；Web 需后端代理 |
 | `cap.textbook_catalog` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_textbooks`；Web 需后端代理 |
-| `cap.reader_extension` | `learning` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 不支持 | 教材阅读器小岱入口与批注色板/笔宽扩展；Web 无原生阅读器扩展 |
-| `cap.reader_page_grant` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 不支持 | 只读访问用户显式授权的当前打开教材单页；Web 不支持 |
-| `cap.judge_read` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读评教待办/完成状态；Web 需后端代理 |
+| `cap.reader_extension` | `learning` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 教材阅读器小岱入口与批注色板/笔宽扩展；Web 无原生阅读器扩展 |
+| `cap.reader_page_grant` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 不支持 | 只读访问用户显式授权的当前打开教材单页；Web 不支持 |
+| `cap.judge_read` | `learning` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读评教待办/完成状态；Web 需后端代理 |
 | `cap.campus_card` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_card_info`（永不暴露付款码）；Web 需后端代理 |
 | `cap.campus_library` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_library`；Web 需后端代理 |
 | `cap.campus_empty_room` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_empty_rooms`；Web 需后端代理 |
@@ -730,15 +732,15 @@ npx esbuild src/plugin.ts --bundle --format=esm --target=es2020 --outfile=dist/p
 | `cap.campus_notices` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_notifications`；Web 需后端代理 |
 | `cap.campus_directory` | `campus_life` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`search_yellow_page`、`find_faculty`、`advisor_contact`；Web 需后端代理 |
 | `cap.campus_sports` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_fitness_score`；Web 需后端代理 |
-| `cap.campus_activity` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读智慧社区活动列表与报名状态；Web 需后端代理 |
+| `cap.campus_activity` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读智慧社区活动列表与报名状态；Web 需后端代理 |
 | `cap.campus_coupons` | `campus_life` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 细分只读：`get_coupons`；Web 需后端代理 |
-| `cap.community_read` | `community` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读社区帖子列表与详情；Web 需后端代理 |
-| `cap.bulletin_read` | `community` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 支持 | 支持 | 只读应用内公告与服务状态通知 |
-| `cap.agent_tool` | `community` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 注册与调用清单声明的宿主代理小岱工具；Web 限于宿主支持的派发方式 |
+| `cap.community_read` | `community` | `USER_CONSENT` | 否 | 支持 | 支持 | 不支持 | 支持 | 降级 | 只读社区帖子列表与详情；Web 需后端代理 |
+| `cap.bulletin_read` | `community` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 支持 | 支持 | 只读应用内公告与服务状态通知 |
+| `cap.agent_tool` | `community` | `USER_CONSENT` | 是 | 支持 | 支持 | 不支持 | 支持 | 降级 | 注册与调用清单声明的宿主代理小岱工具；Web 限于宿主支持的派发方式 |
 | `cap.agent_handoff` | `community` | `USER_GESTURE` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 用户手势将草稿提示词或上下文移交给小岱页面；Web 在面板可用时打开 |
-| `cap.qr_scan_pick` | `community` | `USER_GESTURE` | 否 | 支持 | 支持 | 支持 | 不支持 | 不支持 | 一次性用户触发扫码取码结果（不开放原始相机流）；Desktop/Web 无相机扫码 |
-| `cap.offline_ocr` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 降级 | 不支持 | 对插件自有图片 Blob 执行端侧离线 OCR；Desktop 视可选本地引擎，Web 不支持 |
-| `cap.offline_speech` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 支持 | 不支持 | 不支持 | 对插件自有音频 Blob 或录音会话执行端侧离线语音转写；Desktop/Web 不支持 |
+| `cap.qr_scan_pick` | `community` | `USER_GESTURE` | 否 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 一次性用户触发扫码取码结果（不开放原始相机流）；Desktop/Web 无相机扫码 |
+| `cap.offline_ocr` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 降级 | 不支持 | 对插件自有图片 Blob 执行端侧离线 OCR；Desktop 视可选本地引擎，Web 不支持 |
+| `cap.offline_speech` | `ai_local` | `DECLARED` | 否 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 对插件自有音频 Blob 或录音会话执行端侧离线语音转写；Desktop/Web 不支持 |
 | `cap.dzpz_read` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读电子凭证申请状态与列表摘要（不未经授权导出盖章 PDF）；Web 需后端代理 |
 | `cap.iclassface_read` | `academic` | `USER_CONSENT` | 是 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读思源课堂签到/考勤课程汇总与明细；Web 需后端代理 |
 | `cap.ebook_shelf` | `learning` | `USER_CONSENT` | 否 | 支持 | 支持 | 支持 | 支持 | 降级 | 只读教材巡航线上电子书架检索与目录元数据；Web 需后端代理 |
