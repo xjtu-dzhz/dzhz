@@ -1128,39 +1128,32 @@ private fun DesktopMiscPage(
         // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
         AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 
-        AppRoute.Plugins -> DesktopPluginsPage(
-            route = route,
-            onBack = back,
-            onNavigate = { onNavigate(DesktopTarget.App(it)) },
-            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-        )
-        is AppRoute.PluginDetail -> DesktopPluginsPage(
-            route = route,
-            onBack = back,
-            onNavigate = { onNavigate(DesktopTarget.App(it)) },
-            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-        )
-        is AppRoute.PluginTools -> DesktopPluginsPage(
-            route = route,
-            onBack = back,
-            onNavigate = { onNavigate(DesktopTarget.App(it)) },
-            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-        )
-        is AppRoute.PluginWeb -> DesktopPluginsPage(
-            route = route,
-            onBack = back,
-            onNavigate = { onNavigate(DesktopTarget.App(it)) },
-            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-        )
-        is AppRoute.Plugin -> DesktopPluginsPage(
-            route = route,
-            onBack = back,
-            onNavigate = { onNavigate(DesktopTarget.App(it)) },
-            onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
-        )
+        AppRoute.Plugins,
+        is AppRoute.PluginDetail,
+        is AppRoute.PluginTools,
+        is AppRoute.PluginWeb,
+        is AppRoute.Plugin -> DesktopPluginNavigation(route) { page ->
+            DesktopPluginsPage(
+                route = page,
+                onBack = back,
+                onNavigate = { onNavigate(DesktopTarget.App(it)) },
+                onOpenUrl = { url -> desktopBrowserTarget(url)?.let { openInBrowser(it) } },
+            )
+        }
 
         // 其余路由显示「没搬过来」，不拿有数据的屏冒充。
         else -> NotPortedScreen(onNavigate)
+    }
+}
+
+/** 五个插件路由共用这一层。进入详情时保留管理页状态，离开插件后释放。 */
+@Composable
+internal fun DesktopPluginNavigation(route: AppRoute, page: @Composable (AppRoute) -> Unit) {
+    val pages = rememberSaveableStateHolder()
+    if (route == AppRoute.Plugins) {
+        pages.SaveableStateProvider(AppRoute.Plugins.id) { page(route) }
+    } else {
+        page(route)
     }
 }
 
