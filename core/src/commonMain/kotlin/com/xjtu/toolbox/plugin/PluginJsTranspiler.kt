@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - Properly tokenizes single/double quoted strings, template literals with nested `${...}`,
  *   line and block comments, and regex literals (distinguished from division `/`).
  * - Rewrites top-level ESM `export` declarations (including multiline `export { ... }`) into
- *   `globalThis.__dzhzExports[...]` assignments without touching strings, comments, or nested blocks.
+ *   live binding getters or default values on `globalThis.__dzhzExports`.
  * - Rejects top-level `import` statements (single-file bundled `js-v1` modules must not import dynamically).
  * - Instruments loop bodies, function and method entries, and both forms of arrow body
  *   with `__dzhz_tick()` for cooperative fuel/deadline checks.
@@ -532,12 +532,16 @@ object PluginJsTranspiler {
     private fun rewriteDefaultExport(state: TranspileState) {
         val tokIdx = state.sigIndices[state.pos]
         val defaultTokIdx = state.sigIndices[state.pos + 1]
-        val name = declarationName(state, state.pos + 2)
+        val start = state.pos + 2
+        val name = declarationName(state, start)
         if (name == null) {
-            state.replacements[tokIdx] = "$EXPORTS_OBJ.default ="
-            anonymousDeclarationEnd(state, state.pos + 2)?.let { end ->
-                if (!state.isPunct(end + 1, ";")) state.addAfter(end, ";")
-            }
+            // Property definition gives anonymous functions and classes the name "default" before
+            // static initialization. Evaluate the expression once here, never in a binding getter.
+            val declarationEnd = anonymousDeclarationEnd(state, start)
+            val end = declarationEnd ?: (findInitializerEnd(state, start) - 1)
+            state.replacements[tokIdx] = "$EXPORTS_OBJ.default = ({default:"
+            state.addAfter(end, "}).default")
+            if (declarationEnd != null && !state.isPunct(end + 1, ";")) state.addAfter(end, ";")
         } else {
             // A named declaration must retain its module binding (and hoisting for functions).
             state.skipIndices += tokIdx
@@ -945,7 +949,8 @@ object PluginJsTranspiler {
         if (state.exports.isNotEmpty()) {
             out.append('\n')
             for ((exported, local) in state.exports) {
-                out.append(EXPORTS_OBJ).append('[').append(JsonPrimitive(exported)).append("] = $local;\n")
+                out.append("globalThis.Object.defineProperty(").append(EXPORTS_OBJ).append(", ")
+                    .append(JsonPrimitive(exported)).append(", { enumerable: true, get: () => $local });\n")
             }
         }
         return TranspileResult(code = out.toString(), exports = state.exports)

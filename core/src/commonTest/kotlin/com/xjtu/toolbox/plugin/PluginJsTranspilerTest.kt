@@ -5,8 +5,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 class PluginJsTranspilerTest {
+    private fun assertLiveBinding(code: String, exported: String, local: String = exported) {
+        val getter = "globalThis.Object.defineProperty(globalThis.__dzhzExports, ${JsonPrimitive(exported)}, " +
+            "{ enumerable: true, get: () => $local });"
+        assertTrue(getter in code, code)
+    }
+
     @Test
     fun ignoresExportKeywordsInsideStringsTemplatesCommentsAndRegexes() {
         val source = """
@@ -23,16 +30,15 @@ class PluginJsTranspilerTest {
 
         val result = PluginJsTranspiler.transpileDetailed(source)
         assertEquals(listOf("render" to "render"), result.exports)
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["render"] = render;"""))
+        assertLiveBinding(result.code, "render")
         assertTrue(result.code.contains(""""export function fake1() {}""""))
         assertTrue(result.code.contains("""'export const fake2 = 1;'"""))
         assertTrue(result.code.contains("""// export function fakeComment() {}"""))
         assertTrue(result.code.contains("""/* export { fakeBlock } */"""))
         assertTrue(result.code.contains("""/export\s+default\s+foo/gi"""))
-        assertFalse(result.code.contains("""globalThis.__dzhzExports["fake1"]"""))
-        assertFalse(result.code.contains("""globalThis.__dzhzExports["fake2"]"""))
-        assertFalse(result.code.contains("""globalThis.__dzhzExports["fakeBlock"]"""))
-        assertFalse(result.code.contains("""globalThis.__dzhzExports["fakeTpl"]"""))
+        for (fake in listOf("fake1", "fake2", "fakeBlock", "fakeTpl")) {
+            assertFalse("""defineProperty(globalThis.__dzhzExports, "$fake",""" in result.code)
+        }
     }
 
     @Test
@@ -52,24 +58,24 @@ class PluginJsTranspilerTest {
         assertTrue(Pair("helper", "helper") in result.exports)
         assertTrue(Pair("answer", "value") in result.exports)
         assertTrue(Pair("version", "version") in result.exports)
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["helper"] = helper;"""))
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["answer"] = value;"""))
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["version"] = version;"""))
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["default"] = main;"""))
+        assertLiveBinding(result.code, "helper")
+        assertLiveBinding(result.code, "answer", "value")
+        assertLiveBinding(result.code, "version")
+        assertLiveBinding(result.code, "default", "main")
     }
 
     @Test
-    fun preservesNamedDefaultBindingsAndAssignsAnonymousValuesDirectly() {
+    fun preservesNamedDefaultBindingsAndInfersAnonymousDefaultNames() {
         for (decl in listOf("function main() {}", "async function* main() {}", "class main extends Base {}")) {
             val result = PluginJsTranspiler.transpileDetailed("export default $decl\nexport const alias = main;")
             assertEquals(listOf("default" to "main", "alias" to "alias"), result.exports)
             assertTrue(result.code.trimStart().startsWith(decl.substringBefore('{')))
-            assertTrue(result.code.contains("""globalThis.__dzhzExports["default"] = main;"""))
+            assertLiveBinding(result.code, "default", "main")
         }
         for (expr in listOf("function () {}", "class extends Base {}", "async () => 1", "{ value: 1 }")) {
             val result = PluginJsTranspiler.transpileDetailed("export default $expr;")
             assertTrue(result.exports.isEmpty())
-            assertTrue(result.code.startsWith("globalThis.__dzhzExports.default = "))
+            assertTrue(result.code.startsWith("globalThis.__dzhzExports.default = ({default:"))
         }
     }
 
@@ -85,7 +91,7 @@ class PluginJsTranspilerTest {
         val names = listOf("openPage", "render", "local", "x", "head", "tail", "rest", "first", "nested", "a", "b", "c")
         val result = PluginJsTranspiler.transpileDetailed(source)
         assertEquals(names.map { it to it }, result.exports)
-        for (name in names) assertTrue(result.code.contains("""globalThis.__dzhzExports["$name"] = $name;"""))
+        for (name in names) assertLiveBinding(result.code, name)
         assertTrue(result.code.contains("""(a, b) => { __dzhz_tick();"""))
     }
 
@@ -262,10 +268,10 @@ class PluginJsTranspilerTest {
     fun addsSeparatorsToAnonymousDefaultDeclarationsOnly() {
         for (decl in listOf("function () {}", "async function* () {}", "class extends base({}) {}")) {
             val code = PluginJsTranspiler.transpile("export default $decl\n(run)();")
-            assertTrue(code.contains("};\n(run)();"), code)
+            assertTrue(code.contains("}}).default;\n(run)();"), code)
         }
         val expression = PluginJsTranspiler.transpile("export default (function () { return 1; })();")
-        assertTrue(expression.contains("return 1; })();"), expression)
+        assertTrue(expression.contains("return 1; })()}).default;"), expression)
     }
 
     @Test
@@ -358,7 +364,7 @@ class PluginJsTranspilerTest {
         """.trimIndent()
         val result = PluginJsTranspiler.transpileDetailed(source)
         assertEquals(listOf("render", "openPage", "a\nb", "c📦", "plain"), result.exports.map { it.first })
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["a\nb"] = f;"""))
+        assertLiveBinding(result.code, "a\nb", "f")
         assertFailsWith<PluginJsFaultException> { PluginJsTranspiler.transpile("""export { f as "\xQQ" };""") }
     }
 
@@ -434,8 +440,8 @@ class PluginJsTranspilerTest {
         val source = "const x = 1\nexport function render() { return \"{}\"; }\nconst y = 2 /*\n*/ export const z = y\n"
         val result = PluginJsTranspiler.transpileDetailed(source)
         assertEquals(listOf("render" to "render", "z" to "z"), result.exports)
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["render"] = render;"""))
-        assertTrue(result.code.contains("""globalThis.__dzhzExports["z"] = z;"""))
+        assertLiveBinding(result.code, "render")
+        assertLiveBinding(result.code, "z")
     }
 
     @Test
