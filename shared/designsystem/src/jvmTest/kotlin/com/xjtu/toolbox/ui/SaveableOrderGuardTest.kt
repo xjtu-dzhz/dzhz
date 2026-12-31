@@ -12,9 +12,9 @@ import kotlin.test.assertTrue
  * 类型不符就闪退（#1478）。
  */
 class SaveableOrderGuardTest {
-    private val state = """\bremember(?:Saveable|\w*(?:Lazy|Pager|Scroll|AppBar)\w*(?:State|Behavior))\b\s*(?=[(<{])"""
-    /** 只认不带值的 `return`：带值的多半是函数末尾的返回值。 */
-    private val token = Regex("""[{}]|\breturn\b(?=[ \t]*[\r\n}])|$state""")
+    private val state = """\bremember(?:Saveable(?:StateHolder)?|\w*(?:Lazy|Pager|Scroll|AppBar)\w*(?:State|Behavior))\b\s*(?=[(<{])"""
+    /** 只认不带值的 `return`（带不带标签都算）：带值的多半是函数末尾的返回值。 */
+    private val token = Regex("""[{}]|\breturn\b(?:@\w+)?(?=[ \t]*[\r\n}])|$state""")
     private val ignored = Regex("/\\*[\\s\\S]*?\\*/|\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\\\n])*\"|//[^\\n]*")
 
     private class Block(val start: Int) {
@@ -36,11 +36,14 @@ class SaveableOrderGuardTest {
                     block.returns.firstOrNull { r -> block.states.any { it < r } && block.states.any { it > r } }
                         ?.let { r -> lines += code.take(r).count { it == '\n' } + 1 }
                 }
-                match.value == "return" -> for (block in blocks.reversed()) {
-                    block.returns += at
-                    // 局部函数里的 return 只离开局部函数
-                    val header = code.substring(0, block.start).takeLastWhile { it !in "{};" }
-                    if (Regex("""\bfun\b""").containsMatchIn(header)) break
+                match.value.startsWith("return") -> {
+                    // 不带标签的离开所在的函数（含局部函数），带标签的只离开标签所指的那一层
+                    val label = match.value.substringAfter('@', "")
+                    val target = Regex(if (label.isEmpty()) """\bfun\b""" else """\b$label\b""")
+                    val outermost = blocks.indexOfLast { block ->
+                        target.containsMatchIn(code.substring(0, block.start).takeLastWhile { it !in "{};" })
+                    }
+                    if (outermost >= 0 || label.isEmpty()) blocks.drop(maxOf(outermost, 0)).forEach { it.returns += at }
                 }
                 // 函数声明不是调用
                 Regex("""\bfun\s+$""").containsMatchIn(code.substring(maxOf(0, at - 20), at)) -> Unit
@@ -73,5 +76,13 @@ class SaveableOrderGuardTest {
         assertEquals(listOf(4), misplacedReturns(bad))
         assertEquals(emptyList(), misplacedReturns(bad.replace(" return\n", " return@click\n")))
         assertEquals(emptyList(), misplacedReturns(bad.replace("if (empty) {", "fun load() {")))
+        assertEquals(listOf(4), misplacedReturns(bad.replace("rememberLazyListState", "rememberSaveableStateHolder")))
+    }
+
+    @Test
+    fun `内容块里的提前返回只看标签所指的那一层`() {
+        val bad = "@Composable fun Page() {\n Column {\n var open by rememberSaveable { mutableStateOf(false) }\n if (empty) {\n return@Column\n }\n val list = rememberLazyListState()\n }\n}"
+        assertEquals(listOf(5), misplacedReturns(bad))
+        assertEquals(emptyList(), misplacedReturns(bad.replace("if (empty) {\n return@Column", "LaunchedEffect(Unit) {\n return@LaunchedEffect")))
     }
 }
