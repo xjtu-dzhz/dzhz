@@ -3,12 +3,7 @@ package com.xjtu.toolbox.profile
 
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.auth.SilentReAuth
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.ss.SsProfileApi
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.withContext
 
 /**
  * 学工系统「基本信息」的取数口：基本信息、家庭成员、教育经历，全部现取，借智慧社区的会话。
@@ -49,18 +44,9 @@ internal object StudentInfoSource {
         return StudentInfoDoc(listOf(StudentInfoPart("基本信息", listOf(fields), false)))
     }
 
-
-    /**
-     * 保留登录失败的类型供档案页提示。[interactive] 为 false 时撞上短信验证直接抛出，不发短信也不弹窗；
-     * 用户点了重试或查看敏感信息才传 true。
-     */
-    suspend fun load(loginState: AppLoginState, interactive: Boolean): StudentInfoDoc? {
-        val manager = loginState.sessionManager ?: throw AuthExpiredException()
-        return withContext(if (interactive) EmptyCoroutineContext else SilentReAuth()) {
-            val site = manager.ensureSite(LoginType.SS, userInitiated = true, silent = !interactive)
-            studentInfoDoc(SsProfileApi(site).load(SsProfileApi.Part.entries))
-        }
-    }
+    /** 保留登录失败的类型供档案页提示，见 [loadStudentInfo]。 */
+    suspend fun load(loginState: AppLoginState, interactive: Boolean): StudentInfoDoc? =
+        (loginState.sessionManager ?: throw AuthExpiredException()).loadStudentInfo(interactive)
 
     /** 小岱仅需要知道资料是否可用。 */
     suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = try {

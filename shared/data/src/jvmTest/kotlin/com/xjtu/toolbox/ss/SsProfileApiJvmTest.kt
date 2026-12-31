@@ -5,20 +5,19 @@ import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
-import com.xjtu.toolbox.auth.SilentReAuth
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.SiteSnapshots
 import com.xjtu.toolbox.auth.SsSession
 import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.network.PersistentCookieJar
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.profile.loadStudentInfo
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
@@ -67,14 +66,15 @@ class SsProfileApiJvmTest {
     }
 
     @Test
-    fun `补登后仍退回统一认证就停下，静默取数时补登也静默`() = runBlocking<Unit> {
-        val site = signedInSite()
-        site.answering { Reply(landing = XJTULogin.LOGIN_URL) }
+    fun `补登后仍退回统一认证就停下，打开页面时全程静默，点重试时允许短信验证`() = runBlocking<Unit> {
+        for (interactive in listOf(false, true)) {
+            val site = signedInSite()
+            site.answering { Reply(landing = XJTULogin.LOGIN_URL) }
 
-        assertFailsWith<AuthExpiredException> {
-            withContext(SilentReAuth()) { SsProfileApi(site).load(listOf(SsProfileApi.Part.BASE)) }
+            assertFailsWith<AuthExpiredException> { site.manager!!.loadStudentInfo(interactive) }
+            // 进站登录一次，学工应用退回统一认证后补登一次
+            assertEquals(List(2) { !interactive }, site.logins)
         }
-        assertEquals(listOf(true), site.logins)
     }
 
     @Test
