@@ -708,10 +708,12 @@ KICK = (40, {("squash", X): [(0, 0), (5, -12), (12, 10), (18, -4), (24, 0), (40,
 class Sleepy:
     def scene(self):
         rig = rive.Rig()
+        # 素材里存的初始值就是待命姿势：状态机头几帧从初始值过渡过来，不一样会闪一下
+        rest = {key: keys[0][1] for key, keys in pose("front").items()}
         for name, (parent, (x, y), scale) in self.ordered():
             px, py = (INSIDE.get(parent) or BONES[parent][1]) if parent else (0, 0)
-            rig.add(name, obj(2, (NAME, s(name)), (PARENT, u(rig.pid(parent))), (X, f(x - px)), (Y, f(y - py)),
-                              (SX, f(scale)), (SY, f(scale)), (OPACITY, f(0.0 if name in HIDDEN else 1.0))))
+            first = {X: x - px, Y: y - py, ROT: 0.0, SX: scale, SY: scale, OPACITY: 0.0 if name in HIDDEN else 1.0}
+            rig.add(name, obj(2, (NAME, s(name)), (PARENT, u(rig.pid(parent))), *((prop, f(rest.get((name, prop), v))) for prop, v in first.items())))
         # 视线：脸上的东西整个挪一点，睁着眼时眼珠再多挪一点。绑定写的是绝对值，这几根骨头的支点必须和父骨头重合
         rig.bind("look", X, "gazeX", 3)
         rig.bind("look", Y, "gazeY", 4)
