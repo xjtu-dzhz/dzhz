@@ -20,7 +20,7 @@ internal class AccountSession(
     /** 所属账号的命名空间；null 是启动后还没恢复账号时的那一份。 */
     val accountSuffix: String?,
 ) {
-    val logins = AccountLogins(
+    val logins: AccountLogins = AccountLogins(
         onRejectionChanged = { manager.publishPasswordRejection(this) },
         trace = manager::recordDiagnostic,
     )
