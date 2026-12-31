@@ -423,7 +423,8 @@ private fun DesktopMainShell(
                             )
                         }
                         // 进了页面才失效的，留在原地重登，规则与手机同一份
-                        if (demo != null || route.loginType == null) content() else StayOnAuthExpiry(route, content = content)
+                        if (demo != null || route.loginType == null) content()
+                        else StayOnAuthExpiry(route, outlivesPage = true, content = content)
                     }
                     DesktopTarget.Profile -> DesktopProfileScreen(
                         auth = auth,
