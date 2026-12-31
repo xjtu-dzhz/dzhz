@@ -5,6 +5,7 @@ import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.MAX_SECTIONS
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
@@ -61,7 +62,7 @@ suspend fun agentAddScheduleEvent(
     store.insert(plan.event)
     return "ok: added; term: $term; title: $title; weekday: ${plan.event.dayOfWeek}; " +
         "time: ${minuteOfDayText(start)}-${minuteOfDayText(end)}; " +
-        "weeks: ${CustomCourseConflicts.describeWeeks(plan.weeks.sorted())}" +
+        "weeks: ${weeksText(plan.weeks.sorted())}" +
         if (conflicts.isEmpty()) "" else "; overlaps_kept: ${conflicts.joinToString("；")}"
 }
 
@@ -70,11 +71,11 @@ private suspend fun conflictsOf(plan: AgentScheduleEventPlan.Ready, cache: Sched
     fun shared(weekBits: String) = CustomCourseConflicts.sharedWeeks(event.weekBits, weekBits)
     val own = store.getConflicts(event.accountId, event.termCode, event.dayOfWeek, 1, MAX_SECTIONS)
         .filter { CustomCourseConflicts.conflicts(event.toCourseItem(), it.toCourseItem(), sameTerm = true) }
-        .map { "${it.courseName}（自建，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" }
+        .map { "${it.courseName}（自建，${weeksText(shared(it.weekBits))}）" }
     // 正式课按真实上课时刻比：夏季 / 冬季作息按日程那天所在月份
     val official = ScheduleCache.readCourses(cache, event.termCode).orEmpty()
         .filter { plan.overlapsOfficialTime(it) && shared(it.weekBits).isNotEmpty() }
-        .map { "${it.courseName}（课程，${CustomCourseConflicts.describeWeeks(shared(it.weekBits))}）" }
+        .map { "${it.courseName}（课程，${weeksText(shared(it.weekBits))}）" }
     return own + official
 }
 
@@ -82,3 +83,6 @@ private fun minuteOf(text: String?): Int? {
     val (hour, minute) = CLOCK.matchEntire(text?.trim().orEmpty())?.destructured ?: return null
     return (hour.toInt() * 60 + minute.toInt()).takeIf { hour.toInt() < 24 && minute.toInt() < 60 }
 }
+
+/** 连续的周合并成区间，如「第 3–5、8 周」。 */
+private fun weeksText(weeks: List<Int>): String = "第 ${TermWeeks.formatRanges(weeks, sep = "、", dash = "–")} 周"

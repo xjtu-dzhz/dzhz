@@ -13,15 +13,15 @@ import com.xjtu.toolbox.agent.optionalRead
 import kotlinx.serialization.json.JsonObject
 
 /** 学辅目录和搜索仅接收匿名元数据接口，不持有下载或文件读取能力。 */
-internal class ZyxfAgentQuery(
+class ZyxfAgentQuery(
     private val search: suspend (String) -> ZyxfApi.SearchResult,
     private val folder: suspend (Int, ZyxfApi.Sort, Boolean) -> List<ZyxfApi.Entry>,
     private val breadcrumb: suspend (Int) -> String,
 ) {
     /** The same anonymous transport as the materials browser, without exposing its download callback. */
     constructor(transfer: ZyxfTransfer) : this(
-        search = { transfer.fetch(ZyxfApi.searchQuery(it)) },
-        folder = { id, sort, desc -> transfer.fetch(ZyxfApi.folderQuery(id, sort, desc)) },
+        search = transfer::search,
+        folder = transfer::list,
         breadcrumb = { transfer.fetch(ZyxfApi.breadcrumbQuery(it)) },
     )
 
