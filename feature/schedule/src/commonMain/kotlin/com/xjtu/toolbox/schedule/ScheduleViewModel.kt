@@ -816,8 +816,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
+                // 失效后页面留在原处：没有缓存可看时要说明原因，不能显示成没有课
+                if (e !is SessionExpiredFailure || !scheduleShown) {
+                    errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
+                }
                 if (e is SessionExpiredFailure) eventChannel.send(ScheduleEvent.AuthExpired)
-                else errorMessage = FriendlyError.of(e, ScheduleStrings.current.actionLoadSchedule)
             } finally {
                 if (gen == loadGen) {
                     initialLoadPending = false
