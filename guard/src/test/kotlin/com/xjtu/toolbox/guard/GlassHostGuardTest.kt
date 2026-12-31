@@ -1,39 +1,28 @@
-package com.xjtu.toolbox.ui.glass
+package com.xjtu.toolbox.guard
 
-import io.github.dzhz.ui.glass.GlassBottomBar
-import io.github.dzhz.ui.glass.GlassHostTransform
-import io.github.dzhz.ui.glass.GlassPanel
-import io.github.dzhz.ui.glass.GlassToolbarActionButton
-import io.github.dzhz.ui.glass.GlassToolbarTextButton
-import io.github.dzhz.ui.glass.ProvideGlassHostTransform
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * 守住 [GlassHostTransform] 那条规矩（#992）：COUI 玻璃件的祖先上不做透明度、缩放动画、模糊、裁切。
+ * 守住 `GlassHostTransform` 那条规矩（#992）：玻璃件的祖先上不做透明度、缩放动画、模糊、裁切。
  *
  * 玻璃件的投影画在自身边界外，外层一做整体透明度就整层离屏、投影被裁成矩形；改用 ModulateAlpha 又会让
- * 内部几层分别变淡、露出矩形断层。要整体淡入淡出、缩放，就用 [ProvideGlassHostTransform] 交给玻璃件。
+ * 内部几层分别变淡、露出矩形断层。要整体淡入淡出、缩放，就用 `ProvideGlassHostTransform` 交给玻璃件。
  *
  * 扫全仓生产源码：找到每个玻璃件的调用处，往外逐层看包住它的语句（到所在函数为止），
  * 出现下面这些就报：`fadeIn` / `fadeOut` / `scaleIn` / `scaleOut` / `Crossfade`、没显式给转场的
  * `AnimatedContent`（缺 `transitionSpec`）/ `AnimatedVisibility`（缺 `enter` 或 `exit`，默认带淡入淡出）、
  * `Modifier.alpha` / `scale`、`graphicsLayer` 里设透明度、缩放、`renderEffect`、`clip`、合成策略、混合模式
  * （块写法和参数写法都看）、`blur`、`clip` / `clipToBounds`。
- * `ui/glass/coui/` 是移植来的渲染器本体，自己管合成，不扫。
+ * 玻璃件本体在组件库里，自己管合成，不扫；这里只看盒子怎么用。
  *
  * 只是源码级的近似检查：同一个函数里的嵌套能看到，跨函数传进来的内容（外层把玻璃件当参数塞进
  * 一个带淡入淡出的容器）、转场写成别处定义的具名值（`Glass…Swap` 之外）都看不到。
  */
 class GlassHostGuardTest {
 
-    /** 玻璃件：画在边界外的投影由 COUI 浮层渲染器画。 */
-    private val glassCall = Regex(
-        """\b(GlassToolbarActionButton|GlassToolbarTextButton|GlassTopAppBarButton|TopAppBarSearchButton|GlassIconMenu|""" +
-            """GlassPanel|CountBadge|GlassBottomBar|GlassBottomBar)\s*\(""" +
-            """|\.(glassFloatingSurface|glassFloatingSurfaces|glassFloatingPair)\s*\(""",
-    )
+    /** 玻璃件：投影画在自身边界外的那些。 */
+    private val glassCall = Regex("""\b(${GLASS_PARTS.joinToString("|")})\s*\(""")
 
     private val forbidden = listOf(
         Regex("""\bfadeIn\s*\(""") to "fadeIn",
@@ -65,24 +54,24 @@ class GlassHostGuardTest {
      */
     private val reviewed = emptyMap<Pair<String, String>, String>()
 
+    /** 控件改名、不再使用以后，名单上的旧名字什么都拦不住，要跟着换。 */
+    @Test
+    fun `名单上的玻璃件都还在用`() {
+        val used = Repo.production.flatMapTo(mutableSetOf<String>()) { file -> glassCall.findAll(file.source.code).map { it.groupValues[1] } }
+        val gone = GLASS_PARTS - used
+        assertTrue(gone.isEmpty(), "这几个已经没有地方用了，换成现在的名字或删掉：$gone")
+    }
+
     @Test
     fun `玻璃件的祖先上不做整体透明度、模糊、裁切`() {
-        val repoRoot = File("../..").canonicalFile
-        val sources = productionSources(repoRoot)
-        assertTrue(sources.size > 500, "没扫到源码，仓库根认错了：$repoRoot")
-        val found = sources.flatMap { f ->
-            val path = f.relativeTo(repoRoot).invariantSeparatorsPath
-            findOffenders(f.readText()).map { (line, what) -> Triple(path, line, what) }
+        val found = Repo.production.flatMap { file ->
+            findOffenders(file.source).map { (line, what) -> Triple(file.path, line, what) }
         }
-        val stale = reviewed.keys - found.map { (path, _, what) -> path to what }.toSet()
-        assertTrue(stale.isEmpty(), "这几条已经不再报了，从 reviewed 里删掉：$stale")
-        val offenders = found.filter { (path, _, what) -> !reviewed.containsKey(path to what) }
-            .map { (path, line, what) -> "$path:$line  外层有 $what" }
-        assertTrue(
-            offenders.isEmpty(),
-            "玻璃件外面套了整体效果，投影会被裁成矩形；改用 ProvideGlassHostTransform（见 GlassHostTransform）：\n" +
-                offenders.joinToString("\n"),
+        assertNoViolations(
+            "玻璃件外面套了整体效果，投影会被裁成矩形；改用 ProvideGlassHostTransform（见 GlassHostTransform）：",
+            found.filter { (path, _, what) -> path to what !in reviewed }.map { (path, line, what) -> "$path:$line  外层有 $what" },
         )
+        assertNoStaleExceptions(reviewed.keys - found.map { (path, _, what) -> path to what }.toSet())
     }
 
     @Test
@@ -129,6 +118,23 @@ class GlassHostGuardTest {
         """.trimIndent()
         assertTrue(findOffenders(ownModifier).size == 2, findOffenders(ownModifier).toString())
 
+        // 效果写在容器 modifier 的花括号里
+        val braced = """
+            @Composable fun M() {
+                Box(Modifier.let { if (dim) it.alpha(0.5f) else it }) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun N() {
+                Box(modifier = if (dim) { Modifier.alpha(0.5f) } else { Modifier }) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun P() {
+                Box(Modifier.let({ it.alpha(0.5f) })) { GlassIconMenu(onClick = {}) { } }
+            }
+            @Composable fun Q() {
+                Box(Modifier.graphicsLayer(block = { alpha = a })) { GlassIconMenu(onClick = {}) { } }
+            }
+        """.trimIndent()
+        assertTrue(findOffenders(braced).size == 4, findOffenders(braced).toString())
+
         // #992 之前的写法：名字叫 GlassBarSwap，里面却淡入淡出
         val oldSwap = """
             private val GlassBarSwap = ContentTransform(
@@ -161,6 +167,18 @@ class GlassHostGuardTest {
             @Composable fun K() {
                 GlassToolbarActionButton(onClick = {}, modifier = Modifier.size(40.dp), content = { Box(Modifier.alpha(a)) { } })
             }
+            @Composable fun L() {
+                PageScaffold(actions = { Crossfade(on) { Icon(it) } }, bottomContent = {
+                    DockedPageTabs(tabs, 0, {})
+                })
+            }
+            @Composable fun O() {
+                if (searching) {
+                    Crossfade(on) { Icon(it) }
+                } else {
+                    GlassIconMenu(onClick = {}) { }
+                }
+            }
             @Composable fun I() {
                 AnimatedVisibility(v, enter = slideInVertically(), exit = slideOutVertically()) {
                     Box(Modifier.graphicsLayer { clip = false; translationY = t }) { GlassToolbarActionButton(onClick = {}) { } }
@@ -170,29 +188,15 @@ class GlassHostGuardTest {
         assertTrue(findOffenders(good).isEmpty(), findOffenders(good).toString())
     }
 
-    /** 各模块 `src/<xxx>Main/` 与 `src/main/` 下的 .kt，跳过构建产物、隐藏目录（含 worktree）和渲染器本体。 */
-    private fun productionSources(root: File): List<File> =
-        root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
-            .filter { f ->
-                f.isFile && f.extension == "kt" &&
-                    f.relativeTo(root).invariantSeparatorsPath.let { path ->
-                            path.split('/').let { parts ->
-                                // KMP 模块是 commonMain / androidMain…，:app 这类安卓模块是 src/main
-                                val i = parts.indexOf("src")
-                                i >= 0 && i + 1 < parts.size && (parts[i + 1] == "main" || parts[i + 1].endsWith("Main"))
-                            }
-                    }
-            }
-            .toList()
-
     /** `Glass…Swap` 这类给玻璃件用的具名转场的定义。 */
     private val glassSwapDefinition = Regex("""\bval\s+(Glass\w*Swap)\s*(?::[^=\n]+)?=""")
     private val swapEffect = Regex("""\b(fadeIn|fadeOut|scaleIn|scaleOut)\s*\(""")
 
+    private fun findOffenders(source: String): List<Pair<Int, String>> = findOffenders(KotlinText(source))
+
     /** 违规的（行号, 外层做了什么）。 */
-    private fun findOffenders(src: String): List<Pair<Int, String>> {
-        val code = stripStringsAndComments(src)
+    private fun findOffenders(source: KotlinText): List<Pair<Int, String>> {
+        val code = source.code
         val result = mutableListOf<Pair<Int, String>>()
         // 名字叫 Glass…Swap 才被当成安全转场：定义本身不许带淡入淡出、缩放（以前的 GlassBarSwap 就带着 fadeIn）
         for (def in glassSwapDefinition.findAll(code)) {
@@ -201,21 +205,21 @@ class GlassHostGuardTest {
                 rest.substring(0, end)
             }
             swapEffect.find(body)?.let {
-                result += lineOf(code, def.range.first) to "${def.groupValues[1]} 里的 ${it.groupValues[1]}"
+                result += source.lineOf(def.range.first) to "${def.groupValues[1]} 里的 ${it.groupValues[1]}"
             }
         }
         for (call in glassCall.findAll(code)) {
             ownModifierViolation(code, call)?.let {
-                result += lineOf(code, call.range.first) to "自身 modifier 里的 $it"
+                result += source.lineOf(call.range.first) to "自身 modifier 里的 $it"
                 continue
             }
             var pos = call.range.first
             while (true) {
                 val open = enclosingBrace(code, pos) ?: break
                 val statement = code.substring(statementStart(code, open), open)
-                val hit = violation(statement)
+                val hit = violation(withoutSiblingLambdas(statement))
                 if (hit != null) {
-                    result += lineOf(code, call.range.first) to hit
+                    result += source.lineOf(call.range.first) to hit
                     break
                 }
                 if (functionBoundary.containsMatchIn(statement)) break
@@ -259,8 +263,39 @@ class GlassHostGuardTest {
         return parts
     }
 
-    /** [index] 所在的行号（从 1 起）。 */
-    private fun lineOf(code: String, index: Int): Int = 1 + code.substring(0, index).count { it == '\n' }
+    /** 写着外层效果本身的块，要留着看。 */
+    private val effectBlock = Regex("""(\bgraphicsLayer|\b(transitionSpec|enter|exit)\s*=)\s*$""")
+
+    /** 链式调用的左括号之前，如 `Modifier.let(`、`.graphicsLayer(`：括号里的 lambda 是修饰的一部分。 */
+    private val chainedCall = Regex("""\.\w+\s*$""")
+
+    /** 直接当实参写的 lambda：跟在 `(`、`,` 或 `名字 =` 后面。 */
+    private val lambdaArgument = Regex("""(?:[(,]|\b\w+\s*=)\s*$""")
+
+    /**
+     * 挖掉和玻璃件并排的块：同一个调用里前面别的 lambda 参数（顶栏的 `actions = { … }`），以及 `if … else` 的另一支。
+     * 实参里其余的花括号（`Modifier.let { … }`、`modifier = if (…) { … }`）是容器自己的修饰，照样要看。
+     */
+    private fun withoutSiblingLambdas(statement: String): String = buildString {
+        // 还没闭合的括号，值为它是不是链式调用的
+        val open = ArrayDeque<Boolean>()
+        var i = 0
+        while (i < statement.length) {
+            val c = statement[i]
+            if (c == '{') {
+                val block = balancedBlock(statement, i)
+                val argument = open.lastOrNull() == false && lambdaArgument.containsMatchIn(this)
+                val sibling = !effectBlock.containsMatchIn(this) && (open.isEmpty() || argument)
+                append(if (sibling) "{}" else block)
+                i += block.length
+            } else {
+                if (c == '(' || c == '[') open.addLast(c == '(' && chainedCall.containsMatchIn(this))
+                if (c == ')' || c == ']') open.removeLastOrNull()
+                append(c)
+                i++
+            }
+        }
+    }
 
     private fun violation(statement: String): String? {
         forbidden.firstOrNull { (re, _) -> re.containsMatchIn(statement) }?.let { return it.second }
@@ -339,60 +374,10 @@ class GlassHostGuardTest {
             prev in setOf('(', ',', '=', '.', ':', '|', '&', '+', '-', '*', '/', '>')
     }
 
-    /** 把字符串和注释换成空格（保留换行），免得里面的括号、关键字干扰。 */
-    private fun stripStringsAndComments(src: String): String {
-        val out = StringBuilder(src.length)
-        var i = 0
-        while (i < src.length) {
-            val end = literalEnd(src, i)
-            if (end == null) {
-                out.append(src[i])
-                i++
-            } else {
-                while (i < end) {
-                    out.append(if (src[i] == '\n') '\n' else ' ')
-                    i++
-                }
-            }
-        }
-        return out.toString()
-    }
-
-    /** 从 [i] 起是注释、字符串或字符字面量的话，返回它的结束位置（不含）；否则 null。 */
-    private fun literalEnd(src: String, i: Int): Int? {
-        fun upTo(found: Int, extra: Int) = if (found < 0) src.length else found + extra
-        return when {
-            src.startsWith("//", i) -> upTo(src.indexOf('\n', i), 0)
-            src.startsWith("/*", i) -> upTo(src.indexOf("*/", i + 2), 2)
-            src.startsWith("\"\"\"", i) -> upTo(src.indexOf("\"\"\"", i + 3), 3)
-            src[i] == '"' -> stringEnd(src, i)
-            src[i] == '\'' -> upTo(src.indexOf('\'', if (src.getOrNull(i + 1) == '\\') i + 3 else i + 2), 1)
-            else -> null
-        }.let { it?.coerceAtMost(src.length) }
-    }
-
-    /** 普通字符串的结束位置（含结尾引号），跳过转义和 `${…}` 模板。 */
-    private fun stringEnd(src: String, start: Int): Int {
-        var i = start + 1
-        while (i < src.length) {
-            when {
-                src[i] == '\\' -> i += 2
-                src.startsWith("\${", i) -> {
-                    var depth = 1
-                    i += 2
-                    while (i < src.length && depth > 0) {
-                        when (src[i]) {
-                            '{' -> depth++
-                            '}' -> depth--
-                            '"' -> { i = stringEnd(src, i) - 1 }
-                        }
-                        i++
-                    }
-                }
-                src[i] == '"' -> return i + 1
-                else -> i++
-            }
-        }
-        return src.length
+    private companion object {
+        val GLASS_PARTS = listOf(
+            "GlassToolbarActionButton", "GlassToolbarTextButton", "TopAppBarSearchButton", "TopAppBarSearch", "SearchBar",
+            "GlassIconMenu", "GlassPanel", "CountBadge", "GlassBottomTabs", "GlassSideBar", "DockedPageTabs",
+        )
     }
 }
