@@ -44,10 +44,11 @@ object LmsDueCollector {
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
         if (!isCurrent()) return emptyList()
-        val todos = api.getTodos()
+        // 请求发出后详情可能已经确认提交，晚到的旧待办不能把它重新置为未交。
         val now = Instant.now()
+        val todos = api.getTodos()
         val items = merge(todos, LmsDueStore.load(account), now, notifications)
-        Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
+        Log.d(TAG, "LMS todos: ${todos.size} fetched, ${items.size} merged")
         if (!isCurrent()) return emptyList()
         val completed = completedHomework(items)
         return publishHomework(items, account, publish, completed, isCurrent)
@@ -151,7 +152,7 @@ object LmsDueCollector {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "作业截止采集失败：${e.message}")
+                Log.w(TAG, "Failed to collect LMS deadlines: ${e.message}")
             }
             true
         }

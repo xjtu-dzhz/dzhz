@@ -5,7 +5,13 @@ import com.xjtu.toolbox.core.net.createToolboxClient
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.KeyValueCustomCourseStore
+import com.xjtu.toolbox.schedule.JwxtScheduleSource
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.schedule.ScheduleCapability
+import com.xjtu.toolbox.schedule.ScheduleChangeEvent
+import com.xjtu.toolbox.schedule.ScheduleChangesMissing
+import com.xjtu.toolbox.schedule.SourceSchedule
+import com.xjtu.toolbox.util.Sha256
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -28,6 +34,50 @@ import kotlinx.coroutines.test.runTest
 class WebScheduleOwnerTest {
     private val alice = WebScheduleOwner("web:serve:alice", "同一打码")
     private val bob = WebScheduleOwner("web:serve:bob", "同一打码")
+
+    @Test
+    fun changesSurviveReopeningAndMissingResponseUntilSuccessfulEmptySync() = runTest {
+        val store = keyValueStore("test-web-schedule-changes")
+        store.clear()
+        val cache = KeyValueScheduleCacheStore(store)
+        fun reopen(owner: WebScheduleOwner) = WebScheduleSession(null, cache, owner.key) { true }
+        val events = listOf(ScheduleChangeEvent(kind = ScheduleChangeEvent.Kind.MOVED))
+        var result = SourceSchedule(emptyList(), events)
+        createToolboxClient(engine = MockEngine { error("不应联网") }).use { client ->
+            val source = object : JwxtScheduleSource by WebScheduleSource(client, ApiMode.SERVE) {
+                override suspend fun schedule(term: String?) = result
+            }
+            reopen(alice).fetchSchedule(source, "A", false)
+            assertTrue(reopen(bob).changeEvents("A").isEmpty())
+            assertTrue(reopen(alice).changeEvents("B").isEmpty())
+            val restored = reopen(alice)
+            assertEquals(events, restored.changeEvents("A"))
+            result = SourceSchedule(emptyList(), changesMissing = true)
+            assertFailsWith<ScheduleChangesMissing> { restored.fetchSchedule(source, "A", false) }
+            assertEquals(events, restored.changeEvents("A"))
+            assertEquals(events, reopen(alice).changeEvents("A"))
+            result = SourceSchedule(emptyList())
+            restored.fetchSchedule(source, "A", false)
+            assertTrue(reopen(alice).changeEvents("A").isEmpty())
+        }
+    }
+
+    @Test
+    fun weatherPanelOnlyAcceptsMatchingCacheWithoutClaimingOrClearingIt() {
+        val cache = keyValueStore("test-web-weather-schedule-owner")
+        try {
+            cache.remove("web_schedule_owner")
+            assertFalse(ownsScheduleCache(alice, cache))
+            assertNull(cache.getString("web_schedule_owner"))
+            cache.putString("web_schedule_owner", Sha256.hex(alice.key))
+            cache.putString("course", "cached")
+            assertFalse(ownsScheduleCache(bob, cache))
+            assertTrue(ownsScheduleCache(alice, cache))
+            assertEquals("cached", cache.getString("course"))
+        } finally {
+            cache.clear()
+        }
+    }
 
     @Test
     fun resolutionTimeoutLeavesCachedTimetableReadableAndCustomCoursesHidden() = runTest {

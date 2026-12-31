@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -20,6 +22,22 @@ class SportsJournalTest {
         assertNull(store("sports-b").read())
         assertTrue(store("sports-a").clear(pending))
         assertNull(store("sports-a").read())
+    }
+
+    @Test
+    fun 办理日志文件损坏后仍记得没核对的办理() {
+        // 读不出的文件会被挪走、从空表开始，等于这份存储清空了
+        fun journal() = KeyValueSportsWriteJournal("sports-broken")
+        SportsWriteStore(journal()).save(null)
+        val pending = PendingSportsWrite("course", "c1", "t1", before = "false", attempt = "x")
+        assertNull(SportsWriteStore(journal()).begin(pending))
+        SportsWriteStore(journal()).finish(pending)
+        keyValueStore("sports_pending_write${AccountContext.suffixFor("sports-broken")}").clear()
+
+        assertEquals(pending, SportsWriteStore(journal()).read())
+        assertEquals(pending, SportsWriteStore(journal()).begin(pending.copy(attempt = "y")))
+        assertTrue(SportsWriteStore(journal()).clear(pending))
+        assertNull(SportsWriteStore(journal()).read())
     }
 
     @Test

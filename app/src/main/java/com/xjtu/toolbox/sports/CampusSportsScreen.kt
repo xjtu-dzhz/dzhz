@@ -52,7 +52,7 @@ internal class FileSportsWriteJournal(
 
     override fun write(text: String) = synchronized(lock) {
         val parent = requireNotNull(file.parentFile)
-        check(parent.isDirectory || parent.mkdirs()) { "无法创建办理状态目录" }
+        check(parent.isDirectory || parent.mkdirs()) { "无法创建办理状态目录" } // l10n-ignore
         val temp = File.createTempFile(file.name, ".tmp", parent)
         try {
             FileOutputStream(temp).use {

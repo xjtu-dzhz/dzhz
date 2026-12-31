@@ -31,8 +31,11 @@ import kotlin.random.Random
 const val COS30 = 0.8660254f
 const val SIN30 = 0.5f
 /** 世界里半径 r 的圆投到屏幕上是横 r·√2·cos30、竖 r·√2·sin30 的椭圆。 */
-private const val ELLIPSE_X = 1.2247449f
+internal const val ELLIPSE_X = 1.2247449f
 private const val ELLIPSE_Y = 0.70710677f
+
+/** 竖屏视野宽度，横屏只会更宽。 */
+internal const val VIEW_UNITS = 5f
 
 class Iso(private val ox: Float, private val oy: Float, val scale: Float) {
     fun p(x: Float, z: Float, y: Float) = Offset(ox + (x - z) * COS30 * scale, oy - (x + z) * SIN30 * scale - y * scale)

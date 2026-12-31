@@ -36,13 +36,22 @@ open class SportsWriteJournal {
 /**
  * 存在各端键值存储里的办理日志；写不下去会抛出来，办理就不会开始。
  * 按账号分开，删账号时特意留着：还没核对的办理不能因为删了账号就当没发生。
+ *
+ * 存两份：键值存储遇到读不出的文件会挪走、从空表开始，只存一份的话，没核对的办理就跟着消失了。
+ * 主份写过之后一直有值（清除也写 null），所以主份没有值就说明丢了，改读副本。
  */
 class KeyValueSportsWriteJournal(accountId: String) : SportsWriteJournal() {
     private val name = "sports_pending_write${AccountContext.suffixFor(accountId)}"
     private val store = keyValueStore(name)
+    private val copy = keyValueStore("${name}_copy")
     override val coordinationKey: Any get() = name
-    override fun read(): String? = store.getString("pending")
-    override fun write(text: String) = store.putStringDurably("pending", text)
+    override fun read(): String? = store.getString("pending") ?: copy.getString("pending")
+
+    /** 先写副本：副本写不进去时主份没动，这次办理不会开始。 */
+    override fun write(text: String) {
+        copy.putStringDurably("pending", text)
+        store.putStringDurably("pending", text)
+    }
 }
 
 class SportsWriteStore(private val journal: SportsWriteJournal = SportsWriteJournal()) {
@@ -50,7 +59,7 @@ class SportsWriteStore(private val journal: SportsWriteJournal = SportsWriteJour
 
     /** Atomically install this attempt only when no other page has an unresolved write. */
     fun begin(value: PendingSportsWrite): PendingSportsWrite? = synchronizedBlock(lock) {
-        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" }
+        require(value.attempt.isNotBlank()) { "办理记录缺少唯一尝试标识" } // l10n-ignore
         val current = readUnlocked()
         if (current != null) return@synchronizedBlock current
         journal.write(Json.encodeToString(value))

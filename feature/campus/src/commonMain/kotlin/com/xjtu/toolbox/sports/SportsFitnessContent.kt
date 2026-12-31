@@ -20,20 +20,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
 import com.xjtu.toolbox.fitness.*
 import io.github.dzhz.ui.feedback.EmptyState
+import com.xjtu.toolbox.campus.l10n.CampusStrings
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import io.ktor.http.decodeURLPart
 
 internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>, target: SportsDestination.Notices, vm: CampusSportsViewModel) {
-    if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
-    else item { SportsSectionTitle("学校公告") }
+    if (rows.isEmpty()) item { EmptyState(CampusStrings.current.sportsFitnessNoticesEmpty) }
+    else item { SportsSectionTitle(CampusStrings.current.sportsFitnessSchoolNotices) }
     itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }) }
     val hasPrevious = target.page > 1
     val hasNext = rows.size >= 10
     if (hasPrevious || hasNext) item {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hasPrevious) PillButton("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) }, Modifier.weight(1f), small = true)
-            if (hasNext) PillButton("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) }, Modifier.weight(1f), small = true)
+            if (hasPrevious) PillButton(CampusStrings.current.sportsFitnessPrevPage, { vm.open(target.copy(page = target.page - 1), replace = true) }, Modifier.weight(1f), small = true)
+            if (hasNext) PillButton(CampusStrings.current.sportsFitnessNextPage, { vm.open(target.copy(page = target.page + 1), replace = true) }, Modifier.weight(1f), small = true)
         }
     }
 }
@@ -42,10 +43,10 @@ internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>,
 internal fun SportsDocument(document: SportsFitnessDocument, onOpenWeb: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SportsFields(document.information.fields, document.information.title)
-        if (document.links.isNotEmpty()) SportsSectionTitle("相关附件")
+        if (document.links.isNotEmpty()) SportsSectionTitle(CampusStrings.current.sportsFitnessAttachments)
         document.links.forEachIndexed { index, raw ->
             sportsLinkName(raw)?.let { name ->
-                SportsChoice("附件 / 链接 ${index + 1}", name, { onOpenWeb(raw) }, icon = Icons.Outlined.AttachFile)
+                SportsChoice(CampusStrings.current.sportsFitnessAttachmentIdx(index + 1), name, { onOpenWeb(raw) }, icon = Icons.Outlined.AttachFile)
             }
         }
     }
@@ -63,11 +64,11 @@ internal fun sportsLinkName(raw: String): String? {
 @Composable
 internal fun SportsQrCode(value: String) {
     val matrix = remember(value) { qrCodeModules(value) }
-    if (matrix == null) return ErrorState("二维码生成失败，请刷新后重试", compact = true)
+    if (matrix == null) return ErrorState(CampusStrings.current.sportsFitnessQrFailed, compact = true)
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
         CodePlate(value) {
-            CodeMatrixView(matrix, quietZoneModules = 1, Modifier.size(240.dp).semantics { contentDescription = "体测二维码" })
-            Text("学号 $value", style = DzhzTheme.type.small)
+            CodeMatrixView(matrix, quietZoneModules = 1, Modifier.size(240.dp).semantics { contentDescription = CampusStrings.current.sportsTitleQrcode })
+            Text(CampusStrings.current.sportsFitnessStudentId(value), style = DzhzTheme.type.small)
         }
     }
 }

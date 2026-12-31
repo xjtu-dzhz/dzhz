@@ -83,8 +83,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** 画面宽度对应多少个世界单位。 */
-private const val VIEW_UNITS = 5.0f
 /** 蓄满时台面最多被压下去多深。 */
 private const val MAX_PRESS = 0.12f
 
