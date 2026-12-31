@@ -292,6 +292,7 @@ class AccountTransactionsJvmTest {
         assertEquals("fake-public", saved.rsaPublicKey)
         assertEquals(7L, saved.rsaKeyTime)
         // 同一个账号重新登录不算换人，界面状态留着
+        verifier.verify = { AccountVerification() }
         assertActive(login())
         assertFalse("clear" in host.events)
         assertTrue(host.ownerChanges.none { it })
