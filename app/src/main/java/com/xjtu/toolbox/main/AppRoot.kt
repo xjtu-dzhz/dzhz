@@ -71,6 +71,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import com.xjtu.toolbox.app.l10n.AppStrings
+import com.xjtu.toolbox.l10n.AppLocale
+import com.xjtu.toolbox.l10n.syncPlatformLanguage
 
 /**
  * 应用的根：导航、启动时的登录恢复、前后台与网络变化、协议与公告。
@@ -648,9 +650,9 @@ private fun rememberSessionRestore(loginState: AppLoginState, demo: DemoSchedule
             onReady()
             return@LaunchedEffect
         }
-        // 换包广播可能被系统拦下，第一次打开时补着重画桌面小组件
-        if ((context.applicationContext as com.xjtu.toolbox.XjtuApp).packageChanged) com.xjtu.toolbox.widget.refreshAllWidgets(context)
         onReady()
+        // 要跨进程问系统，等首帧画完；留在主线程，不会盖掉用户刚选的
+        syncPlatformLanguage(AppLocale.preference)
         restore.run()
     }
     return restore

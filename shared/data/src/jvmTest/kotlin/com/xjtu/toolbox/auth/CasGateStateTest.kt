@@ -148,6 +148,9 @@ class CasGateStateTest {
         val backoff = process().failUntilBackoff()
         wall -= 24 * 60 * 60_000L
         assertEquals(backoff, process().backoffRemainingMs())
+
+        pass(backoff / 2)
+        assertEquals(backoff / 2, process().backoffRemainingMs(), "再重启也接着算，不从头等")
     }
 
     @Test

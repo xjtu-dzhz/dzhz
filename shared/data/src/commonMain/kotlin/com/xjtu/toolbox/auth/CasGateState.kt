@@ -167,8 +167,10 @@ internal class CasGateState(
             .getOrElse { return }
         backoffLoaded = true
         val saved = decode<BackoffRecord>(raw) ?: return
-        // 系统时间被往回调过也不多等，最多等满这一次该停的时长
-        val left = (saved.untilWallMs - wallMs()).coerceIn(0L, CasGate.backoffFor(saved.failures))
+        // 系统时间被往回调过时最多等满这一次该停的时长，并按现在的时间重记，重启后不从头等
+        val remaining = saved.untilWallMs - wallMs()
+        val left = remaining.coerceIn(0L, CasGate.backoffFor(saved.failures))
+        if (left < remaining) write(BACKOFF_KEY, json.encodeToString(BackoffRecord(saved.failures, wallMs() + left)))
         failures = maxOf(failures, saved.failures)
         backoffUntil = maxOf(backoffUntil, elapsedMs() + left)
     }

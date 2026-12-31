@@ -47,7 +47,7 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
     }
 }
 
-/** 换包、换包后第一次启动、校时共用一批。课表和校园卡都不再各发一次智能卡广播，刷卡提醒仍要重排。 */
+/** 换包、校时共用一批。课表和校园卡都不再各发一次智能卡广播，刷卡提醒仍要重排。 */
 internal fun refreshAllWidgets(
     context: Context,
     syncSwipe: (Context) -> Unit = { com.xjtu.toolbox.notification.SwipeReminders.requestSync(it) },

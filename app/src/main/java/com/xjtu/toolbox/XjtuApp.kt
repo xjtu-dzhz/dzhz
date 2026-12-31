@@ -8,7 +8,6 @@ import android.os.LocaleList
 import com.xjtu.toolbox.l10n.AndroidLocaleBridge
 import com.xjtu.toolbox.l10n.AppLanguage
 import com.xjtu.toolbox.l10n.AppLocale
-import com.xjtu.toolbox.l10n.syncPlatformLanguage
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.auth.CampusProbe
 import com.xjtu.toolbox.auth.init
@@ -44,10 +43,6 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
     /** 应用级协程作用域：跟随进程存活，给页面销毁后仍要做完的收尾工作（如保存进度）用。 */
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 换了安装包以后第一次启动。 */
-    internal var packageChanged = false
-        private set
-
     /**
      * 已下线功能留在本机的数据。功能删了，数据留着既无用处也不该留（交晓智会话里是
      * 用户和学校 AI 的对话原文，旧考勤快照里是考勤记录），每次启动顺手清掉；
@@ -79,7 +74,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
-        packageChanged = com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base) { cache ->
+        com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base) { cache ->
             if (com.xjtu.toolbox.notification.AutoDndScheduler.isEnabled(base)) {
                 com.xjtu.toolbox.notification.DndUpgradeSchedule.capture(cache)
             } else null
@@ -179,8 +174,6 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         AppForeground.install(this, applicationScope)
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
-        // 要跨进程问系统，不占启动时的主线程
-        applicationScope.launch { syncPlatformLanguage(AppLocale.preference) }
         AppNotificationChannels.ensureChannels(this)
         // 同步清：进程被杀后剧本通知的延迟收尾已丢失（签到进度会卡住），要赶在接收器处理按钮之前
         com.xjtu.toolbox.notification.ReminderNotifier.clearDemoScript(this)
@@ -190,7 +183,9 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             options.publishIfCurrent(options.generation) {
                 if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
             }
+            // 换包或被强行停止后，小组件的内容和刷新闹钟都可能没了，每次启动补一次
             options.refreshWidgets(app, redrawOnly = true)
+            if (!options.isActive()) com.xjtu.toolbox.widget.NoticeWidgetUpdater.requestUpdate(app)
         }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
