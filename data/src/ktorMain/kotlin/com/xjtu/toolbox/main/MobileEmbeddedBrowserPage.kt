@@ -28,6 +28,7 @@ interface MobileEmbeddedBrowserPage {
     fun actionUrl(vpn: WebVpnCodec): String?
     fun shareTitle(url: String): String
     fun retry()
+    fun load(url: String) {}
     fun toggleDesktop()
     fun toggleDark()
 }

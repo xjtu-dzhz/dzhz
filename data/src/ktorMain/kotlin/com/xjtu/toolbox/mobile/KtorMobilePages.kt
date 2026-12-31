@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -166,10 +168,12 @@ import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryViewModel
 import com.xjtu.toolbox.pay.PaymentCodeScreen
 import com.xjtu.toolbox.pay.PaymentSelectionStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.rememberShareLink
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.ScheduleScreen
+import com.xjtu.toolbox.schedule.ScheduleWallpaperEditor
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.social.KtorMatchHost
 import com.xjtu.toolbox.social.MobileMatchScreen
@@ -404,7 +408,12 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
                 pluginPositions = workspace.pluginPositions,
                 lmsIdentity = KtorLmsIdentity(),
                 onBack = context.back,
-                renderBrowser = { browserPage, _ -> KtorEmbeddedBrowserView(browserPage, workspace, context.back) },
+                renderBrowser = { browserPage, _ ->
+                    KtorEmbeddedBrowserView(browserPage, workspace, context.back) { forward ->
+                        AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+                        context.open(AppRoute.Agent)
+                    }
+                },
             )
         }
 
@@ -449,11 +458,16 @@ internal fun KtorAgentContent(
 
 @Composable
 internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, header: SchedulePageHeader) {
+    val workspace = context.workspace
+    val windowSize = LocalWindowInfo.current.containerSize
+    val screen = remember(windowSize) {
+        if (windowSize.width > 0 && windowSize.height > 0) windowSize else IntSize(1080, 2400)
+    }
     val expiry = remember { AuthExpiryHandler { _, _ -> showBriefMessage(DataStrings.current.ktorScheduleLoginExpiredRefresh) } }
     CompositionLocalProvider(LocalAuthExpiry provides expiry) {
         Box(Modifier.fillMaxSize().nestedScroll(frame.scrollBehavior.nestedScrollConnection)) {
             ScheduleScreen(
-                host = context.workspace.schedule,
+                host = workspace.schedule,
                 onBack = {},
                 onActionsChange = { header.actions = it },
                 onBottomContentChange = { header.bottomContent = it },
@@ -461,6 +475,20 @@ internal fun KtorScheduleContent(context: KtorPageContext, frame: PageFrame, hea
                 contentTopPadding = frame.topPadding,
                 topAppBarScrollBehavior = frame.scrollBehavior,
                 onNavigate = context.open,
+                wallpaperEditor = { courses, week, onDismiss ->
+                    ScheduleWallpaperEditor(
+                        courses = courses,
+                        week = week,
+                        onDismiss = onDismiss,
+                        screen = screen,
+                        saveImage = { image, name ->
+                            workspace.platform.savePngToAlbum(image, name, workspace::isCurrent)
+                        },
+                        saveAndViewImage = { image, name ->
+                            workspace.platform.saveAndViewPng(image, name, workspace::isCurrent)
+                        },
+                    )
+                },
             )
         }
     }
@@ -1190,7 +1218,25 @@ private fun KtorBrowserPage(context: KtorPageContext, route: AppRoute.Browser) {
             KtorLmsIdentity(),
         )
     }
-    KtorEmbeddedBrowserView(page, workspace, context.back)
+    KtorEmbeddedBrowserView(page, workspace, context.back) { forward ->
+        AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+        context.open(AppRoute.Agent)
+    }
+}
+
+internal fun buildBrowserAgentForward(
+    title: String,
+    actionUrl: String?,
+    isWebVpn: Boolean,
+): AgentForward? {
+    val target = actionUrl?.trim().orEmpty()
+    if (target.isEmpty() || !target.startsWith("https://", ignoreCase = true)) return null
+    return AgentForward.webPage(
+        title = title.ifBlank { target },
+        url = target,
+        pageText = "",
+        needsLogin = isWebVpn,
+    )
 }
 
 @Composable
@@ -1198,9 +1244,13 @@ internal fun KtorEmbeddedBrowserView(
     page: MobileEmbeddedBrowserPage,
     workspace: KtorWorkspace,
     onBack: () -> Unit,
+    onAskAgent: ((AgentForward) -> Unit)? = null,
 ) {
     val dark = LocalIsDarkTheme.current
     val scope = rememberCoroutineScope()
+    val shareLink = rememberShareLink()
+    val s = DataStrings.current
+    val isWebVpn = page.url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)
     LaunchedEffect(page, page.attempt) { page.show() }
     LaunchedEffect(page, dark) { page.updateArea(dark) }
     BackHandler(enabled = true, onBack = onBack)
@@ -1209,7 +1259,7 @@ internal fun KtorEmbeddedBrowserView(
             currentUrl = page.url,
             title = page.title,
             vpn = workspace.vpn,
-            isWebVpn = page.url.contains("webvpn.xjtu.edu.cn"),
+            isWebVpn = isWebVpn,
             progress = page.progress,
             desktop = page.desktop,
             siteDark = page.siteDark,
@@ -1218,13 +1268,29 @@ internal fun KtorEmbeddedBrowserView(
             onToggleDesktop = page::toggleDesktop,
             onToggleSiteDark = page::toggleDark,
             onShare = {
-                val target = page.actionUrl(workspace.vpn) ?: page.url
-                scope.launch { workspace.platform.openExternalBrowser(target) }
+                val target = page.actionUrl(workspace.vpn)
+                if (target == null) showBriefMessage(s.ktorBrowserActionUnavailable)
+                else shareLink(page.shareTitle(target), target)
             },
-            onAskAgent = null,
-            onUseWebVpn = if (page.canUseVpn) ({
+            onAskAgent = {
+                val forward = buildBrowserAgentForward(
+                    title = page.title,
+                    actionUrl = page.actionUrl(workspace.vpn),
+                    isWebVpn = isWebVpn,
+                )
+                if (forward == null) {
+                    showBriefMessage(s.ktorBrowserActionUnavailable)
+                } else if (onAskAgent != null) {
+                    onAskAgent(forward)
+                } else {
+                    AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
+                }
+            },
+            onUseWebVpn = if (page.canUseVpn && !isWebVpn) ({
                 val target = workspace.vpn.toVpnUrl(page.url)
-                scope.launch { workspace.platform.openExternalBrowser(target) }
+                if (target.isNotBlank() && target != page.url) {
+                    page.load(target)
+                }
             }) else null,
             onExternal = {
                 val target = page.actionUrl(workspace.vpn) ?: page.url
