@@ -86,6 +86,22 @@ class AgentConfigStoreJvmTest {
     }
 
     @Test
+    fun `换新格式时令牌没写进去，重启后仍读到旧令牌`() {
+        plainStore().putString("mcp_endpoint", "https://example.invalid/mcp")
+        secureStore().putString("mcp_token", "old-token")
+        val broken = object : KeyValueStore by secureStore() {
+            override fun putString(key: String, value: String?) = Unit
+            override fun putStringDurably(key: String, value: String?) = error("写入失败")
+        }
+        AgentConfigStore(secureStoreOf = { broken }).let { it.save(it.load()) }
+        assertEquals("old-token", store().load().mcpServers.single().token)
+        // 旧令牌不交给换了地址的服务
+        val moved = store().load().mcpServers.single().copy(endpoint = "https://other.invalid/mcp")
+        AgentConfigStore(secureStoreOf = { broken }).save(AgentConfig(mcpServers = listOf(moved)))
+        assertEquals("", store().load().mcpServers.single().token)
+    }
+
+    @Test
     fun `没配过时读到的是默认配置`() {
         assertEquals(AgentConfig(), store().load())
     }

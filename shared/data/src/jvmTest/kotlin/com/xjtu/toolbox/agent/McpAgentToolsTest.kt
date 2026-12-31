@@ -159,4 +159,46 @@ class McpAgentToolsTest {
             assertEquals(1, asked.size)
         }
     }
+
+    @Test
+    fun unknownCatalogsAndUnknownNamesAreNotGuessed() {
+        withServer({ exchange, id, method ->
+            if (method == "notifications/initialized") {
+                exchange.sendResponseHeaders(202, -1); exchange.close()
+            } else {
+                val result = if (method == "initialize") """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}}}"""
+                    else """{"tools":[{"name":"search"}]}"""
+                val body = """{"jsonrpc":"2.0","id":$id,"result":$result}""".toByteArray()
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+        }) { service ->
+            var asked = 0
+            val confirm: suspend (String, String, String) -> Boolean = { _, _, _ -> asked++; true }
+            // 连不上的那个服务可能也有 search，不能默认选连得上的
+            val two = McpAgentTools(listOf(service.copy(name = "资料"), McpServer("2", "坏的", "http://example.com/mcp")), confirm)
+            two.execute("mcp_list_tools", "{}")
+            assertFailsWith<IllegalArgumentException> { two.execute("mcp_call_tool", """{"name":"search","arguments":{}}""") }
+            // 只剩一个服务时，指名别的服务也不能改发给它
+            val one = McpAgentTools(listOf(service.copy(name = "资料")), confirm)
+            assertFailsWith<IllegalArgumentException> { one.execute("mcp_call_tool", """{"name":"search","arguments":{},"server":"旧的"}""") }
+            assertEquals(0, asked)
+        }
+    }
+
+    @Test
+    fun longCatalogsArePagedWithoutLosingTools() {
+        val tools = (1..12).map { buildJsonObject { put("name", "tool$it"); put("description", "说".repeat(3_000)) } } +
+            buildJsonObject { put("name", "huge"); put("description", "x"); put("inputSchema", "s".repeat(20_000)) }
+        val names = mutableListOf<String>()
+        var page = 1
+        while (true) {
+            val text = McpAgentTools.toolPage(tools, page++)
+            assertTrue(text.length <= 12_000)
+            names += AppJson.parseToJsonElement(text.substringBefore('\n')).jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
+            if ("page=" !in text) break
+        }
+        assertEquals((1..12).map { "tool$it" } + "huge", names)
+    }
 }

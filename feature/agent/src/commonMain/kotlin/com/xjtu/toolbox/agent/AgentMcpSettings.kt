@@ -24,11 +24,13 @@ import io.github.dzhz.ui.lists.SwitchPreference
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.DzhzTheme
-import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 设置里的「MCP 远程工具」：一个总开关，下面每个服务一张卡。 */
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 internal fun AgentMcpSettings(
     enabled: Boolean,
@@ -39,7 +41,7 @@ internal fun AgentMcpSettings(
     test: suspend (McpServer) -> String,
 ) {
     var deleting by remember { mutableStateOf<McpServer?>(null) }
-    fun blank() = McpServer(id = "m" + Clock.System.now().toEpochMilliseconds())
+    fun blank() = McpServer(id = Uuid.random().toString())
 
     SmallTitle("MCP 远程工具")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

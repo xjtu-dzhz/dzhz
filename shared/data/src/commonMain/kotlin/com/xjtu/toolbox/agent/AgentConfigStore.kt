@@ -70,11 +70,16 @@ class AgentConfigStore(
         secure.putString("search_api_key", config.searchApiKey)
         p.putBoolean("mcp_enabled", config.mcpEnabled)
         val servers = config.mcpServers.take(McpServer.MAX)
+        val tokens = AppJson.encodeToString(tokensSerializer, servers.filter { it.token.isNotBlank() }.associate { it.id to it.token.trim() })
+        // 令牌先落盘再写服务列表。安全存储写不进去时退回普通写入（本次运行仍可用），旧键留着，下次启动还能读到原来的令牌
+        val tokensPersisted = runCatching { secure.putStringDurably("mcp_tokens", tokens) }
+            .onFailure { secure.putString("mcp_tokens", tokens) }.isSuccess
         p.putString("mcp_servers", AppJson.encodeToString(serversSerializer, servers))
-        secure.putString("mcp_tokens", AppJson.encodeToString(tokensSerializer, servers.filter { it.token.isNotBlank() }.associate { it.id to it.token.trim() }))
-        // 只能填一个服务时的旧键
-        p.remove("mcp_endpoint")
-        secure.remove("mcp_token")
+        if (tokensPersisted) {
+            // 只能填一个服务时的旧键
+            p.remove("mcp_endpoint")
+            secure.remove("mcp_token")
+        }
         p.putString("api_format", config.apiFormat)
         p.putBoolean("voice_input", config.voiceInputEnabled)
         p.putBoolean("offline_ocr", config.offlineOcr)
@@ -85,13 +90,18 @@ class AgentConfigStore(
         val raw = plain.getString("mcp_servers")
         if (raw == null) {
             val endpoint = plain.getString("mcp_endpoint")?.takeIf { it.isNotBlank() } ?: return emptyList()
-            return listOf(McpServer(id = "1", endpoint = endpoint, token = secure.getString("mcp_token").orEmpty()))
+            return listOf(McpServer(id = LEGACY_SERVER_ID, endpoint = endpoint, token = secure.getString("mcp_token").orEmpty()))
         }
         val servers = runCatching { AppJson.decodeFromString(serversSerializer, raw) }.getOrDefault(emptyList())
-        val tokens = secure.getString("mcp_tokens")
-            ?.let { runCatching { AppJson.decodeFromString(tokensSerializer, it) }.getOrNull() }.orEmpty()
+        val saved = secure.getString("mcp_tokens")
+            ?: return servers.map { it.copy(token = legacyToken(it, plain, secure)) }
+        val tokens = runCatching { AppJson.decodeFromString(tokensSerializer, saved) }.getOrNull().orEmpty()
         return servers.map { it.copy(token = tokens[it.id].orEmpty()) }
     }
+
+    /** 换成新格式时令牌没写进去：旧令牌只还给地址没变的那个服务。 */
+    private fun legacyToken(server: McpServer, plain: KeyValueStore, secure: KeyValueStore): String =
+        if (server.id == LEGACY_SERVER_ID && server.endpoint == plain.getString("mcp_endpoint")) secure.getString("mcp_token").orEmpty() else ""
 
     /**
      * 旧默认名「屁岱」只对**改默认名之前**写下的老配置迁到新默认名。
@@ -106,6 +116,9 @@ class AgentConfigStore(
     companion object {
         private val serversSerializer = ListSerializer(McpServer.serializer())
         private val tokensSerializer = MapSerializer(String.serializer(), String.serializer())
+
+        /** 只能填一个服务时的旧配置换成新格式后用的编号。 */
+        private const val LEGACY_SERVER_ID = "1"
 
         /** 新版 [save] 写名字时一并写上：有它 ⇒ 名字是用户起的，不做旧默认名迁移。 */
         const val KEY_NAME_EXPLICIT = "assistant_name_explicit"
