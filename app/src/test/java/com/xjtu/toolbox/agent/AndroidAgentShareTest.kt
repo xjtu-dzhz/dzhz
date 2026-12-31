@@ -13,10 +13,10 @@ class AndroidAgentShareTest {
 
     @Test
     fun `放不下时截长的、留短的，截断处写明字数`() {
-        val joined = joinSharedTexts("", listOf(SharedText(null, "长".repeat(900)), SharedText("「a.docx」", "短".repeat(200))), 1_000)
+        val joined = joinSharedTexts("", listOf(SharedText(null, "甲".repeat(900)), SharedText("「a.docx」", "乙".repeat(200))), 1_000)
         assertTrue(joined.length <= 1_000)
-        assertEquals(200, joined.count { it == '短' })
-        val kept = joined.count { it == '长' }
+        assertEquals(200, joined.count { it == '乙' })
+        val kept = joined.count { it == '甲' }
         assertTrue(kept in 1 until 900)
         assertTrue("$kept" in joined.lineSequence().first())
     }
