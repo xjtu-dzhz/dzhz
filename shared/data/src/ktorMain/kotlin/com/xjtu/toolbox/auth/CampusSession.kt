@@ -9,6 +9,7 @@ import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.emptyroom.parseLiveSnapshot
 import com.xjtu.toolbox.jiaocai.JiaocaiLogin
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
+import com.xjtu.toolbox.library.LibraryPages
 import com.xjtu.toolbox.lms.lmsMediaLocation
 import com.xjtu.toolbox.platform.NetworkFailure
 import com.xjtu.toolbox.platform.classifyNetworkFailure
@@ -68,6 +69,7 @@ internal class CampusSession(
     internal val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
     private val venueClientFactory: (() -> CasClient)? = null,
+    private val libraryClientFactory: (() -> CasClient)? = null,
     private val classroomClientFactory: ((Boolean) -> CasClient)? = null,
     internal val gatewayCodec: WebVpnCodec? = null,
     private val gatewayFactory: ((RestrictedCasOrigins) -> CasClient)? = null,
@@ -83,6 +85,7 @@ internal class CampusSession(
     internal val validatedAt = mutableMapOf<XJTULogin, TimeMark>()
     internal val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
     internal var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
+    internal var webVpnExpired = false
     internal val hello = MutableStateFlow<HelloProfile?>(null)
     val cachedHello = hello.asStateFlow()
     internal val venueClient by lazy {
@@ -91,6 +94,19 @@ internal class CampusSession(
             lifetime.invokeOnCompletion { isolated.close() }
         }
     }
+    private val libraryClientLazy = lazy {
+        val scoped = libraryClientFactory?.invoke()
+            ?: CasClient.create(
+                cookies = gatewayTickets.siteStorage(),
+                isolatedOrigins = LibraryOrigins(checkNotNull(gatewayCodec)),
+            )
+        scoped.withHooks(client.hooks).also { isolated ->
+            lifetime.invokeOnCompletion { isolated.close() }
+            check(isolated.isolatedOrigins is LibraryOrigins)
+        }
+    }
+    internal val libraryClient get() = libraryClientLazy.value
+    internal val usesLibraryGateway: Boolean get() = libraryClientFactory != null || gatewayCodec != null
     internal val lifetime = Job()
     private val gatewayTickets = AccountGatewayTickets().also { tickets ->
         lifetime.invokeOnCompletion { tickets.close() }
@@ -245,7 +261,7 @@ internal class CampusSession(
     }
 
     suspend fun loginSite(type: LoginType, interactive: Boolean = true): Unit = inSession {
-        ensure(type, interactive)
+        if (type == LoginType.JIAOCAI) ensureTextbook(interactive, legacy = false) else ensure(type, interactive)
     }
 
     /** 校验教务（及可选一网通办）凭据有效性，返回更新后的设备指纹与公钥。 */
@@ -349,6 +365,26 @@ internal class CampusSession(
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 sites[type]?.let { if (!fresh) return@withLock it }
+                if (type == LoginType.LIBRARY && !usesLibraryGateway && webVpnExpired) {
+                    val resumed = client.exchange(CasRequest(WebVpnUrl.LOGIN_URL))
+                    if (needsWebVpnLogin(resumed.casUrl)) {
+                        val gateway = object : XJTULogin(
+                            WebVpnUrl.LOGIN_URL,
+                            client,
+                            visitor,
+                            key,
+                            requireHttpsCredentials = true,
+                        ) {
+                            override fun postLogin(response: CasResponse) {
+                                if (needsWebVpnLogin(response.casUrl)) {
+                                    throw IOException("WebVPN 登录没有完成，请重新登录")
+                                }
+                            }
+                        }
+                        authenticate(gateway, "webvpn", "WebVPN", interactive)
+                    }
+                    webVpnExpired = false
+                }
                 val auth = buildSiteLogin(type, interactive, fresh)
                 val viaVpn = auth.client.isolatedOrigins?.throughVpn == true
                 preparingRoute({
@@ -387,7 +423,10 @@ internal class CampusSession(
                 ensureGateway(venueClient, interactive)
                 VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
             }
-            LoginType.LIBRARY -> {
+            LoginType.LIBRARY -> if (usesLibraryGateway) {
+                ensureGateway(libraryClient, interactive)
+                LibraryLogin(libraryClient, visitor, key, LibraryPages.BASE_URL)
+            } else {
                 // 座位系统只走网关；没登网关时它停在网关自己的登录壳上，不会转去统一认证
                 ensureGateway(client, interactive)
                 LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
