@@ -107,6 +107,17 @@ jobs:
           # Save only test lifecycle markers for diagnosis if the device disappears during a test.
           RUNNER_LOG="$RUNNER_TEMP/plugin-test-runner.log"
           INSTRUMENT_LOG="$RUNNER_TEMP/plugin-instrumentation.log"
+          report_test_failure() {
+            # JUnit output may include the full UI tree. Keep only known assertion details and source frames.
+            local error='^(Caused by: )?[[:alnum:]_.$]+(Exception|Error)'
+            grep -Eo -e "$error" \
+              -e "$error: Failed to (assert|perform)[[:alpha:] ]*" \
+              -e "$error: Expected non-null screenshot for android-emulator-[a-z-]+\.png" \
+              -e "$error: expected:<[0-9]{1,4}> but was:<[0-9]{1,4}>" \
+              -e '^[[:space:]]*at (com\.xjtu\.toolbox|androidx\.compose\.ui\.test)\.[[:alnum:]_.$]+\([[:alnum:]_.-]+:[0-9]+\)' \
+              "$INSTRUMENT_LOG" | head -n 24 | cut -c 1-200 || true
+            diagnose
+          }
           timeout -k 5s 330s adb logcat -v brief TestRunner:I PluginEmulatorTest:I '*:S' > "$RUNNER_LOG" 2>&1 &
           LOG_PID=$!
           finish_logcat() {
@@ -120,12 +131,12 @@ jobs:
           grep -E '^(OK \(|FAILURES!!!|Tests run:|Time:|INSTRUMENTATION_FAILED|Process crashed|adb:)' "$INSTRUMENT_LOG" || true
           if [ "$INSTRUMENT_RC" -ne 0 ]; then
             echo "::error::am instrument exited with $INSTRUMENT_RC"
-            diagnose
+            report_test_failure
             exit "$INSTRUMENT_RC"
           fi
           if ! timeout -k 5s 10s adb get-state | grep -qx device; then
             echo "::error::Emulator disconnected during instrumentation"
-            diagnose
+            report_test_failure
             exit 1
           fi
           timeout -k 5s 30s adb pull /sdcard/Android/data/com.xjtu.toolbox.debug/files/screenshots/. build/emulator-screenshots/ || true
@@ -133,7 +144,7 @@ jobs:
           if ! grep -qE '^OK \(([3-9]|[1-9][0-9]+) tests\)' "$INSTRUMENT_LOG" ||
               grep -qE 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$INSTRUMENT_LOG"; then
             echo "::error::PluginEmulatorInstrumentedTest did not pass all three tests"
-            diagnose
+            report_test_failure
             exit 1
           fi
           EOF
