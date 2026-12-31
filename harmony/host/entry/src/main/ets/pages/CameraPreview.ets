@@ -35,23 +35,17 @@ function previewProfile(profiles: camera.Profile[]): camera.Profile {
 }
 
 // CameraKit supplies NV21 to the receiver's JPEG component for this YUV preview profile.
-// Remove row padding before handing the data to ImageKit, reusing the staging buffer across frames.
-function packedPreview(
-  component: image.Component,
-  width: number,
-  height: number,
-  reusable?: Uint8Array,
-): { buffer: ArrayBuffer; packed?: Uint8Array } {
+// Remove row padding before handing the data to ImageKit, reusing the caller's staging buffer.
+function packedPreview(component: image.Component, width: number, height: number, packed: Uint8Array): ArrayBuffer {
   const stride = component.rowStride
   const rows = height * 3 / 2
   const source = new Uint8Array(component.byteBuffer)
   if (stride < width || source.length < stride * (rows - 1) + width) throw new Error('Incomplete preview')
-  if (stride === width && source.length === width * rows) return { buffer: component.byteBuffer, packed: reusable }
-  const packed = reusable && reusable.length === width * rows ? reusable : new Uint8Array(width * rows)
+  if (stride === width && source.length === width * rows) return component.byteBuffer
   for (let row = 0; row < rows; row++) {
     packed.set(source.subarray(row * stride, row * stride + width), row * width)
   }
-  return { buffer: packed.buffer, packed }
+  return packed.buffer as ArrayBuffer
 }
 
 class PreviewRun {
@@ -85,9 +79,9 @@ class PreviewRun {
       if (width <= 0 || height <= 0 || width % 2 || height % 2 || width * height > MAX_PREVIEW_AREA) {
         throw new Error('Invalid image dimensions')
       }
-      const staged = packedPreview(component, width, height, this.packed)
-      this.packed = staged.packed
-      const map = await image.createPixelMap(staged.buffer, {
+      const packedBytes = width * height * 3 / 2
+      if (!this.packed || this.packed.length !== packedBytes) this.packed = new Uint8Array(packedBytes)
+      const map = await image.createPixelMap(packedPreview(component, width, height, this.packed), {
         size: { width: width, height: height }, srcPixelFormat: image.PixelMapFormat.NV21,
         pixelFormat: image.PixelMapFormat.BGRA_8888, editable: true
       })
