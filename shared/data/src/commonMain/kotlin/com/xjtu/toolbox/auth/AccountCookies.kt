@@ -32,6 +32,8 @@ import kotlin.time.Clock
  */
 internal class AccountCookies(private var store: KeyValueStore? = null) {
     private val guard = Any()
+    /** 写盘和清空排队：清空后，正写到一半的旧内容不能再落下去。 */
+    private val writing = Any()
     private val jars = mutableMapOf<String, SavedJar>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pending: Job? = null
@@ -44,24 +46,28 @@ internal class AccountCookies(private var store: KeyValueStore? = null) {
         flush()
     }
 
-    /** 会话关掉时调：没来得及写的写完，切回这个账号时接着用。 */
-    fun flush() {
-        val target = synchronizedBlock(guard) {
-            pending?.cancel()
-            pending = null
-            store
-        } ?: return
-        for (jar in synchronizedBlock(guard) { jars.values.toList() }) jar.saveTo(target)
-    }
+    fun flush() = synchronizedBlock(writing) { save(takeStore(keep = true)) }
+
+    /**
+     * 会话关掉时调：没来得及写的写完，切回这个账号时由新的一份接着用。
+     * 之后才到的 cookie 不再写，免得盖掉新会话存的，或写回刚清掉的账号。
+     */
+    fun close() = synchronizedBlock(writing) { save(takeStore(keep = false)) }
 
     /** 退出登录：存着的删掉，之后也不再写。 */
     fun clear() {
-        val target = synchronizedBlock(guard) {
-            pending?.cancel()
-            pending = null
-            store.also { store = null }
-        }
-        runCatching { target?.clear() }
+        synchronizedBlock(writing) { runCatching { takeStore(keep = false)?.clear() } }
+    }
+
+    private fun takeStore(keep: Boolean): KeyValueStore? = synchronizedBlock(guard) {
+        pending?.cancel()
+        pending = null
+        store.also { if (!keep) store = null }
+    }
+
+    private fun save(target: KeyValueStore?) {
+        if (target == null) return
+        for (jar in synchronizedBlock(guard) { jars.values.toList() }) jar.saveTo(target)
     }
 
     /** 一次登录要跳五六跳，攒一会儿再写，免得每一跳都加密落盘。 */

@@ -16,8 +16,8 @@ import kotlin.concurrent.Volatile
  * 带着这条路自己的 cookie。
  */
 internal interface SiteLoginPort<R : Any> {
-    /** 定下现在该走哪条路；走网关的先把网关登好。[foreground] 为 false 时不弹窗、不发短信。 */
-    suspend fun prepare(foreground: Boolean): R
+    /** 定下现在该走哪条路；走网关的先把网关登好。参数见 [GatewayLogin.ensure]。 */
+    suspend fun prepare(foreground: Boolean, userInitiated: Boolean): R
 
     /** 取回 [route] 上存着的登录凭证；没有或已过期返回 false。 */
     suspend fun restore(route: R): Boolean = false
@@ -86,6 +86,12 @@ internal class SiteLoginState<R : Any>(
         restorePending = true
     }
 
+    /** 现在这条路不能用了：登录态作废，途中的登录也不算数，下次重新选路。 */
+    fun unbind() = synchronizedBlock(guard) {
+        reset()
+        route = null
+    }
+
     /** 登录态已失效：连存着的一起丢掉。 */
     fun invalidate() = synchronizedBlock(guard) {
         reset()
@@ -139,7 +145,7 @@ internal class SiteLoginState<R : Any>(
     /** 返回 false：途中换了路，要按新的一条重来。 */
     private suspend fun tryEnsure(force: Boolean, staleEpoch: Long, userInitiated: Boolean, silent: Boolean): Boolean {
         account.requireAllowed(siteKey, siteName, userInitiated)
-        val target = port.prepare(foreground = !silent)
+        val target = port.prepare(foreground = !silent, userInitiated)
         return loginLock.withLock {
             checkSessionGuard()
             if (route !== target) return@withLock false
@@ -157,12 +163,8 @@ internal class SiteLoginState<R : Any>(
                     return@withLock route === target
                 }
                 if (route !== target) return@withLock false
-                if (valid != false) {
-                    validatedAt = now()
-                    // 真探过才续存；没有探活手段的只在登录时存，存着的年龄就是会话年龄
-                    if (valid == true) port.save(target)
-                    return@withLock true
-                }
+                // 真探过才续存；没有探活手段的只在登录时存，存着的年龄就是会话年龄
+                if (valid != false) return@withLock confirm(target, save = valid == true)
                 invalidate()
             }
             // 等锁期间前一个可能刚登失败，再查一次，免得一群后台请求挨个重登
@@ -185,23 +187,28 @@ internal class SiteLoginState<R : Any>(
             }
             throw e
         }
-        val committed = synchronizedBlock(guard) {
-            val current = route === target && lifetime.isActive
-            if (current) {
-                hasLogin = true
-                loginEpoch++
-                validatedAt = now()
-                port.save(target)
-            } else {
-                port.clear()
-            }
-            current
+        val committed = confirm(target, save = true) {
+            hasLogin = true
+            loginEpoch++
         }
         if (committed) {
             account.succeeded(siteKey)
             onChanged()
+        } else {
+            port.clear()
         }
         return committed
+    }
+
+    /** 记下刚确认过有效。途中换了路或站点注销了就不记，也不存盘，返回 false。 */
+    private fun confirm(target: R, save: Boolean, commit: () -> Unit = {}): Boolean = synchronizedBlock(guard) {
+        val current = route === target && lifetime.isActive
+        if (current) {
+            commit()
+            validatedAt = now()
+            if (save) port.save(target)
+        }
+        current
     }
 
     private suspend fun restore(target: R) {

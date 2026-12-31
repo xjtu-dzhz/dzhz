@@ -26,7 +26,7 @@ class SiteLoginStateTest {
         var token: String? = null
         var onLogin: suspend () -> Unit = {}
 
-        override suspend fun prepare(foreground: Boolean) = route.also(state::bind)
+        override suspend fun prepare(foreground: Boolean, userInitiated: Boolean) = route.also(state::bind)
         override suspend fun restore(route: String) = saved[route]?.let { token = it } != null
         override suspend fun probe(route: String): Boolean? { probes++; return valid }
         override suspend fun login(route: String, silent: Boolean) {
@@ -101,6 +101,22 @@ class SiteLoginStateTest {
         assertEquals(listOf("直连", "网关"), port.logins)
         assertEquals("网关-2", port.token)
         assertEquals(setOf("网关"), port.saved.keys)
+    }
+
+    /** iOS 切网时还不知道新路是哪条，只说旧的不能用了。 */
+    @Test
+    fun `登录途中得知这条路不能用了，重新选路再登，不当作登上了`() = runTest {
+        val port = Port()
+        val state = site(account(), port)
+        port.onLogin = {
+            if (port.logins.size == 1) {
+                port.route = "网关"
+                state.unbind()
+            }
+        }
+        state.ensure()
+        assertEquals(listOf("直连", "网关"), port.logins)
+        assertEquals("网关-2", port.token)
     }
 
     @Test
@@ -190,6 +206,17 @@ class SiteLoginStateTest {
         clock += 121_000L
         gateway.ensure(foreground = true)
         assertEquals(2, port.resumes)
+    }
+
+    @Test
+    fun `网关刚登失败，页面自己取数的先歇着，用户点的照常登`() = runTest {
+        val port = Gateway(ticket = false, LoginFailedException("登录过于频繁"))
+        val gateway = GatewayLogin(account(), LoginGate(), port) { clock }
+        assertFailsWith<LoginFailedException> { gateway.ensure(foreground = true, userInitiated = false) }
+        assertFailsWith<LoginCooldownException> { gateway.ensure(foreground = true, userInitiated = false) }
+        assertEquals(1, port.logins)
+        assertFailsWith<LoginFailedException> { gateway.ensure(foreground = true) }
+        assertEquals(2, port.logins)
     }
 
     @Test
