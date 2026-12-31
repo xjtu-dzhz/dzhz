@@ -120,8 +120,8 @@ TERMREPORT_ASSETS = (
     "star-chart.css", "star-lot.css", "year-moments.css", "year.css",
     "project-story-snapshot.json",
 )
-RIVE_RAW_ASSETS = ("pidai_cat.riv", "pidai_whale.riv")
-RIVE_STILL_ASSETS = ("pidai_cat.webp", "pidai_whale.webp")
+RIVE_RAW_ASSETS = ("pidai_cat.riv", "pidai_sleepy.riv", "pidai_whale.riv")
+RIVE_STILL_ASSETS = ("pidai_cat.webp", "pidai_sleepy.webp", "pidai_whale.webp")
 
 
 def verify_bundled_assets(hap, check_source):

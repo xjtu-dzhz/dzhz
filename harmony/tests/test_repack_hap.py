@@ -19,14 +19,14 @@ class RepackHapTest(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.path = Path(work.name) / "unsigned.hap"
         self.resources = [
-            RAW + "rive/pidai_cat.riv", RAW + "NOTICE/LICENSE", RAW + "content/campus-guide.md",
+            RAW + "rive/pidai_cat.riv", RAW + "rive/pidai_sleepy.riv", RAW + "NOTICE/LICENSE", RAW + "content/campus-guide.md",
             RAW + "termreport/report.css", RAW + "composeResources/com.hrm.latex.fonts.katex.resources/font/a.ttf",
         ]
         with zipfile.ZipFile(self.path, "w") as archive:
             archive.comment = b"fixture"
             archive.writestr(LIB, b"ELF" * 8192, zipfile.ZIP_DEFLATED, compresslevel=1)
             for name in self.resources + [RAW + "games/merge/index.js", RAW + "rive/other.riv",
-                                          RAW + "content/photo.png", RAW + "rive/pidai_cat.webp", "ets/modules.abc",
+                                          RAW + "content/photo.png", RAW + "rive/pidai_cat.webp", RAW + "rive/pidai_sleepy.webp", "ets/modules.abc",
                                           "libs/arm64-v8a/libstored.so", "module.json"]:
                 archive.writestr(name, name.encode() * 128)
             archive.writestr(RAW + "content/tiny.json", b"{}")

@@ -9,7 +9,16 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from verify import verify_artwork, verify_math_fonts, verify_phone_libraries
+from verify import (
+    CONTENT_ASSETS,
+    RIVE_RAW_ASSETS,
+    RIVE_STILL_ASSETS,
+    TERMREPORT_ASSETS,
+    verify_artwork,
+    verify_bundled_assets,
+    verify_math_fonts,
+    verify_phone_libraries,
+)
 
 
 class PhonePackageTest(unittest.TestCase):
@@ -103,3 +112,30 @@ class PhonePackageTest(unittest.TestCase):
                 hap.writestr(f'resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/{i}.ttf', b'bad')
             with self.assertRaisesRegex(ValueError, 'fonts differ'):
                 verify_math_fonts(hap)
+
+    def test_bundled_rive_assets_include_sleepy(self):
+        self.assertIn('pidai_sleepy.riv', RIVE_RAW_ASSETS)
+        self.assertIn('pidai_sleepy.webp', RIVE_STILL_ASSETS)
+        repo = Path(__file__).resolve().parents[2]
+        groups = [
+            ('content', CONTENT_ASSETS, repo / 'shared/model/src/commonMain/resources/content'),
+            ('termreport', TERMREPORT_ASSETS, repo / 'feature/termreport/src/commonMain/resources/termreport'),
+            ('rive', RIVE_RAW_ASSETS, repo / 'feature/agent-rive/res/raw'),
+            ('rive', RIVE_STILL_ASSETS, repo / 'feature/agent-rive/res/drawable-nodpi'),
+        ]
+        entries = {}
+        for folder, files, source_dir in groups:
+            for filename in files:
+                entries[f'resources/rawfile/{folder}/{filename}'] = (source_dir / filename).read_bytes()
+        with zipfile.ZipFile(io.BytesIO(), 'w') as hap:
+            for name, data in entries.items():
+                hap.writestr(name, data)
+            verify_bundled_assets(hap, check_source=True)
+        for missing in ('resources/rawfile/rive/pidai_sleepy.riv', 'resources/rawfile/rive/pidai_sleepy.webp'):
+            with self.subTest(missing=missing):
+                with zipfile.ZipFile(io.BytesIO(), 'w') as hap:
+                    for name, data in entries.items():
+                        if name != missing:
+                            hap.writestr(name, data)
+                    with self.assertRaisesRegex(ValueError, f'missing bundled asset {missing}'):
+                        verify_bundled_assets(hap, check_source=False)
