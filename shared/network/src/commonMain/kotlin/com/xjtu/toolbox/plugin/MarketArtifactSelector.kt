@@ -11,13 +11,18 @@ data class PluginHostEnvironment(
     /** Null means every supported runtime shares the same capability surface. */
     val capabilityRuntimes: Set<String>? = null,
 ) {
+    fun supportedCapabilitiesFor(runtime: String): Set<String> {
+        val normalized = MarketIndexParser.normalizeRuntime(runtime)
+        if (supportedRuntimes.none { MarketIndexParser.normalizeRuntime(it) == normalized }) return emptySet()
+        if (capabilityRuntimes?.none { MarketIndexParser.normalizeRuntime(it) == normalized } == true) return emptySet()
+        return supportedCapabilities
+    }
+
     /** Use the same runtime and alias rules for market metadata and the actual package manifest. */
     fun missingCapabilities(runtime: String, requested: List<String>): List<String> {
         if (requested.isEmpty()) return emptyList()
-        val normalized = MarketIndexParser.normalizeRuntime(runtime)
-        if (supportedRuntimes.none { MarketIndexParser.normalizeRuntime(it) == normalized }) return requested
-        if (capabilityRuntimes?.none { MarketIndexParser.normalizeRuntime(it) == normalized } == true) return requested
-        return requested.filterNot { PluginCapabilityMatrix.canonicalId(it) in supportedCapabilities }
+        val available = supportedCapabilitiesFor(runtime)
+        return requested.filterNot { PluginCapabilityMatrix.canonicalId(it) in available }
     }
 }
 
