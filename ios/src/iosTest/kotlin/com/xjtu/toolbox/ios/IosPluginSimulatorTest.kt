@@ -244,7 +244,97 @@ class IosPluginSimulatorTest {
         }
     }
 
-    private fun testJscInstance(uiTimeoutMs: Long, hasCap: () -> Boolean = { false }) =
+    @Test
+    fun successfulActionDeliversSlowResponseWithoutRestoringGesture() = runTest(timeout = 20.seconds) {
+        withContext(Dispatchers.Default) {
+            val allowResponse = CompletableDeferred<Unit>()
+            val firstGesture = CompletableDeferred<Boolean>()
+            val nextGesture = CompletableDeferred<Boolean>()
+            val invalidated = CompletableDeferred<Pair<String, Long>>()
+            val instance = testJscInstance(
+                uiTimeoutMs = 200L,
+                invokeHost = { method, gesture ->
+                    if (method == "read") {
+                        firstGesture.complete(gesture)
+                        allowResponse.await()
+                        "loaded"
+                    } else {
+                        nextGesture.complete(gesture)
+                        "ok"
+                    }
+                },
+                invalidate = { session, seq -> invalidated.complete(session to seq) },
+            )
+            try {
+                instance.evaluateModule(
+                    """
+                    let state = "loading";
+                    export function onAction(session, seq) {
+                      __host_invoke("test", "read", "{}").then(function(result) {
+                        state = result;
+                        __host_invoke("test", "followup", "{}");
+                        __host_invalidate(session, seq);
+                      });
+                      return null;
+                    }
+                    export function render() { return state; }
+                    """.trimIndent(),
+                    "late.mjs",
+                )
+                withTimeout(5.seconds) {
+                    assertNull(instance.onAction("late", 7L, "load", null))
+                    assertTrue(firstGesture.await())
+                    delay(350L)
+                    allowResponse.complete(Unit)
+                    assertEquals("late" to 7L, invalidated.await())
+                    assertFalse(nextGesture.await())
+                    assertEquals("loaded", instance.render("late"))
+                }
+            } finally {
+                instance.close()
+            }
+        }
+    }
+
+    @Test
+    fun awaitingActionStillTimesOutBeforeItsSlowResponse() = runTest(timeout = 20.seconds) {
+        withContext(Dispatchers.Default) {
+            val instance = testJscInstance(
+                uiTimeoutMs = 200L,
+                invokeHost = { _, _ ->
+                    delay(350L)
+                    "too late"
+                },
+            )
+            try {
+                instance.evaluateModule(
+                    """
+                    let state = "unchanged";
+                    export async function onAction() {
+                      state = await __host_invoke("test", "read", "{}");
+                    }
+                    export function render() { return state; }
+                    """.trimIndent(),
+                    "await.mjs",
+                )
+                withTimeout(5.seconds) {
+                    assertFailsWith<PluginJsTimeoutException> {
+                        instance.onAction("waiting", 1L, "load", null)
+                    }
+                    assertEquals("unchanged", instance.render("waiting"))
+                }
+            } finally {
+                instance.close()
+            }
+        }
+    }
+
+    private fun testJscInstance(
+        uiTimeoutMs: Long,
+        invokeHost: suspend (String, Boolean) -> String = { _, _ -> error("Unexpected host invocation") },
+        invalidate: (String, Long) -> Unit = { _, _ -> },
+        hasCap: () -> Boolean = { false },
+    ) =
         IosJscPluginJsEngine().createInstance(
             meta = PluginJsMeta("test.budget", 1, 120, "ios", false, 0),
             limits = PluginJsLimits(uiTimeoutMs = uiTimeoutMs),
@@ -255,8 +345,8 @@ class IosPluginSimulatorTest {
                     method: String,
                     argsJson: String,
                     inUserGesture: Boolean,
-                ): String = error("Unexpected host invocation")
-                override fun onInvalidate(sessionId: String, appliedSeq: Long) = Unit
+                ): String = invokeHost(method, inUserGesture)
+                override fun onInvalidate(sessionId: String, appliedSeq: Long) = invalidate(sessionId, appliedSeq)
             },
         )
 

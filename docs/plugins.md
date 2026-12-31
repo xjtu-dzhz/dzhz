@@ -560,7 +560,9 @@ plugin.zip
 | 渠道开关 | `DistributionChannel` / `PluginJsChannelPolicy` | 区分 `OPEN_SOURCE_SIDELOAD`、`BETA_PREVIEW`、`APP_STORE_STRICT`；`APP_STORE_STRICT` 默认 `allowJsPlugins = false`，加载及多产物选包均会拦下 `js-v1`（`js_plugins_disabled_by_channel_policy` / `js_disabled_by_channel`） |
 | 字节码缓存 | `PluginJsCodeCache` | 缓存键为 `PluginJsCodeCacheKey(pluginId, versionCode, engineVersion, scriptSha256)`；插件卸载时调用 `evictPlugin(pluginId)` 清理 |
 
-iOS 的 JavaScriptCore 宿主在循环和函数入口插入检查点。每次调用最多经过 500,000 个检查点，每 1,024 次核对截止时间。已取消或超时的排队任务不会开始执行，异步宿主调用返回时沿用原调用的时间和次数限制。脚本执行期间如果进入不经过检查点的原生运算，等待方超时后该运算仍可能继续。
+iOS 的 JavaScriptCore 宿主在循环和函数入口插入检查点。每次调用最多经过 500,000 个检查点，每 1,024 次核对截止时间。已取消或超时的排队任务不会开始执行。脚本执行期间如果进入不经过检查点的原生运算，等待方超时后该运算仍可能继续。
+
+调用仍在等待宿主响应时，回调沿用原调用的截止时间和检查次数。若操作已成功返回，例如 `onAction` 返回 `null` 等待后台加载，响应到达时会为回调分配新的执行限额（默认 5 秒和 500,000 个检查点）。回调可以调用 `__host_invalidate` 刷新页面，但不会继承用户手势。已取消、失败或超时的操作会丢弃迟到的响应。
 
 #### 跨端 JS 引擎选型
 

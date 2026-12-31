@@ -140,6 +140,31 @@ private data class JsCallOutcome(
     val kind: String,
 )
 
+// Kotlin heap references and native argument arrays are not JavaScriptCore GC roots.
+private class TemporaryJsValues(private val ctx: JSContextRef) {
+    private val values = mutableListOf<JSValueRef>()
+
+    fun keep(value: JSValueRef?): JSValueRef {
+        if (value == null) throw PluginJsFaultException("jsc_value_allocation_failed")
+        JSValueProtect(ctx, value)
+        values.add(value)
+        return value
+    }
+
+    fun release() {
+        for (value in values) JSValueUnprotect(ctx, value)
+    }
+}
+
+private inline fun withTemporaryJsValues(ctx: JSContextRef, block: TemporaryJsValues.() -> Unit) {
+    val roots = TemporaryJsValues(ctx)
+    try {
+        roots.block()
+    } finally {
+        roots.release()
+    }
+}
+
 private class IosJscSandboxInstance(
     meta: PluginJsMeta,
     private val limits: PluginJsLimits,
@@ -160,9 +185,25 @@ private class IosJscSandboxInstance(
         @Volatile var userGesture: Boolean,
     ) {
         @Volatile var cancelled = false
+        @Volatile private var succeeded = false
         var ticks = 0L // Only accessed on jsQueue, including when resolving a Promise.
 
         fun expired(): Boolean = cancelled || nowMs() >= deadlineMs
+
+        fun finish(ok: Boolean) {
+            userGesture = false
+            if (ok && !expired()) succeeded = true else cancelled = true
+        }
+
+        fun canDeliver(): Boolean = !cancelled && (succeeded || !expired())
+
+        // A returned action may still have outstanding host requests. A detached continuation
+        // gets one bounded, non-privileged turn. Its own nested requests share that budget.
+        fun continuation(timeoutMs: Long): ActiveCallState? = when {
+            !canDeliver() -> null
+            succeeded -> ActiveCallState(null, nowMs() + timeoutMs, userGesture = false)
+            else -> this
+        }
     }
 
     private var currentCall: ActiveCallState? = null
@@ -216,12 +257,7 @@ private class IosJscSandboxInstance(
                 kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()
             registerGlobalHostFunctions(ctx, globalObj, fnClass, propAttrs)
 
-            val invokeAsyncObj = makeInvokeAsyncFn(ctx, fnClass)
-            val callDoneObj = makeCallDoneFn(ctx, fnClass)
-            val metaValue = withJsString(metaJson) { JSValueMakeFromJSONString(ctx, it) }
-                ?: throw PluginJsFaultException("jsc_meta_parse_failed")
-
-            installBootstrapHandles(ctx, invokeAsyncObj, callDoneObj, metaValue)
+            installBootstrapHandles(ctx, fnClass, metaJson)
         } finally {
             JSClassRelease(fnClass)
         }
@@ -346,18 +382,23 @@ private class IosJscSandboxInstance(
                 kind = readStringArg(c, argc, argv, 3, defaultValue = "value"),
             )
             val callId = readLongArg(c, argc, argv, 0)
-            currentCall?.takeIf { it.callId == callId }?.userGesture = false
+            currentCall?.takeIf { it.callId == callId }?.finish(outcome.ok)
             completeCall(callId, outcome)
             JSValueMakeUndefined(c)
         }
 
     private fun installBootstrapHandles(
         ctx: JSContextRef,
-        invokeAsyncObj: JSObjectRef,
-        callDoneObj: JSObjectRef,
-        metaValue: JSValueRef,
-    ) {
-        val factoryVal = evaluateRaw(ctx, BOOTSTRAP_FACTORY_JS, "bootstrap.js")
+        fnClass: JSClassRef,
+        metaJson: String,
+    ) = withTemporaryJsValues(ctx) {
+        val invokeAsyncObj = keep(makeInvokeAsyncFn(ctx, fnClass))
+        val callDoneObj = keep(makeCallDoneFn(ctx, fnClass))
+        val metaValue = keep(
+            withJsString(metaJson) { JSValueMakeFromJSONString(ctx, it) }
+                ?: throw PluginJsFaultException("jsc_meta_parse_failed"),
+        )
+        val factoryVal = keep(evaluateRaw(ctx, BOOTSTRAP_FACTORY_JS, "bootstrap.js"))
         val factoryObj = toObjectOrThrow(ctx, factoryVal, "jsc_bootstrap_not_object")
         val handlesVal = callObject(
             ctx = ctx,
@@ -365,7 +406,7 @@ private class IosJscSandboxInstance(
             args = arrayOf(invokeAsyncObj, callDoneObj, metaValue),
             label = "jsc_bootstrap_failed",
         )
-        val handlesObj = toObjectOrThrow(ctx, handlesVal, "jsc_bootstrap_handles_invalid")
+        val handlesObj = toObjectOrThrow(ctx, keep(handlesVal), "jsc_bootstrap_handles_invalid")
         val awaitFn = toObjectOrThrow(ctx, getProperty(ctx, handlesObj, "awaitCall"), "jsc_missing_await_call")
         val resolveFn = toObjectOrThrow(ctx, getProperty(ctx, handlesObj, "resolveInvoke"), "jsc_missing_resolve_invoke")
         JSValueProtect(ctx, awaitFn)
@@ -385,7 +426,7 @@ private class IosJscSandboxInstance(
         if (closed) return
         bridgeScope.launch {
             val (ok, payload) = try {
-                if (owner.expired()) false to "timeout"
+                if (!owner.canDeliver()) false to "timeout"
                 else true to bridge.invoke(capId, method, argsJson, inUserGesture)
             } catch (e: CancellationException) {
                 if (closed) throw e
@@ -399,24 +440,27 @@ private class IosJscSandboxInstance(
                     if (closed || released) return@autoreleasepool
                     val ctx = globalCtx ?: return@autoreleasepool
                     val resolveFn = resolveInvokeFn ?: return@autoreleasepool
-                    val expired = owner.expired()
+                    val continuation = owner.continuation(limits.asyncTimeoutMs)
+                    val expired = continuation == null
                     if (expired) owner.callId?.let {
                         completeCall(it, JsCallOutcome(ok = false, payload = "timeout", kind = "error"))
                     }
                     val previous = currentCall
-                    currentCall = owner
+                    currentCall = continuation
                     try {
                         runCatching {
-                            callObject(
-                                ctx = ctx,
-                                fnObj = resolveFn,
-                                args = arrayOf(
-                                    JSValueMakeNumber(ctx, reqId.toDouble()),
-                                    if (expired) JSValueMakeUndefined(ctx) else JSValueMakeBoolean(ctx, ok),
-                                    kotlinStringToJsValue(ctx, if (expired) "" else payload),
-                                ),
-                                label = "jsc_resolve_invoke",
-                            )
+                            withTemporaryJsValues(ctx) {
+                                callObject(
+                                    ctx = ctx,
+                                    fnObj = resolveFn,
+                                    args = arrayOf(
+                                        keep(JSValueMakeNumber(ctx, reqId.toDouble())),
+                                        keep(if (expired) JSValueMakeUndefined(ctx) else JSValueMakeBoolean(ctx, ok)),
+                                        keep(kotlinStringToJsValue(ctx, if (expired) "" else payload)),
+                                    ),
+                                    label = "jsc_resolve_invoke",
+                                )
+                            }
                         }
                     } finally {
                         currentCall = previous
@@ -440,11 +484,14 @@ private class IosJscSandboxInstance(
 
     private fun throwFatalJsError(ctx: JSContextRef, exc: CPointer<JSValueRefVar>?, reason: String) {
         if (exc == null) return
-        memScoped {
-            val errMsg = kotlinStringToJsValue(ctx, reason)
-            val errArgs = allocArray<JSValueRefVar>(1).also { it[0] = errMsg }
-            val errObj = JSObjectMakeError(ctx, 1uL, errArgs, null)
+        withTemporaryJsValues(ctx) {
+            val errMsg = keep(kotlinStringToJsValue(ctx, reason))
+            val errObj = memScoped {
+                val errArgs = allocArray<JSValueRefVar>(1).also { it[0] = errMsg }
+                JSObjectMakeError(ctx, 1uL, errArgs, null)
+            }
             if (errObj != null) {
+                keep(errObj)
                 withJsString(FATAL_FLAG_PROP) { prop ->
                     val flagAttrs = kJSPropertyAttributeReadOnly.toUInt() or kJSPropertyAttributeDontDelete.toUInt()
                     JSObjectSetProperty(
@@ -549,16 +596,18 @@ private class IosJscSandboxInstance(
                 val previous = currentCall
                 currentCall = call
                 try {
-                    callObject(
-                        ctx = ctx,
-                        fnObj = awaitFn,
-                        args = arrayOf(
-                            JSValueMakeNumber(ctx, callId.toDouble()),
-                            kotlinStringToJsValue(ctx, fnName),
-                            kotlinStringToJsValue(ctx, argsJson),
-                        ),
-                        label = fnName,
-                    )
+                    withTemporaryJsValues(ctx) {
+                        callObject(
+                            ctx = ctx,
+                            fnObj = awaitFn,
+                            args = arrayOf(
+                                keep(JSValueMakeNumber(ctx, callId.toDouble())),
+                                keep(kotlinStringToJsValue(ctx, fnName)),
+                                keep(kotlinStringToJsValue(ctx, argsJson)),
+                            ),
+                            label = fnName,
+                        )
+                    }
                 } catch (e: Throwable) {
                     completeCall(callId, JsCallOutcome(ok = false, payload = e.message ?: "js_error", kind = "error"))
                 } finally {
@@ -617,8 +666,10 @@ private class IosJscSandboxInstance(
                 currentCall = call
                 try {
                     evaluateRaw(ctx, transpiled, entryName)
+                    call.finish(true)
                     deferred.complete(Unit)
                 } catch (e: Throwable) {
+                    call.finish(false)
                     deferred.completeExceptionally(
                         e as? PluginJsFaultException ?: PluginJsFaultException(e.message ?: "js_eval_failed"),
                     )
