@@ -168,7 +168,7 @@ class DiscussionImageLayoutJvmTest {
             assertTrue(assertNotNull(target.config[SemanticsActions.OnClick].action).invoke())
         }
 
-        /** 从第 [from] 帧起，标题只挪一次：只朝一个方向，中间不停顿，最后停住。 */
+        /** 从第 [from] 帧起，标题只挪一次：只朝一个方向，中间不停下，最后停住。 */
         fun assertSettledOnce(from: Int) {
             val moves = headers.drop(from).zipWithNext { a, b -> b - a }.filter { abs(it) > 0.5f }
             val turns = moves.map { sign(it) }.zipWithNext().count { (a, b) -> a != b }
@@ -176,8 +176,11 @@ class DiscussionImageLayoutJvmTest {
             assertTrue(turns <= if (from == 0) 1 else 0, "来回跳了 $turns 次：${headers.drop(from).map { it.toInt() }}")
             if (from > 0) {
                 val moving = headers.drop(from).zipWithNext { a, b -> abs(b - a) > 0.5f }
-                val stops = moving.zipWithNext().count { (a, b) -> a && !b }
-                assertEquals(1, stops, "分成几次变的：${headers.drop(from).map { it.toInt() }}")
+                    .mapIndexedNotNull { i, moved -> i.takeIf { moved } }
+                assertTrue(moving.isNotEmpty(), "图片出来后页面应当变高")
+                // 位置按整像素取，动画收尾时会停一两帧；停得更久才是又变了一次
+                val pauses = moving.zipWithNext().count { (a, b) -> b - a > 5 }
+                assertEquals(0, pauses, "分成了几次变：${headers.drop(from).map { it.toInt() }}")
             }
             val tail = headers.takeLast(60)
             assertTrue(tail.max() - tail.min() < 1f, "最后没有停住：${tail.map { it.toInt() }}")
