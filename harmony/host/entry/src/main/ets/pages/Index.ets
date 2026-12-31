@@ -122,6 +122,22 @@ function browserArea(body: string): BrowserArea {
     !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
     throw new Error('网页来源无效')
   }
+  if (area.faceCheckInOrigin !== undefined) {
+    if (typeof area.faceCheckInOrigin !== 'string' ||
+      !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.faceCheckInOrigin) ||
+      !area.staticLink || area.isolated !== true || area.allowSubdomains !== false ||
+      area.locationOrigin !== undefined || area.pageScriptOrigin !== undefined ||
+      area.downloadOrigin !== undefined || area.followLinks === true ||
+      !Array.isArray(area.origins) || !area.origins.includes(area.faceCheckInOrigin) ||
+      !Array.isArray(area.loginHosts) || area.loginHosts.length === 0 ||
+      !area.loginHosts.every((h: string) => typeof h === 'string' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) ||
+      !area.origins.every((o: string) => o === area.faceCheckInOrigin || area.loginHosts!.some((h: string) => o === 'https://' + h))) {
+      throw new Error('网页人脸核验配置无效')
+    }
+  }
+  if (area.faceVisible !== undefined && (typeof area.faceVisible !== 'boolean' || !area.faceCheckInOrigin)) {
+    throw new Error('网页人脸核验状态无效')
+  }
   if (area.cookieHosts !== undefined) {
     const origins = area.origins
     if (!Array.isArray(area.cookieHosts) || area.cookieHosts.length > 32 ||
@@ -134,7 +150,11 @@ function browserArea(body: string): BrowserArea {
         host !== host.toLowerCase() || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || seenHosts.has(host)) {
         throw new Error('网页会话来源无效')
       }
-      if (origins !== undefined) {
+      if (area.faceCheckInOrigin !== undefined) {
+        if (!area.loginHosts!.includes(host)) {
+          throw new Error('网页会话来源无效')
+        }
+      } else if (origins !== undefined) {
         if (host === 'login.xjtu.edu.cn' || host === 'cas.xjtu.edu.cn') {
           throw new Error('网页会话来源无效')
         }
@@ -157,8 +177,8 @@ function browserArea(body: string): BrowserArea {
   if (area.downloadOrigin !== undefined && (!area.staticLink || area.origins !== undefined ||
     area.isolated !== false || area.followLinks === true || typeof area.downloadOrigin !== 'string' ||
     !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.downloadOrigin))) throw new Error('下载来源无效')
-  if (area.covered !== undefined && (typeof area.covered !== 'boolean' || !area.leaveGuard ||
-    !area.locationOrigin)) throw new Error('网页遮罩无效')
+  if (area.covered !== undefined && (typeof area.covered !== 'boolean' ||
+    (!area.faceCheckInOrigin && (!area.leaveGuard || !area.locationOrigin)))) throw new Error('网页遮罩无效')
   if (area.bgLocationBridge !== undefined && (typeof area.bgLocationBridge !== 'boolean' ||
     !area.locationOrigin)) throw new Error('网页后台定位配置无效')
   if (area.locationOrigin !== undefined && (area.origins?.length !== 1 ||
@@ -168,22 +188,6 @@ function browserArea(body: string): BrowserArea {
     area.pageScriptOrigin !== area.locationOrigin || area.origins?.length !== 1 ||
     area.origins[0] !== area.pageScriptOrigin || area.allowSubdomains !== false ||
     !httpsSubdomain(area.pageScriptOrigin + '/', area.domain))) throw new Error('网页扩展来源无效')
-  if (area.faceCheckInOrigin !== undefined) {
-    if (typeof area.faceCheckInOrigin !== 'string' ||
-      !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.faceCheckInOrigin) ||
-      !area.staticLink || area.isolated !== true || area.allowSubdomains !== false ||
-      area.locationOrigin !== undefined || area.pageScriptOrigin !== undefined ||
-      area.downloadOrigin !== undefined || area.followLinks === true ||
-      !Array.isArray(area.origins) || !area.origins.includes(area.faceCheckInOrigin) ||
-      !Array.isArray(area.loginHosts) || area.loginHosts.length === 0 ||
-      !area.loginHosts.every((h: string) => typeof h === 'string' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) ||
-      !area.origins.every((o: string) => o === area.faceCheckInOrigin || area.loginHosts!.some((h: string) => o === 'https://' + h))) {
-      throw new Error('网页人脸核验配置无效')
-    }
-  }
-  if (area.faceVisible !== undefined && (typeof area.faceVisible !== 'boolean' || !area.faceCheckInOrigin)) {
-    throw new Error('网页人脸核验状态无效')
-  }
   return area
 }
 
@@ -366,7 +370,10 @@ struct Index {
 
   private browserEvent(command: Command, event: number, text: string): void {
     if (command.op === 'web' && this.webRequests[0]?.id === command.id && this.controllerReady) {
-      if (event === 13) this.clearDocument()
+      if (event === 13) {
+        if (this.browser?.faceCheckInOrigin) this.stopFaceCamera()
+        this.clearDocument()
+      }
       native.receive(command.id, event, text)
     }
   }
@@ -575,6 +582,8 @@ struct Index {
   private locationGeneration: number = 0
   private facePermissionGeneration: number = 0
   private faceCameraActive: boolean = false
+  private faceCameraConfirmToken: number = 0
+  private faceCameraConfirmResolver?: (allow: boolean) => void
   // A posted Back belongs to one visible document. Never put its URL into the outgoing queue.
   private guardRevision: number = 0
   private guardDocument: string = ''
@@ -747,8 +756,21 @@ struct Index {
     return 'https://' + match[1].toLowerCase() === faceOrigin
   }
 
+  private resolveFaceCameraConfirm(allow: boolean, expectedToken?: number): void {
+    const resolver = this.faceCameraConfirmResolver
+    if (!resolver) return
+    if (expectedToken !== undefined && expectedToken !== this.faceCameraConfirmToken) return
+    const token = this.faceCameraConfirmToken
+    this.faceCameraConfirmResolver = undefined
+    resolver(allow)
+    if (!allow && this.webRequests[0]?.op === 'web' && this.controllerReady) {
+      native.receive(this.webRequests[0].id, 26, String(token))
+    }
+  }
+
   private stopFaceCamera(): void {
     this.facePermissionGeneration++
+    this.resolveFaceCameraConfirm(false)
     if (!this.faceCameraActive) return
     this.faceCameraActive = false
     try {
@@ -797,6 +819,10 @@ struct Index {
       deny()
       return
     }
+    if (this.faceCameraConfirmResolver !== undefined) {
+      deny()
+      return
+    }
     const generation = this.facePermissionGeneration
     const view = this.web
     const valid = (): boolean => {
@@ -810,6 +836,15 @@ struct Index {
         const currentUrl = view.getUrl()
         return !this.isFaceLoginPage(currentUrl, this.browser) && this.isFaceStudentPage(currentUrl, this.browser)
       } catch (_) { return false }
+    }
+    const token = ++this.faceCameraConfirmToken
+    const confirmed = await new Promise<boolean>((resolve) => {
+      this.faceCameraConfirmResolver = resolve
+      this.browserEvent(command, 25, String(token))
+    })
+    if (!confirmed || !valid()) {
+      deny()
+      return
     }
     let allow = false
     try {
@@ -986,6 +1021,7 @@ struct Index {
       return
     }
     try {
+      if (this.browser?.faceCheckInOrigin) this.stopFaceCamera()
       this.finishWebFiles()
       this.clearDocument()
       this.blockedInitialDocument = ''
@@ -1442,12 +1478,55 @@ struct Index {
     return true
   }
 
+  private isValidFaceTgcCookie(entry: PrivateCookie, area: BrowserArea): boolean {
+    if (!entry || typeof entry.url !== 'string' || typeof entry.line !== 'string') return false
+    if (/[\s\\\x00-\x1f]/.test(entry.url) || /[\r\n\x00-\x1f]/.test(entry.line)) return false
+    const match = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::443)?(?:[/?#]|$)/i.exec(entry.url)
+    if (!match) return false
+    const host = match[1].toLowerCase()
+    if (host !== 'login.xjtu.edu.cn' && host !== 'cas.xjtu.edu.cn') return false
+    if (!area.loginHosts?.includes(host)) return false
+    const parts = entry.line.split(';')
+    if (!parts[0].startsWith('TGC=') || parts[0].length <= 4) return false
+    for (let i = 1; i < parts.length; i++) {
+      const attr = parts[i].trim()
+      const sep = attr.indexOf('=')
+      const key = (sep >= 0 ? attr.slice(0, sep) : attr).trim().toLowerCase()
+      if (key === 'domain') return false
+    }
+    return this.isValidSchoolCookie(entry.url, entry.line, area.domain, area.loginHosts)
+  }
+
   private bindSession(command: Command, area: BrowserArea): void {
     this.clearSession()
-    if (area.locationOrigin || area.faceCheckInOrigin) {
+    if (area.locationOrigin) {
       this.sessionInUse = true
       this.clearSession()
       this.sessionInUse = true
+      return
+    }
+    if (area.faceCheckInOrigin) {
+      this.sessionInUse = true
+      webview.WebCookieManager.clearAllCookiesSync(true)
+      webview.WebStorage.deleteAllData(true)
+      try {
+        const payload = native.readSession(command.id, command.value)
+        if (!payload) return
+        if (area.isolated !== true || !area.loginHosts || area.loginHosts.length === 0) {
+          throw new Error('会话来源无效')
+        }
+        const entries = JSON.parse(payload) as PrivateCookie[]
+        if (!Array.isArray(entries) || !entries.every((entry: PrivateCookie) =>
+          this.isValidFaceTgcCookie(entry, area))) {
+          throw new Error('会话来源无效')
+        }
+        for (const entry of entries) {
+          webview.WebCookieManager.configCookieSync(entry.url, entry.line, true, true)
+        }
+      } catch (_) {
+        this.clearSession()
+        this.sessionInUse = true
+      }
       return
     }
     if (area.origins !== undefined) {
@@ -1821,6 +1900,22 @@ struct Index {
           const current = this.webRequests[0]
           if (current?.op === 'web' && current.id === Number(command.value) && this.browser?.faceCheckInOrigin) {
             this.stopFaceCamera()
+          }
+          return
+        }
+        case 'webFaceCameraDecision': {
+          const current = this.webRequests[0]
+          const parts = (command.body ?? '').split('\n')
+          if (current?.op === 'web' && current.id === Number(command.value) &&
+            this.browser?.faceCheckInOrigin && parts.length === 2) {
+            const token = Number(parts[0])
+            const decision = parts[1]
+            if (Number.isSafeInteger(token) && token > 0 && token === this.faceCameraConfirmToken &&
+              (decision === 'allow' || decision === 'deny')) {
+              const canAllow = decision === 'allow' && this.pageVisible && !this.browser.hidden &&
+                this.browser.faceVisible === true
+              this.resolveFaceCameraConfirm(canAllow, token)
+            }
           }
           return
         }

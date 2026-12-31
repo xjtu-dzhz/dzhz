@@ -47,6 +47,8 @@ internal val mobileAccounts by lazy {
                 val budgetSuffix = com.xjtu.toolbox.account.AccountContext.scheduleSuffix(account)
                 com.xjtu.toolbox.platform.keyValueStore("pidai_budget$budgetSuffix").erasePartition()
             }
+            cleanup.step { com.xjtu.toolbox.agent.PidaiBriefRules.clearAccount(account) }
+            cleanup.step { com.xjtu.toolbox.agent.WeeklyReportPreferences.clearAccount(account) }
             cleanup.step { com.xjtu.toolbox.platform.keyValueStore(com.xjtu.toolbox.agent.AgentInsightEngine.STORE + suffix).erasePartition() }
             cleanup.step { clearReportArchives(account) }
             cleanup.step { com.xjtu.toolbox.zyxf.clearDownloadHistory(account) }

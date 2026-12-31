@@ -26,6 +26,8 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.data.l10n.DataStrings
 import io.github.dzhz.ui.feedback.ErrorState
 import io.github.dzhz.ui.feedback.LoadingState
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
@@ -107,5 +109,19 @@ private fun KtorFaceVerification(
                 LoadingState(AttendanceStrings.current.faceLoadingCamera, Modifier.fillMaxSize())
             }
         }
+    }
+    val dataStrings = DataStrings.current
+    RoundDialog(
+        show = handle.cameraConfirming,
+        title = dataStrings.ktorFaceCameraDialogTitle,
+        summary = dataStrings.ktorFaceCameraDialogBody(KtorFaceCheckInPolicy.HOST),
+        onDismissRequest = { handle.decideFaceCamera(false) },
+    ) {
+        DialogButtons(
+            confirm = dataStrings.ktorFaceCameraAllowOnce,
+            onConfirm = { handle.decideFaceCamera(true) },
+            cancel = dataStrings.ktorCancel,
+            onCancel = { handle.decideFaceCamera(false) },
+        )
     }
 }

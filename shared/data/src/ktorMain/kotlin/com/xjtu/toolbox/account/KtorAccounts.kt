@@ -80,6 +80,28 @@ internal class KtorAccounts(
             owner.account.accountId == accountId && owner.browserUsesGateway(site)
     }
 
+    /** 人脸签到仅在当前本科生会话及精确 studenth5 入口地址下移交认证站 host-only TGC。 */
+    internal fun faceCheckInBrowserHandoff(
+        epoch: Long,
+        accountId: String,
+        destination: String,
+    ): BrowserSessionHandoff? {
+        if (destination != FACE_CHECK_IN_STUDENT_URL) return null
+        fun isCurrent() =
+            ownsSession(epoch, accountId) && AccountContext.activeAccountType == AccountType.UNDERGRADUATE
+        if (!isCurrent()) return null
+        return BrowserSessionHandoff(destination, ::isCurrent) {
+            withAccount(epoch) { owner ->
+                if (!isCurrent() || owner.account.accountId != accountId) return@withAccount emptyList()
+                owner.browserCookieInstalls(destination, BrowserLoginScope.FACE_CHECK_IN)
+            }
+        }
+    }
+
+    private companion object {
+        const val FACE_CHECK_IN_STUDENT_URL = "https://${com.xjtu.toolbox.attendance.AttendanceLogin.UNDERGRAD_HOST}/studenth5/student/home"
+    }
+
     fun profileFor(epoch: Long, accountId: String) = committed.value?.takeIf {
         it.account.accountId == accountId && ownsSession(epoch, accountId)
     }?.cachedHello
@@ -443,6 +465,10 @@ internal class KtorAccounts(
         AppCampusCardSourceCore(
             CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url, interactive) } }, store,
         )
+
+    /** Silently fetches the student info doc from ss; never triggers interactive login. */
+    suspend fun studentInfo(epoch: Long): com.xjtu.toolbox.profile.StudentInfoDoc? =
+        withAccount(epoch) { it.studentInfo() }
 
     private fun teachingTransport(epoch: Long, interactive: Boolean) = JwxtTransport { url, form, headers ->
         withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form), interactive) }

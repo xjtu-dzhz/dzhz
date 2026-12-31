@@ -650,6 +650,7 @@ internal fun KtorDataPrivacySection(
                     platform?.refreshWidgets("schedule")
                 },
             )
+            KtorDiagnosticsSection()
         },
     )
 

@@ -218,4 +218,74 @@ class OfficialBrowserCookiesTest {
             session.close()
         }
     }
+
+    @Test
+    fun faceCheckInExportsOnlyHostOnlyTgcForCasHosts() = runTest {
+        val faceHome = "https://bk-kq.xjtu.edu.cn/studenth5/student/home"
+        val client = CasClient.create(engine = MockEngine { request ->
+            val host = request.url.host
+            val cookies = when (host) {
+                "login.xjtu.edu.cn" -> listOf(
+                    "TGC=login-tgc; Path=/cas; Secure; HttpOnly",
+                    "SESSION=cas-session; Path=/cas; Secure; HttpOnly",
+                )
+                "cas.xjtu.edu.cn" -> listOf(
+                    "TGC=cas-tgc; Path=/cas; Secure; HttpOnly",
+                    "JSESSIONID=other; Path=/cas; Secure; HttpOnly",
+                )
+                "bk-kq.xjtu.edu.cn" -> listOf(
+                    "X-Business-Token=pc-token; Path=/; Secure; HttpOnly",
+                    "TGC=forged-tgc; Path=/; Secure; HttpOnly",
+                )
+                "ywtb.xjtu.edu.cn" -> listOf(
+                    "YWTB_SESSION=portal-secret; Path=/; Secure; HttpOnly",
+                )
+                else -> emptyList()
+            }
+            respond("", headers = headersOf(HttpHeaders.SetCookie to cookies))
+        })
+        val session = CampusSession(Account("fixture", "synthetic"), MfaCoordinator(), client)
+        try {
+            client.exchange(CasRequest("https://login.xjtu.edu.cn/cas/login"), followRedirects = false)
+            client.exchange(CasRequest("https://cas.xjtu.edu.cn/cas/login"), followRedirects = false)
+            client.exchange(CasRequest("https://bk-kq.xjtu.edu.cn/studenth5/student/home"), followRedirects = false)
+            client.exchange(CasRequest("https://ywtb.xjtu.edu.cn/"), followRedirects = false)
+
+            val installs = session.browserCookieInstalls(faceHome, BrowserLoginScope.FACE_CHECK_IN)
+            assertEquals(
+                listOf(
+                    "https://login.xjtu.edu.cn/cas/login" to "TGC=login-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
+                    "https://cas.xjtu.edu.cn/cas/login" to "TGC=cas-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict",
+                ),
+                installs.map { it.url to it.line },
+            )
+            assertTrue(installs.none { "bk-kq" in it.url || "ywtb" in it.url })
+            assertTrue(installs.none { "pc-token" in it.line || "portal-secret" in it.line || "cas-session" in it.line || "forged-tgc" in it.line })
+            assertTrue(installs.none { "Domain=" in it.line })
+            assertTrue(session.browserCookieInstalls("https://evil.example/studenth5/student/home", BrowserLoginScope.FACE_CHECK_IN).isEmpty())
+            assertTrue(session.browserCookieInstalls("https://kq.xjtu.edu.cn/studenth5/student/home", BrowserLoginScope.FACE_CHECK_IN).isEmpty())
+        } finally {
+            session.close()
+        }
+
+        // A Domain=xjtu.edu.cn TGC from login.xjtu.edu.cn is also stripped to host-only.
+        val domainClient = CasClient.create(engine = MockEngine {
+            respond("", headers = headersOf(HttpHeaders.SetCookie to listOf(
+                "TGC=domain-tgc; Domain=xjtu.edu.cn; Path=/cas; Secure; HttpOnly",
+                "SESSION=cas-session; Path=/cas; Secure; HttpOnly",
+            )))
+        })
+        val domainSession = CampusSession(Account("fixture", "synthetic"), MfaCoordinator(), domainClient)
+        try {
+            domainClient.exchange(CasRequest("https://login.xjtu.edu.cn/cas/login"), followRedirects = false)
+            val installs = domainSession.browserCookieInstalls(faceHome, BrowserLoginScope.FACE_CHECK_IN)
+            assertEquals(
+                listOf("https://login.xjtu.edu.cn/cas/login" to "TGC=domain-tgc; Path=/cas; Secure; HttpOnly; SameSite=Strict"),
+                installs.map { it.url to it.line },
+            )
+            assertTrue(installs.none { "Domain=" in it.line })
+        } finally {
+            domainSession.close()
+        }
+    }
 }

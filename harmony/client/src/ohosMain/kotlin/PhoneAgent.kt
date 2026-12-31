@@ -16,11 +16,21 @@ import com.xjtu.toolbox.auth.casSha256
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.emptyroom.StudySeatStore
+import com.xjtu.toolbox.library.LibrarySeatFact
+import com.xjtu.toolbox.profile.StudentInfoCache
+import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDateTime
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.uuid.Uuid
@@ -49,6 +59,20 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     internal var loginKeyValue: String = ""
     internal var mfaSource: kotlinx.coroutines.flow.Flow<AgentMfaRequest?>? = null
     override fun termWeek(): Int? = if (!isCurrentAccount() || accountId == DEMO_ACCOUNT_ID) null else termWeekProvider?.invoke()
+    override val knowsNow: Boolean get() = true
+    override suspend fun nowFacts(now: LocalDateTime): String? = withContext(io) {
+        if (!isCurrentAccount() || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return@withContext null
+        runCatching {
+            val (agenda, _) = launcherAgenda(accountId)
+            val library = runCatching {
+                val prefs = smartPrefs(accountId)
+                prefs.withFreshSnapshot { prefs.getString("seat") }
+                    ?.let { Json.decodeFromString<LibrarySeatFact>(it) }
+            }.getOrNull()
+            val seat = runCatching { StudySeatStore.current(accountId, now) }.getOrNull()
+            if (!isCurrentAccount()) null else AgentNowFacts.of(now, agenda, library, seat)
+        }.getOrNull()
+    }
     override val loginKey: String get() = if (accountId == DEMO_ACCOUNT_ID) accountId else loginKeyValue
     override val mfaRequests: kotlinx.coroutines.flow.Flow<AgentMfaRequest?>?
         get() = if (!isCurrentAccount() || accountId == DEMO_ACCOUNT_ID) null else mfaSource
@@ -156,6 +180,33 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         }
         return if (primary != null) CompositeAgentTools(primary, extras)
         else CompositeAgentTools(extras.first(), extras.drop(1))
+    }
+
+    override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools {
+        if (!isCurrentAccount() || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return AgentTools.None
+        return SharedStudentInfoAgentTools(
+            fetch = { fetchStudentInfoDoc() },
+            confirm = { fields -> isCurrentAccount() && confirm(fields) },
+        )
+    }
+
+    private suspend fun fetchStudentInfoDoc(): StudentInfoDoc? {
+        if (!isCurrentAccount() || accountId.isBlank() || accountId == DEMO_ACCOUNT_ID) return null
+        val live = try {
+            mobileAccounts.studentInfo(epoch)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (!isCurrentAccount()) return null
+        if (live != null) return live
+        // Offline fallback exposes only cached public-level fields; personal/sensitive fields are never persisted.
+        return withContext(io) {
+            runCatching {
+                StudentInfoCache.cachedPublic(KeyValueScheduleCacheStore(StudentInfoCache.publicStore(accountId)))
+            }.getOrNull()
+        }
     }
 
     override fun interactiveTools(config: AgentConfig): AgentTools = cardActionTools(

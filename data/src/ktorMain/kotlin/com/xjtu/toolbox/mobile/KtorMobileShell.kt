@@ -74,7 +74,6 @@ import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.plugin.homeServices
-import com.xjtu.toolbox.shell.ShellProactiveSource
 import com.xjtu.toolbox.ui.skin.AppSkins
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.Text
@@ -236,7 +235,7 @@ internal fun KtorMainShell(
         onDispose { setBack(null) }
     }
 
-    val proactive = remember(workspace) { ShellProactiveSource(workspace.schedule, workspace.accountId) }
+    val proactive = remember(workspace) { KtorProactiveSource(workspace) }
     val pidai = rememberKtorPidaiStage(workspace, proactive, { topRoute }, tabs::pidaiTabTitle)
     if (!demo) {
         LaunchedEffect(workspace) { ChatterFactsLoader.recordOpen() }

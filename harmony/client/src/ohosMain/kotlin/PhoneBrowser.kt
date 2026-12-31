@@ -74,7 +74,7 @@ internal class PhoneBrowser(
         }
         if (faceCheckIn) {
             require(staticLink && target == null && plugin == null && runWindow == null &&
-                handoff == null && thenUrl.isEmpty() && accountId != null &&
+                thenUrl.isEmpty() && accountId != null &&
                 KtorFaceCheckInPolicy.isStudentPage(startUrl))
         }
     }
@@ -86,7 +86,19 @@ internal class PhoneBrowser(
         session = emptyList()
         if (lines.isEmpty() || destination != url || !current() || accountId == null ||
             handoff?.validFor(destination) != true) return ""
-        return JsonArray(lines.map { item ->
+        val allowed = if (faceCheckIn) {
+            lines.filter { item ->
+                val host = browserHost(item.url).removeSuffix(".")
+                host in KtorFaceCheckInPolicy.LOGIN_HOSTS &&
+                    item.line.startsWith("TGC=") &&
+                    item.line.length > 4 &&
+                    item.line.split(';').drop(1).none {
+                        it.trim().substringBefore('=').trim().equals("domain", ignoreCase = true)
+                    }
+            }
+        } else lines
+        if (allowed.isEmpty()) return ""
+        return JsonArray(allowed.map { item ->
             buildJsonObject {
                 put("url", item.url)
                 put("line", item.line)
@@ -154,6 +166,8 @@ internal class PhoneBrowser(
     var bgLocationBridge by mutableStateOf(false)
     var faceVisible by mutableStateOf(false)
         private set
+    var pendingCameraToken by mutableStateOf<String?>(null)
+        private set
     private var faceCommitted = false
     var shown by mutableStateOf(false)
         private set
@@ -161,6 +175,7 @@ internal class PhoneBrowser(
     private val continuation = com.xjtu.toolbox.webvpn.BrowserContinuation(thenUrl, canContinue)
     private val gatewayLogin = BrowserPreferences.allowsGatewayLogin(startUrl, restricted = staticLink)
     private val cookieHosts: List<String>? = when {
+        faceCheckIn -> KtorFaceCheckInPolicy.LOGIN_HOSTS.toList()
         plugin != null && handoff != null -> pluginCookieHosts
         handoff != null && !staticLink -> {
             val host = browserHost(startUrl).removeSuffix(".")
@@ -228,6 +243,7 @@ internal class PhoneBrowser(
             put("allowSubdomains", false)
             put("faceCheckInOrigin", KtorFaceCheckInPolicy.ORIGIN)
             put("faceVisible", faceVisible)
+            put("covered", pendingCameraToken != null)
             put("loginHosts", JsonArray(KtorFaceCheckInPolicy.LOGIN_HOSTS.map(::JsonPrimitive)))
         }
         if (runWindow != null) {
@@ -271,7 +287,7 @@ internal class PhoneBrowser(
         val lmsOwner = if (target == null && runWindow == null && !faceCheckIn) requireNotNull(lms) else null
         lmsOwner?.beginWeb()
         return try {
-            if (!faceCheckIn && handoff != null && !mountedOnce && ((!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
+            if (handoff != null && !mountedOnce && (faceCheckIn || (!staticLink && target == null) || (plugin != null && pluginCookieHosts != null))) {
                 val destination = url
                 val lines = handoff.consume(destination)
                 if (!current() || generation != owner || destination != url) return false
@@ -304,6 +320,7 @@ internal class PhoneBrowser(
             if (generation == owner) {
                 session = emptyList()
                 requestedLink = null
+                clearPendingCameraConfirm(sendDeny = faceCheckIn)
                 faceCommitted = false
                 if (faceCheckIn && id != 0) Host.post("webFaceStop", id.toString())
                 id = 0
@@ -330,6 +347,7 @@ internal class PhoneBrowser(
                 requestedLink = null
                 if (value.length > 8192) return
                 if (faceCheckIn) {
+                    clearPendingCameraConfirm(sendDeny = true)
                     faceCommitted = false
                     if (!KtorFaceCheckInPolicy.isNavigationAllowed(value)) {
                         stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
@@ -354,6 +372,7 @@ internal class PhoneBrowser(
             12 -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { if (progress != null) progress = it / 100f }
             13 -> {
                 if (faceCheckIn) {
+                    clearPendingCameraConfirm(sendDeny = true)
                     faceCommitted = false
                     if (id != 0) Host.post("webFaceStop", id.toString())
                 }
@@ -436,7 +455,10 @@ internal class PhoneBrowser(
                     stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
                 } else {
                     document.history(value)
-                    if (!KtorFaceCheckInPolicy.isStudentPage(value) && id != 0) Host.post("webFaceStop", id.toString())
+                    if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
+                        clearPendingCameraConfirm(sendDeny = true)
+                        if (id != 0) Host.post("webFaceStop", id.toString())
+                    }
                 }
             } else if (plugin == null && runWindow == null) {
                 document.history(value)
@@ -447,13 +469,30 @@ internal class PhoneBrowser(
                     stopFaceCheckIn("网页跳转到了不允许的地址，已停止加载")
                 } else {
                     document.navigate(value)
-                    if (!KtorFaceCheckInPolicy.isStudentPage(value) && id != 0) Host.post("webFaceStop", id.toString())
+                    if (!KtorFaceCheckInPolicy.isStudentPage(value)) {
+                        clearPendingCameraConfirm(sendDeny = true)
+                        if (id != 0) Host.post("webFaceStop", id.toString())
+                    }
                 }
             } else if (value != url && (plugin != null || (directoryOrigin != null && value.startsWith(directoryOrigin)))) {
                 requestedLink = null
                 if (value.length <= 8192 && value.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
                     document.navigate(value)
                 }
+            }
+            25 -> if (faceCheckIn && value.toLongOrNull()?.let { it > 0L } == true) {
+                val eligible = faceVisible && faceCommitted && failure == null && !menuOpen &&
+                    KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+                if (eligible && pendingCameraToken == null) {
+                    pendingCameraToken = value
+                    updateArea()
+                } else if (pendingCameraToken != value) {
+                    Host.post("webFaceCameraDecision", requestId.toString(), "$value\ndeny")
+                }
+            }
+            26 -> if (faceCheckIn && pendingCameraToken == value) {
+                pendingCameraToken = null
+                updateArea()
             }
         }
     }
@@ -505,7 +544,28 @@ internal class PhoneBrowser(
         }
     }
 
+    private fun clearPendingCameraConfirm(sendDeny: Boolean = true) {
+        val token = pendingCameraToken ?: return
+        pendingCameraToken = null
+        if (sendDeny && id != 0) {
+            Host.post("webFaceCameraDecision", id.toString(), "$token\ndeny")
+        }
+        updateArea()
+    }
+
+    fun decideFaceCamera(allow: Boolean) {
+        val token = pendingCameraToken ?: return
+        pendingCameraToken = null
+        updateArea()
+        if (id == 0) return
+        val permitted = allow && current() && faceCheckIn && faceVisible && faceCommitted &&
+            failure == null && !menuOpen &&
+            KtorFaceCheckInPolicy.isStudentPage(url) && !KtorFaceCheckInPolicy.isLoginPage(url)
+        Host.post("webFaceCameraDecision", id.toString(), "$token\n${if (permitted) "allow" else "deny"}")
+    }
+
     private fun stopFaceCheckIn(message: String) {
+        clearPendingCameraConfirm(sendDeny = true)
         faceCommitted = false
         progress = null
         failure = message
@@ -515,12 +575,16 @@ internal class PhoneBrowser(
     fun setFaceVisible(visible: Boolean) {
         if (!faceCheckIn || faceVisible == visible) return
         faceVisible = visible
-        if (!visible && id != 0) Host.post("webFaceStop", id.toString())
+        if (!visible) {
+            clearPendingCameraConfirm(sendDeny = true)
+            if (id != 0) Host.post("webFaceStop", id.toString())
+        }
         updateArea()
     }
 
     fun closeFaceCheckIn() {
         if (!faceCheckIn) return
+        clearPendingCameraConfirm(sendDeny = true)
         faceVisible = false
         faceCommitted = false
         shown = false
@@ -557,6 +621,7 @@ internal class PhoneBrowser(
         failure = null
         progress = 0f
         if (faceCheckIn) {
+            clearPendingCameraConfirm(sendDeny = true)
             faceCommitted = false
             shown = false
             if (id != 0) Host.post("webFaceStop", id.toString())

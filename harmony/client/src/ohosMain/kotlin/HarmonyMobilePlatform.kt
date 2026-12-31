@@ -202,6 +202,7 @@ private class HarmonyFaceCheckInBrowserHandle(
     override val url: String get() = page.url
     override val failure: String? get() = page.failure
     override val shown: Boolean get() = page.shown
+    override val cameraConfirming: Boolean get() = page.pendingCameraToken != null
     override val attempt: Int get() = page.attempt
     override var bounds: Rect
         get() = page.bounds
@@ -211,6 +212,7 @@ private class HarmonyFaceCheckInBrowserHandle(
     override fun setFaceVisible(visible: Boolean) = page.setFaceVisible(visible)
     override suspend fun show(): Boolean = page.show()
     override fun updateArea(darkTheme: Boolean) = page.updateArea(darkTheme)
+    override fun decideFaceCamera(allow: Boolean) = page.decideFaceCamera(allow)
     override suspend fun evaluateFaceScript(script: String): String? = page.evaluateFaceScript(script)
     override fun retry() = page.retry()
     override fun close() = page.closeFaceCheckIn()
@@ -320,7 +322,9 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 target = if (spec.faceCheckIn) null else spec.target,
                 plugin = if (spec.faceCheckIn) null else spec.plugin,
                 pluginVisible = spec.pluginVisible,
-                handoff = if (spec.faceCheckIn) null else spec.handoff,
+                handoff = if (spec.faceCheckIn) {
+                    spec.accountId?.let { mobileAccounts.faceCheckInBrowserHandoff(spec.epoch, it, spec.startUrl) }
+                } else spec.handoff,
                 parentPage = if (spec.faceCheckIn) null else rawParent,
                 publicEntry = if (spec.faceCheckIn) null else spec.publicEntry,
                 followLinks = if (spec.faceCheckIn) false else spec.followLinks,
@@ -343,6 +347,7 @@ internal object HarmonyMobilePlatform : KtorMobilePlatform {
                 staticLink = true,
                 epoch = epoch,
                 accountId = accountId,
+                handoff = mobileAccounts.faceCheckInBrowserHandoff(epoch, accountId, entry),
                 faceCheckIn = true,
                 canContinue = { false },
             )

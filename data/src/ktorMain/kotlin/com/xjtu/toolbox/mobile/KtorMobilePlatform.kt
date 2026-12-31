@@ -171,12 +171,14 @@ internal interface KtorFaceCheckInBrowserHandle {
     val url: String
     val failure: String?
     val shown: Boolean
+    val cameraConfirming: Boolean
     val attempt: Int
     var bounds: Rect
     fun current(): Boolean
     fun setFaceVisible(visible: Boolean)
     suspend fun show(): Boolean
     fun updateArea(darkTheme: Boolean)
+    fun decideFaceCamera(allow: Boolean)
     suspend fun evaluateFaceScript(script: String): String?
     fun retry()
     fun close()
