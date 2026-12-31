@@ -154,7 +154,7 @@ jobs:
             local udid="$1"
             local procs
             procs=$(xcrun simctl spawn "$udid" launchctl list)
-            if ! printf '%s\n' "$procs" | grep -Fq "com.xjtu.toolbox"; then
+            if ! grep -Fq "com.xjtu.toolbox" <<< "$procs"; then
               echo "::error::DaizongBox 进程已退出（模拟器 $udid）"
               return 1
             fi
