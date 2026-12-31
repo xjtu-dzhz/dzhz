@@ -43,10 +43,10 @@ internal class HarmonyJsvmEngine(
 ) {
     private val lock = Any()
     private val lifecycle = HarmonyJsvmPolicy.LifecycleTracker()
-    private var vm: JSVM_VM? = null
-    private var vmScope: JSVM_VMScope? = null
-    private var env: JSVM_Env? = null
-    private var envScope: JSVM_EnvScope? = null
+    private var vm: COpaquePointer? = null
+    private var vmScope: COpaquePointer? = null
+    private var env: COpaquePointer? = null
+    private var envScope: COpaquePointer? = null
     private var initialized: Boolean = false
 
     val isDisposed: Boolean get() = lifecycle.disposed
@@ -62,7 +62,7 @@ internal class HarmonyJsvmEngine(
         check(dzhz_jsvm_is_ok(initStatus) != 0) { "OH_JSVM_Init failed ($initStatus)" }
 
         memScoped {
-            val vmOut = alloc<JSVM_VMVar>()
+            val vmOut = alloc<COpaquePointerVar>()
             val createStatus = dzhz_jsvm_create_vm(
                 limits.maxOldGenerationBytes.toULong(),
                 limits.maxYoungGenerationBytes.toULong(),
@@ -76,26 +76,26 @@ internal class HarmonyJsvmEngine(
             val createdVm = vmOut.value!!
             vm = createdVm
 
-            val vmScopeOut = alloc<JSVM_VMScopeVar>()
-            val vmScopeStatus = OH_JSVM_OpenVMScope(createdVm, vmScopeOut.ptr)
-            if (dzhz_jsvm_is_ok(vmScopeStatus.toInt()) == 0 || vmScopeOut.value == null) {
+            val vmScopeOut = alloc<COpaquePointerVar>()
+            val vmScopeStatus = dzhz_jsvm_open_vm_scope(createdVm, vmScopeOut.ptr)
+            if (dzhz_jsvm_is_ok(vmScopeStatus) == 0 || vmScopeOut.value == null) {
                 disposeLocked()
                 error("OH_JSVM_OpenVMScope failed ($vmScopeStatus)")
             }
             vmScope = vmScopeOut.value
 
-            val envOut = alloc<JSVM_EnvVar>()
-            val envStatus = OH_JSVM_CreateEnv(createdVm, 0u, null, envOut.ptr)
-            if (dzhz_jsvm_is_ok(envStatus.toInt()) == 0 || envOut.value == null) {
+            val envOut = alloc<COpaquePointerVar>()
+            val envStatus = dzhz_jsvm_create_env(createdVm, envOut.ptr)
+            if (dzhz_jsvm_is_ok(envStatus) == 0 || envOut.value == null) {
                 disposeLocked()
                 error("OH_JSVM_CreateEnv failed ($envStatus)")
             }
             val createdEnv = envOut.value!!
             env = createdEnv
 
-            val envScopeOut = alloc<JSVM_EnvScopeVar>()
-            val envScopeStatus = OH_JSVM_OpenEnvScope(createdEnv, envScopeOut.ptr)
-            if (dzhz_jsvm_is_ok(envScopeStatus.toInt()) == 0 || envScopeOut.value == null) {
+            val envScopeOut = alloc<COpaquePointerVar>()
+            val envScopeStatus = dzhz_jsvm_open_env_scope(createdEnv, envScopeOut.ptr)
+            if (dzhz_jsvm_is_ok(envScopeStatus) == 0 || envScopeOut.value == null) {
                 disposeLocked()
                 error("OH_JSVM_OpenEnvScope failed ($envScopeStatus)")
             }
@@ -211,22 +211,22 @@ internal class HarmonyJsvmEngine(
         lifecycle.disposeOnce(
             closeEnvScope = {
                 if (currentEnv != null && currentEnvScope != null) {
-                    OH_JSVM_CloseEnvScope(currentEnv, currentEnvScope)
+                    dzhz_jsvm_close_env_scope(currentEnv, currentEnvScope)
                 }
             },
             destroyEnv = {
                 if (currentEnv != null) {
-                    OH_JSVM_DestroyEnv(currentEnv)
+                    dzhz_jsvm_destroy_env(currentEnv)
                 }
             },
             closeVmScope = {
                 if (currentVm != null && currentVmScope != null) {
-                    OH_JSVM_CloseVMScope(currentVm, currentVmScope)
+                    dzhz_jsvm_close_vm_scope(currentVm, currentVmScope)
                 }
             },
             destroyVm = {
                 if (currentVm != null) {
-                    OH_JSVM_DestroyVM(currentVm)
+                    dzhz_jsvm_destroy_vm(currentVm)
                 }
             },
         )
@@ -250,7 +250,7 @@ internal class HarmonyJsvmEngine(
         }
     }
 
-    private fun evalRawLocked(activeEnv: JSVM_Env, source: String): HarmonyJsvmResult {
+    private fun evalRawLocked(activeEnv: COpaquePointer, source: String): HarmonyJsvmResult {
         val srcBytes = source.encodeToByteArray()
         return memScoped {
             val outBuf = allocArray<ByteVar>(HarmonyJsvmPolicy.MAX_RESULT_BYTES)

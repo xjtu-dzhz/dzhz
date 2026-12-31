@@ -1652,7 +1652,7 @@ private fun KtorPluginDetailContent(
                 if (author != null) {
                     val avatar: (@Composable () -> Unit)? = record?.let { r ->
                         val bitmap = host.avatar(r, r.manifest.authorAvatar)
-                        {
+                        val slot: @Composable () -> Unit = {
                             Avatar(
                                 author.trim().take(1).ifBlank { "?" },
                                 size = 30.dp,
@@ -1668,6 +1668,7 @@ private fun KtorPluginDetailContent(
                                 },
                             )
                         }
+                        slot
                     }
                     if (authorUrl != null) {
                         ArrowPreference(

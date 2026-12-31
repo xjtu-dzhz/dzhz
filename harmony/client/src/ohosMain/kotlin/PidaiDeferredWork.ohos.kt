@@ -25,6 +25,7 @@ import com.xjtu.toolbox.agent.WeeklyReportPreferences
 import com.xjtu.toolbox.agent.WeeklyReportText
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.data.l10n.DataStrings
+import com.xjtu.toolbox.data.l10n.DataStringsTable
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
@@ -262,7 +263,7 @@ private suspend fun buildWeeklyReport(
     owner: String,
     now: LocalDateTime,
     nowMs: Long,
-    strings: DataStrings,
+    strings: DataStringsTable,
     wire: KtorAgentWire?,
     config: AgentConfig?,
     today: String,
@@ -320,7 +321,7 @@ private suspend fun buildWeeklyReport(
 private fun buildLocalSnapshot(owner: String, now: LocalDateTime, tomorrow: Boolean): String {
     val targetDate = if (tomorrow) now.date.plus(1, DateTimeUnit.DAY) else now.date
     val agenda = runCatching { launcherAgenda(owner).first }.getOrNull()
-    val courses = agenda?.takeIf { it.start != null }?.coursesOn(targetDate, includeExams = false).orEmpty()
+    val courses = agenda?.takeIf { it.start != null }?.coursesOn(targetDate).orEmpty()
     val summer = XjtuTime.isSummerTime(targetDate.month.number)
     val sorted = courses.map { it to it.clockMinutes(summer) }.sortedBy { it.second.first }
     return buildString {
