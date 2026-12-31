@@ -174,7 +174,7 @@ private class IosJscSandboxInstance(
     private val jsQueue = dispatch_queue_create("com.xjtu.toolbox.plugin.js.${meta.pluginId}.$queueId", null)
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val stateLock = Any()
-    private val pendingCalls = mutableMapOf<Long, CompletableDeferred<JsCallOutcome>>()
+    private val pendingCalls = mutableMapOf<Long, PendingCall>()
     private var nextCallId = 1L
     private val trackedMemoryBytes = AtomicLong(0L)
 
@@ -205,6 +205,11 @@ private class IosJscSandboxInstance(
             else -> this
         }
     }
+
+    private class PendingCall(
+        val state: ActiveCallState,
+        val result: CompletableDeferred<JsCallOutcome>,
+    )
 
     private var currentCall: ActiveCallState? = null
 
@@ -382,7 +387,6 @@ private class IosJscSandboxInstance(
                 kind = readStringArg(c, argc, argv, 3, defaultValue = "value"),
             )
             val callId = readLongArg(c, argc, argv, 0)
-            currentCall?.takeIf { it.callId == callId }?.finish(outcome.ok)
             completeCall(callId, outcome)
             JSValueMakeUndefined(c)
         }
@@ -547,8 +551,10 @@ private class IosJscSandboxInstance(
     }
 
     private fun completeCall(callId: Long, outcome: JsCallOutcome) {
-        val deferred = synchronizedBlock(stateLock) { pendingCalls.remove(callId) }
-        deferred?.complete(outcome)
+        // A saved Promise can complete a different export from the one currently on jsQueue.
+        val pending = synchronizedBlock(stateLock) { pendingCalls.remove(callId) } ?: return
+        pending.state.finish(outcome.ok)
+        pending.result.complete(outcome)
     }
 
     private fun failAllPending(reason: String) {
@@ -556,8 +562,9 @@ private class IosJscSandboxInstance(
             pendingCalls.values.toList().also { pendingCalls.clear() }
         }
         val err = PluginJsFaultException(reason)
-        for (deferred in snapshot) {
-            deferred.completeExceptionally(err)
+        for (pending in snapshot) {
+            pending.state.finish(false)
+            pending.result.completeExceptionally(err)
         }
     }
 
@@ -569,10 +576,12 @@ private class IosJscSandboxInstance(
     ): JsCallOutcome {
         if (closed) throw PluginJsFaultException("plugin_closed")
         val deferred = CompletableDeferred<JsCallOutcome>()
-        val callId = synchronizedBlock(stateLock) {
-            nextCallId++.also { pendingCalls[it] = deferred }
+        val (callId, call) = synchronizedBlock(stateLock) {
+            val id = nextCallId++
+            val state = ActiveCallState(id, nowMs() + timeoutMs, userGesture)
+            pendingCalls[id] = PendingCall(state, deferred)
+            id to state
         }
-        val call = ActiveCallState(callId, nowMs() + timeoutMs, userGesture)
 
         val callArgBytes = argsJson.encodeToByteArray().size.toLong()
         trackAllocatedBytes(callArgBytes)

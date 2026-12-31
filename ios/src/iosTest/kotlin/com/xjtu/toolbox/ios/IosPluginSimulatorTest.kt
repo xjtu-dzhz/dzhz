@@ -245,22 +245,36 @@ class IosPluginSimulatorTest {
     }
 
     @Test
-    fun successfulActionDeliversSlowResponseWithoutRestoringGesture() = runTest(timeout = 20.seconds) {
+    fun successfulActionDeliversSlowResponseWithoutRestoringGesture() = verifySlowResponse(awaitSaved = false)
+
+    @Test
+    fun actionCompletedFromSavedPromiseStillDeliversItsOwnSlowResponse() = verifySlowResponse(awaitSaved = true)
+
+    private fun verifySlowResponse(awaitSaved: Boolean) = runTest(timeout = 20.seconds) {
         withContext(Dispatchers.Default) {
+            val actionStarted = CompletableDeferred<Unit>()
             val allowResponse = CompletableDeferred<Unit>()
             val firstGesture = CompletableDeferred<Boolean>()
             val nextGesture = CompletableDeferred<Boolean>()
             val invalidated = CompletableDeferred<Pair<String, Long>>()
             val instance = testJscInstance(
-                uiTimeoutMs = 200L,
+                uiTimeoutMs = 500L,
                 invokeHost = { method, gesture ->
-                    if (method == "read") {
-                        firstGesture.complete(gesture)
-                        allowResponse.await()
-                        "loaded"
-                    } else {
-                        nextGesture.complete(gesture)
-                        "ok"
+                    when (method) {
+                        "open" -> {
+                            actionStarted.await()
+                            "opened"
+                        }
+                        "read" -> {
+                            firstGesture.complete(gesture)
+                            actionStarted.complete(Unit)
+                            allowResponse.await()
+                            "loaded"
+                        }
+                        else -> {
+                            nextGesture.complete(gesture)
+                            "ok"
+                        }
                     }
                 },
                 invalidate = { session, seq -> invalidated.complete(session to seq) },
@@ -269,22 +283,27 @@ class IosPluginSimulatorTest {
                 instance.evaluateModule(
                     """
                     let state = "loading";
+                    let saved;
+                    export function openPage() {
+                      saved = __host_invoke("test", "open", "{}");
+                    }
                     export function onAction(session, seq) {
                       __host_invoke("test", "read", "{}").then(function(result) {
                         state = result;
                         __host_invoke("test", "followup", "{}");
                         __host_invalidate(session, seq);
                       });
-                      return null;
+                      return saved ? saved.then(function() { return null; }) : null;
                     }
                     export function render() { return state; }
                     """.trimIndent(),
                     "late.mjs",
                 )
                 withTimeout(5.seconds) {
+                    if (awaitSaved) instance.openPage("page", "late")
                     assertNull(instance.onAction("late", 7L, "load", null))
                     assertTrue(firstGesture.await())
-                    delay(350L)
+                    delay(650L)
                     allowResponse.complete(Unit)
                     assertEquals("late" to 7L, invalidated.await())
                     assertFalse(nextGesture.await())
