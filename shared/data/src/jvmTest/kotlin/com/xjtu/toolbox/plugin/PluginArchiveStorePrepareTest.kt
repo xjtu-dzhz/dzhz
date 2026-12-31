@@ -20,7 +20,11 @@ class PluginArchiveStorePrepareTest {
 
     private val signerSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-    private fun storeFor(manifest: PluginManifest): PluginArchiveStore {
+    private fun storeFor(
+        manifest: PluginManifest,
+        files: PluginFiles = MemoryPluginFiles(),
+        unsupported: (PluginManifest) -> String? = { null },
+    ): PluginArchiveStore {
         val pkgManifest = PluginPackageManifest(
             id = manifest.id,
             name = manifest.name,
@@ -36,10 +40,10 @@ class PluginArchiveStorePrepareTest {
             files = emptyMap(),
         )
         return PluginArchiveStore(
-            files = MemoryPluginFiles(),
+            files = files,
             hostVersion = 200,
             inspect = { inspected },
-            unsupported = { null },
+            unsupported = unsupported,
         )
     }
 
@@ -52,6 +56,23 @@ class PluginArchiveStorePrepareTest {
         jsEntry = "plugin.mjs",
         jsRuntime = SUPPORTED_JS_RUNTIME,
     )
+
+    @Test
+    fun runtimeWithoutPreviouslyRequiredCapabilityKeepsPackageButRejectsActivation() = runTest {
+        val files = MemoryPluginFiles()
+        val manifest = sampleManifest().copy(requiredCapabilities = listOf("cap.agent_handoff"))
+        val original = storeFor(manifest, files)
+        original.commit(original.prepare(byteArrayOf(1, 2, 3)))
+        original.setEnabled(manifest.id, true)
+        val limited = storeFor(manifest, files) { it.requiredCapabilities.singleOrNull() }
+        limited.refresh()
+        assertEquals(false, limited.records.value.single().enabled)
+        assertFailsWith<IllegalArgumentException> { limited.setEnabled(manifest.id, true) }
+        assertFailsWith<IllegalArgumentException> { limited.update(manifest.id) { it.copy(enabled = true) } }
+        assertEquals(false, limited.records.value.single().enabled)
+        limited.update(manifest.id) { null }
+        assertEquals(emptyList(), limited.records.value)
+    }
 
     @Test
     fun prepareAllowsProvisionalRepoPlaceholderIdWhenExplicitlyFlagged() = runTest {

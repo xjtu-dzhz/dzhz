@@ -540,13 +540,7 @@ internal class DesktopPluginHost(
 
     override suspend fun setEnabled(id: String, enabled: Boolean) {
         withContext(Dispatchers.IO) {
-            val store = DesktopPluginBackend.store
-            if (enabled) {
-                if (store.records.value.isEmpty()) store.refresh()
-                val manifest = store.records.value.single { it.id == id }.manifest
-                desktopUnsupportedManifestReason(manifest)?.let { throw IllegalArgumentException(it) }
-            }
-            store.setEnabled(id, enabled)
+            DesktopPluginBackend.store.setEnabled(id, enabled)
         }
         syncRecords()
     }

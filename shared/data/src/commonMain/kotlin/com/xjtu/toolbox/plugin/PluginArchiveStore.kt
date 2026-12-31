@@ -69,7 +69,10 @@ class PluginArchiveStore(
             check(record.id == record.manifest.id && record.versionCode == record.manifest.versionCode &&
                 HEX_SHA256_PATTERN.matches(record.signerSha256))
         }
-        published.value = list
+        // Keep packages from an older or more capable host available for updates and removal.
+        published.value = list.map { record ->
+            if (record.enabled && unsupported(record.manifest) != null) record.copy(enabled = false) else record
+        }
         loaded = true
     }
 
@@ -113,7 +116,7 @@ class PluginArchiveStore(
                     (source.versionCode == 0 || source.versionCode == manifest.versionCode),
             ) { "安装包与市场条目不一致" }
         }
-        unsupported(manifest)?.let { throw IllegalArgumentException(it) }
+        requireSupported(manifest)
         return lock.withLock {
             load()
             val existing = published.value.find { it.id == manifest.id }
@@ -128,7 +131,7 @@ class PluginArchiveStore(
         review.requireCurrent(before)
         val checked = inspect(review.archive)
         require(checked.manifest == review.signed.manifest && checked.signerSha256 == review.signed.signerSha256)
-        unsupported(checked.runtime)?.let { throw IllegalArgumentException(it) }
+        requireSupported(checked.runtime)
         checked.runtime.requireInstallable(hostVersion, checked.signerSha256, review.previousRecord)
         val record = review.installRecord(checked.signerSha256, Clock.System.now().toEpochMilliseconds())
         currentCoroutineContext().ensureActive()
@@ -149,6 +152,7 @@ class PluginArchiveStore(
         val old = published.value.single { it.id == id }
         val next = change(old)
         require(next == null || next == old.copy(enabled = next.enabled, vpnOverride = next.vpnOverride))
+        if (next?.enabled == true && !old.enabled) requireSupported(old.manifest)
         save(published.value.mapNotNull { if (it.id == id) next else it })
         if (next == null) runCatching { files.remove(old.key()) }
         Unit
@@ -156,8 +160,13 @@ class PluginArchiveStore(
 
     suspend fun setEnabled(id: String, enabled: Boolean) = lock.withLock {
         load()
-        check(published.value.any { it.id == id }) { "插件不存在" }
+        val record = checkNotNull(published.value.singleOrNull { it.id == id }) { "插件不存在" }
+        if (enabled) requireSupported(record.manifest)
         save(published.value.withPluginEnabled(id, enabled))
+    }
+
+    private fun requireSupported(manifest: PluginManifest) {
+        unsupported(manifest)?.let { throw IllegalArgumentException(it) }
     }
 
     suspend fun setToolsEnabled(id: String, enabled: Boolean) = lock.withLock {
