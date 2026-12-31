@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.faculty.FacultyUrls
+import com.xjtu.toolbox.ss.SsActivityScreen
+import com.xjtu.toolbox.ss.activitySite
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -163,7 +165,6 @@ import com.xjtu.toolbox.officialservices.OfficialServicesDirectoryViewModel
 import com.xjtu.toolbox.pay.PaymentCodeScreen
 import com.xjtu.toolbox.pay.PaymentSelectionStore
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.showFailure
 import com.xjtu.toolbox.profile.CertificatesScreen
@@ -349,7 +350,7 @@ internal fun KtorPage(context: KtorPageContext, route: AppRoute) {
             onOpenUrl = context::openWeb,
         )
         AppRoute.Inbox -> KtorInboxPage(context)
-        AppRoute.SsActivity -> KtorUnsupportedScreen(route, context.back)
+        AppRoute.SsActivity -> KtorSsActivityPage(context)
 
         is AppRoute.Lms -> KtorLmsPage(context, route)
         AppRoute.Jiaocai, AppRoute.Jiaocai1 -> KtorTextbookPage(context, route)
@@ -807,7 +808,7 @@ internal fun KtorPaymentCodeOverlay(router: AppRouter, context: KtorPageContext,
             PaymentCodeScreen(
                 source = remember(workspace) { workspace.accounts.paymentCode(workspace.epoch, interactive = true) },
                 selections = remember(workspace) {
-                    PaymentSelectionStore(secureKeyValueStore("payment_code_${workspace.accountId}"))
+                    PaymentSelectionStore(keyValueStore("payment_code" + AccountContext.suffixFor(workspace.accountId)))
                 },
                 onDismiss = close,
             )
@@ -898,6 +899,19 @@ private fun KtorYellowPagePage(context: KtorPageContext) {
         onBack = context.back,
         errorText = { it.message ?: "加载黄页失败" },
     )
+}
+
+@Composable
+private fun KtorSsActivityPage(context: KtorPageContext) {
+    if (context.isDemo) return KtorNoDemoPage("活动报名", context)
+    KtorSiteGate(context, LoginType.SS) { workspace ->
+        SsActivityScreen(
+            site = remember(workspace) { workspace.accounts.activitySite(workspace.epoch) },
+            onBack = context.back,
+            onOpenWeb = context::openWeb,
+            locate = { context.platform.foregroundFix(radius = 200) },
+        )
+    }
 }
 
 @Composable
@@ -1347,7 +1361,7 @@ private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
             canOpen = { it.id in KTOR_OPENABLE_ROUTE_IDS },
         )
         AppRoute.Game2048 -> Gpa2048Screen(onBack = back)
-        AppRoute.GameMerge -> KtorUnsupportedScreen(route, back)
+        AppRoute.GameMerge -> KtorMergeGamePage(context)
         AppRoute.GameBlocks -> BlocksScreen(onBack = back)
         AppRoute.GameHop -> {
             val landmarks by produceState<List<ImageBitmap>>(emptyList()) {
@@ -1360,4 +1374,53 @@ private fun KtorGamePage(context: KtorPageContext, route: AppRoute) {
         AppRoute.GameXiangqi -> XiangqiScreen(onBack = back)
         else -> KtorUnsupportedScreen(route, back)
     }
+}
+
+@Composable
+private fun KtorMergeGamePage(context: KtorPageContext) {
+    val platform = context.platform
+    val back = context.back
+    val session = remember { MergeGameSession() }
+    var restart by remember { mutableIntStateOf(0) }
+    val flow = rememberMergeGameFlow(session, back) { restart++ }
+    val owner = LocalLifecycleOwner.current
+    var resumed by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val dark = LocalIsDarkTheme.current
+    val background = Color(if (dark) 0xFF0E141D else 0xFFEAF1FF)
+    val paused = !resumed || flow.menuShown || Leaderboard.sheet != null || Leaderboard.renaming != null
+    val display = MergeDisplay(dark, paused, restart, background)
+    val leave by rememberUpdatedState { platform.game.onMergeRendererLost(back) }
+    val surface = remember(session) { platform.game.createSurface(session) { leave() } }
+    val visible = LocalPageVisible.current.value
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    LaunchedEffect(surface, bounds, display, visible) {
+        if (!bounds.isEmpty) {
+            surface.display(bounds, display.copy(paused = display.paused || !visible))
+        }
+    }
+    DisposableEffect(surface) {
+        onDispose { surface.close() }
+    }
+    Column(Modifier.fillMaxSize().background(background)) {
+        MergeGameTopBar(flow, background)
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .onGloballyPositioned { bounds = it.boundsInWindow() }
+        ) {
+            if (visible && !surface.ready) {
+                LoadingState(message = null, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+    flow.Overlays()
 }

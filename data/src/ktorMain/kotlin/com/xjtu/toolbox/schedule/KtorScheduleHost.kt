@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.emptyroom.directRoomSource
+import com.xjtu.toolbox.emptyroom.sessionRooms
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.PublicHomeCards
 import com.xjtu.toolbox.inbox.InboxStore
@@ -58,13 +59,18 @@ internal class KtorScheduleHost(
         }
     }
 
-    val roomPage by lazy {
+    private val sessionRooms by lazy {
         val owner = if (source != null && accountId.isNotBlank() && accountId != DEMO_ACCOUNT_ID) {
             accounts.sessionFor(epoch, accountId)
         } else null
-        owner?.directRoomSource(publicFeeds.rooms, ::isCurrent) ?: publicFeeds.rooms
+        owner?.let { it to it.sessionRooms(::isCurrent) }
     }
-    val roomTools get() = publicFeeds.rooms
+    val roomPage by lazy {
+        val active = sessionRooms
+        if (active == null) publicFeeds.rooms
+        else active.first.directRoomSource(active.second.source(publicFeeds.rooms, interactive = true), ::isCurrent)
+    }
+    val roomTools get() = sessionRooms?.second?.source(publicFeeds.rooms, interactive = false) ?: publicFeeds.rooms
 
     override suspend fun roomSeatCount(location: String): Int? = publicFeeds.rooms.seatCount(location)
 

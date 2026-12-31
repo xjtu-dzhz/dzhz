@@ -73,7 +73,7 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
             if (asset != null && response.status == HttpStatusCode.Found) {
                 val location = response.headers.getAll(HttpHeaders.Location)?.singleOrNull() ?: return@execute null
                 val candidate = pictureTarget(location) ?: return@execute null
-                if (candidate.host == IMAGE_HOST && candidate.fragment.isEmpty() &&
+                if ((candidate.host == IMAGE_HOST || candidate.host == S3_ASSET_HOST) && candidate.fragment.isEmpty() &&
                     hostedImage.matchEntire(candidate.encodedPath)?.groupValues?.get(1) == asset) {
                     image = candidate
                 }
@@ -102,11 +102,12 @@ actual class GithubAuthClient(engine: HttpClientEngine) : GithubHttpTransport {
 
     private companion object {
         const val IMAGE_HOST = "private-user-images.githubusercontent.com"
+        const val S3_ASSET_HOST = "github-production-user-asset-6210df.s3.amazonaws.com"
         const val ASSET_ID = "([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})"
         val attachment = Regex("/user-attachments/assets/$ASSET_ID")
         val hostedImage = Regex("/[0-9]+/[0-9]+-$ASSET_ID[.][a-zA-Z0-9]+")
         val pictureHosts = setOf("avatars.githubusercontent.com", "user-images.githubusercontent.com",
-            IMAGE_HOST, "raw.githubusercontent.com", "github.com")
+            IMAGE_HOST, S3_ASSET_HOST, "raw.githubusercontent.com", "github.com")
     }
 
     private suspend fun send(
