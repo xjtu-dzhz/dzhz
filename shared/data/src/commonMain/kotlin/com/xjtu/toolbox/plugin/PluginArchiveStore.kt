@@ -19,6 +19,7 @@ import kotlin.time.Clock
 
 /** 存储按单值原子替换；文件名绝不取自 ZIP 条目。 */
 interface PluginFiles {
+    /** Return null only for a missing entry. Read errors and size violations must throw. */
     fun read(key: String, limit: Int): ByteArray?
     fun replace(key: String, bytes: ByteArray)
     fun remove(key: String)
@@ -62,7 +63,11 @@ class PluginArchiveStore(
     private fun load() {
         if (loaded) return
         val bytes = files.read(registry, REGISTRY_LIMIT)
-        val list = if (bytes == null) emptyList() else decodeRegistry(bytes)
+        val list = if (bytes == null) {
+            // An unreadable registry must never turn every installed archive into an orphan.
+            check(registry !in files.names()) { "无法读取插件注册表" }
+            emptyList()
+        } else decodeRegistry(bytes)
         check(list.distinctBy { it.id }.size == list.size)
         for (record in list) {
             record.key()

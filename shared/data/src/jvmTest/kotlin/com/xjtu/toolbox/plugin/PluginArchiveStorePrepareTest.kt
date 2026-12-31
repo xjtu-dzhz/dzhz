@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.plugin
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.test.runTest
@@ -56,6 +57,36 @@ class PluginArchiveStorePrepareTest {
         jsEntry = "plugin.mjs",
         jsRuntime = SUPPORTED_JS_RUNTIME,
     )
+
+    @Test
+    fun registryReadFailureDoesNotDeleteArchivesAndTheSameStoreCanRetry() = runTest {
+        val files = MemoryPluginFiles()
+        val manifest = sampleManifest()
+        val bytes = byteArrayOf(1, 2, 3)
+        val original = storeFor(manifest, files)
+        original.commit(original.prepare(bytes))
+        val installed = files.names().toSet()
+        files.replace("unused-1.zip", bytes)
+        var attempts = 0
+        val retry = storeFor(manifest, object : PluginFiles by files {
+            override fun read(key: String, limit: Int): ByteArray? {
+                if (key == "registry.json") when (++attempts) {
+                    1 -> error("temporary failure")
+                    2 -> return null // A faulty platform implementation hid an existing registry.
+                }
+                return files.read(key, limit)
+            }
+        })
+        repeat(2) {
+            assertFailsWith<IllegalStateException> { retry.refresh() }
+            assertEquals(installed + "unused-1.zip", files.names().toSet())
+        }
+        retry.refresh()
+        assertEquals(installed, files.names().toSet())
+        val record = retry.records.value.single()
+        assertEquals(manifest.id, record.id)
+        assertContentEquals(bytes, retry.bytes(record))
+    }
 
     @Test
     fun runtimeWithoutPreviouslyRequiredCapabilityKeepsPackageButRejectsActivation() = runTest {

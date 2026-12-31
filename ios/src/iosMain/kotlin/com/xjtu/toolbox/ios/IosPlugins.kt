@@ -111,6 +111,7 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.readRemaining
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
@@ -120,6 +121,7 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,9 +156,15 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSCocoaErrorDomain
 import platform.Foundation.NSData
+import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileNoSuchFileError
+import platform.Foundation.NSFileReadNoSuchFileError
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSFileType
+import platform.Foundation.NSFileTypeRegular
 import platform.Foundation.NSNumber
 import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSTemporaryDirectory
@@ -498,10 +506,10 @@ internal suspend fun PluginInstallReview.commitWithIosConsent(
     }
 }
 
-private class IosPluginFiles : PluginFiles {
+internal class IosPluginFiles(private val directory: () -> String = { "${keyValueStoreRootPath()}/plugins" }) : PluginFiles {
     private val fm = NSFileManager.defaultManager
     private val root: String by lazy {
-        val dir = "${keyValueStoreRootPath()}/plugins"
+        val dir = directory()
         val created = fm.createDirectoryAtPath(
             dir,
             withIntermediateDirectories = true,
@@ -519,28 +527,35 @@ private class IosPluginFiles : PluginFiles {
         return "$root/$key"
     }
 
-    fun sizeOf(key: String): Long? {
-        val path = pathOf(key)
-        if (!fm.fileExistsAtPath(path)) return null
-        return when (val raw = fm.attributesOfItemAtPath(path, null)?.get(NSFileSize)) {
+    private fun fileSize(path: String): Long? = memScoped {
+        // fileExistsAtPath also returns false for access errors. Only a definite absence is safe.
+        val failure = alloc<ObjCObjectVar<NSError?>>()
+        failure.value = null
+        val attributes = fm.attributesOfItemAtPath(path, failure.ptr)
+        if (attributes == null) {
+            val reason = failure.value
+            if (reason != null && reason.domain == NSCocoaErrorDomain &&
+                (reason.code == NSFileReadNoSuchFileError || reason.code == NSFileNoSuchFileError)
+            ) return@memScoped null
+            error(IosStrings.current.pluginsPackageReadFailed)
+        }
+        check(attributes[NSFileType] == NSFileTypeRegular) { IosStrings.current.pluginsPackageReadFailed }
+        when (val raw = attributes[NSFileSize]) {
             is Number -> raw.toLong()
             is NSNumber -> raw.longLongValue
-            else -> null
+            else -> error(IosStrings.current.pluginsPackageReadFailed)
         }
     }
 
+    fun sizeOf(key: String): Long? = runCatching { fileSize(pathOf(key)) }.getOrNull()
+
     override fun read(key: String, limit: Int): ByteArray? {
         val path = pathOf(key)
-        if (!fm.fileExistsAtPath(path)) return null
-        val size = sizeOf(key)
-        if (size != null && size > limit.toLong()) {
-            throw IllegalArgumentException(IosStrings.current.pluginsFileTooLarge)
-        }
-        val bytes = NSData.dataWithContentsOfFile(path)?.toByteArray() ?: return null
-        if (bytes.size > limit) {
-            throw IllegalArgumentException(IosStrings.current.pluginsFileTooLarge)
-        }
-        return bytes
+        val size = fileSize(path) ?: return null
+        require(size in 0L..limit.toLong()) { IosStrings.current.pluginsFileTooLarge }
+        val data = checkNotNull(NSData.dataWithContentsOfFile(path)) { IosStrings.current.pluginsPackageReadFailed }
+        require(data.length <= limit.toULong()) { IosStrings.current.pluginsFileTooLarge }
+        return data.toByteArray()
     }
 
     override fun replace(key: String, bytes: ByteArray) {
