@@ -1,18 +1,11 @@
-package com.xjtu.toolbox.ui.components
+package com.xjtu.toolbox.guard
 
-import io.github.dzhz.ui.feedback.EmptyState
-import io.github.dzhz.ui.feedback.ErrorState
-import io.github.dzhz.ui.feedback.LoadingState
-import io.github.dzhz.ui.feedback.MorphingLoader
-import io.github.dzhz.ui.feedback.ThemedLoader
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * 加载、空、出错、没开放只用组件库 `io.github.dzhz.ui.feedback` 那一套，短提示只有 `showBriefMessage` 一个出口。
- * 页面自己再写一套，主题的图和颜色就接不上，各页长得也不一样。扫全仓生产源码，拦下面几种写法：
+ * 页面自己再写一套，主题的图和颜色就接不上，各页长得也不一样。拦下面几种写法：
  *
  * - 自己定义 `EmptyState` / `ErrorState` / `LoadingState` 这类组件；
  * - 整块加载自己放 `MorphingLoader` 或不写尺寸的 `LoadingArc`
@@ -22,58 +15,71 @@ import kotlin.test.assertTrue
  */
 class PageStateGuardTest {
 
-    private class Rule(val what: String, val pattern: Regex, val allowed: Map<String, String>, val ok: (code: String, at: MatchResult) -> Boolean = { _, _ -> false })
+    /** 一种违规写法：[find] 给出它在源码里的位置，[allowed] 是例外的文件和原因。 */
+    private class Rule(
+        val what: String,
+        val allowed: Map<String, String> = emptyMap(),
+        val find: (KotlinText) -> Sequence<Int>,
+    )
+
+    private val explicitSize = Regex("""\bsize\s*[=(]|\.size\(""")
+    private val textCallBefore = Regex("""\bText\s*\(\s*$""")
+    private val stateWords = Regex("""^(?:暂无|没有找到|没有匹配|没有符合|未找到|加载失败)""")
 
     private val rules = listOf(
         Rule(
             "自己定义了状态组件，用组件库里的",
-            Regex("""\bfun\s+(?:\w+\.)?(?:Empty|Error|Loading|Closed|Failed|NoData)(?:State|View|Block|Page|Placeholder|Indicator|Retry)\s*\("""),
-            mapOf(),
+            find = matches("""\bfun\s+(?:\w+\.)?(?:Empty|Error|Loading|Closed|Failed|NoData)(?:State|View|Block|Page|Placeholder|Indicator|Retry)\s*\("""),
         ),
         Rule(
             "整块加载用 LoadingState，放不进去的用 ThemedLoader",
-            Regex("""\bMorphingLoader\s*\("""),
-            mapOf(),
+            find = matches("""\bMorphingLoader\s*\("""),
         ),
-        Rule(
-            "不写尺寸的大转圈：整块加载用 LoadingState，小圈写明 size",
-            Regex("""\bLoadingArc\s*\("""),
-            mapOf(),
-            ok = { code, at -> Regex("""\bsize\s*[=(]|\.size\(""").containsMatchIn(call(code, at.range.last)) },
-        ),
+        Rule("不写尺寸的大转圈：整块加载用 LoadingState，小圈写明 size") { source ->
+            Regex("""\bLoadingArc\s*\(""").findAll(source.code)
+                .filterNot { explicitSize.containsMatchIn(arguments(source.code, it.range.last)) }
+                .map { it.range.first }
+        },
         Rule(
             "短提示走 showBriefMessage / showFailure，能撤销的用 showUndo",
-            Regex("""\bToast\.makeText\s*\(|\bBannerHost\s*\("""),
-            mapOf(
+            allowed = mapOf(
                 "platform/Toast.android.kt" to "App 不在前台时的兜底",
                 "main/BriefMessageHost.kt" to "手机外壳",
                 "desktop/ToolboxDesktopApp.kt" to "桌面外壳",
                 "web/ToolboxWebApp.kt" to "网页外壳",
             ),
+            find = matches("""\bToast\.makeText\s*\(|\bBannerHost\s*\("""),
         ),
         Rule(
             "手写的空、出错文字，换成 EmptyState / ErrorState",
-            Regex("""\bText\s*\(\s*"(?:暂无|没有找到|没有匹配|没有符合|未找到|加载失败)"""),
-            mapOf(
-                "agent/AgentWidget.kt" to "对话卡片里的一行",
-            ),
-        ),
+            allowed = mapOf("agent/AgentWidget.kt" to "对话卡片里的一行"),
+        ) { source ->
+            source.literals.asSequence()
+                .filter { stateWords.containsMatchIn(it.content) && textCallBefore.containsMatchIn(source.code.substring(0, it.start).takeLast(80)) }
+                .map { it.start }
+        },
     )
+
+    private fun matches(pattern: String): (KotlinText) -> Sequence<Int> {
+        val regex = Regex(pattern)
+        return { source -> regex.findAll(source.code).map { it.range.first } }
+    }
 
     @Test
     fun `状态画面和短提示都走统一组件`() {
-        val root = File("../..").canonicalFile
-        val sources = productionSources(root)
-        assertTrue(sources.size > 500, "没扫到源码，仓库根认错了：$root")
-        val found = sources.flatMap { f ->
-            val path = f.relativeTo(root).invariantSeparatorsPath
-            offenders(f.readText()).map { (rule, line) -> Triple(path, rule, line) }
+        val found = Repo.production.flatMap { file ->
+            offenders(file.source).map { (rule, line) -> Triple(file.path, rule, line) }
         }
-        val bad = found.filter { (path, rule, _) -> rule.allowed.keys.none { path.endsWith(it) } }
-        assertTrue(bad.isEmpty(), bad.joinToString("\n", "\n") { (path, rule, line) -> "$path:$line  ${rule.what}" })
-        // 名单里已经没有这种写法的条目删掉，免得以后借着它混进来
-        val stale = rules.flatMap { rule -> rule.allowed.keys.filter { file -> found.none { it.second === rule && it.first.endsWith(file) } } }
-        assertTrue(stale.isEmpty(), "这几条例外已经用不上了，从名单里删掉：$stale")
+        assertNoViolations(
+            "换成组件库里的写法：",
+            found.filter { (path, rule, _) -> rule.allowed.keys.none(path::endsWith) }
+                .map { (path, rule, line) -> "$path:$line  ${rule.what}" },
+        )
+        assertNoStaleExceptions(
+            rules.flatMap { rule ->
+                rule.allowed.keys.filter { name -> found.none { (path, hit, _) -> hit === rule && path.endsWith(name) } }
+            },
+        )
     }
 
     @Test
@@ -85,11 +91,12 @@ class PageStateGuardTest {
             LoadingArc(strokeWidth = 3.dp)
             Toast.makeText(context, "好了", Toast.LENGTH_SHORT).show()
             BannerHost(state)
+            Text("暂无数据")
             Text(
-                "暂无数据",
+                "没有找到课程",
             )
         """.trimIndent()
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), offenders(bad).map { it.second }.sorted())
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 9), lines(bad))
         val good = """
             EmptyState("暂无数据")
             ErrorState(message, onRetry = { load() })
@@ -102,19 +109,17 @@ class PageStateGuardTest {
             showUndo("已删除") { restore() }
             // Text("暂无数据") 写在注释里不算
         """.trimIndent()
-        assertEquals(emptyList(), offenders(good).map { it.second })
+        assertEquals(emptyList(), lines(good))
     }
 
-    private fun offenders(src: String): List<Pair<Rule, Int>> {
-        // 只去掉整行注释：字符串里的文案要留着给最后一条规则看
-        val code = src.lines().joinToString("\n") { if (it.trimStart().startsWith("//") || it.trimStart().startsWith("*")) "" else it }
-        return rules.flatMap { rule ->
-            rule.pattern.findAll(code).filterNot { rule.ok(code, it) }.map { rule to 1 + code.substring(0, it.range.first).count { c -> c == '\n' } }
-        }
-    }
+    private fun lines(source: String): List<Int> = offenders(KotlinText(source)).map { it.second }.sorted()
+
+    /** 违反的规则和所在行号。 */
+    private fun offenders(source: KotlinText): List<Pair<Rule, Int>> =
+        rules.flatMap { rule -> rule.find(source).map { rule to source.lineOf(it) } }
 
     /** 从 [open] 处的左括号到配对的右括号。 */
-    private fun call(code: String, open: Int): String {
+    private fun arguments(code: String, open: Int): String {
         var depth = 0
         for (i in open until code.length) when (code[i]) {
             '(' -> depth++
@@ -122,13 +127,4 @@ class PageStateGuardTest {
         }
         return code.substring(open)
     }
-
-    private fun productionSources(root: File): List<File> = root.walkTopDown()
-        .onEnter { it == root || !(it.name == "build" || it.name.startsWith(".") || it.name == "node_modules" || it.name == "thirdparty") }
-        .filter { f ->
-            f.extension == "kt" && f.relativeTo(root).invariantSeparatorsPath.split('/').let { parts ->
-                val i = parts.indexOf("src")
-                i >= 0 && i + 1 < parts.size && (parts[i + 1] == "main" || parts[i + 1].endsWith("Main"))
-            }
-        }.toList()
 }

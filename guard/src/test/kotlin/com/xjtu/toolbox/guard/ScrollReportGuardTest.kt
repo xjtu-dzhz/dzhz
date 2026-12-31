@@ -1,19 +1,12 @@
-package com.xjtu.toolbox.ui.glass
+package com.xjtu.toolbox.guard
 
-import io.github.dzhz.ui.glass.PageScaffold
-import io.github.dzhz.ui.glass.ReportScrollOffset
-import io.github.dzhz.ui.glass.ReportScrollPosition
-import io.github.dzhz.ui.glass.rememberReportedLazyGridState
-import io.github.dzhz.ui.glass.rememberReportedLazyListState
-import io.github.dzhz.ui.glass.rememberReportedScrollState
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * 守住顶栏模糊滚动位置上报规矩：凡是用 [PageScaffold] / `CommunityPage` 且页内含滚动容器的页面，
- * 都必须把真实滚动位置报给顶栏（[ReportScrollPosition] / [ReportScrollOffset] / `rememberReported*State` /
+ * 守住顶栏模糊滚动位置上报规矩：凡是用 `PageScaffold` / `CommunityPage` 且页内含滚动容器的页面，
+ * 都必须把真实滚动位置报给顶栏（`ReportScrollPosition` / `ReportScrollOffset` / `rememberReported*State` /
  * `rememberRetainedLazyListState`），避免退回增量估算时滚深回拉丢模糊或回弹残留。
  */
 class ScrollReportGuardTest {
@@ -48,25 +41,14 @@ class ScrollReportGuardTest {
 
     @Test
     fun `带折叠顶栏的滚动页面必须上报真实滚动位置`() {
-        val repoRoot = File("../..").canonicalFile
-        val sources = productionSources(repoRoot)
-        assertTrue(sources.size > 500, "没扫到源码，仓库根认错了：$repoRoot")
-
-        val missing = sources.mapNotNull { file ->
-            val path = file.relativeTo(repoRoot).invariantSeparatorsPath
-            if (isMissingReport(file.readText())) path else null
-        }.toSet()
-
-        val stale = reviewed.keys - missing
-        assertTrue(stale.isEmpty(), "这几条已经不再触发，请从 reviewed 中移除：$stale")
-
-        val offenders = (missing - reviewed.keys).sorted()
-        assertTrue(
-            offenders.isEmpty(),
-            "以下页面使用了 PageScaffold / CommunityPage 且含滚动容器，但未接入真实滚动位置上报；\n" +
-                "请改用 PageList，或 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
-                "或调用 ReportScrollPosition：\n" + offenders.joinToString("\n"),
+        val missing = Repo.production.filter { isMissingReport(it.source) }.map { it.path }.toSet()
+        assertNoViolations(
+            "这些页面用了 PageScaffold / CommunityPage 且能滚动，但没有上报真实滚动位置。改用 PageList，" +
+                "或 rememberReportedLazyListState / rememberReportedLazyGridState / rememberReportedScrollState，" +
+                "或调用 ReportScrollPosition：",
+            (missing - reviewed.keys).sorted(),
         )
+        assertNoStaleExceptions(reviewed.keys - missing)
     }
 
     @Test
@@ -115,58 +97,10 @@ class ScrollReportGuardTest {
         assertFalse(isMissingReport(noScroll))
     }
 
-    private fun isMissingReport(src: String): Boolean {
-        val code = stripStringsAndComments(src)
-        return scaffoldCall.containsMatchIn(code) &&
-            scrollContainer.containsMatchIn(code) &&
-            !scrollReport.containsMatchIn(code)
-    }
+    private fun isMissingReport(source: String): Boolean = isMissingReport(KotlinText(source))
 
-    private fun productionSources(root: File): List<File> =
-        root.walkTopDown()
-            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name == "thirdparty" || dir.name.startsWith(".") || dir.name == "node_modules") }
-            .filter { f ->
-                f.isFile && f.extension == "kt" &&
-                    f.relativeTo(root).invariantSeparatorsPath.let { path ->
-                        path.split('/').let { parts ->
-                            val i = parts.indexOf("src")
-                            i >= 0 && i + 1 < parts.size && (parts[i + 1] == "main" || parts[i + 1].endsWith("Main"))
-                        }
-                    }
-            }
-            .toList()
-
-    /** 去掉注释与字符串，避免注释里的示例触发误判。 */
-    private fun stripStringsAndComments(src: String): String {
-        val out = StringBuilder(src.length)
-        var i = 0
-        while (i < src.length) {
-            when {
-                src.startsWith("//", i) -> {
-                    val end = src.indexOf('\n', i).let { if (it < 0) src.length else it }
-                    i = end
-                }
-                src.startsWith("/*", i) -> {
-                    val end = src.indexOf("*/", i + 2).let { if (it < 0) src.length else it + 2 }
-                    i = end
-                }
-                src.startsWith("\"\"\"", i) -> {
-                    val end = src.indexOf("\"\"\"", i + 3).let { if (it < 0) src.length else it + 3 }
-                    i = end
-                }
-                src[i] == '"' -> {
-                    i++
-                    while (i < src.length && src[i] != '"') {
-                        i += if (src[i] == '\\') 2 else 1
-                    }
-                    if (i < src.length) i++
-                }
-                else -> {
-                    out.append(src[i])
-                    i++
-                }
-            }
-        }
-        return out.toString()
-    }
+    private fun isMissingReport(source: KotlinText): Boolean =
+        scaffoldCall.containsMatchIn(source.code) &&
+            scrollContainer.containsMatchIn(source.code) &&
+            !scrollReport.containsMatchIn(source.code)
 }
