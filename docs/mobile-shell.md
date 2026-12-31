@@ -47,7 +47,7 @@
 | 桌面 | `desktop/.../ToolboxDesktopApp.kt` | 在 `DesktopPage` 那几组 `when` 里加分支，并加进 `DESKTOP_SUPPORTED_ROUTES`；暂时做不了的写 `NotPortedScreen` |
 | 网页 | `web/.../ToolboxWebApp.kt`、`WebSupport.kt` | 在 `AppPage` 那几组 `when` 里加分支，并加进 `openableRouteTypes`；暂时做不了的在 `WebSupport` 文件头写明原因 |
 
-漏登记由测试拦下：安卓、iOS 是 `RouteRegistrationGuardTest`，桌面是 `DesktopRouteCoverageJvmTest`，网页是 `WebRouteCoverageTest`。`AppServices` 和图标没有测试，要自己看。
+漏登记由测试拦下：安卓、iOS 是 `RouteRegistrationGuardTest`，桌面是 `DesktopRouteCoverageJvmTest`，网页是 `WebRouteCoverageTest`。`AppServices`、图标和桌面的 `DESKTOP_SUPPORTED_ROUTES` 没有测试，要自己看；最后一项漏了，桌面首页不显示入口。
 
 ## 约定
 
