@@ -46,6 +46,7 @@ object PluginJsTranspiler {
         val memberName: Boolean = false,
         val guardedInitializer: Boolean = false,
         val parameterList: Boolean = false,
+        val closingParenIndex: Int = -1,
     )
 
     private val REGEX_PRECEDING_KEYWORDS = setOf(
@@ -59,6 +60,7 @@ object PluginJsTranspiler {
     private val BLOCK_PREFIXES = setOf("else", "do", "try", "finally", "catch", "export", "default")
     private val INITIALIZER_END = setOf(",", ";", ")", "]", "}")
     private val EXPRESSION_END = setOf(")", "]", "}", "++", "--")
+    private val LINE_START_PUNCT = setOf("#", "++", "--", "!", "~")
 
     private val REGEX_PRECEDING_PUNCT = setOf(
         "(", "[", "{", ",", ";", ":", "?", "=", "==", "===", "!=", "!==",
@@ -172,7 +174,11 @@ object PluginJsTranspiler {
             if (lineBreak && canEndStatement()) statementStart = true
             lineBreak = false
             val opening = if (kind == TokenKind.PUNCT && value == "{") classifyBrace() else null
-            val tok = Token(kind, value, start, end, opening)
+            // At class-body depth a control keyword can name a field or method. Real statements
+            // inside methods and static blocks have an additional brace level.
+            val controlMember = kind == TokenKind.IDENT && classDepths.lastOrNull() == depth &&
+                (value == "do" || value in CONTROL_HEAD_KEYWORDS)
+            val tok = Token(kind, value, start, end, opening, memberName = controlMember)
             tokens += tok
             val beginsStatement = statementStart
             updateDelimiters(tok)
@@ -198,6 +204,10 @@ object PluginJsTranspiler {
             val opening = tok.openingBrace
             updateInitializers(punct, opening)
             closedParen = if (punct == ")") parens.removeLastOrNull() else null
+            // Keep the lexer's match so unwrapping nested initializers visits each pair once.
+            closedParen?.let { pair ->
+                tokens[pair.openIndex] = tokens[pair.openIndex].copy(closingParenIndex = tokens.lastIndex)
+            }
             val closing = if (punct == "}") braces.removeLastOrNull() else null
             if (closing?.classBody == true) classDepths.removeLast()
             closedBlock = closing?.closesStatement == true
@@ -244,7 +254,9 @@ object PluginJsTranspiler {
 
         private fun updateKeywords(tok: Token, beginsStatement: Boolean) {
             val prev = lastSignificant?.text
-            val keyword = tok.text.takeIf { tok.kind == TokenKind.IDENT && prev != "." && prev != "?." }
+            val keyword = tok.text.takeIf {
+                tok.kind == TokenKind.IDENT && !tok.memberName && prev != "." && prev != "?."
+            }
             keywordAllowsRegex = consumeForSeparator(tok, keyword) || keyword in REGEX_PRECEDING_KEYWORDS
             pendingControlHead = when {
                 keyword == "await" && pendingControlHead == "for" -> "for"
@@ -388,7 +400,7 @@ object PluginJsTranspiler {
         val end = state.defaultEnds[state.pos] ?: findInitializerEnd(state, start)
         var first = start
         var last = end - 1
-        while (state.isPunct(first, "(") && findMatchingDelimiter(state, first, "(", ")") == last) {
+        while (state.isPunct(first, "(") && state.tokAt(first)?.closingParenIndex == state.sigAt(last)) {
             first++
             last--
         }
@@ -622,13 +634,16 @@ object PluginJsTranspiler {
         if (previous.kind == TokenKind.IDENT && previous.text in LINE_RESTRICTED_KEYWORDS &&
             !state.isPropertyAccess(cur - 1)
         ) return true
-        if (current.kind == TokenKind.PUNCT && current.text != "#") return false
+        if (current.kind == TokenKind.PUNCT && current.text !in LINE_START_PUNCT &&
+            current.openingBrace != BraceKind.STATEMENT
+        ) return false
         if (current.kind == TokenKind.TEMPLATE_PART || current.kind == TokenKind.REGEX) return false
         if (current.text == "in" || current.text == "instanceof" || current.text == "extends") return false
         return when (previous.kind) {
             TokenKind.PUNCT -> previous.text in EXPRESSION_END
-            TokenKind.IDENT -> previous.text !in REGEX_PRECEDING_KEYWORDS && previous.text != "function" &&
-                previous.text != "class" && previous.text != "extends"
+            TokenKind.IDENT -> state.isPropertyAccess(cur - 1) ||
+                (previous.text !in REGEX_PRECEDING_KEYWORDS && previous.text != "function" &&
+                    previous.text != "class" && previous.text != "extends")
             else -> true
         }
     }
