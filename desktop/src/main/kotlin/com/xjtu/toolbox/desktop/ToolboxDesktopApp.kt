@@ -226,9 +226,9 @@ internal fun ToolboxDesktopApp(
         target = destination
         backTarget = returnTo
     }
-    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.addingAccount) {
+    LaunchedEffect(activationRoute, auth.loggedIn, demo, auth.identityChanging) {
         val route = activationRoute ?: return@LaunchedEffect
-        if (demo == null && (!auth.loggedIn || auth.addingAccount)) return@LaunchedEffect
+        if (demo == null && (!auth.loggedIn || auth.identityChanging)) return@LaunchedEffect
         navigate(DesktopTarget.App(route))
         onActivationConsumed()
     }
@@ -292,7 +292,7 @@ internal fun ToolboxDesktopApp(
             desktopSettings.eulaAccepted = true
             eulaAccepted = true
         })
-    } else if (demo == null && auth.addingAccount) {
+    } else if (demo == null && auth.identityChanging) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { io.github.dzhz.ui.feedback.ThemedLoader() }
     } else if (demo == null && !auth.loggedIn) {
         DesktopGuestContent(auth, options, accounts, guestRoute) { appearanceTick++ }
@@ -481,7 +481,7 @@ private fun DesktopShellPage(
             bottomPadding = insets.bottomBarReserve,
             onNavigate = onProfileNavigate,
             onLogout = {
-                if (demo == null) auth.logout()
+                if (demo == null) auth.accountTransactionScope.launch { auth.logout() }
                 else if (!options.leave()) com.xjtu.toolbox.platform.showFailure(DesktopStrings.current.saveFailedRetry)
             },
         )
