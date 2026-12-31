@@ -73,7 +73,6 @@ private val CAMPUS_PLACE_KINDS = mapOf(
     "landmark" to PlaceKind.LANDMARK,
     "other" to PlaceKind.OTHER,
 )
-private val HORIZONTAL_RULE_PATTERN = Regex("^([-*_])(\\s*\\1){2,}$")
 private val UNORDERED_LIST_PATTERN = Regex("^[-*+]\\s+")
 private val ORDERED_LIST_PATTERN = Regex("^\\d+\\.\\s+")
 
@@ -1143,12 +1142,26 @@ private fun markdownToPlainText(markdown: String): String {
     return out.joinToString("\n")
 }
 
+private fun isHorizontalRuleLine(line: String): Boolean {
+    val marker = line.firstOrNull() ?: return false
+    if (marker != '-' && marker != '*' && marker != '_') return false
+    var markers = 0
+    for (ch in line) {
+        when (ch) {
+            marker -> markers++
+            ' ', '\t', '\u000B', '\u000C' -> {}
+            else -> return false
+        }
+    }
+    return markers >= 3 && line.last() == marker
+}
+
 private fun appendPlainMarkdownLine(out: MutableList<String>, trimmed: String) {
     if (trimmed.isEmpty()) {
         if (out.isNotEmpty() && out.last().isNotEmpty()) out += ""
         return
     }
-    if (HORIZONTAL_RULE_PATTERN.matches(trimmed)) return
+    if (isHorizontalRuleLine(trimmed)) return
     val stripped = stripInlineMarkdown(stripBlockPrefix(trimmed)).trim()
     if (stripped.isNotEmpty()) out += stripped
 }

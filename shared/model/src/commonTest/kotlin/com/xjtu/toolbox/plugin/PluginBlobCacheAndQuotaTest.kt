@@ -281,6 +281,65 @@ class PluginBlobCacheAndQuotaTest {
         assertEquals(7, store.usedBytes())
     }
 
+    @Test fun emptyImportDurablyFlushesStagingSlotBeforePointerSwitchEvenAfterAsyncClear() {
+        val memory = mutableMapOf<String, MutableMap<String, String>>()
+        val disk = mutableMapOf<String, MutableMap<String, String>>()
+        val clearCalls = mutableListOf<String>()
+
+        fun makeAsyncClearStore(name: String): KeyValueStore {
+            val mem = memory.getOrPut(name) { mutableMapOf() }
+            val persisted = disk.getOrPut(name) { mutableMapOf() }
+            return object : KeyValueStore {
+                override fun getString(key: String): String? = mem[key]
+                override fun putString(key: String, value: String?) {
+                    if (value == null) mem.remove(key) else mem[key] = value
+                }
+                override fun putStringDurably(key: String, value: String?) {
+                    if (value == null) mem.remove(key) else mem[key] = value
+                    if (name == PluginStorageQuotaStore.metaStoreNameFor("plugin.alpha") && key == "slot") {
+                        val nextSlotName = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", if (value == "1") 1 else 0)
+                        // Simulate process crash right at metadata pointer switch: target slot must already be empty on disk.
+                        assertTrue(disk[nextSlotName].isNullOrEmpty(), "Target slot $nextSlotName had stale disk entries before switch")
+                    }
+                    persisted.clear()
+                    persisted.putAll(mem)
+                }
+                override fun getBoolean(key: String, default: Boolean): Boolean = default
+                override fun putBoolean(key: String, value: Boolean) = Unit
+                override fun getInt(key: String, default: Int): Int = default
+                override fun putInt(key: String, value: Int) = Unit
+                override fun getStringSet(key: String): Set<String>? = null
+                override fun putStringSet(key: String, value: Set<String>) = Unit
+                override fun remove(key: String) { mem.remove(key) }
+                override fun contains(key: String): Boolean = key in mem
+                override fun keys(): Set<String> = mem.keys.toSet()
+                override fun clear() {
+                    // Simulate Android SharedPreferences.clear().apply(): memory clears now, disk stays stale.
+                    clearCalls += name
+                    mem.clear()
+                }
+            }
+        }
+
+        val store = PluginStorageQuotaStore("plugin.alpha", storeFactory = ::makeAsyncClearStore, maxTotalBytes = 64)
+        val slot0Name = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", 0)
+        val slot1Name = PluginStorageQuotaStore.slotStoreNameFor("plugin.alpha", 1)
+        store.write("a", "v0")
+        assertEquals(mapOf("a" to "v0"), disk[slot0Name]?.toMap())
+
+        // Simulate a prior unflushed async clear() on slot 1 (memory empty, disk still holds stale key).
+        disk.getOrPut(slot1Name) { mutableMapOf() }["stale"] = "old"
+        memory.getOrPut(slot1Name) { mutableMapOf() }.clear()
+
+        // Empty import switches to slot 1 and must durably flush slot 1 before switching the meta pointer.
+        store.importEntries(emptyMap(), replace = true)
+        assertTrue(clearCalls.isEmpty(), "importEntries must not rely on clear()")
+        assertTrue(disk[slot1Name].isNullOrEmpty())
+        assertTrue(disk[slot0Name].isNullOrEmpty())
+        assertTrue(store.keys().isEmpty())
+        assertEquals(0, store.usedBytes())
+    }
+
     @Test fun shardAndMetaTablesNeverCollideAcrossDistinctPluginIds() {
         val backing = mutableMapOf<String, MapPrefs>()
         val factory: (String) -> KeyValueStore = { name -> backing.getOrPut(name) { MapPrefs() } }

@@ -99,6 +99,63 @@ class PluginScreenUxLeasesTest {
         )
     }
 
+    @Test fun onStateChangedDeliversQueuedReentrancyAcrossAllPathsInOrder() {
+        val observed = mutableListOf<ScreenUxState>()
+        lateinit var leases: PluginScreenUxLeases
+        var step = 0
+        leases = PluginScreenUxLeases(
+            onStateChanged = { state ->
+                observed += state
+                when (step++) {
+                    0 -> {
+                        // Re-enter via acquireOrUpdate and releasePlugin before the first callback returns.
+                        leases.acquireOrUpdate("plugin.beta", "p2", sensitiveContent = true)
+                        leases.releasePlugin("plugin.alpha")
+                        // At this point, the outer callback is still running so queued states haven't fired yet.
+                        assertEquals(1, observed.size)
+                    }
+                    1 -> leases.releaseSession("plugin.beta", "p2")
+                }
+            },
+        )
+        leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
+        assertEquals(ScreenUxState(), leases.currentState())
+        assertEquals(
+            listOf(
+                ScreenUxState(keepScreenOn = true),
+                ScreenUxState(keepScreenOn = true, sensitiveContent = true),
+                ScreenUxState(sensitiveContent = true),
+                ScreenUxState(),
+            ),
+            observed,
+        )
+    }
+
+    @Test fun onStateChangedRecoversDeliveryOwnerAfterCallbackThrows() {
+        val observed = mutableListOf<ScreenUxState>()
+        var failFirst = true
+        lateinit var leases: PluginScreenUxLeases
+        leases = PluginScreenUxLeases(
+            onStateChanged = { state ->
+                if (failFirst) {
+                    failFirst = false
+                    leases.acquireOrUpdate("plugin.alpha", "p1", sensitiveContent = true)
+                    error("boom")
+                }
+                observed += state
+            },
+        )
+        assertFailsWith<IllegalStateException> {
+            leases.acquireOrUpdate("plugin.alpha", "p1", keepScreenOn = true)
+        }
+        // A later call (even a no-op change) drains the pending notification left when the callback threw.
+        leases.releaseSession("plugin.missing", "none")
+        assertEquals(
+            listOf(ScreenUxState(keepScreenOn = true, sensitiveContent = true)),
+            observed,
+        )
+    }
+
     @Test fun hostBindingsSupportsConfigurableV3StateLimit() {
         val files = mutableMapOf<String, ByteArray>()
         val bindings = PluginHostBindings(
