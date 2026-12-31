@@ -46,15 +46,20 @@ internal class GatewayLogin(
         confirmedAt = 0L
     }
 
-    /** 整段在 IO 线程上：看票据要读 cookie，头一次读会打开加密存储，不能落到界面线程。 */
-    suspend fun ensure(foreground: Boolean) = withContext(Dispatchers.IO) {
+    /**
+     * 整段在 IO 线程上：看票据要读 cookie，头一次读会打开加密存储，不能落到界面线程。
+     *
+     * @param foreground 为 false 时不弹窗、不发短信，排在前台后面。
+     * @param userInitiated 用户亲手点的，不受失败冷却限制。页面自己取数的不算，否则一页几个请求会挨个去登。
+     */
+    suspend fun ensure(foreground: Boolean, userInitiated: Boolean = foreground) = withContext(Dispatchers.IO) {
         if (isFresh()) return@withContext
         gate.withLock(foreground) {
             checkSessionGuard()
             if (isFresh()) return@withLock
             if (!port.resume()) {
                 expire()
-                account.requireAllowed(KEY, NAME, userInitiated = foreground)
+                account.requireAllowed(KEY, NAME, userInitiated)
                 login(foreground)
                 account.succeeded(KEY)
             }

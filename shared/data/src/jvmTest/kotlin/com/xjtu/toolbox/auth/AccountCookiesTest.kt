@@ -69,6 +69,20 @@ class AccountCookiesTest {
     }
 
     @Test
+    fun `会话关掉后晚到的 cookie 不会盖掉新会话存的`() = runBlocking {
+        val old = AccountCookies(store)
+        old.jar("direct").addCookie(cas, Cookie("TGC", "old", path = "/"))
+        old.close()
+        AccountCookies(store).run {
+            jar("direct").addCookie(cas, Cookie("TGC", "new", path = "/"))
+            flush()
+        }
+        old.jar("direct").addCookie(cas, Cookie("late", "1", path = "/"))
+        old.flush()
+        assertEquals("new", AccountCookies(store).jar("direct").get(cas).single().value)
+    }
+
+    @Test
     fun `存储暂时读不到时不拿空表盖掉存着的`() = runBlocking {
         AccountCookies(store).run {
             jar("direct").addCookie(cas, Cookie("TGC", "1", path = "/"))
