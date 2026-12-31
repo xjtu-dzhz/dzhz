@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.luminance
@@ -898,7 +899,8 @@ private fun DrawScope.drawLabels(
 
 private fun DrawScope.drawHaloLabel(text: TextLayoutResult, topLeft: Offset, halo: Color, strokeDp: Float) {
     drawText(text, halo, topLeft, drawStyle = Stroke(strokeDp.dp.toPx(), join = StrokeJoin.Round))
-    drawText(text, topLeft = topLeft)
+    // 安卓的文字画笔不给画法就沿用上一次的，正文会被当成描边再描粗一遍，要写明是填充
+    drawText(text, topLeft = topLeft, drawStyle = Fill)
 }
 
 private fun DrawScope.placeLabelTop(place: CampusPlace, marks: Marks, y: Float, textHeight: Float): Float {
@@ -928,7 +930,7 @@ private fun DrawScope.drawCampusPlaceLabels(
         val box = Rect(Offset(at.x - text.size.width / 2f, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
         if (place !in marks.pinned && taken.any { it.overlaps(box) }) return@forEach
         taken += box.inflate(3.dp.toPx())
-        drawHaloLabel(text, box.topLeft, halo, 3f)
+        drawHaloLabel(text, box.topLeft, halo, 2.5f)
     }
 }
 
